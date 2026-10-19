@@ -1,0 +1,19 @@
+package com.michaeljakubec.darkdroid;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.TextView;
+
+public class MainActivity extends Activity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        TextView welcome = new TextView(this);
+        welcome.setText(R.string.welcome_message);
+        welcome.setGravity(Gravity.CENTER);
+        welcome.setTextSize(24);
+        setContentView(welcome);
+    }
+}
