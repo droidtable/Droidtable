@@ -1,0 +1,428 @@
+# Darkdroid roadmap
+
+## Goal and architecture
+
+Build a touch-friendly Android version of darktable that reuses actual darktable
+processing code and interoperates with desktop sidecars. Do not build a separate
+Kotlin implementation of darktable's processing mathematics or XMP parameters.
+
+The intended architecture is:
+
+```text
+Kotlin UI (main app process)
+        |
+Android IPC (bound engine service in :engine process)
+        |
+JNI + Darkdroid-owned native worker
+        |
+Pinned darktable core and processing modules
+```
+
+Do not load darktable into the UI process: the host audit found upstream fatal
+exits and process-global signal changes. First prove a host worker boundary in
+Step 2c; only integrate an Android service after a GTK-free ARM64 engine exists.
+
+Darktable is primarily C with C++ components. Its CLI can render without a display,
+but the upstream build still depends on desktop infrastructure, including GTK.
+An Android engine port is a feasibility project, not an existing embeddable SDK.
+
+Use `darkdroid` as the root Kotlin package and Android namespace, with subpackages
+such as `darkdroid.ui`, `darkdroid.engine`, `darkdroid.storage`, and
+`darkdroid.library`. The planned application ID is also `darkdroid`; changing it
+changes the installed app's identity. Do not retain `com.michaeljakubec` in the
+eventual app package.
+
+## Status and next action
+
+This file is the entry point for resuming work in a later chat.
+
+- Step 1a is complete: the desktop scope is 5.6.1 or later, with an exact engine
+  baseline pinned to 5.6.2.
+- Step 1b is complete: compatibility rules and a fixture inventory exist.
+  The supplied Canon CR2/XMP pair is registered with hashes and private local copies.
+  The user confirmed darktable 5.6.2 last saved the sidecar and authorized local
+  testing only. The supplied assets must remain private.
+- Step 1c is complete for the supplied fixture on darktable 5.6.2: two isolated
+  CPU-only full-resolution exports agree pixel-for-pixel at 8726 x 5840, as do
+  preview exports at 2048 x 1370. Configuration, binary/resource identities,
+  environment, commands, logs, timings, and input/output hashes are recorded.
+  Desktop 5.6.1 coverage and round-trip validation are still pending.
+- No Android native port or Kotlin migration exists.
+- Step 2c has a working first Windows host adapter in `native\host`: a shared
+  library with initialize/open/render/close/shutdown, opaque handles, serialized
+  calls, native history/processing, and explicit narrow-history rejection.
+  A host test harness contains a malformed-resource fatal exit in a child
+  process, then starts fresh workers; this is not yet a versioned worker
+  protocol. Repeated Canon preview/full image lifecycles match the source-built
+  CLI exactly. Bounded resource preflight, decoder-stage errors, and staged PNG
+  publication are implemented. The upstream audit and remaining host-worker
+  tasks are tracked in Step 2c. Android IPC/JNI is deliberately deferred to 2g.
+  The project
+  now uses GPL-3.0-or-later for project-owned source. Full GPLv3 terms are in
+  `COPYING`; the former Apache-2.0 text is retained in `LICENSES`.
+- Step 1d's available 5.6.2 work is recorded: 20 private synthetic Canon history
+  variants, numeric comparison tools/policy, and negative probes. Broader source
+  coverage and ARM comparison thresholds remain pending. At user request, 5.6.1
+  compatibility is assumed for planning, not tested or claimed as a verified pass.
+- Step 2a is complete: pinned-source initialization/export/module coupling audit
+  and a proposed engine boundary are documented in `docs/native-engine.md`.
+  GTK separation remains unimplemented.
+- Next action: finish the host-only Step 2c worker contract and failure evidence,
+  then prove a GTK-free host target in Step 2d. Android service/JNI integration
+  is deferred until Step 2g, after ARM64 cross-build feasibility. Broader
+  history coverage remains pending; add genuine fixtures when available.
+- Step 2b is complete for the supplied Canon fixture: the user authorized a separate Windows host
+  toolchain, installed without administrator access under
+  `D:\privat\Programming\darkdroid-build\msys64`. UCRT64 GCC/G++ 16.2.0,
+  CMake 4.4.4, Ninja 1.13.2, and upstream development dependencies are installed.
+  C/C++ smoke builds and execution succeeded; package identities and logs are in
+  the sibling `evidence` directory. See `docs/desktop-source-build.md` for launch
+  instructions. The pinned darktable source and all seven recursive submodules
+  are checked out in `D:\privat\Programming\darkdroid-build\source`; the detached
+  checkout is clean and matches the recorded revisions. The unmodified source
+  configured, compiled, and installed in the sibling `install` directory.
+  Two exports per resolution are pixel-repeatable; comparisons against the
+  installed 5.6.2 references have zero changed samples and zero maximum/RMSE
+  error at 2048 x 1370 and 8726 x 5840. Build identities, commands, metrics,
+  and run paths are recorded in `evidence`; see `docs/desktop-source-build.md`.
+  This host setup does not install the Android NDK from Step 2e.
+
+Treat checklist items as complete only when their stated evidence exists.
+
+## Step 1: Establish a desktop compatibility baseline
+
+### 1a. Pin the target
+
+- [x] Set the minimum desktop version to 5.6.1, with later releases in scope.
+- [x] Select an exact engine baseline within that scope.
+- [x] Resolve its release tag to an exact source commit.
+- [x] Record the target in `compatibility/darktable-target.json`.
+
+The desktop compatibility scope is darktable 5.6.1 or later. The initial native
+engine baseline remains pinned to 5.6.2 for reproducibility, not as the minimum
+desktop requirement. Later releases require explicit compatibility validation;
+the version range is not a promise that unknown future histories will work.
+Engine baseline changes require explicit review and baseline regeneration.
+
+### 1b. Define the contract and fixtures
+
+- [x] Document supported behavior, failure behavior, and round-trip expectations.
+- [x] Define a fixture inventory in `compatibility/fixtures.json`.
+- [x] Keep local photographs and generated artifacts out of Git by default.
+- [x] Obtain the first local RAW/XMP pair and record its supplied provenance.
+- [x] Populate the inventory with actual asset paths and SHA-256 hashes.
+- [x] Confirm the producing desktop version and usage permission: the supplied
+  sidecar was last saved by 5.6.2; local testing is authorized, publication is not.
+
+### 1c. Generate desktop references
+
+- [x] Verify a desktop `darktable-cli` installation is 5.6.1 or later and record
+  its exact release. Keep reference outputs separated by desktop version.
+- [x] Create a repeatable reference-render command or runner using that release's
+  supported options.
+- [x] Use isolated config/cache/library state, CPU-only processing, and no
+  user-specific presets or styles.
+- [x] Fix output format, bit depth, dimensions, output profile, and rendering intent.
+- [x] Record effective settings, executable/build identity, asset hashes, logs,
+  output hashes, and operating environment.
+- [x] Verify repeated preview exports agree and original assets remain unchanged.
+- [x] Generate full-resolution references and verify their repeatability.
+
+### 1d. Expand the baseline
+
+- [ ] Cover Bayer and X-Trans RAWs, plus a format handled through LibRaw.
+- [x] Exercise the available baseline on 5.6.2; record 5.6.1 as an explicit,
+  unverified assumption at user request. Do not block this spike on obtaining 5.6.1.
+- [ ] Validate 5.6.1 separately when available; add later releases as tested.
+- [ ] Cover multiple module instances, custom order, masks, and legacy migration.
+- [x] Add unknown-module/future-version probes and missing-companion guard cases.
+  Native 5.6.2 still exports the unsupported histories; explicit rejection is an
+  Android-adapter requirement, not an upstream guarantee.
+- [x] Generate and render 20 synthetic history fixtures from the Canon source.
+  All final paired exports match exactly, but one initial pair differed by one
+  16-bit sample code value; preserve that observation.
+- [ ] Obtain a representative multi-source corpus before claiming broad
+  compatibility; 20 variants of one photo do not satisfy that coverage goal.
+- [ ] Define numerical comparison tolerances using measured desktop/ARM results;
+  do not assume bitwise equality across architectures.
+
+**Exit gate:** a reproducible desktop reference corpus with explicit expected
+behavior. Initial Android work may use the first pair, but broad compatibility
+claims require the expanded corpus.
+
+The recorded 1d subset is complete, not the full coverage gate. Same-camera native
+mask, instance, and ordering fixtures are unfinished work, not source-asset blockers.
+See `docs/compatibility.md` for local evidence, commands, and deferred items.
+
+## Step 2: Prove native engine reuse
+
+Execute these milestones in order. Each has its own evidence gate; a host build or
+JNI smoke test alone does not establish an Android darktable port.
+
+### 2a. Audit the pinned source and define the engine boundary
+
+- [x] Trace CLI initialization, native import/XMP load, export, and cleanup.
+- [x] Identify GTK/build coupling, module discovery/ABI, and generated code.
+- [x] Classify dependencies and define a proposed read-only adapter contract.
+- [x] Record source evidence, risks, and next implementation gates in
+  `docs/native-engine.md`.
+
+**Exit gate:** a source-backed implementation map, not a speculative SDK API.
+Complete as a source audit; it does not claim runtime separation has been built.
+
+### 2b. Acquire pinned source and build the desktop baseline
+
+- [x] Prepare source-reviewed Windows setup/build/comparison instructions in
+  `docs/desktop-source-build.md`; host setup is now executed.
+- [x] Obtain the exact source commit with pinned recursive submodule revisions;
+  verify the detached checkout is clean and retain acquisition evidence.
+- [x] Establish a user-writable host toolchain and required development dependencies;
+  record versions and verify C/C++ compilation, linking, and execution.
+- [x] Build upstream CLI, core, plugins, and resources with desktop dependencies intact.
+- [x] Record source/compiler/dependency/configuration identities and build logs.
+- [x] Render preview/full resolution and compare with installed 5.6.2 references:
+  both pairs repeat exactly and both cross-build comparisons have zero pixel error.
+
+**Exit gate:** a repeatable source-built CLI render with measured differences.
+
+### 2c. Implement a read-only host engine and fault-contained worker (host only)
+
+- [x] Establish the user-approved GPL-3.0-or-later project license before linking
+  the adapter, preserving prior license text and third-party notices.
+- [x] Implement explicit initialize, open RAW/XMP, render-to-file, close, and shutdown.
+- [x] Use native processing/history; do not expose upstream structs as an app API.
+- [x] Serialize engine calls and document ownership, handles, and lifecycle limits.
+- [x] Reject unknown modules/future versions explicitly, including Step 1d negative
+  cases. The first validator rejects legacy versions, masks, custom order, and
+  multiple instances rather than promising unsupported compatibility.
+- [x] Compare with the source-built CLI and exercise repeated image lifecycles:
+  two original preview/full cycles and two changed-sidecar preview cycles agree.
+- [x] Preflight required bundled resources and module directories, verify PNG
+  module discovery, expose status/stage and darktable decoder status, and stage
+  PNG writes before publication. Later pixel-pipeline and writer failures remain
+  indistinguishable because upstream export returns only a boolean.
+- [x] Audit pinned upstream fatal/global paths and record the embedding limit:
+  `dt_init` changes process signal/exception handlers, and reachable allocation,
+  invalid-resource, `ashift` processing, and headless database paths call
+  `exit`. A truncated-RAW probe confirms decoder-stage/native error reporting.
+- [x] Demonstrate host-side containment: invalid WB preset data terminates a
+  child with code 1 while the test supervisor survives and launches two fresh
+  workers; verify missing-resource, truncated-RAW, and output-path failures.
+- [x] Classify failures wherever the pinned API supports it: invalid inputs and
+  sidecars, missing resources/modules, decoder/load status, memory/load status,
+  and output-file errors. Report later native-export failures generically and
+  retain logs because upstream exposes only a boolean at that stage.
+- [x] Turn the smoke harness into a documented, versioned host-worker request/
+  response contract with a structured result, bounded inputs, captured native
+  logs, exit/crash detection, and a clear restart policy. Do not load the engine
+  in the supervising process. Android transport is not part of this task.
+- [x] Exercise worker-level timeout/cancellation policy and restart after a
+  fatal child exit; distinguish an unsupported history rejection from worker
+  failure. Same-process engine reinitialization remains unsupported.
+
+**Exit gate:** a host supervisor can send a bounded render request to a separate
+native worker, receive a versioned structured success/error result, detect a
+fatal exit, and successfully restart the worker. Pixel output still matches the
+source-built CLI. GTK linkage is permitted at this stage. Android service/IPC
+is intentionally excluded and is wired in Step 2g. The C ABI, host-worker
+protocol, supervisor, and process-level regression tests are documented in
+`native\host\README.md`.
+
+### 2d. Separate desktop UI and prove a GTK-free host target
+
+- [x] Build a dependency/call map for the adapter's exercised import, history,
+  and export paths; identify GTK references in shared headers and mixed modules.
+- [ ] Separate only the required UI and processing surfaces, preserving native
+  processing, module state, order, and existing history validation behavior.
+  - [x] Core `lib_darktable` builds and links without GTK (engine-only branch
+    `darkdroid/5.6.2-engine`).
+  - [x] Engine-mode plugin build for the fixture's 11 operations (`rawprepare`,
+    `demosaic`, `colorin`, `colorout`, `gamma`, `temperature`, `highlights`,
+    `channelmixerrgb`, `exposure`, `flip`, `sigmoid`) plus the export
+    format/storage plugins. Guard `gui_*` callbacks; they are `OPTIONAL`, so the
+    loader stores NULL and the module ABI (version 25) is unchanged. Audit the
+    processing paths for `gui_data`/picker/histogram reads, such as the
+    `exposure` deflicker cache, and keep the headless fallbacks identical.
+  - [ ] Remaining IOP modules in engine mode (separate step), so that module
+    list, default order, and history validation match desktop.
+  - [ ] Confirm the normal GTK desktop build from the same branch still
+    compiles; compare module list/versions/order and history validation results
+    between the engine and desktop builds.
+  - [x] Fixture render check: the engine smoke build, loading only the 13
+    engine plugins, renders preview and full resolution (2 cycles)
+    bit-identically to darktable-cli, with no GTK DLL loaded at runtime.
+- [ ] Build the host worker against the separated target without linking GTK or
+  creating fake GTK stubs; retain the required desktop resources/modules.
+- [ ] Repeat preview/full and changed-sidecar comparisons, then inspect the
+  worker's dynamic dependency closure and startup logs.
+
+**Exit gate:** the supervised host worker renders the fixture with no GTK
+dependency and matches the source-built desktop reference. This gate tests
+whether a portable engine boundary is practical; reassess scope if separation
+requires broad upstream rewrites or changes processing results.
+
+The first isolated CMake split experiment compiled the selected core objects
+but failed to link: GTK/UI references remain in mixed core files, and module
+sources are still GUI-coupled. Its configure/build logs and source evidence are
+recorded in `docs/native-engine.md`. Keep the experiment in its separate pinned
+worktree; do not treat this partial target as GTK-free or production-ready.
+The follow-up fixture-scoped probe found UI code in 10 of the fixture's 11
+operation sources and substantial unresolved UI references in shared core
+files. The next 2d experiment must establish the shared-header/core boundary
+and build an engine-only plugin variant with GUI implementations excluded
+before a module-only split can be meaningful. The module loader currently
+resolves optional GUI callbacks alongside processing callbacks, and the
+existing module ABI is version 25. The first no-GTK-include build attempt now
+fails compilation in 76 core source objects due to GTK-dependent shared
+headers and GUI code still mixed into core sources; no GTK-free target has been
+built. A small cleanup of three unused GTK includes did not materially reduce
+the failure set, confirming that core/UI header and source boundaries must be
+designed rather than handled as include substitutions. Details and measured
+counts are in `docs/native-engine.md`.
+
+**Progress:** the engine-only `lib_darktable` now compiles and links without
+GTK. Failures went from 76 objects to 0, and no GTK/GDK/ATK DLL appears in the
+import closure. This was done with GUI guards, opaque types, and a small set of
+behavior-exact headless inlines. The next units are:
+
+- engine-mode IOP plugins (guarding their `gui_*` code)
+- the GTK-free host worker
+- the pixel comparisons
+
+### 2e. Establish the Android native toolchain
+
+- [ ] Select/install a user-local Android NDK compatible with the project AGP,
+  record NDK/CMake/API-level versions, and avoid system-wide changes.
+- [ ] Cross-compile a minimal C/C++ `arm64-v8a` shared library and load/run it
+  on an available emulator or physical device.
+- [ ] Verify ABI/API-level, C++ runtime, linker, and packaging requirements.
+
+**Exit gate:** a verified Android toolchain and executable ARM64 native test;
+this does not yet build or render darktable.
+
+### 2f. Cross-build the engine, dependencies, and modules
+
+- [ ] Derive a transitive dependency/build-generator matrix from the successful
+  host build; separate build-host tools from Android target libraries.
+- [ ] Cross-build required image codecs, GLib-family libraries, color/profile
+  dependencies, RawSpeed/LibRaw paths, and the GTK-free core for ARM64.
+- [ ] Build core/modules from one pinned darktable revision with a compatible
+  module ABI and an explicit CPU-only feature set.
+- [ ] Resolve Android platform differences with minimal, documented patches;
+  preserve upstream history and run link/symbol/size checks.
+
+**Exit gate:** a linked ARM64 worker and required modules/resources with an
+audited target dependency closure; no Android UI or sidecar write path yet.
+
+### 2g. Package native modules/resources and add Android worker IPC
+
+- [ ] Define Android-safe module registration/loading and private resource paths,
+  not desktop directory assumptions.
+- [ ] Package required camera, color, lens, noise-profile, and other resources;
+  validate them at worker startup with actionable diagnostics.
+- [ ] Add a minimal Kotlin engine service in a dedicated `:engine` process.
+  Load JNI/native code only in that process; expose a versioned Binder/IPC
+  request/result contract to the UI process.
+- [ ] Keep native handles and parameters inside the engine process; stage
+  Storage Access Framework inputs/outputs safely and preserve URI permissions.
+- [ ] Detect service death, fail the active request explicitly, restart cleanly,
+  and verify the UI remains alive after a native worker fatal exit.
+
+**Exit gate:** Android initializes the real ARM64 engine in the isolated service,
+opens the supplied RAW/XMP, and the UI process survives/reports worker death.
+This pulls forward only the minimal Kotlin service/JNI boundary from Step 3.
+
+### 2h. Render and compare on a physical Android device
+
+- [ ] Render the existing preview and full-resolution references on-device.
+- [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles.
+- [ ] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d.
+- [ ] Verify original assets remain unchanged and unsupported history fails explicitly.
+- [ ] Exercise service process death/restart during initialization, decode, and
+  export; confirm errors/logs reach the UI without terminating it.
+
+**Exit gate:** actual darktable modules render a desktop edit on Android without
+a display server or GTK initialization, and the app survives worker failure.
+If engine separation or worker isolation is too invasive, reassess before
+building the full editor.
+
+## Step 3: Establish the Kotlin Android shell
+
+- [ ] Replace the Java starter with Kotlin and Jetpack Compose.
+- [ ] Migrate package declarations, Android namespace, application ID, manifest,
+  resources, tests, and any JNI naming consistently to `darkdroid`.
+- [ ] Keep Groovy Gradle scripts unless a separate DSL migration is justified.
+- [ ] Connect the Compose UI to the Android engine service from Step 2g using
+  IPC; keep JNI/native handles out of the UI process.
+- [ ] Keep native pointers and binary parameter layouts out of UI code.
+- [ ] Run rendering off the UI thread; define ownership, cleanup, and cancellation.
+- [ ] Support user-selected files through Android's Storage Access Framework.
+  Stage files locally when native code requires ordinary filesystem paths.
+
+**Exit gate:** the Kotlin app selects a RAW/XMP pair and displays a native preview.
+A minimal shell can accompany Step 2, but a full editor should wait for its gate.
+
+## Step 4: Prove sidecar round-tripping
+
+- [ ] Use native history loading, parameter migration, mutation, and XMP writing.
+- [ ] Preserve history position, module identities/versions, instance names,
+  processing order, blending parameters, masks, and supported metadata.
+- [ ] Test desktop -> Android no-op -> desktop semantic/render equivalence.
+- [ ] Test an Android exposure change followed by explicit desktop XMP reload.
+- [ ] Preserve originals and reject unsupported histories without destructive saves.
+- [ ] Define backup, conflict detection, and recoverable save behavior for document
+  providers; do not assume filesystem-style atomic replacement.
+- [ ] Handle companion files if required by the chosen compatibility target.
+
+**Exit gate:** a desktop edit survives Android round-trip, and a supported Android
+edit reloads correctly on desktop. Byte-identical XML is not required.
+
+## Step 5: Ship a deliberately small editor
+
+- [ ] Folder browsing, RAW opening, and existing-edit preview.
+- [ ] Zoom/pan, histogram, and before/after.
+- [ ] Exposure and white balance controls.
+- [ ] Undo/redo backed by native history.
+- [ ] Sidecar saving and JPEG export.
+- [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
+
+Limit the control surface before limiting rendering support. A module without
+Android controls must still render correctly or trigger an explicit unsupported
+edit warning. Never silently omit it.
+
+**Exit gate:** one RAW + desktop XMP -> Android preview -> exposure adjustment ->
+saved XMP -> correct desktop reload, followed by the broader compatibility suite.
+
+## Step 6: Optimize and maintain
+
+- [ ] Measure preview/export latency, peak native memory, and thermal behavior on
+  named physical devices before setting product performance budgets.
+- [ ] Add preview scaling, caching, render scheduling, and memory limits.
+- [ ] Exercise repeated open/render/close cycles and lifecycle interruptions.
+- [ ] Investigate GPU acceleration only after CPU correctness is established.
+  OpenCL availability and Vulkan reuse must not be assumed.
+- [ ] Automate reference comparisons and desktop/Android round-trip tests.
+- [ ] Require the compatibility suite for every pinned darktable upgrade.
+- [ ] Establish GPL-compatible distribution, notices, corresponding source, and
+  dependency license compliance before shipping a linked native application.
+
+On 2026-10-19 the user approved changing the project-owned source license to
+GPL-3.0-or-later before Step 2c implementation. `LICENSE` states the grant and
+`COPYING` contains the full GPLv3 text. The former Apache-2.0 license text is
+retained in `LICENSES/Apache-2.0.txt`; existing permissions and third-party
+licenses are not revoked or replaced. No upstream source has been imported into
+the app. Before distributing a linked application, review corresponding-source,
+build/install information, notices, and dependency-specific obligations.
+
+## Upstream references
+
+- Pinned release: https://github.com/darktable-org/darktable/releases/tag/release-5.6.2
+- Pinned source: https://github.com/darktable-org/darktable/tree/20891f6c6fa7be995e5bf9dff9d1ee5062051773
+- CLI source: https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/cli/main.c
+- Build dependencies: https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/CMakeLists.txt
+- XMP implementation: https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/common/exif.cc
+- Exposure module: https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/iop/exposure.c
+- CLI manual (development; verify options against the pinned release):
+  https://docs.darktable.org/usermanual/development/en/special-topics/program-invocation/darktable-cli/
+- Sidecar manual (development; features may differ from the pinned release):
+  https://docs.darktable.org/usermanual/development/en/overview/sidecar-files/sidecar/

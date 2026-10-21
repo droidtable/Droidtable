@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/darktable-org/darktable",
+  "minimumDesktopVersion": "5.6.1",
+  "desktopCompatibilityPolicy": "5.6.1 or later; each release requires compatibility validation, not automatic support.",
+  "desktopValidation": {
+    "5.6.1": "Assumed compatible at user request; not tested because no installation is available.",
+    "5.6.2": "Installed reference renderer; desktop fixture results do not establish Android round-trip support."
+  },
+  "version": "5.6.2",
+  "tag": "release-5.6.2",
+  "commit": "20891f6c6fa7be995e5bf9dff9d1ee5062051773",
+  "releaseUrl": "https://github.com/darktable-org/darktable/releases/tag/release-5.6.2",
+  "selectedOn": "2026-10-19",
+  "selectionPolicy": "Keep an exact engine baseline within the 5.6.1-or-later desktop scope; baseline upgrades require explicit review.",
+  "baselineProcessing": "CPU-only",
+  "initialAndroidAbi": "arm64-v8a"
+}

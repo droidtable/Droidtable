@@ -1,0 +1,513 @@
+# Native engine feasibility: Step 2a
+
+## Status and scope
+
+Completed a source-level audit of darktable 5.6.2, pinned to
+`20891f6c6fa7be995e5bf9dff9d1ee5062051773`. This is an implementation map and
+proposed adapter contract. The audit itself is not proof that GTK can be removed.
+Step 2b subsequently established a separate unmodified Windows source build and
+exact fixture comparisons; see [the source-build runbook](desktop-source-build.md).
+That host result does not prove an embeddable or GTK-free engine.
+Step 2c now has a compiled first host adapter in `native\host`; see its
+[implementation notes](../native/host/README.md) for API, commands, evidence,
+restricted history support, and the remaining safety/diagnostic gaps.
+
+The first target is a single-image, CPU-only native render on the desktop,
+followed by a GTK-free host build, then Android arm64. Do not start by rewriting
+modules, building the full editor, or assuming `lib_darktable` is a public SDK.
+
+Only public pinned source was inspected. Audit downloads remain under ignored
+`compatibility\local\source-audit`; upstream code has not been incorporated into
+the app or relicensed. On 2026-10-19 the user approved GPL-3.0-or-later as the
+project-owned source license before implementing Step 2c. The former Apache-2.0
+text is retained under `LICENSES`; third-party code retains its own terms.
+GPL distribution obligations still require review before shipping linked code.
+
+## Verified initialization and render path
+
+| Stage | Actual upstream entry point | What the adapter must retain |
+| --- | --- | --- |
+| Startup | CLI `main` calls `gtk_parse_args`, then `dt_init(argc, argv, FALSE, custom_presets, NULL)` | Replace CLI/GTK argument parsing with project-owned options; headless `dt_init` still needs database, configuration, paths, caches, signals, and modules. |
+| Import | `dt_film_new`, then `dt_image_import` | Native image identity and database-backed state; a filename alone is not a develop context. |
+| XMP load | `dt_image_cache_get`, `dt_exif_xmp_read`, `dt_image_cache_write_release(..., DT_IMAGE_CACHE_RELAXED)` | Native XMP decoding; no writes to the user's sidecar. |
+| Export setup | `dt_imageio_get_storage_by_name("disk")`, `dt_imageio_get_format_by_name`, module parameter callbacks | Explicit output settings, format resources, and parameter ownership. |
+| Export | Disk storage's `store` calls `dt_imageio_export`; `dt_imageio_export_with_flags` constructs the export pipeline | Native history, full-resolution RAW decoding, color conversion, scaling, and the actual processing modules. |
+| Cleanup | Storage finalize/free callbacks, format free callbacks, `dt_cleanup` | Explicit ownership and cleanup; do not reproduce CLI error paths that terminate the process. |
+
+The CLI passes `--library :memory:` by default and sets
+`write_sidecar_files=never`. With custom presets disabled, it calls `dt_init` with
+both `init_gui` and `load_data` false. This does not eliminate database schema
+initialization or every reference to desktop facilities.
+
+In `src/common/darktable.c`, headless startup still calls `dt_control_init`,
+initializes preset schema for the in-memory database, imports default styles,
+initializes image formats, and loads image-operation modules. It also creates the
+global develop context via `dt_dev_init(..., TRUE)` outside the GUI branch.
+Do not assume the `init_gui` flag is a complete compile-time engine boundary.
+
+`dt_imageio_export_with_flags` creates its own develop context with
+`dt_dev_init(..., FALSE)`, loads the image, obtains the full-resolution mipmap,
+initializes an export pixelpipe, applies ICC settings, builds/synchronizes nodes,
+and processes the pipeline. Reusing this path is safer than invoking individual
+module `process` callbacks without pipeline state.
+
+## Verified coupling and build blockers
+
+| Surface | Source evidence | Consequence |
+| --- | --- | --- |
+| CLI linkage | `src/cli/CMakeLists.txt` links `darktable-cli` to `lib_darktable` and `whereami`. | Building only the CLI does not build a separate engine. |
+| GTK requirement | `src/CMakeLists.txt:309-330` requires GLib, GTK3, libxml2, and Potrace; GUI sources are included in the core source list. | Runtime headless operation is not GTK-free compilation. |
+| Module interface | `src/develop/imageop.h` directly includes GTK and `dtgtk/togglebutton.h`. | Removing desktop targets alone will not remove desktop header dependencies. |
+| Mixed module implementation | `src/iop/exposure.c` includes Bauhaus/GUI helpers alongside `process`, `commit_params`, and `legacy_params`. | Preserve processing/migration functions while separating UI portions; do not replace the module with a Kotlin approximation. |
+| Generated module code | `src/iop/CMakeLists.txt` runs the Perl introspection generator, builds each operation as a `MODULE`, and links it to `lib_darktable`. | Source acquisition must include build helpers; copying a few C files is insufficient. |
+| Dynamic discovery | `dt_module_load_modules` scans the installed plugin directory with GLib and constructs shared-library paths. | Android APK libraries need an explicit packaging/loading solution, not assumed desktop paths. |
+| Module ABI | `src/common/module_api.h` opens libraries with GModule and compares `dt_module_dt_version()` to `dt_version()`. | Compile core and modules from the same pinned revision and configuration. |
+| Global lifecycle | `extern darktable_t darktable`, `dt_init`, `dt_cleanup` in `common/darktable.h`. | Start with one engine per process and serialize requests. Concurrent independent contexts and repeated initialization are unproven. |
+
+The audited `DefineOptions.cmake` exposes feature flags such as `USE_OPENCL`,
+`USE_LUA`, and `USE_MAP`, but no engine-only or GTK-free build switch. Adding such
+a build boundary is planned port work, not an option we can already enable.
+
+## Step 2d: GTK-free host dependency and call map (in progress)
+
+The dependency map confirms that Step 2d requires changes to darktable's source
+and build definitions. The pinned source and original build remain untouched;
+an isolated detached worktree at
+`D:\privat\Programming\darkdroid-build\source-darkdroid-2d` is reserved for the
+experiment.
+
+| Path | Pinned-source evidence | GTK consequence |
+| --- | --- | --- |
+| Configure/build `lib_darktable` | `src/CMakeLists.txt:317,320-321` makes GTK 3.24.15 required, adds its include paths, and appends its libraries to `LIBS`. `src/CMakeLists.txt:1020,1057` builds the shared core from `${SOURCES}` and links `${LIBS}` publicly. | The main core library is built with GTK headers and libraries even when invoked with `init_gui=FALSE`. |
+| Core source inventory | The `${SOURCES}` list in `src/CMakeLists.txt` directly includes `bauhaus/bauhaus.c`, `develop/blend_gui.c`, `develop/imageop_gui.c`, the `dtgtk/*` implementation files, `gui/*`, and `views/view.c` in the same shared library as processing sources. | Removing the GTK link flag alone cannot work: the core itself contains desktop UI translation units and non-GUI units that reference UI symbols. |
+| Adapter/worker runtime | The host adapter links `lib_darktable`; Windows PE import inspection of the baseline `install\bin\libdarktable.dll` confirms direct imports of GTK, GDK, Cairo, and Pango DLLs. The installed `libexposure.dll` also directly imports GTK and Cairo. | Runtime headless flags do not remove GTK from the worker's binary dependency closure. |
+| Startup | `src/common/darktable.c:1805` passes `init_gui` to control initialization; its `gtk_init`/GUI setup is conditional, but `src/common/darktable.c:2022` calls `dt_iop_load_modules_so()` unconditionally. | Initialization avoids bringing up the GTK UI, but still loads the operation-module set. |
+| Shared operation ABI | `src/develop/imageop.h` includes `<gtk/gtk.h>` and `dtgtk/togglebutton.h`; `dt_iop_module_t` contains widget fields and GUI entry points. `src/iop/iop_api.h` also includes GTK under `FULL_API_H`. | Processing modules compile against a GUI-bearing API; removing only GTK from top-level core linkage is insufficient. |
+| Dynamic operation modules | `src/iop/CMakeLists.txt:17-40` generates and builds each operation as a `MODULE` linked to `lib_darktable`; `src/develop/imageop.c:1780` discovers the module directory and `dt_module_load_modules` opens modules dynamically. A source scan of the 94 `add_iop` entries finds GTK/dtgtk/Bauhaus references in 90 module source files; PE inspection confirms direct GTK/Cairo imports in `libexposure.dll`. | Plugins inherit the GTK-bearing core linkage and at least the tested module directly imports GTK; the host must keep their parameter ABI and processing callbacks while separating GUI code. |
+| Render path | The adapter's open/import/XMP-history path enters the develop pipeline. `src/imageio/imageio.c:1068` initializes a non-GUI develop context and lines 1346-1379 process the export pixelpipe. The fixture exercises `exposure` and `sigmoid`; both module sources contain GUI callbacks alongside `process`/`commit_params`. | The render functions are usable headlessly, but the current module interface/build combines them with UI implementation. |
+
+The practical boundary is therefore not “compile with the GUI turned off.”
+The experiment must separate (1) a processing/module API that does not expose
+GTK widget types, (2) engine initialization/history/export sources, and (3)
+desktop GUI implementations. It must also ensure the worker loads only compatible
+processing module builds. Do not replace GTK with dummy declarations or link
+stubs: that would conceal unresolved imports and cannot establish a GTK-free
+runtime closure.
+
+Next, prototype that split only in the isolated worktree. Keep the desktop CLI
+build as the reference, keep module parameter layouts/order/version callbacks
+unchanged, and prove with PE imports that GTK/GDK/Cairo/Pango are absent from the
+worker and every module it loads. The baseline `lib_darktable` and plugin PE
+imports prove this requires upstream source/build changes; the size and safety
+of the required separation remain unproven.
+
+### First isolated split experiment
+
+An isolated experiment is present in the detached worktree at
+`D:\privat\Programming\darkdroid-build\source-darkdroid-2d` (pinned commit
+unchanged). It adds `DARKTABLE_ENGINE_ONLY`, removes selected UI translation
+units, omits GTK3 discovery/include/link settings, and begins replacing GTK
+header dependencies with opaque pointer declarations where the API only needs
+pointers. Cairo and GDK-Pixbuf headers remain explicit non-GTK dependencies.
+The original source checkout, baseline build, and install remain untouched.
+This is an incomplete diagnostic prototype, not a usable engine target.
+
+The first GTK-linked prototype compiled selected core objects but failed to
+link because UI symbols remained in mixed sources, including
+`develop/imageop.c`, `libs/lib.c`, `control/crawler.c`, `control/control.c`,
+`common/act_on.c`, and `common/darktable.c`. The current follow-up removes GTK
+include paths as well as link libraries, proving the code is not yet
+independently compilable: the `lib_darktable` build fails across 76 source
+objects, primarily because shared headers such as `control/control.h`,
+`common/history.h`, `dtgtk/paint.h`, and `gui/gtk.h` still pull GTK into
+processing sources. `control/conf.c` also directly uses a GTK file-chooser
+macro. The complete current diagnostics are in
+`D:\privat\Programming\darkdroid-build\evidence\engine-only-core-build.log`.
+No GTK-free library, plugin set, or worker has been built.
+
+As a small header-boundary probe, removed unused GTK includes from
+`common/colorlabels.h` and `common/ratings.h`, and replaced the history
+copy-dialog header's GTK include with a forward declaration for its
+`GtkTreeView *` member. This is sufficient for those declarations alone but
+does not materially unblock the engine target: the current full core attempt
+still fails across 76 source objects because the remaining transitive
+dependencies are much deeper. For example, `control/control.h` reaches the
+desktop view/job/lib interfaces, while `common/history.c` directly includes
+the GUI history dialog and database/core files pull in `dtgtk` headers. The
+next useful implementation unit is therefore a deliberate core/UI header and
+source split, not a broad batch of include substitutions.
+
+### GTK-free `lib_darktable` milestone
+
+The core/UI split has since been carried through. In the isolated worktree,
+`ninja lib_darktable` with `DARKTABLE_ENGINE_ONLY=ON` now compiles and links
+`libdarktable.dll` with no GTK include paths or libraries. Failing objects went
+76 → 32 → 21 → 13 → 7 → 0, followed by link fixes. The worktree diff touches
+about 60 files (~850 inserted lines, almost all `#ifndef DARKTABLE_ENGINE_ONLY`
+guards). The log is
+`D:\privat\Programming\darkdroid-build\evidence\engine-only-core-build.log`, and
+the direct PE imports are recorded in `engine-only-libdarktable-imports.txt`.
+A recursive walk over the 137-DLL import closure finds no `libgtk-3`,
+`libgdk-3`, ATK, or epoxy. Pango, HarfBuzz, FriBidi, and GDK-Pixbuf remain,
+pulled in by librsvg/PangoCairo; these are not GTK and can be built for Android.
+
+The split followed these rules:
+
+- **Opaque types only.** GTK types are opaque in shared headers
+  (`common/gtk_types.h`). There are no fake GTK functions, constants, or linker
+  stubs.
+- **Headless inlines.** These are only allowed in an engine-only header branch,
+  and only where they exactly match darktable's own no-GUI or cancel behavior:
+  - splash no-ops
+  - `dt_gui_process_events`, with the identical GLib loop
+  - `dt_control_queue_redraw_widget`, since no widgets exist
+  - color-picker queries that report "no active picker"
+  - `dt_iop_gui_update_header`, matching the no-header early return
+  - `dt_masks_iop_update`
+  - `dt_act_on_get_images`, which returns an empty list. The engine has no
+    hover/selection context, so callers must pass explicit image ids.
+- **Guards over deletions.** GUI fragments in mixed sources are guarded rather
+  than rewritten. Covered: `darktable.c` (`dt_init`/`dt_cleanup` reject
+  `init_gui`), `control.c`, `crawler.c`, `imageop.c`, `develop.c`, the mask
+  shapes and `masks.c`, `imageio_module.c`, and `styles.c`.
+- **Excluded sources.** UI translation units are dropped from the engine
+  target, including `common/act_on.c` and `libs/lib.c`.
+- **`gui/presets.c` stays in.** Upstream documents `dt_gui_presets_init` as
+  also used by non-GUI clients, and IOPs register built-in presets through
+  `dt_gui_presets_add_generic`/`update_*`. Its menu and dialog code is guarded.
+- **Explicit libraries.** The engine links cairo, gobject, gdk-pixbuf, and
+  libintl directly, which GTK3 previously supplied transitively.
+
+The changes are committed as five logical commits on the local branch
+`darkdroid/5.6.2-engine` in the worktree. The branch starts at pinned darktable
+commit `20891f6c6f`, and only the tip commit is expected to build. Rebase this
+branch onto each new darktable release, and keep it in a darktable fork once
+one exists.
+
+### Fixture modules in engine mode
+
+The fixture's 11 operations now build as engine-mode plugins. So do
+`finalscale`, which every export pipe runs, and the `png` format used by the
+host worker. All 13 link against the GTK-free `libdarktable`, and none imports
+a GTK, GDK, ATK, or epoxy DLL. The build log is
+`D:\privat\Programming\darkdroid-build\evidence\engine-only-modules-build.log`.
+
+The module rules:
+
+- **GUI callbacks are guarded out.** This covers `gui_*`, mouse and draw
+  handlers, `color_picker_apply`, and their GUI-only helpers. These callbacks
+  are `OPTIONAL` in the module API, so the loader stores NULL and the module
+  ABI (version 25) is unchanged. Helper removal was driven by `-Werror` unused
+  diagnostics, so each guarded helper is provably unreachable from engine code.
+- **Widget updates in `reload_defaults`** are guarded only where they sit
+  behind `self->widget` or `gui_data` checks. Both are always NULL in the
+  engine, as they are in darktable-cli.
+- **Processing branches on `gui_data` are left untouched**, so the headless
+  path stays exactly as darktable-cli runs it:
+  - `exposure` computes the deflicker histogram itself instead of using the
+    GUI cache.
+  - `channelmixerrgb` color-checker profiling and validation only run with a
+    GUI.
+  - `channelmixerrgb`'s `_declare_cat_on_pipe` returns early without a GUI.
+- **`png` keeps its required symbols.** Its format API marks `gui_cleanup`,
+  `gui_reset`, and `set_params` as `REQUIRED`, so those functions remain and
+  only their widget calls are guarded. The `dt_conf` writes in `set_params` are
+  preserved.
+
+**Fixture render check (2026-10-21).** The host adapter, smoke executable,
+and worker were built against the engine target. This needed one fix in
+`native/host/CMakeLists.txt`: the adapter now also inherits `src/`'s
+directory-scoped definitions and options, including `DARKTABLE_ENGINE_ONLY`.
+
+The smoke test ran with a module folder containing only the 13 engine
+plugins and with the desktop 5.6.2 resource data. Its PATH excluded the desktop
+install. Results against fresh source-built darktable-cli references:
+
+- **Preview (2048 px):** bit-identical; 8,417,280 samples, 0 changed.
+- **Full resolution, two open/render/close cycles:** both bit-identical;
+  152,879,520 samples each, 0 changed.
+
+Sampling the process during the run showed `libdarktable` and the plugins
+were loaded from the engine build. No GTK, GDK, ATK, or epoxy DLL was loaded;
+`libgdk_pixbuf`, an image loader and not GTK, was the only one in that family.
+The desktop adapter still builds and still matches its preview reference
+exactly after the CMake change.
+
+Evidence:
+
+- `D:\privat\Programming\darkdroid-build\evidence\engine-fixture-comparison.json`
+- `engine-fixture-loaded-modules.txt`
+
+Not yet covered: the changed-sidecar comparison, the supervised worker
+protocol run, and the rejection cases.
+
+Remaining Step 2d work: build the remaining IOP plugins and the host worker in engine
+mode (IOP `gui_*` code still needs guarding), then repeat the pixel
+comparisons. No processing code has been changed.
+
+### Fixture-scoped module boundary probe
+
+The next probe narrowed the module scope to the 11 operations recorded in the
+private fixture history. All 11 operation sources contain both processing
+callbacks and UI-related code; a text scan found GTK/widget or dtgtk/Bauhaus
+references in 10 of 11 (the exception is `gamma`). The counts below are
+occurrences of those identifiers/calls, not unique symbols or a measure of
+runtime reachability. They establish that selecting only fixture operations
+does not itself produce a GTK-free module set; it still requires separating
+optional GUI callbacks from the processing callbacks without changing module
+parameter layouts or processing behavior.
+
+| Fixture operation | UI-reference occurrences |
+| --- | ---: |
+| `rawprepare` | 41 |
+| `demosaic` | 120 |
+| `colorin` | 26 |
+| `colorout` | 18 |
+| `gamma` | 0 |
+| `temperature` | 240 |
+| `highlights` | 76 |
+| `channelmixerrgb` | 280 |
+| `exposure` | 106 |
+| `flip` | 6 |
+| `sigmoid` | 48 |
+
+The failed core link also gives a more concrete core-side priority list:
+`develop/imageop.c` (368 unresolved UI references), `libs/lib.c` (150),
+`control/crawler.c` (134), `common/darktable.h` (57), `control/control.c` (54),
+`control/jobs/control_jobs.c` (42), and `common/database.c` (30). Counts are
+from the existing failed-link log and are diagnostic, not a complete call
+graph. In particular, `common/darktable.h` is not an ordinary removable GUI
+translation unit: it embeds GTK widget fields and inline GDK modifier helpers
+in a broadly included core header. A viable next experiment must first define
+the processing/UI API boundary for shared headers and mixed core functions,
+then test a processing-only build of the fixture's modules; merely filtering
+module names or omitting GUI-only source files is insufficient.
+
+### Module callback boundary
+
+The pinned module API confirms that processing and GUI callbacks are separate
+optional/required entries in the same generated API list: `process` and
+`commit_params` are processing callbacks, while `gui_init`, `gui_update`,
+`gui_changed`, `gui_cleanup`, and drawing/event handlers are optional GUI
+callbacks. `src/common/module_api.h` expands each list entry into a function
+pointer in the host module structs, resolves optional symbols with
+`g_module_symbol`, and stores `NULL` when absent. The module loader resolves
+these entries when opening a plugin, before the GUI-specific `dt_iop_gui_init`
+path is reached. Consequently, headless initialization alone does not remove
+GTK from the module binaries or their dependency closure.
+
+The first viable module split therefore appears to preserve a single,
+consistent processing-module struct layout while compiling GUI implementations
+out of engine plugin variants; opaque forward declarations can retain pointer
+types without substituting fake GTK APIs. The desktop build must retain the
+existing GUI implementation and ABI unchanged. The pinned ABI version is
+`DT_MODULE_VERSION 25`, so any new engine-only module ABI or changed struct
+layout must be versioned and handled explicitly by its loader; it cannot be
+silently mixed with current desktop plugins. This is a source-level design
+finding only: no processing-only module variant has been built yet.
+
+Callback separation also cannot assume that a module's GUI-owned state is
+irrelevant to rendering. In `exposure.c`, `_process_common_setup` reads cached
+deflicker histogram data from `self->gui_data` when available, computes it on
+the headless path otherwise, and only dispatches the UI update when a GUI is
+attached. A port must preserve that headless fallback and move any processing
+state out of UI-only structures where necessary; simply removing
+`gui_init`/`gui_cleanup` implementations would risk changing XMP render
+behavior. The 2d proof should include this edge case, not just compile a module
+whose UI is unused by its processing path.
+
+Configure log: `D:\privat\Programming\darkdroid-build\evidence\engine-only-configure.log`.
+No worker binary was produced, so no GTK-free runtime or pixel-equivalence claim
+is made. The remaining source split needs explicit compile-time boundaries
+through shared UI-heavy headers, mixed core implementations, and operation
+modules, followed by a separately declared non-UI dependency set. Keep this
+prototype isolated; it is not a distributable darktable patch.
+
+## Dependency triage
+
+This is a first classification, not a complete transitive dependency lockfile.
+Step 2b's actual host configure/build evidence is recorded in the source-build
+runbook and its local evidence directory.
+
+| Group | Components observed in the pinned build | Initial treatment |
+| --- | --- | --- |
+| Processing and state | GLib/GIO/GThread/GModule, SQLite, Exiv2, libxml2, pugixml, LCMS2, Lensfun, RawSpeed, LibRaw, PNG/JPEG/TIFF, JSON-GLib | Preserve the native paths; establish exact versions and cross-build requirements before pruning. |
+| Desktop/UI entanglement | GTK/GDK, Cairo/Pango, librsvg, Potrace, Bauhaus and dtgtk | Keep initially for a host build; determine actual processing/resource uses before separating or dropping anything. |
+| Other required build dependencies | curl and build-time code generators | Audit their actual uses and host-versus-target requirements; disabling optional features does not necessarily remove them. |
+| Optional features | Lua, map, camera tethering, colord, printing, password backends, MIDI, AI, SDL2, G'MIC, extra image formats | Candidate exclusions for the spike, subject to successful builds and fixture checks. |
+| Acceleration | OpenCL and OpenMP | Disable OpenCL initially. Decide OpenMP after host baseline and Android toolchain measurement; CPU-only does not imply single-threaded. |
+
+Candidate host-spike switches, all present in the pinned options file:
+`USE_OPENCL=OFF`, `USE_LUA=OFF`, `USE_MAP=OFF`, `USE_CAMERA_SUPPORT=OFF`,
+`USE_COLORD=OFF`, `BUILD_PRINT=OFF`, `USE_KWALLET=OFF`, `USE_LIBSECRET=OFF`,
+`USE_PORTMIDI=OFF`, `USE_AI=OFF`, `USE_SDL2=OFF`, and `USE_GMIC=OFF`.
+Keep `USE_LIBRAW=ON`. Step 2b successfully configured and built these switches
+with OpenMP retained, and its Canon preview/full-resolution renders matched the
+installed baseline exactly. These switches do not remove GTK or guarantee an
+identical dependency closure across platforms.
+
+## Proposed Darkdroid-owned boundary
+
+This is a project-owned contract being implemented in Step 2c, not an upstream API.
+Expose a small C ABI usable by a host test executable and, later, JNI:
+
+| Operation | Required behavior |
+| --- | --- |
+| Initialize | Explicit private config/cache/temp/resource/plugin paths, CPU-only settings, isolated database, no user library or automatic sidecar writes. Return structured failure; never call `exit`. |
+| Open image and sidecar | Import through the native path, load history, and return an opaque image handle plus a compatibility report. Never expose upstream struct layouts to Kotlin. |
+| Render to file | Explicit bounds, bit depth, profile/intent, and output location. First implement 16-bit PNG matching the reference runner; direct Android bitmap output comes later. |
+| Close image | Release owned image/session resources. Clearly distinguish image lifetime from the process-global engine lifetime. |
+| Shutdown | Release global engine resources in a defined order; verify repeated image operations before claiming repeated engine init/shutdown is safe. |
+
+The initial adapter reports status and stage separately. It preflights required
+bundled resources (`darktablerc`, white-balance presets, noise profiles, the
+RawSpeed camera database, and module directories), verifies PNG module discovery,
+and reports decoder status when `dt_image_t.load_status` exposes one. PNG writes
+are staged beside the destination and published only after the native exporter
+returns success. These checks do not validate every resource's contents or every
+operation-specific dependency.
+
+The pinned `dt_imageio_export_with_flags` API returns a boolean and has no
+structured error output. A missing full-resolution mipmap can be distinguished
+through `load_status`; later pixel-pipeline allocation/processing and PNG writer
+failures collapse to the same return value. `dt_print` output is still emitted
+by darktable to the process standard streams. Keep capturing those streams for
+diagnosis, but do not parse localized messages into a compatibility contract.
+The current adapter therefore cannot yet distinguish every required report
+category, including module runtime failure from output-writer failure.
+A truncated-RAW probe confirmed a decode-stage error, the native
+`DT_IMAGEIO_IOERROR` status, and no published PNG.
+
+The audit also found that in-process embedding cannot be called failure-safe:
+
+| Pinned source path | Evidence | Host impact |
+| --- | --- | --- |
+| `src/common/darktable.c:1016` → `src/common/system_signal_handling.c:183-248` | `dt_init` installs process-wide signal/exception handlers. The Windows handler may show a blocking `MessageBoxW`; POSIX installs a SIGSEGV handler and chains to the prior handler. The handler remains installed after cleanup; upstream exposes no scoped restore operation. | Changes process-global crash handling; no adapter callback or scoped handler lifetime is available. |
+| `src/common/mipmap_cache.c:498-500` | A mipmap allocation failure calls `exit(1)`. | Runtime memory pressure can terminate the entire embedding process. |
+| `src/common/wb_presets.c:300-302` | Invalid preset resource data calls `exit(1)` during startup. | File-existence preflight does not guarantee valid resource contents or prevent every startup exit. |
+| `src/common/database.c:4124-4346` | Headless too-new/out-of-date database and read-only database paths call `exit(1)`. | A fresh private in-memory library and writable private config reduce exposure but do not turn upstream exits into return values. |
+| `src/iop/ashift_lsd.c:189-192`, included from `src/iop/ashift.c` | The line-segment detector calls `exit(EXIT_FAILURE)` for allocation and invariant failures while processing. | An accepted history containing `ashift` can terminate the host during rendering. |
+| `src/common/darktable.c:1682` | User-directory creation failure calls `exit(EXIT_FAILURE)` inside `if(init_gui)`. | Not reachable through this adapter's `dt_init(..., FALSE, FALSE, NULL)` call, but remains part of the desktop path. |
+
+PDF-specific exits, CLI exits, and build/test tool exits are outside this
+adapter's PNG path. The audit also found the `ashift` module's included LSD
+helper, which is directly reachable through a supported native history. Other
+process-wide changes in headless initialization include locale, program name,
+OpenMP settings, and potentially `XDG_DATA_DIRS`. These details make restoring
+the host process's prior state an explicit porting task, not a wrapper promise.
+
+The host regression harness now exercises this process boundary: a child loads
+a copied resource tree with structurally invalid WB preset JSON and exits with
+upstream's status 1; the supervising PowerShell process remains alive and starts
+two fresh children that initialize, render, and shut down. A truncated-RAW
+fault also returns a structured decoder status. This demonstrates restart and
+crash containment on the Windows host, not Android IPC, lifecycle management,
+or same-process `dt_init`/`dt_cleanup` reinitialization.
+
+For Android, keep native rendering outside the UI process until a restartable
+worker service and its IPC contract are integrated. The host adapter must never
+be loaded into the Android UI process as a shared library.
+
+The Step 1d probes show why this is necessary: unknown operations and future
+parameter versions can still produce PNGs with CLI exit code 0. An image handle
+must not become editable/exportable as a faithful render if required history is
+silently omitted. Sidecar writing is outside the first read-only adapter milestone.
+
+Keep caller-owned input/output path strings valid for the documented call
+duration; copy them if retained. Define buffer ownership and structured error
+lifetimes before JNI. Engine calls run on a dedicated worker, serialized initially.
+Cancellation and multi-image concurrency must not be advertised before verified.
+
+## Acceptance gates for the next milestones
+
+### Step 2b: pinned source and host build
+
+The [Windows source-build runbook](desktop-source-build.md) was executed on
+2026-10-19 after the user authorized setup and the build. Step 2b is complete for
+the supplied Canon fixture: clean pinned source/submodules, unmodified desktop
+build/install, and repeatable preview/full-resolution renders with zero pixel
+differences from the installed references. Its checklist and evidence paths
+record the results. The original acceptance procedure remains below.
+
+1. Acquire a clean source tree at the exact pinned commit and record recursive
+   submodule revisions (including decoder sources); do not use the installed DLLs
+   as proof that the source was rebuilt.
+2. Identify a user-writable Windows host build/toolchain and dependency setup.
+   The existing Java/Android SDK does not provide GTK/GLib host development packages.
+   Do not require machine-wide changes or admin rights by default.
+3. Build the upstream desktop CLI before changing the engine boundary, retaining
+   required desktop libraries for this initial baseline.
+4. Record compiler, dependency identities, configure flags, source status, build
+   logs, and runtime resource/module paths.
+5. Render the supplied preview and full-resolution fixture and compare against
+   the installed 5.6.2 references with numeric error reporting. Preserve observed
+   compiler/build differences; do not silently loosen the comparison policy.
+
+### Step 2c: host engine and worker boundary
+
+The user-approved GPL-3.0-or-later licensing prerequisite, C-ABI adapter, and
+host worker are implemented. `tools\Build-HostAdapter.ps1` builds the shared
+library, smoke executable, and JSON-GLib worker using an injected CMake hook,
+leaving upstream sources unchanged. `tools\Invoke-HostWorker.ps1` supervises
+one worker request per process; `tools\Test-HostAdapter.ps1` records private
+evidence.
+
+The first slice calls `dt_init`, native image import and `dt_exif_xmp_read`,
+then `dt_imageio_export` directly with the native PNG format module. This avoids
+the CLI disk-storage callback's private parameter-layout cast. It checks decoded
+XMP bytes against imported native database rows before returning an image handle.
+Two open/render/close cycles each at preview and full resolution match the
+source-built CLI exactly. Two changed explicit-sidecar preview cycles also match
+their corresponding CLI reference and differ from the original fixture.
+Unknown modules and future versions now return explicit adapter errors.
+
+The source audit and host process-recovery proof are complete. Protocol v1
+validates bounded JSON, absolute paths, request IDs, and render dimensions. It
+returns structured adapter status/stage/native-code results; the supervisor
+captures both native output streams, detects a fatal exit without a response,
+and validates request correlation. Timeout cancellation terminates the isolated
+worker, discards its staged/published output, and does not automatically replay
+the request. The regression harness distinguishes unsupported-history rejection
+from a fatal worker exit and verifies a fresh worker after fatal exit and timeout.
+The supervised output must also match the source-built CLI exactly. Android
+worker service and IPC integration are deferred to Step 2g, after the GTK-free
+ARM64 engine is built. Decoder/resource/output failures are classified where
+upstream exposes reliable status; later pipeline and PNG-writer failures remain
+a generic export error because upstream returns only a boolean.
+Masks/instances/custom order and legacy migrations remain explicitly rejected.
+Native Lensfun database search warnings appear in captured process logs; the
+current fixture does not use lens correction. Same-process reinitialization is
+unsupported by design. See `native\host\README.md` for protocol and scope limits.
+
+Run the same fixture through the in-process adapter, without spawning the CLI.
+Demonstrate image open/render/close cycles, explicit failures for the two unsupported
+histories, unchanged inputs, and comparison with the source-built CLI.
+GTK may still be a linked host dependency at this stage; that is not an Android
+port or proof of a GTK-free engine.
+
+### Step 2d onward
+
+Only after host adapter correctness, split desktop dependencies and prove a
+GTK-free host target. Then establish the NDK arm64 toolchain and cross-build
+dependencies/core/modules, followed by Android resource packaging and physical
+device rendering. A trivial JNI function or NDK hello-world is a toolchain gate,
+not evidence of native darktable reuse.
+
+## Pinned source references
+
+All links below use the exact audited revision, not a moving branch:
+
+- [CLI initialization/import/export/cleanup](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/cli/main.c)
+- [CLI build target](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/cli/CMakeLists.txt)
+- [Core initialization and cleanup](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/common/darktable.c#L997)
+- [Global context and lifecycle declarations](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/common/darktable.h#L509)
+- [Core dependencies and target](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/CMakeLists.txt#L309)
+- [Feature options](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/DefineOptions.cmake)
+- [Disk storage export](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/imageio/storage/disk.c#L529)
+- [Native export pipeline](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/imageio/imageio.c#L1043)
+- [Module build and introspection](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/iop/CMakeLists.txt)
+- [Module discovery](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/common/module.c)
+- [Module ABI validation](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/common/module_api.h#L39)
+- [Processing-module GTK header dependency](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/develop/imageop.h)
+- [Module loading and parameter migrations](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/develop/imageop.c#L305)
+- [Exposure processing and GUI implementation](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/iop/exposure.c)

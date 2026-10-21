@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "format": "Rgb48",
+  "comparisonSpace": "Decoded unsigned 16-bit RGB samples with identical dimensions, output profile, and rendering intent.",
+  "desktopRepeatability": {
+    "maxAbsoluteError16Bit": 0,
+    "changedSamples": 0,
+    "defaultActionOnDifference": "Record metrics and fail; corpus observation mode may continue with a warning, without marking an exact match."
+  },
+  "observedDesktopVariation": {
+    "desktopVersion": "5.6.2",
+    "width": 1024,
+    "height": 685,
+    "sampleCount": 2104320,
+    "changedSamples": 1,
+    "maxAbsoluteError16Bit": 1,
+    "rootMeanSquareError16Bit": 0.00068935687084204,
+    "status": "Observed once, exact on rerun. Retain as a nonzero-error observation, not automatic acceptance."
+  },
+  "androidComparison": {
+    "status": "Deferred until actual ARM renders exist.",
+    "policy": "Measure max absolute, mean absolute, and root mean square sample errors separately for previews and full resolution. Do not derive ARM acceptance thresholds solely from x86 repeatability."
+  }
+}

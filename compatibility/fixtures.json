@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "targetFile": "darktable-target.json",
+  "localAssetRoot": "local",
+  "generatedCorpora": [
+    {
+      "id": "canon-history-variants",
+      "generator": "tools\\Expand-DesktopCorpus.ps1",
+      "localManifest": "corpora\\20261019T111619209Z-047c84765e4c4424bea41b5a1962cdb4\\fixtures.json",
+      "localResults": "corpora\\20261019T111619209Z-047c84765e4c4424bea41b5a1962cdb4\\results.json",
+      "sourceFixture": "canon-cr2-sample1",
+      "desktopVersion": "5.6.2",
+      "caseCount": 20,
+      "distinctPixelOutputs": 16,
+      "scope": "Synthetic same-camera history variants; not independent camera, mask, module-instance, or migration coverage."
+    }
+  ],
+  "cases": [
+    {
+      "id": "canon-cr2-sample1",
+      "status": "available",
+      "coverage": ["canon-cr2", "11-enabled-history-entries", "exposure", "sigmoid"],
+      "expectedBehavior": "render-and-round-trip",
+      "rawPath": "inputs\\canon-cr2-sample1\\sample1.cr2",
+      "xmpPath": "inputs\\canon-cr2-sample1\\sample1.cr2.xmp",
+      "rawSha256": "8d24674dc6845efd89fc0df8cc0f6a79a6fde891e26026dd52e35768ef6fa6b3",
+      "xmpSha256": "756c85403260f7c05bbed47ab499883fc9ae021f3152ce4152c8a3db26a9cfea",
+      "createdWithVersion": "5.6.2",
+      "versionEvidence": "User confirmed darktable 5.6.2 last saved the supplied XMP.",
+      "provenance": "User confirmed permission to use both files for local testing only. Keep private; public redistribution is not authorized.",
+      "companions": []
+    },
+    {
+      "id": "bayer-basic",
+      "status": "planned",
+      "coverage": ["bayer", "exposure", "white-balance"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "xtrans-basic",
+      "status": "planned",
+      "coverage": ["x-trans"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "libraw-decoding",
+      "status": "planned",
+      "coverage": ["verified-libraw-decoder-path"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "multiple-instances",
+      "status": "planned",
+      "coverage": ["instance-identity", "instance-names", "history-end"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "custom-pipeline-order",
+      "status": "planned",
+      "coverage": ["custom-module-order"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "drawn-mask",
+      "status": "planned",
+      "coverage": ["drawn-masks", "blending"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "parametric-mask",
+      "status": "planned",
+      "coverage": ["parametric-masks", "blending"],
+      "expectedBehavior": "render-and-round-trip"
+    },
+    {
+      "id": "legacy-migration",
+      "status": "planned",
+      "coverage": ["supported-older-module-parameters"],
+      "expectedBehavior": "migrate-render-and-round-trip"
+    },
+    {
+      "id": "unsupported-history",
+      "status": "planned",
+      "coverage": ["unsupported-module-or-parameter-version"],
+      "expectedBehavior": "explicit-error-without-input-modification"
+    },
+    {
+      "id": "missing-required-resource",
+      "status": "planned",
+      "coverage": ["missing-required-profile-or-companion"],
+      "expectedBehavior": "explicit-error-without-input-modification"
+    }
+  ]
+}
