@@ -33,3 +33,8 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Private compatibility fixtures and generated desktop reference artifacts
+/compatibility/local/
+/docs/sample1.cr2
+/docs/sample1.cr2.xmp
