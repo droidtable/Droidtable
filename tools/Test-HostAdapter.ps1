@@ -1,5 +1,11 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build'
+    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    # Build tree containing darkdroid-host\ (default: desktop build)
+    [string]$BuildDirectory,
+    # Plugin root (lib\darktable layout) the adapter loads (default: desktop install)
+    [string]$ModuleDirectory,
+    # Directory holding the libdarktable.dll the adapter must load (default: desktop install\bin)
+    [string]$RuntimeBinDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,12 +22,15 @@ function Get-Sha256([string]$Path) {
 }
 if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
     (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256) { throw 'Fixture hashes do not match' }
-$exe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_smoke.exe'
+if (-not $BuildDirectory) { $BuildDirectory = Join-Path $HostRoot 'build' }
+if (-not $ModuleDirectory) { $ModuleDirectory = Join-Path $HostRoot 'install\lib\darktable' }
+if (-not $RuntimeBinDirectory) { $RuntimeBinDirectory = Join-Path $HostRoot 'install\bin' }
+$exe = Join-Path $BuildDirectory 'darkdroid-host\darkdroid_host_smoke.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Build the host adapter first' }
 $run = Join-Path $local ('host-adapter\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $run)
 $resources = Join-Path $HostRoot 'install\share\darktable'
-$modules = Join-Path $HostRoot 'install\lib\darktable'
+$modules = $ModuleDirectory
 $oldPath = $env:PATH
 $cases = @()
 $workerCases = @()
@@ -100,6 +109,9 @@ function Invoke-SupervisedWorkerCase(
 ) {
     $parameters = @{
         HostRoot = $HostRoot
+        BuildDirectory = $BuildDirectory
+        ModuleDirectory = $ModuleDirectory
+        RuntimeBinDirectory = $RuntimeBinDirectory
         RunDirectory = Join-Path $run ('worker-' + $Name)
         RawPath = $raw
         SidecarPath = $Sidecar
@@ -117,7 +129,7 @@ function Invoke-SupervisedWorkerCase(
 }
 
 try {
-    $env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
+    $env:PATH = "$RuntimeBinDirectory;$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
     $cases += Invoke-HostCase 'preview cycles' $xmp 2048 2 0
     $cases += Invoke-HostCase 'full cycles' $xmp 0 2 0
     $cases += Invoke-HostCase 'missing core resources' $xmp 2048 1 0 `
@@ -262,7 +274,10 @@ try {
         (Get-Sha256 $variant) -ne $variantHash) { throw 'Fixture inputs changed' }
     [ordered]@{
         sourceCommit = $target.commit
-        adapterSha256 = Get-Sha256 (Join-Path $HostRoot 'build\darkdroid-host\libdarkdroid_host.dll')
+        buildDirectory = $BuildDirectory
+        moduleDirectory = $ModuleDirectory
+        runtimeBinDirectory = $RuntimeBinDirectory
+        adapterSha256 = Get-Sha256 (Join-Path $BuildDirectory 'darkdroid-host\libdarkdroid_host.dll')
         hostSha256 = Get-Sha256 $exe
         cases = $cases
         workerCases = $workerCases

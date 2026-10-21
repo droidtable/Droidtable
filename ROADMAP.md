@@ -245,16 +245,23 @@ protocol, supervisor, and process-level regression tests are documented in
     `exposure` deflicker cache, and keep the headless fallbacks identical.
   - [ ] Remaining IOP modules in engine mode (separate step), so that module
     list, default order, and history validation match desktop.
-  - [ ] Confirm the normal GTK desktop build from the same branch still
-    compiles; compare module list/versions/order and history validation results
-    between the engine and desktop builds.
+  - [x] The normal GTK desktop build from the same branch compiles (894 build
+    steps, 0 failures). Its darktable-cli renders the fixture bit-identically
+    to the pristine build. This only holds with the same compiler flags:
+    `BINARY_PACKAGE_BUILD=OFF` (`-march=native`) changed 6.5% of samples.
+  - [ ] Compare module list/versions/order and history validation results
+    between the engine and desktop builds, after all modules build.
   - [x] Fixture render check: the engine smoke build, loading only the 13
     engine plugins, renders preview and full resolution (2 cycles)
     bit-identically to darktable-cli, with no GTK DLL loaded at runtime.
-- [ ] Build the host worker against the separated target without linking GTK or
+- [x] Build the host worker against the separated target without linking GTK or
   creating fake GTK stubs; retain the required desktop resources/modules.
-- [ ] Repeat preview/full and changed-sidecar comparisons, then inspect the
+- [x] Repeat preview/full and changed-sidecar comparisons, then inspect the
   worker's dynamic dependency closure and startup logs.
+  `tools\Test-EngineHostAdapter.ps1` runs the full adapter/worker suite on the
+  engine build: 7/7 renders are bit-identical, all 9 rejection cases and the
+  worker fatal-exit/timeout/restart cases behave as on desktop, and no GTK DLL
+  is loaded.
 
 **Exit gate:** the supervised host worker renders the fixture with no GTK
 dependency and matches the source-built desktop reference. This gate tests

@@ -5,6 +5,10 @@ param(
     [Parameter(Mandatory = $true)][string]$SidecarPath,
     [string]$ResourceDirectory,
     [string]$ModuleDirectory,
+    # Build tree containing darkdroid-host\ (default: desktop build)
+    [string]$BuildDirectory,
+    # Directory holding the libdarktable.dll the worker must load (default: desktop install\bin)
+    [string]$RuntimeBinDirectory,
     [ValidateRange(0, 32768)][int]$MaxDimension = 2048,
     [ValidateRange(1, 3600)][int]$TimeoutSeconds = 300
 )
@@ -14,7 +18,9 @@ $HostRoot = [IO.Path]::GetFullPath($HostRoot)
 $RunDirectory = [IO.Path]::GetFullPath($RunDirectory)
 $RawPath = [IO.Path]::GetFullPath($RawPath)
 $SidecarPath = [IO.Path]::GetFullPath($SidecarPath)
-$worker = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_worker.exe'
+if (-not $BuildDirectory) { $BuildDirectory = Join-Path $HostRoot 'build' }
+if (-not $RuntimeBinDirectory) { $RuntimeBinDirectory = Join-Path $HostRoot 'install\bin' }
+$worker = Join-Path ([IO.Path]::GetFullPath($BuildDirectory)) 'darkdroid-host\darkdroid_host_worker.exe'
 $resources = if ($ResourceDirectory) { [IO.Path]::GetFullPath($ResourceDirectory) } else {
     Join-Path $HostRoot 'install\share\darktable'
 }
@@ -72,7 +78,7 @@ $info.RedirectStandardOutput = $true
 $info.RedirectStandardError = $true
 $info.WorkingDirectory = $RunDirectory
 $oldPath = $env:PATH
-$env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
+$env:PATH = "$([IO.Path]::GetFullPath($RuntimeBinDirectory));$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
 $process = New-Object Diagnostics.Process
 $process.StartInfo = $info
 $stopwatch = [Diagnostics.Stopwatch]::StartNew()

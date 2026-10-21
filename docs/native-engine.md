@@ -241,6 +241,39 @@ Evidence:
 Not yet covered: the changed-sidecar comparison, the supervised worker
 protocol run, and the rejection cases.
 
+**Full regression suite on the engine (2026-10-21).**
+`tools\Test-HostAdapter.ps1` and `tools\Invoke-HostWorker.ps1` now accept
+optional `-BuildDirectory`, `-ModuleDirectory`, and `-RuntimeBinDirectory`
+parameters. Without them they behave as before, against the desktop build. The
+new `tools\Test-EngineHostAdapter.ps1`:
+
+1. Stages every plugin built in engine mode.
+2. Runs the full adapter/worker suite against `build-2d`.
+3. Fails if a GTK, GDK, ATK, or epoxy DLL is loaded at runtime.
+
+Results on the engine build:
+
+- **Renders:** 7/7 are bit-identical to darktable-cli (preview, two full
+  cycles, the supervised worker, and the changed-sidecar variant).
+- **Rejections:** all 9 cases return the same status codes as on desktop.
+- **Worker supervision:** fatal exit, timeout, and restart behave the same.
+
+These supersede the "not yet covered" items above.
+
+**Desktop build from the engine branch.** `build-2d-desktop`
+(`DARKTABLE_ENGINE_ONLY=OFF`) compiles the full GTK desktop application from
+`darkdroid/5.6.2-engine`, including the uncommitted first-pass guards for the
+remaining 81 modules: 894 build steps, 0 failures. Its darktable-cli renders the
+preview fixture bit-identically to the pristine build, so the guards do not
+change desktop behavior.
+
+One finding matters for later ports. The first attempt used the default
+`BINARY_PACKAGE_BUILD=OFF`, which compiles with `-march=native`; it changed
+6.5% of samples, with a maximum error of 51/65535. Bit-exact comparisons
+therefore require identical compiler flags. Android/ARM output cannot be
+expected to match an x86 reference bit-for-bit and will need a tolerance
+policy.
+
 Remaining Step 2d work: build the remaining IOP plugins and the host worker in engine
 mode (IOP `gui_*` code still needs guarding), then repeat the pixel
 comparisons. No processing code has been changed.
