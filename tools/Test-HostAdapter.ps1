@@ -1,0 +1,276 @@
+param(
+    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build'
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$target = Get-Content (Join-Path $root 'compatibility\darktable-target.json') -Raw | ConvertFrom-Json
+$inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
+$fixture = @($inventory.cases | Where-Object id -eq 'canon-cr2-sample1')
+if ($fixture.Count -ne 1) { throw 'Expected one Canon fixture' }
+$local = Join-Path $root 'compatibility\local'
+$raw = Join-Path $local $fixture[0].rawPath
+$xmp = Join-Path $local $fixture[0].xmpPath
+function Get-Sha256([string]$Path) {
+    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
+    (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256) { throw 'Fixture hashes do not match' }
+$exe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_smoke.exe'
+if (-not (Test-Path -LiteralPath $exe)) { throw 'Build the host adapter first' }
+$run = Join-Path $local ('host-adapter\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $run)
+$resources = Join-Path $HostRoot 'install\share\darktable'
+$modules = Join-Path $HostRoot 'install\lib\darktable'
+$oldPath = $env:PATH
+$cases = @()
+$workerCases = @()
+
+function Invoke-HostCase(
+    [string]$Name, [string]$Sidecar, [int]$Dimension, [int]$Cycles, [int]$Expected,
+    [int]$ExpectedInit = 0, [int]$ExpectedRender = 0, [string]$RenderTest = 'none',
+    [string]$RawOverride = $null, [string]$ResourceOverride = $null,
+    [int]$ExpectedProcessExit = 0
+) {
+    $work = Join-Path $run $Name
+    [void](New-Item -ItemType Directory -Path $work)
+    $caseResources = if ($ResourceOverride) { $ResourceOverride } else { $resources }
+    $caseRaw = if ($RawOverride) { $RawOverride } else { $raw }
+    $arguments = @(
+        $caseResources, $modules, $work, $caseRaw, $Sidecar, "$Dimension", "$Cycles",
+        "$Expected", "$ExpectedInit", "$ExpectedRender", $RenderTest
+    )
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.Arguments = (@(foreach ($argument in $arguments) {
+        '"' + (($argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    })) -join ' '
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.WorkingDirectory = $work
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $info
+    $exitCode = $null
+    try {
+        [void]$process.Start()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(300000)) {
+            Stop-Process -Id $process.Id -Force
+            $process.WaitForExit()
+            throw "Host case $Name timed out"
+        }
+        $exitCode = $process.ExitCode
+        $stdout.Result | Set-Content (Join-Path $work 'stdout.txt') -Encoding UTF8
+        $stderr.Result | Set-Content (Join-Path $work 'stderr.txt') -Encoding UTF8
+        [ordered]@{ arguments = $arguments; exitCode = $exitCode; peakWorkingSetBytes = $process.PeakWorkingSet64 } |
+            ConvertTo-Json | Set-Content (Join-Path $work 'command.json') -Encoding UTF8
+        if ($exitCode -ne $ExpectedProcessExit) {
+            throw "Host case $Name exited $exitCode; expected $ExpectedProcessExit; see $work"
+        }
+        if ($Expected -ne 0 -or $ExpectedInit -ne 0 -or $ExpectedRender -ne 0 -or $ExpectedProcessExit -ne 0) {
+            $generatedOutput = @(Get-ChildItem -LiteralPath $work -File -Recurse |
+                Where-Object { $_.Name -like '*.png*' })
+            if ($generatedOutput.Count) {
+                throw "Rejected case $Name left output artifacts: $($generatedOutput.Name -join ', ')"
+            }
+        } else {
+            $published = @(Get-ChildItem -LiteralPath $work -File -Recurse |
+                Where-Object { $_.Name -match '^render-\d+\.png$' })
+            $staged = @(Get-ChildItem -LiteralPath $work -File -Recurse |
+                Where-Object { $_.Name -like '*.png*' -and $_.Name -notmatch '^render-\d+\.png$' })
+            if ($published.Count -ne $Cycles -or $staged.Count) {
+                throw "Successful case $Name did not publish exactly $Cycles PNGs cleanly"
+            }
+        }
+    } finally { $process.Dispose() }
+    [ordered]@{
+        name = $Name; expectedOpenStatus = $Expected; expectedInitStatus = $ExpectedInit
+        expectedRenderStatus = $ExpectedRender; renderTest = $RenderTest
+        expectedProcessExit = $ExpectedProcessExit; processExit = $exitCode
+        cycles = $Cycles; directory = $work
+    }
+}
+
+function Invoke-SupervisedWorkerCase(
+    [string]$Name, [string]$Sidecar, [int]$TimeoutSeconds = 300,
+    [string]$ResourceOverride = $null
+) {
+    $parameters = @{
+        HostRoot = $HostRoot
+        RunDirectory = Join-Path $run ('worker-' + $Name)
+        RawPath = $raw
+        SidecarPath = $Sidecar
+        MaxDimension = 2048
+        TimeoutSeconds = $TimeoutSeconds
+    }
+    if ($ResourceOverride) { $parameters.ResourceDirectory = $ResourceOverride }
+    $result = & (Join-Path $PSScriptRoot 'Invoke-HostWorker.ps1') @parameters
+    foreach ($log in @($result.stdoutPath, $result.stderrPath)) {
+        if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
+            throw "Worker $Name did not retain both native log streams"
+        }
+    }
+    $result
+}
+
+try {
+    $env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
+    $cases += Invoke-HostCase 'preview cycles' $xmp 2048 2 0
+    $cases += Invoke-HostCase 'full cycles' $xmp 0 2 0
+    $cases += Invoke-HostCase 'missing core resources' $xmp 2048 1 0 `
+        -ExpectedInit 12 -ResourceOverride (Join-Path $run 'missing-resource-root')
+    $cases += Invoke-HostCase 'missing output directory' $xmp 2048 1 0 `
+        -ExpectedRender 15 -RenderTest 'missing-parent'
+    $truncatedRaw = Join-Path $run 'truncated.cr2'
+    $rawPrefix = [IO.File]::ReadAllBytes($raw)
+    [IO.File]::WriteAllBytes($truncatedRaw, $rawPrefix[0..1023])
+    $cases += Invoke-HostCase 'truncated RAW decoder failure' $xmp 2048 1 0 `
+        -ExpectedRender 3 -RenderTest 'decoder' -RawOverride $truncatedRaw
+    $malformedResources = Join-Path $run 'malformed-resources'
+    [void](New-Item -ItemType Directory -Path $malformedResources)
+    Copy-Item -Path (Join-Path $resources '*') -Destination $malformedResources -Recurse
+    '{"version":1}' | Set-Content -LiteralPath (Join-Path $malformedResources 'wb_presets.json') -Encoding UTF8
+    $cases += Invoke-HostCase 'worker exits on malformed WB resource' $xmp 2048 1 0 `
+        -ResourceOverride $malformedResources -ExpectedProcessExit 1
+    $fatalWorker = Invoke-SupervisedWorkerCase 'fatal-resource-exit' $xmp 300 $malformedResources
+    if ($fatalWorker.outcome -ne 'worker-exit' -or $fatalWorker.workerExitCode -ne 1 -or
+        (Test-Path -LiteralPath $fatalWorker.responsePath)) {
+        throw 'Fatal native exit was not distinguished from a structured render error'
+    }
+    $workerCases += [ordered]@{ name = 'fatal-resource-exit'; outcome = $fatalWorker.outcome
+        workerExitCode = $fatalWorker.workerExitCode; runDirectory = Split-Path -Parent $fatalWorker.requestPath }
+    $restartAfterFatal = Invoke-SupervisedWorkerCase 'restart-after-fatal-exit' $xmp
+    if ($restartAfterFatal.outcome -ne 'success' -or -not (Test-Path -LiteralPath $restartAfterFatal.outputPath)) {
+        throw 'A fresh worker failed after a fatal native exit'
+    }
+    $workerCases += [ordered]@{ name = 'restart-after-fatal-exit'; outcome = $restartAfterFatal.outcome
+        workerExitCode = $restartAfterFatal.workerExitCode; runDirectory = Split-Path -Parent $restartAfterFatal.requestPath }
+    $cases += Invoke-HostCase 'worker restart after malformed resource 1' $xmp 2048 1 0
+    $cases += Invoke-HostCase 'worker restart after malformed resource 2' $xmp 2048 1 0
+    [xml]$variantDocument = Get-Content -LiteralPath $xmp -Raw
+    $variantNamespace = New-Object Xml.XmlNamespaceManager($variantDocument.NameTable)
+    $variantNamespace.AddNamespace('dt', 'http://darktable.sf.net/')
+    $variantNamespace.AddNamespace('rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+    $description = $variantDocument.SelectSingleNode('//rdf:Description[@dt:xmp_version]', $variantNamespace)
+    [void]$description.SetAttribute('history_end', 'http://darktable.sf.net/', '10')
+    foreach ($name in @('history_auto_hash', 'history_current_hash', 'history_basic_hash')) {
+        $description.RemoveAttribute($name, 'http://darktable.sf.net/')
+    }
+    $variant = Join-Path $run 'history-end-10.xmp'
+    $variantDocument.Save($variant)
+    $variantHash = Get-Sha256 $variant
+    $variantInventory = Join-Path $run 'variant-inventory.json'
+    [ordered]@{ cases = @([ordered]@{
+        id = 'canon-host-history-end-10'; status = 'available'; rawPath = $fixture[0].rawPath
+        xmpPath = $variant.Substring($local.Length + 1); rawSha256 = $fixture[0].rawSha256
+        xmpSha256 = $variantHash; companions = @()
+    }) } | ConvertTo-Json -Depth 5 | Set-Content $variantInventory -Encoding UTF8
+    $variantBaseline = & (Join-Path $PSScriptRoot 'Render-DesktopReference.ps1') `
+        -DarktableCli (Join-Path $HostRoot 'install\bin\darktable-cli.exe') `
+        -FixtureId 'canon-host-history-end-10' -InventoryPath $variantInventory -MaxDimension 2048
+    $cases += Invoke-HostCase 'explicit sidecar cycles' $variant 2048 2 0
+    $mutations = @(
+        @{ name = 'unknown-module'; attribute = 'operation'; value = 'darkdroid_unknown_module'; status = 6 },
+        @{ name = 'future-module'; attribute = 'modversion'; value = '9999'; status = 7 },
+        @{ name = 'legacy-module'; attribute = 'modversion'; value = '1'; status = 7 },
+        @{ name = 'future-blend'; attribute = 'blendop_version'; value = '9999'; status = 8 },
+        @{ name = 'multiple-instance'; attribute = 'multi_priority'; value = '1'; status = 9 },
+        @{ name = 'invalid-parameters'; attribute = 'params'; value = 'zz'; status = 5 },
+        @{ name = 'invalid-sequence'; attribute = 'num'; value = '99'; status = 9 }
+    )
+    foreach ($mutation in $mutations) {
+        [xml]$document = Get-Content -LiteralPath $xmp -Raw
+        $namespace = New-Object Xml.XmlNamespaceManager($document.NameTable)
+        $namespace.AddNamespace('dt', 'http://darktable.sf.net/')
+        $namespace.AddNamespace('rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+        $item = $document.SelectSingleNode('//dt:history/rdf:Seq/rdf:li', $namespace)
+        if (-not $item) { throw 'Missing history node for mutation' }
+        [void]$item.SetAttribute($mutation.attribute, 'http://darktable.sf.net/', $mutation.value)
+        $sidecar = Join-Path $run ($mutation.name + '.xmp')
+        $document.Save($sidecar)
+        if ($mutation.name -eq 'unknown-module') { $unsupportedWorkerSidecar = $sidecar }
+        $cases += Invoke-HostCase $mutation.name $sidecar 2048 1 $mutation.status
+    }
+    $unsupportedWorker = Invoke-SupervisedWorkerCase 'unsupported-history' $unsupportedWorkerSidecar
+    if ($unsupportedWorker.outcome -ne 'native-error' -or
+        $unsupportedWorker.workerExitCode -ne 0 -or $unsupportedWorker.workerResult.status -ne 6 -or
+        (Test-Path -LiteralPath $unsupportedWorker.outputPath)) {
+        throw 'Unsupported history was not returned as a structured native rejection'
+    }
+    $workerCases += [ordered]@{ name = 'unsupported-history'; outcome = $unsupportedWorker.outcome
+        status = $unsupportedWorker.workerResult.status; workerExitCode = $unsupportedWorker.workerExitCode
+        runDirectory = Split-Path -Parent $unsupportedWorker.requestPath }
+    $timeoutWorker = Invoke-SupervisedWorkerCase 'timeout-cancellation' $xmp 1
+    $stagedAfterTimeout = @(Get-ChildItem -LiteralPath (Split-Path -Parent $timeoutWorker.requestPath) -File |
+        Where-Object { $_.Name -match '^render\.png\.darkdroid-[A-Za-z0-9]{6}$' })
+    if ($timeoutWorker.outcome -ne 'timeout' -or (Test-Path -LiteralPath $timeoutWorker.outputPath) -or
+        $stagedAfterTimeout.Count -ne 0) {
+        throw 'Timed-out worker was not terminated with staged output discarded'
+    }
+    $workerCases += [ordered]@{ name = 'timeout-cancellation'; outcome = $timeoutWorker.outcome
+        workerExitCode = $timeoutWorker.workerExitCode; runDirectory = Split-Path -Parent $timeoutWorker.requestPath }
+    $restartAfterTimeout = Invoke-SupervisedWorkerCase 'restart-after-timeout' $xmp
+    if ($restartAfterTimeout.outcome -ne 'success' -or -not (Test-Path -LiteralPath $restartAfterTimeout.outputPath)) {
+        throw 'A fresh worker failed after timeout cancellation'
+    }
+    $workerCases += [ordered]@{ name = 'restart-after-timeout'; outcome = $restartAfterTimeout.outcome
+        workerExitCode = $restartAfterTimeout.workerExitCode; runDirectory = Split-Path -Parent $restartAfterTimeout.requestPath }
+    $cases += Invoke-HostCase 'missing-sidecar' (Join-Path $run 'missing.xmp') 2048 1 3
+    $malformed = Join-Path $run 'malformed.xmp'
+    '<not-closed' | Set-Content -LiteralPath $malformed -Encoding UTF8
+    $cases += Invoke-HostCase 'malformed-xml' $malformed 2048 1 5
+    $previewBaseline = Get-Content (Join-Path $HostRoot 'evidence\preview-run-directory.txt')
+    $fullBaseline = Get-Content (Join-Path $HostRoot 'evidence\full-run-directory.txt')
+    $comparisons = @()
+    $workerMetrics = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+        -First (Join-Path $previewBaseline 'render-1\reference.png') `
+        -Second $restartAfterFatal.outputPath
+    $comparisons += [ordered]@{ mode = 'supervised-worker-preview'; cycle = 1; metrics = $workerMetrics }
+    if ($workerMetrics.changedSamples -ne 0 -or $workerMetrics.maxAbsoluteError16Bit -ne 0) {
+        throw 'Supervised worker output differs from source-built CLI'
+    }
+    foreach ($mode in @('preview', 'full')) {
+        $work = Join-Path $run "$mode cycles"
+        $baseline = if ($mode -eq 'preview') { $previewBaseline } else { $fullBaseline }
+        foreach ($cycle in 1..2) {
+            $metrics = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+                -First (Join-Path $baseline 'render-1\reference.png') -Second (Join-Path $work "render-$cycle.png")
+            $comparisons += [ordered]@{ mode = $mode; cycle = $cycle; metrics = $metrics }
+            if ($metrics.changedSamples -ne 0 -or $metrics.maxAbsoluteError16Bit -ne 0) {
+                $comparisons | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'comparisons.json')
+                throw "Adapter $mode cycle $cycle differs from source-built CLI"
+            }
+        }
+    }
+    foreach ($cycle in 1..2) {
+        $metrics = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+            -First (Join-Path $variantBaseline 'render-1\reference.png') `
+            -Second (Join-Path $run "explicit sidecar cycles\render-$cycle.png")
+        $comparisons += [ordered]@{ mode = 'explicit-sidecar'; cycle = $cycle; metrics = $metrics }
+        if ($metrics.changedSamples -ne 0) { throw 'Explicit sidecar was not rendered equivalently' }
+    }
+    $variantDifference = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+        -First (Join-Path $run 'preview cycles\render-1.png') `
+        -Second (Join-Path $run 'explicit sidecar cycles\render-1.png')
+    if ($variantDifference.changedSamples -eq 0) { throw 'Variant did not exercise a changed history' }
+    if ($comparisons.Count -ne 7) { throw 'Expected exactly seven adapter/worker-to-CLI comparisons' }
+    if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
+        (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256 -or
+        (Get-Sha256 $variant) -ne $variantHash) { throw 'Fixture inputs changed' }
+    [ordered]@{
+        sourceCommit = $target.commit
+        adapterSha256 = Get-Sha256 (Join-Path $HostRoot 'build\darkdroid-host\libdarkdroid_host.dll')
+        hostSha256 = Get-Sha256 $exe
+        cases = $cases
+        workerCases = $workerCases
+        comparisons = $comparisons
+        explicitSidecarBaseline = $variantBaseline
+        explicitSidecarDifferenceFromOriginal = $variantDifference
+        inputsUnchanged = $true
+    } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8
+} finally { $env:PATH = $oldPath }
+Write-Host "Host adapter checks passed: $run"
+return $run

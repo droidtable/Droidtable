@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef DARKDROID_HOST_H
+#define DARKDROID_HOST_H
+
+#include <stdint.h>
+
+#ifdef _WIN32
+#ifdef DARKDROID_HOST_BUILD
+#define DD_API __declspec(dllexport)
+#else
+#define DD_API __declspec(dllimport)
+#endif
+#else
+#define DD_API __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum dd_status
+{
+  DD_OK = 0,
+  DD_INVALID_ARGUMENT,
+  DD_INVALID_STATE,
+  DD_IO_ERROR,
+  DD_INITIALIZATION_FAILED,
+  DD_INVALID_SIDECAR,
+  DD_MISSING_MODULE,
+  DD_UNSUPPORTED_MODULE_VERSION,
+  DD_UNSUPPORTED_BLEND_VERSION,
+  DD_UNSUPPORTED_HISTORY,
+  DD_IMPORT_FAILED,
+  DD_EXPORT_FAILED,
+  DD_MISSING_RESOURCE,
+  DD_DECODE_FAILED,
+  DD_MEMORY_FAILED,
+  DD_OUTPUT_FAILED
+} dd_status;
+
+typedef enum dd_stage
+{
+  DD_STAGE_NONE = 0,
+  DD_STAGE_INITIALIZE,
+  DD_STAGE_RESOURCE,
+  DD_STAGE_INPUT,
+  DD_STAGE_SIDECAR,
+  DD_STAGE_IMPORT,
+  DD_STAGE_DECODE,
+  DD_STAGE_RENDER,
+  DD_STAGE_OUTPUT,
+  DD_STAGE_SHUTDOWN
+} dd_stage;
+
+typedef struct dd_error
+{
+  dd_status code;
+  dd_stage stage;
+  int native_code;
+  char message[512];
+} dd_error;
+
+typedef struct dd_host_options
+{
+  const char *config_directory;
+  const char *cache_directory;
+  const char *temporary_directory;
+  const char *resource_directory;
+  const char *module_directory;
+} dd_host_options;
+
+typedef uint64_t dd_image_handle;
+
+/* UTF-8 absolute paths; options are copied. One initialization per process.
+ * Private directories must not exist. Calls are serialized internally.
+ * An initialization failure requires a new process; reinitialization is unproven. */
+DD_API dd_status dd_host_initialize(const dd_host_options *options, dd_error *error);
+/* One image at a time. The first spike rejects legacy/custom/masked histories. */
+DD_API dd_status dd_host_open(const char *raw, const char *sidecar,
+                              dd_image_handle *image, dd_error *error);
+/* RGB48 PNG, sRGB, relative colorimetric, HQ, no upscale; 0 means full size.
+ * Output must not already exist. Failed writes are staged and removed when possible.
+ * Inputs must remain unchanged while open. */
+DD_API dd_status dd_host_render(dd_image_handle image, const char *output,
+                                uint32_t max_dimension, dd_error *error);
+DD_API dd_status dd_host_close(dd_image_handle image, dd_error *error);
+DD_API dd_status dd_host_shutdown(dd_error *error);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,0 +1,253 @@
+# Read-only Windows host engine and worker: Step 2c
+
+This GPL-3.0-or-later prototype links to the pinned darktable core in-process.
+It does not launch `darktable-cli` to render, reimplement image operations,
+expose upstream structs through its public API, or change the Android app.
+GTK is still linked. It is not an Android library or a production-safe SDK.
+
+## Build and exercise
+
+First complete Step 2b using the separate user-local workspace. From repository
+root in PowerShell:
+
+```powershell
+.\tools\Build-HostAdapter.ps1
+.\tools\Test-HostAdapter.ps1
+```
+
+Both commands accept `-HostRoot` to select the existing workspace. The build
+requires the clean pinned commit and its submodules. It reconfigures the existing
+desktop build with `CMAKE_PROJECT_INCLUDE` pointing at `InjectHost.cmake`.
+The hook adds adapter targets after upstream's targets exist, without editing
+upstream sources. Original Step 2b configuration records remain in `evidence`;
+adapter-specific records have an `adapter-` prefix.
+
+Outputs under the workspace:
+
+```text
+build\darkdroid-host\libdarkdroid_host.dll
+build\darkdroid-host\darkdroid_host_smoke.exe
+build\darkdroid-host\darkdroid_host_worker.exe
+evidence\adapter-configure.log
+evidence\adapter-build.log
+evidence\adapter-CMakeCache.txt
+evidence\adapter-compile_commands.json
+evidence\adapter-source-status.txt
+```
+
+The executables need the source-built `install\bin` and `msys64\ucrt64\bin`
+directories on its process-local PATH. The scripts supply them without changing
+system-wide settings. To remove the adapter hook from future baseline builds,
+reconfigure with `-DCMAKE_PROJECT_INCLUDE=`; this does not remove evidence or
+change the source checkout.
+
+## API and ownership
+
+`darkdroid_host.h` is the project-owned C ABI. Its explicit status codes and
+caller-owned `dd_error` avoid parsing localized native log messages as results.
+Errors include a stage (`initialize`, `resource`, `input`, `sidecar`, `import`,
+`decode`, `render`, or `output`) and, for decoder failures, darktable's numeric
+`dt_imageio_retval_t`. Errors may be omitted by passing a null error pointer;
+the status code is still returned. Do not ignore it.
+
+1. `dd_host_initialize` creates fresh private config/cache/tmp directories and
+   stages the installed default configuration. It uses an in-memory image
+   database, no custom presets, no sidecar writes, and CPU-only processing.
+2. `dd_host_open` validates the explicit XMP, imports the RAW through native
+   functions, and reads the selected XMP with `dt_exif_xmp_read`. It then compares
+   native database history rows with the validated XMP, including decoded module
+   and blend bytes, enabled state, instance, versions, and history position.
+3. `dd_host_render` invokes `dt_imageio_export` with native PNG format parameters:
+   RGB48, sRGB, relative colorimetric, high-quality scaling, no upscale, no style,
+   no exported masks. Zero maximum dimension means full resolution.
+4. `dd_host_close` removes the imported image from the private database/caches.
+5. `dd_host_shutdown` calls `dt_cleanup` only after the image has been closed.
+
+One process-global engine and one open image are supported. Calls are serialized
+with a process-global mutex; each worker process uses one calling thread.
+Numeric opaque handles are never recycled during the engine lifetime, so an old
+handle cannot close a newly opened image. No concurrent render/cancellation or
+independent engine instances are promised.
+
+Inputs and resources remain caller-owned and must be stable while used.
+The adapter copies initialization argument strings through shutdown because
+upstream mutates `argv` and retains its program name. Output must be an absolute
+`.png` path that does not already exist. The writer uses an exclusively created
+temporary file beside the destination and publishes it only after export
+succeeds. Failed writes remove that temporary file when possible; a cleanup
+failure is reported with its path. The final no-overwrite move also rejects a
+destination created concurrently.
+
+Private directory parents must already exist, and the three private directories
+must not exist. Initialization I/O failures can leave newly created directories
+for inspection. A failed native initialization requires a new host process;
+calling `dt_cleanup` on partially initialized upstream globals is not assumed
+safe. Reinitialization after shutdown is explicitly rejected.
+
+## Host worker protocol v1
+
+`darkdroid_host_worker.exe` accepts exactly one UTF-8 JSON request per process:
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "a-unique-id",
+  "configDirectory": "C:\\job\\engine\\config",
+  "cacheDirectory": "C:\\job\\engine\\cache",
+  "temporaryDirectory": "C:\\job\\engine\\tmp",
+  "resourceDirectory": "D:\\darktable\\share\\darktable",
+  "moduleDirectory": "D:\\darktable\\lib\\darktable",
+  "rawPath": "C:\\photos\\image.cr2",
+  "sidecarPath": "C:\\photos\\image.cr2.xmp",
+  "outputPath": "C:\\job\\render.png",
+  "maxDimension": 2048
+}
+```
+
+The worker is invoked with `--request FILE --result FILE`. Protocol v1 bounds
+the request JSON to 64 KiB, every path to fewer than 4096 UTF-8 bytes, the
+request ID to 64 ASCII letters/digits/`-`/`_`, and `maxDimension` to 0–32768.
+All paths must be absolute. Private config/cache/temp directories must not
+already exist; output must be a new absolute PNG path. Sidecars retain the
+adapter's 4 MiB bound and parameter data is bounded to native struct sizes.
+Requests with an unknown version, missing/wrongly typed fields, or invalid
+bounds produce an `invalid-request` result without initializing darktable.
+
+A completed process writes a JSON result with `protocolVersion`, `requestId`,
+`outcome`, numeric adapter `status` and `stage`, `nativeCode`, `message`,
+`cleanupStatus`, `cleanupMessage`, and `outputPath`, then exits zero. A native
+rejection (including unsupported history) is a completed protocol response with
+a nonzero adapter status; it is not a worker crash. Fatal upstream exits or
+crashes may prevent a response file from being written. The supervisor classifies
+that as `worker-exit` and records the process exit code. It separately captures
+stdout and stderr to `stdout.log` and `stderr.log`; these streams are diagnostic
+only and are never parsed as stable result fields.
+
+`tools\Invoke-HostWorker.ps1` is the Windows supervisor implementation. It
+creates a unique run directory, request, private engine directories, and output
+path; validates response version/request ID; and writes `supervisor.json`.
+`outcome` is `success`, `native-error`, `worker-exit`, `timeout`,
+`protocol-error`, or `launch-error`. A timeout forcibly terminates only that
+worker process, discards its published/staged output in the supervisor-owned
+run directory, and records the exit code and logs. Each process handles one
+request, so recovery starts a fresh process. The supervisor does not replay a
+failed or timed-out edit automatically; the caller decides whether to submit a
+new request. This is a host contract, not Android Binder/JNI IPC.
+
+Example:
+
+```powershell
+.\tools\Invoke-HostWorker.ps1 `
+  -RunDirectory .\compatibility\local\host-worker\my-run `
+  -RawPath C:\photos\image.cr2 `
+  -SidecarPath C:\photos\image.cr2.xmp `
+  -MaxDimension 2048 `
+  -TimeoutSeconds 300
+```
+
+## Deliberately narrow history support
+
+The initial validator accepts XMP serialization v5 with standard pipeline order
+v4, sequential history numbers, and instance priority zero. Every history entry
+must have a loaded native module at its **current** parameter version, the
+current blend version, and correctly sized decoded parameter blobs.
+Checks include disabled and undone history entries rather than silently
+discarding them.
+
+Unknown operations, old/future module versions, old/future blend versions,
+malformed parameters, custom ordering, multiple instances, and masks are
+rejected explicitly. Legacy migrations are deferred, not treated as successful
+fallbacks. XML with a DTD is rejected; sidecars are limited to 4 MiB, and
+parameter decompression is bounded to the expected native struct size.
+
+This is a structural/version validator, **not yet the complete compatibility
+report** proposed in `docs\native-engine.md`. In particular:
+
+- Initialization preflights the shipped config, white-balance presets, noise
+  profiles, RawSpeed camera database, and module directories, then verifies that
+  the PNG writer loaded. This detects missing files/directories, not malformed
+  resource contents or every operation-specific camera/profile/lens dependency.
+- Decoder failure and allocation status are reported when darktable exposes
+  them through `dt_image_t.load_status`. Otherwise, `dt_imageio_export` returns
+  only a boolean: pixel-pipeline failures and PNG-writer failures remain one
+  `DD_EXPORT_FAILED` result. Native `dt_print` diagnostics still go to the host
+  process's standard output/error; the adapter does not intercept them or treat
+  localized log text as a stable API.
+- The pinned source audit found reachable process-global/fatal behavior:
+  `dt_init` calls `dt_set_signal_handlers` (`src/common/darktable.c:1016`),
+  which installs a SIGSEGV handler or a Windows unhandled-exception filter
+  (`src/common/system_signal_handling.c:183-248`). The Windows handler can show
+  a blocking message box. Upstream also calls `exit(1)` on mipmap allocation
+  failure (`src/common/mipmap_cache.c:500`), invalid white-balance preset data
+  (`src/common/wb_presets.c:302`), and fatal LSD conditions in the `ashift`
+  processing module (`src/iop/ashift_lsd.c:189-192`, included by
+  `src/iop/ashift.c`). Headless database error paths can exit
+  (`src/common/database.c:4124-4346`). Fresh private directories and a memory
+  library avoid several database conditions, but cannot eliminate runtime
+  allocation failure or all fatal paths. The GUI-only directory-error exit at
+  `src/common/darktable.c:1682` is guarded by `init_gui` and is not reached by
+  this adapter's `FALSE` argument.
+- The regression harness provides a host-side process-containment proof:
+  it launches each engine lifecycle as a child process, gives one child a
+  copied resource tree with structurally invalid WB preset JSON, observes the
+  upstream exit code 1, and starts fresh worker processes afterward. The
+  versioned supervisor captures stdout/stderr, distinguishes the fatal exit
+  from a structured unsupported-history rejection, forcibly cancels a timed-out
+  worker, discards its output artifacts, and verifies fresh workers afterward.
+  Truncated RAW and unwritable-output probes also exercise recoverable errors.
+  Engine initialization is deliberately once per worker; repeated
+  `dt_init`/`dt_cleanup` inside one process remains unsupported.
+- Therefore this adapter is **not safe to embed in the Android UI process**.
+  The worker/supervisor is a Windows proof of the required process boundary,
+  not an Android worker service or IPC implementation. Android must host native
+  rendering in a separate, restartable process before using this adapter.
+- Masks, custom ordering, multiple instances, migrations, same-process engine
+  reinitialization, Android worker/IPC integration, and broader fault-injection
+  coverage remain open before production integration.
+
+Use this prototype with trusted local fixtures, not as an untrusted-XMP service
+or an Android-facing API.
+
+## Evidence
+
+The test runner keeps private output under `compatibility\local\host-adapter`.
+It performs two open/render/close cycles each at preview and full resolution,
+checks missing-resource preflight and output-directory failures, stale handles,
+duplicate opens, a truncated-RAW decoder failure with its native load code,
+output overwrite rejection, and lifecycle misuse, and compares each successful
+output with the source-built CLI baseline. It also corrupts a private copy of
+the WB preset file to exercise an upstream fatal exit; the supervisor detects
+the absent response and exit code, then verifies a clean worker restart. A
+one-second timeout exercises forced cancellation, staging cleanup, and a
+subsequent fresh worker. An unsupported-history request returns a structured
+adapter rejection with a normal process exit, distinct from a fatal child exit.
+The supervised preview is also compared pixel-for-pixel with the CLI baseline.
+
+A second explicit sidecar changes `history_end` and is rendered through both
+the adapter and the reference CLI. This checks that the selected XMP overrides
+the RAW's automatically discovered companion and produces a genuinely different
+image. The reference CLI is used only by the test harness to establish expected
+pixels; the adapter does not spawn it.
+
+Negative cases cover unknown modules, future/legacy module versions, future
+blend versions, invalid parameters/sequences, unsupported instances, malformed
+XML, and missing sidecars. Rejections must leave no PNG and must leave the
+engine able to reject another open before shutdown. Input hashes are checked
+before and after. Logs, command arguments, exit codes, peak working sets,
+binary hashes, comparison metrics, and the aggregate `result.json` are retained.
+
+The completed 2026-10-20 run is:
+`compatibility\local\host-adapter\20261020T074015795Z-21d0f32f8d534094ac89d3b545cabb07`.
+It records 18 adapter child-process cases, five supervised-worker outcomes, and
+seven adapter/worker-to-CLI comparisons, all with zero changed samples and zero
+maximum/RMSE error. The malformed-resource worker exited with code 1 and no
+response; a fresh worker then rendered successfully. Unsupported history
+returned status 6 with worker exit 0. A one-second cancellation terminated the
+worker (reported process exit -1), discarded output artifacts, and was followed
+by another successful fresh worker. A truncated RAW returned native decoder
+status 7, missing-resource preflight and unavailable-output-path failures were
+reported, and no failed operation left a PNG/staging artifact. Original preview
+dimensions are 2048 x 1370, and full dimensions are 8726 x 5840. Changing
+`history_end` to 10 changes 8,414,444 RGB channel samples relative to the
+original preview, while matching its own CLI baseline exactly. Original and
+staged inputs are unchanged, and the upstream checkout is clean.
