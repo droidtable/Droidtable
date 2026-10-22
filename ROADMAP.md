@@ -232,7 +232,7 @@ protocol, supervisor, and process-level regression tests are documented in
 
 - [x] Build a dependency/call map for the adapter's exercised import, history,
   and export paths; identify GTK references in shared headers and mixed modules.
-- [ ] Separate only the required UI and processing surfaces, preserving native
+- [x] Separate only the required UI and processing surfaces, preserving native
   processing, module state, order, and existing history validation behavior.
   - [x] Core `lib_darktable` builds and links without GTK (engine-only branch
     `darkdroid/5.6.2-engine`).
