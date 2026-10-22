@@ -134,7 +134,14 @@ Engine baseline changes require explicit review and baseline regeneration.
 - [x] Exercise the available baseline on 5.6.2; record 5.6.1 as an explicit,
   unverified assumption at user request. Do not block this spike on obtaining 5.6.1.
 - [ ] Validate 5.6.1 separately when available; add later releases as tested.
-- [ ] Cover multiple module instances, custom order, masks, and legacy migration.
+- [x] Cover multiple module instances, custom order, and masks. Two
+  user-supplied Canon fixtures (`canon-cr2-masks-7894`, `canon-cr2-masks-8136`)
+  cover brush/ellipse/circle drawn masks, drawn+parametric blending, retouch,
+  multiple named instances, a custom order, crop, lens, toneequal, and
+  denoiseprofile. Desktop references match the engine bit-for-bit. Two
+  caveats: a parametric-only mask is not yet exercised, and IMG_8136 needs the
+  Lensfun database in `install\share\lensfun` (copied from MSYS2).
+- [ ] Cover legacy migration (older module parameter versions).
 - [x] Add unknown-module/future-version probes and missing-companion guard cases.
   Native 5.6.2 still exports the unsupported histories; explicit rejection is an
   Android-adapter requirement, not an upstream guarantee.
@@ -144,7 +151,12 @@ Engine baseline changes require explicit review and baseline regeneration.
 - [ ] Obtain a representative multi-source corpus before claiming broad
   compatibility; 20 variants of one photo do not satisfy that coverage goal.
 - [ ] Define numerical comparison tolerances using measured desktop/ARM results;
-  do not assume bitwise equality across architectures.
+  do not assume bitwise equality across architectures. Measured input: on
+  IMG_8136, desktop darktable's denoiseprofile output depends on the thread count
+  (1 thread vs all threads: 15% of samples differ, max 22/65535). Repeated
+  multithreaded desktop renders also differ by up to 1/65535 on 0.5% of samples.
+  Phones with other core counts will therefore not match a desktop reference
+  bit-for-bit, even on the same architecture.
 
 **Exit gate:** a reproducible desktop reference corpus with explicit expected
 behavior. Initial Android work may use the first pair, but broad compatibility

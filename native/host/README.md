@@ -56,7 +56,9 @@ the status code is still returned. Do not ignore it.
 2. `dd_host_open` validates the explicit XMP, imports the RAW through native
    functions, and reads the selected XMP with `dt_exif_xmp_read`. It then compares
    native database history rows with the validated XMP, including decoded module
-   and blend bytes, enabled state, instance, versions, and history position.
+   and blend bytes, enabled state, instance priority and name, versions, and
+   history position. It also compares every imported drawn-mask entry and the
+   imported module order with the XMP.
 3. `dd_host_render` invokes `dt_imageio_export` with native PNG format parameters:
    RGB48, sRGB, relative colorimetric, high-quality scaling, no upscale, no style,
    no exported masks. Zero maximum dimension means full resolution.
@@ -147,17 +149,25 @@ Example:
 
 ## Deliberately narrow history support
 
-The initial validator accepts XMP serialization v5 with standard pipeline order
-v4, sequential history numbers, and instance priority zero. Every history entry
+The validator accepts XMP serialization v5 with a known pipeline order (0-5);
+a custom order (0) must include its order list. History numbers must be
+sequential. Every history item's operation and instance must appear in the order
+list (without a list only instance 0 is valid). Every history entry
 must have a loaded native module at its **current** parameter version, the
 current blend version, and correctly sized decoded parameter blobs.
 Checks include disabled and undone history entries rather than silently
 discarding them.
 
+Drawn and parametric masks, retouch shapes, multiple named instances, and custom
+order are supported. Mask modes may contain only the defined mask flags. Each
+masks_history entry needs number, id, type, version, point count, name, points,
+and source; after import, all of them must equal the native masks_history rows.
+When darktable stores an order list, it must equal the sidecar's list.
+
 Unknown operations, old/future module versions, old/future blend versions,
-malformed parameters, custom ordering, multiple instances, and masks are
-rejected explicitly. Legacy migrations are deferred, not treated as successful
-fallbacks. XML with a DTD is rejected; sidecars are limited to 4 MiB, and
+malformed parameters, undeclared instances, custom orders without a list,
+incomplete mask entries, and unknown mask flags are rejected explicitly. Legacy
+migrations are deferred, not treated as successful fallbacks. XML with a DTD is rejected; sidecars are limited to 4 MiB, and
 parameter decompression is bounded to the expected native struct size.
 
 This is a structural/version validator, **not yet the complete compatibility
@@ -201,7 +211,7 @@ report** proposed in `docs\native-engine.md`. In particular:
   The worker/supervisor is a Windows proof of the required process boundary,
   not an Android worker service or IPC implementation. Android must host native
   rendering in a separate, restartable process before using this adapter.
-- Masks, custom ordering, multiple instances, migrations, same-process engine
+- Migrations, same-process engine
   reinitialization, Android worker/IPC integration, and broader fault-injection
   coverage remain open before production integration.
 
@@ -230,8 +240,12 @@ image. The reference CLI is used only by the test harness to establish expected
 pixels; the adapter does not spawn it.
 
 Negative cases cover unknown modules, future/legacy module versions, future
-blend versions, invalid parameters/sequences, unsupported instances, malformed
-XML, and missing sidecars. Rejections must leave no PNG and must leave the
+blend versions, invalid parameters/sequences, undeclared instances, custom orders
+without a list, incomplete mask entries, malformed XML, and missing sidecars.
+Two user-supplied mask fixtures (brush/ellipse/circle masks, retouch, multiple
+named instances, custom order, lens, denoiseprofile) render in two cycles each.
+They are compared with darktable-cli. IMG_8136 runs single-threaded on both sides
+because darktable's denoiseprofile output depends on the thread count. Rejections must leave no PNG and must leave the
 engine able to reject another open before shutdown. Input hashes are checked
 before and after. Logs, command arguments, exit codes, peak working sets,
 binary hashes, comparison metrics, and the aggregate `result.json` are retained.

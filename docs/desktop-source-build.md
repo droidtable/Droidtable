@@ -32,6 +32,13 @@ The build includes the core, 153 plugin DLLs, CLI, and resources with the option
 features below disabled. It is not an Android build or a standalone Windows
 distribution: UCRT64 runtime DLLs must remain available on process-local PATH.
 
+`cmake --install` does not ship the Lensfun database. darktable then
+silently skips lens correction, with only a log warning. Since 2026-10-22 the
+install includes the database, copied from MSYS2:
+`msys64\ucrt64\share\lensfun\version_1` → `install\share\lensfun\version_1`.
+Official darktable Windows packages ship it as well. Renders of fixtures
+without the lens module are unaffected.
+
 | Mode | Dimensions | Samples compared with installed reference | Changed samples | Max error / RMSE |
 | --- | --- | --- | --- | --- |
 | Preview | 2048 x 1370 | 8,417,280 | 0 | 0 / 0 |

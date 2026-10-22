@@ -339,6 +339,52 @@ full regression suite (`tools\Test-EngineHostAdapter.ps1`) also passes with all
 93 modules loaded: 7/7 renders are bit-identical, and the rejection, worker,
 and no-GTK checks pass.
 
+### Masks, instances, and custom order (2026-10-22)
+
+The host adapter now accepts drawn and parametric masks, retouch shapes,
+multiple named instances, and custom module order. Each relaxed rejection was
+replaced by a byte-level check that darktable's native import equals the
+sidecar:
+
+- **Masks:** every `masks_history` entry must match the imported row: number,
+  form id, type, name, version, point count, the decoded points blob, and the
+  source.
+- **Instances:** instance priority and name must match the imported history.
+- **Order:** the imported order list must equal the sidecar's list. Every
+  history item's (operation, instance) must be declared in that list.
+- **Strict rejections:** custom orders without a list, incomplete mask entries,
+  and unknown mask flags are rejected.
+
+**Results.** Both user-supplied fixtures render bit-identically to the
+source-built darktable-cli through the GTK-free engine with all 93 modules,
+at preview and full resolution (two cycles each):
+
+- `canon-cr2-masks-7894`: brush masks, drawn+parametric blending, retouch,
+  3 exposure instances, and a custom order.
+- `canon-cr2-masks-8136`: brush, ellipse, and circle masks, retouch, 4 named
+  exposure instances, crop, sharpen, toneequal, lens, and denoiseprofile.
+
+They are now permanent cases in `tools\Test-HostAdapter.ps1`, which passes on
+both the desktop and engine builds with 11/11 bit-identical comparisons.
+
+Two findings matter for Android:
+
+1. **Thread-count dependence.** darktable's denoiseprofile output depends on
+   the thread count. Isolated by cutting the history short: identical up to
+   lens, then 15% of samples differ (max 22/65535) between 1 thread and all
+   threads. Repeated multithreaded runs differ by up to 1/65535. Bit-exact
+   comparisons of IMG_8136 therefore run single-threaded
+   (`OMP_NUM_THREADS=1`). In multithreaded mode the engine stays within the
+   same ±1 band as desktop vs itself. Android devices with other core counts
+   need a tolerance-based policy.
+2. **The Lensfun database is a required resource.** The source-built desktop
+   install had no `share\lensfun`, so lens correction was silently skipped:
+   both sides matched, but neither was correct. After copying MSYS2's
+   `share\lensfun\version_1` into the install, lens correction changes almost
+   every pixel, and the engine still matches bit-for-bit. Android packaging
+   must ship the Lensfun database. Missing-database warnings should be treated
+   as errors in tests.
+
 Step 2d status: complete on the Windows host. The core library, all 93 IOP
 plugins, the PNG format, and the host worker build without GTK and match the
 desktop build. The only engine-only change to processing output formatting

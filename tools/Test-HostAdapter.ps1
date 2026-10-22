@@ -234,6 +234,55 @@ try {
     $malformed = Join-Path $run 'malformed.xmp'
     '<not-closed' | Set-Content -LiteralPath $malformed -Encoding UTF8
     $cases += Invoke-HostCase 'malformed-xml' $malformed 2048 1 5
+    # Custom module order requires the sidecar's own order list.
+    [xml]$orderDocument = Get-Content -LiteralPath $xmp -Raw
+    $orderNamespace = New-Object Xml.XmlNamespaceManager($orderDocument.NameTable)
+    $orderNamespace.AddNamespace('dt', 'http://darktable.sf.net/')
+    $orderNamespace.AddNamespace('rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+    $orderDescription = $orderDocument.SelectSingleNode('//rdf:Description[@dt:xmp_version]', $orderNamespace)
+    [void]$orderDescription.SetAttribute('iop_order_version', 'http://darktable.sf.net/', '0')
+    $orderDescription.RemoveAttribute('iop_order_list', 'http://darktable.sf.net/')
+    $customWithoutList = Join-Path $run 'custom-order-without-list.xmp'
+    $orderDocument.Save($customWithoutList)
+    $cases += Invoke-HostCase 'custom-order-without-list' $customWithoutList 2048 1 9
+
+    # Drawn masks, retouch, multiple named instances and custom order (user-supplied fixtures).
+    $maskFixtures = @(
+        @{ id = 'canon-cr2-masks-7894'; singleThread = $false },
+        # denoiseprofile output depends on the thread count; compare deterministically
+        @{ id = 'canon-cr2-masks-8136'; singleThread = $true }
+    )
+    $maskResults = @()
+    foreach ($maskFixture in $maskFixtures) {
+        $case = @($inventory.cases | Where-Object id -eq $maskFixture.id)
+        if ($case.Count -ne 1) { throw "Expected one fixture $($maskFixture.id)" }
+        $maskRaw = Join-Path $local $case[0].rawPath
+        $maskXmp = Join-Path $local $case[0].xmpPath
+        if ((Get-Sha256 $maskRaw) -ne $case[0].rawSha256 -or (Get-Sha256 $maskXmp) -ne $case[0].xmpSha256) {
+            throw "Fixture hashes do not match for $($maskFixture.id)"
+        }
+        $oldThreads = $env:OMP_NUM_THREADS
+        try {
+            if ($maskFixture.singleThread) { $env:OMP_NUM_THREADS = '1' }
+            $maskBaseline = @(& (Join-Path $PSScriptRoot 'Render-DesktopReference.ps1') `
+                -DarktableCli (Join-Path $HostRoot 'install\bin\darktable-cli.exe') `
+                -FixtureId $maskFixture.id -MaxDimension 2048)[-1]
+            $cases += Invoke-HostCase "$($maskFixture.id) cycles" $maskXmp 2048 2 0 -RawOverride $maskRaw
+        } finally { $env:OMP_NUM_THREADS = $oldThreads }
+        $maskResults += [ordered]@{ id = $maskFixture.id; baseline = $maskBaseline
+            singleThread = $maskFixture.singleThread }
+        if ($maskFixture.id -eq 'canon-cr2-masks-7894') {
+            [xml]$maskDocument = Get-Content -LiteralPath $maskXmp -Raw
+            $maskNamespace = New-Object Xml.XmlNamespaceManager($maskDocument.NameTable)
+            $maskNamespace.AddNamespace('dt', 'http://darktable.sf.net/')
+            $maskNamespace.AddNamespace('rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+            $maskItem = $maskDocument.SelectSingleNode('//dt:masks_history/rdf:Seq/rdf:li', $maskNamespace)
+            $maskItem.RemoveAttribute('mask_id', 'http://darktable.sf.net/')
+            $missingMaskId = Join-Path $run 'missing-mask-id.xmp'
+            $maskDocument.Save($missingMaskId)
+            $cases += Invoke-HostCase 'missing-mask-id' $missingMaskId 2048 1 5 -RawOverride $maskRaw
+        }
+    }
     $previewBaseline = Get-Content (Join-Path $HostRoot 'evidence\preview-run-directory.txt')
     $fullBaseline = Get-Content (Join-Path $HostRoot 'evidence\full-run-directory.txt')
     $comparisons = @()
@@ -268,7 +317,19 @@ try {
         -First (Join-Path $run 'preview cycles\render-1.png') `
         -Second (Join-Path $run 'explicit sidecar cycles\render-1.png')
     if ($variantDifference.changedSamples -eq 0) { throw 'Variant did not exercise a changed history' }
-    if ($comparisons.Count -ne 7) { throw 'Expected exactly seven adapter/worker-to-CLI comparisons' }
+    foreach ($maskResult in $maskResults) {
+        foreach ($cycle in 1..2) {
+            $metrics = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+                -First (Join-Path $maskResult.baseline 'render-1\reference.png') `
+                -Second (Join-Path $run "$($maskResult.id) cycles\render-$cycle.png")
+            $comparisons += [ordered]@{ mode = $maskResult.id; cycle = $cycle; metrics = $metrics }
+            if ($metrics.changedSamples -ne 0 -or $metrics.maxAbsoluteError16Bit -ne 0) {
+                $comparisons | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'comparisons.json')
+                throw "Adapter $($maskResult.id) cycle $cycle differs from source-built CLI"
+            }
+        }
+    }
+    if ($comparisons.Count -ne 11) { throw 'Expected exactly eleven adapter/worker-to-CLI comparisons' }
     if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
         (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256 -or
         (Get-Sha256 $variant) -ne $variantHash) { throw 'Fixture inputs changed' }
@@ -283,6 +344,7 @@ try {
         workerCases = $workerCases
         comparisons = $comparisons
         explicitSidecarBaseline = $variantBaseline
+        maskFixtures = $maskResults
         explicitSidecarDifferenceFromOriginal = $variantDifference
         inputsUnchanged = $true
     } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8

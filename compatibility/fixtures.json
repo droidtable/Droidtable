@@ -31,6 +31,34 @@
       "companions": []
     },
     {
+      "id": "canon-cr2-masks-7894",
+      "status": "available",
+      "coverage": ["canon-cr2", "drawn-masks", "brush-masks", "retouch", "multiple-instances", "custom-module-order", "agx", "bilat"],
+      "expectedBehavior": "render-and-round-trip",
+      "rawPath": "inputs\\canon-cr2-masks-7894\\IMG_7894.CR2",
+      "xmpPath": "inputs\\canon-cr2-masks-7894\\IMG_7894.CR2.xmp",
+      "rawSha256": "83444cdb1d92bf719b43fb118d0352e5895978d288bc7b618de2f3129b13928f",
+      "xmpSha256": "9ff484682436e0dc56379339a9543eea0b8dd42ae7a8ffc451ade1c16ea0743c",
+      "createdWithVersion": "5.6.2",
+      "versionEvidence": "All 13 history operations use the module versions of darktable 5.6.2 (checked against the 5.6.2 module signatures); the XMP does not record the application version.",
+      "provenance": "User supplied in docs/ on 2026-10-22 for local testing. Keep private; public redistribution is not authorized.",
+      "companions": []
+    },
+    {
+      "id": "canon-cr2-masks-8136",
+      "status": "available",
+      "coverage": ["canon-cr2", "drawn-masks", "brush-ellipse-circle-masks", "retouch", "multiple-instances", "named-instances", "explicit-module-order", "crop", "sharpen", "toneequal", "lens", "denoiseprofile", "mask-manager"],
+      "expectedBehavior": "render-and-round-trip",
+      "rawPath": "inputs\\canon-cr2-masks-8136\\IMG_8136.CR2",
+      "xmpPath": "inputs\\canon-cr2-masks-8136\\IMG_8136.CR2.xmp",
+      "rawSha256": "6c68093b2e4d4c28b43c709a1f1ee64f28f376480c6367c8c4415f3827bc1995",
+      "xmpSha256": "dc2d224edb00d7ef2b6567b4e429fce1541b1d40c6cf020981d037c2bfdcb933",
+      "createdWithVersion": "5.6.2",
+      "versionEvidence": "All 19 history operations use the module versions of darktable 5.6.2 (checked against the 5.6.2 module signatures); the XMP does not record the application version.",
+      "provenance": "User supplied in docs/ on 2026-10-22 for local testing. Keep private; public redistribution is not authorized.",
+      "companions": []
+    },
+    {
       "id": "bayer-basic",
       "status": "planned",
       "coverage": ["bayer", "exposure", "white-balance"],
@@ -50,25 +78,30 @@
     },
     {
       "id": "multiple-instances",
-      "status": "planned",
+      "status": "covered",
+      "coveredBy": ["canon-cr2-masks-7894", "canon-cr2-masks-8136"],
       "coverage": ["instance-identity", "instance-names", "history-end"],
       "expectedBehavior": "render-and-round-trip"
     },
     {
       "id": "custom-pipeline-order",
-      "status": "planned",
+      "status": "covered",
+      "coveredBy": ["canon-cr2-masks-7894"],
       "coverage": ["custom-module-order"],
       "expectedBehavior": "render-and-round-trip"
     },
     {
       "id": "drawn-mask",
-      "status": "planned",
+      "status": "covered",
+      "coveredBy": ["canon-cr2-masks-7894", "canon-cr2-masks-8136"],
       "coverage": ["drawn-masks", "blending"],
       "expectedBehavior": "render-and-round-trip"
     },
     {
       "id": "parametric-mask",
-      "status": "planned",
+      "status": "covered",
+      "note": "Covered only in combination with a drawn mask (mask mode 7); a parametric-only mask is not yet exercised.",
+      "coveredBy": ["canon-cr2-masks-7894"],
       "coverage": ["parametric-masks", "blending"],
       "expectedBehavior": "render-and-round-trip"
     },

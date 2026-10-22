@@ -7,6 +7,7 @@
 #include "common/film.h"
 #include "common/image.h"
 #include "common/image_cache.h"
+#include "common/iop_order.h"
 #include "control/conf.h"
 #include "develop/blend.h"
 #include "develop/imageop.h"
@@ -173,6 +174,110 @@ static gboolean decode_parameters(const xmlChar *text, void *output, size_t size
   return TRUE;
 }
 
+/* TRUE when "op,instance" occurs in a serialized iop order list "op,inst,op,inst,...". */
+static gboolean order_list_contains(const char *list, const char *operation, int instance)
+{
+  if(!list) return instance == 0;
+  gchar **parts = g_strsplit(list, ",", -1);
+  gboolean found = FALSE;
+  const guint count = g_strv_length(parts);
+  for(guint i = 0; !found && i + 1 < count; i += 2)
+    found = !strcmp(parts[i], operation) && atoi(parts[i + 1]) == instance;
+  g_strfreev(parts);
+  return found;
+}
+
+/* Compare the imported masks_history rows with the sidecar's masks, entry by entry. */
+static dd_status validate_masks(xmlXPathObject *masks, dt_imgid_t imported, dd_error *error)
+{
+  const int count = masks && masks->nodesetval ? masks->nodesetval->nodeNr : 0;
+  if(!dt_is_valid_imgid(imported))
+  {
+    for(int i = 0; i < count; ++i)
+    {
+      int value;
+      xmlNode *item = masks->nodesetval->nodeTab[i];
+      if(!integer_property(item, "mask_num", &value) || !integer_property(item, "mask_id", &value)
+         || !integer_property(item, "mask_type", &value) || !integer_property(item, "mask_version", &value)
+         || !integer_property(item, "mask_nb", &value))
+        return result(error, DD_INVALID_SIDECAR, "Mask %d: missing or invalid attributes", i);
+    }
+    return DD_OK;
+  }
+  sqlite3_stmt *rows = NULL;
+  dd_status status = DD_OK;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT num, formid, form, name, version, points, points_count, source"
+                        " FROM main.masks_history WHERE imgid=?1 ORDER BY rowid",
+                        -1, &rows, NULL) != SQLITE_OK
+     || sqlite3_bind_int(rows, 1, imported) != SQLITE_OK)
+  {
+    sqlite3_finalize(rows);
+    return result(error, DD_IMPORT_FAILED, "Cannot verify imported masks");
+  }
+  for(int i = 0; i < count && status == DD_OK; ++i)
+  {
+    xmlNode *item = masks->nodesetval->nodeTab[i];
+    int num, id, type, version, points;
+    xmlChar *name = property(item, "mask_name");
+    xmlChar *encoded_points = property(item, "mask_points");
+    xmlChar *encoded_source = property(item, "mask_src");
+    if(!integer_property(item, "mask_num", &num) || !integer_property(item, "mask_id", &id)
+       || !integer_property(item, "mask_type", &type) || !integer_property(item, "mask_version", &version)
+       || !integer_property(item, "mask_nb", &points) || !name || !encoded_points || !encoded_source)
+      status = result(error, DD_INVALID_SIDECAR, "Mask %d: missing or invalid attributes", i);
+    else if(sqlite3_step(rows) != SQLITE_ROW)
+      status = result(error, DD_IMPORT_FAILED, "Mask %d: missing from native import", i);
+    else
+    {
+      const int points_size = sqlite3_column_bytes(rows, 5);
+      const int source_size = sqlite3_column_bytes(rows, 7);
+      void *decoded_points = g_malloc0(MAX(points_size, 1));
+      void *decoded_source = g_malloc0(MAX(source_size, 1));
+      const unsigned char *native_name = sqlite3_column_text(rows, 3);
+      if(sqlite3_column_int(rows, 0) != num || sqlite3_column_int(rows, 1) != id
+         || sqlite3_column_int(rows, 2) != type || sqlite3_column_int(rows, 4) != version
+         || sqlite3_column_int(rows, 6) != points
+         || !native_name || strcmp((const char *)native_name, (const char *)name)
+         || !decode_parameters(encoded_points, decoded_points, points_size)
+         || memcmp(sqlite3_column_blob(rows, 5), decoded_points, points_size)
+         || !decode_parameters(encoded_source, decoded_source, source_size)
+         || memcmp(sqlite3_column_blob(rows, 7), decoded_source, source_size))
+        status = result(error, DD_IMPORT_FAILED, "Mask %d (%s): native import differs from validated XMP",
+                        i, (const char *)name);
+      g_free(decoded_points);
+      g_free(decoded_source);
+    }
+    xmlFree(name);
+    xmlFree(encoded_points);
+    xmlFree(encoded_source);
+  }
+  if(status == DD_OK && sqlite3_step(rows) != SQLITE_DONE)
+    status = result(error, DD_IMPORT_FAILED, "Unexpected additional imported mask rows");
+  sqlite3_finalize(rows);
+  return status;
+}
+
+/* The imported module order must be the sidecar's: same list when darktable stores one. */
+static dd_status validate_order(const char *list, dt_imgid_t imported, dd_error *error)
+{
+  if(!dt_is_valid_imgid(imported)) return DD_OK;
+  sqlite3_stmt *row = NULL;
+  dd_status status = DD_OK;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT iop_list FROM main.module_order WHERE imgid=?1", -1, &row, NULL) != SQLITE_OK
+     || sqlite3_bind_int(row, 1, imported) != SQLITE_OK || sqlite3_step(row) != SQLITE_ROW)
+    status = result(error, DD_IMPORT_FAILED, "Cannot verify imported module order");
+  else
+  {
+    const unsigned char *native = sqlite3_column_text(row, 0);
+    if(native && (!list || strcmp((const char *)native, list)))
+      status = result(error, DD_IMPORT_FAILED, "Imported module order differs from validated XMP");
+  }
+  sqlite3_finalize(row);
+  return status;
+}
+
 static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_error *error)
 {
   GStatBuf stat;
@@ -182,6 +287,7 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
   if(!document) return result(error, DD_INVALID_SIDECAR, "Cannot parse sidecar XML");
   xmlXPathContext *context = xmlXPathNewContext(document);
   xmlXPathObject *descriptions = NULL, *items = NULL, *masks = NULL;
+  xmlChar *order_list = NULL;
   sqlite3_stmt *rows = NULL;
   dd_status status = DD_INVALID_SIDECAR;
   if(document->intSubset || document->extSubset || !context)
@@ -202,23 +308,23 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
   }
   xmlNode *description = descriptions->nodesetval->nodeTab[0];
   int version, order, history_end;
-  xmlChar *custom_order = property(description, "iop_order_list");
-  gboolean custom = custom_order && *custom_order;
-  xmlFree(custom_order);
+  order_list = property(description, "iop_order_list");
+  const char *list = order_list && *order_list ? (const char *)order_list : NULL;
   if(!integer_property(description, "xmp_version", &version) || version != 5
-     || !integer_property(description, "iop_order_version", &order) || order != 4
+     || !integer_property(description, "iop_order_version", &order)
+     || order >= DT_IOP_ORDER_LAST || (order == DT_IOP_ORDER_CUSTOM && !list)
      || !integer_property(description, "history_end", &history_end)
-     || history_end > items->nodesetval->nodeNr || custom
-     || (masks && masks->nodesetval && masks->nodesetval->nodeNr))
+     || history_end > items->nodesetval->nodeNr)
   {
     status = result(error, DD_UNSUPPORTED_HISTORY,
-                    "First host spike requires XMP v5, standard v4 order, and no drawn masks");
+                    "Host engine requires XMP v5 with a known module order (custom orders need their list)");
     goto done;
   }
   if(dt_is_valid_imgid(imported))
   {
     const char *sql = "SELECT h.num, h.module, h.operation, h.op_params, h.enabled,"
-                      " h.blendop_params, h.blendop_version, h.multi_priority, i.history_end"
+                      " h.blendop_params, h.blendop_version, h.multi_priority, i.history_end,"
+                      " h.multi_name"
                       " FROM main.history h JOIN main.images i ON i.id=h.imgid"
                       " WHERE h.imgid=?1 ORDER BY h.num";
     if(sqlite3_prepare_v2(dt_database_get(darktable.db), sql, -1, &rows, NULL) != SQLITE_OK
@@ -253,7 +359,8 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
     else if(!integer_property(item, "blendop_version", &blend_version)
             || blend_version != dt_develop_blend_version())
       status = result(error, DD_UNSUPPORTED_BLEND_VERSION, "History %d (%s): unsupported blend version", i, operation);
-    else if(!integer_property(item, "multi_priority", &priority) || priority != 0
+    else if(!integer_property(item, "multi_priority", &priority)
+            || !order_list_contains(list, (const char *)operation, priority)
             || !integer_property(item, "enabled", &enabled) || enabled > 1
             || !integer_property(item, "num", &number) || number != i)
       status = result(error, DD_UNSUPPORTED_HISTORY, "History %d (%s): invalid sequence or unsupported instance", i, operation);
@@ -266,13 +373,16 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
       {
         xmlChar *parameters = property(item, "params");
         xmlChar *blending = property(item, "blendop_params");
+        xmlChar *instance_name = property(item, "multi_name");
         void *decoded = g_malloc0(module->params_size);
         dt_develop_blend_params_t blend = { 0 };
+        const unsigned char *native_name = rows ? NULL : BAD_CAST "";
         if(!decode_parameters(parameters, decoded, module->params_size)
-           || !decode_parameters(blending, &blend, sizeof(blend)))
+           || !decode_parameters(blending, &blend, sizeof(blend)) || !instance_name)
           status = result(error, DD_INVALID_SIDECAR, "History %d (%s): invalid parameter blob", i, operation);
-        else if(blend.mask_mode & ~(DEVELOP_MASK_ENABLED))
-          status = result(error, DD_UNSUPPORTED_HISTORY, "History %d (%s): masks deferred", i, operation);
+        else if(blend.mask_mode & ~(DEVELOP_MASK_ENABLED | DEVELOP_MASK_MASK
+                                    | DEVELOP_MASK_CONDITIONAL | DEVELOP_MASK_RASTER))
+          status = result(error, DD_INVALID_SIDECAR, "History %d (%s): unknown mask mode", i, operation);
         else if(rows && (sqlite3_step(rows) != SQLITE_ROW
                          || sqlite3_column_int(rows, 0) != number
                          || sqlite3_column_int(rows, 1) != module_version
@@ -285,13 +395,16 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
                          || memcmp(sqlite3_column_blob(rows, 5), &blend, sizeof(blend))
                          || sqlite3_column_int(rows, 6) != blend_version
                          || sqlite3_column_int(rows, 7) != priority
-                         || sqlite3_column_int(rows, 8) != history_end))
+                         || sqlite3_column_int(rows, 8) != history_end
+                         || !(native_name = sqlite3_column_text(rows, 9))
+                         || strcmp((const char *)native_name, (const char *)instance_name)))
           status = result(error, DD_IMPORT_FAILED, "History %d (%s): native import differs from validated XMP", i, operation);
         else
           status = DD_OK;
         g_free(decoded);
         xmlFree(parameters);
         xmlFree(blending);
+        xmlFree(instance_name);
         dt_iop_cleanup_module(module);
       }
       g_free(module);
@@ -301,7 +414,10 @@ static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_e
   }
   if(rows && sqlite3_step(rows) != SQLITE_DONE)
     status = result(error, DD_IMPORT_FAILED, "Unexpected additional imported history rows");
+  if(status == DD_OK) status = validate_masks(masks, imported, error);
+  if(status == DD_OK) status = validate_order(list, imported, error);
 done:
+  xmlFree(order_list);
   sqlite3_finalize(rows);
   xmlXPathFreeObject(masks);
   xmlXPathFreeObject(items);

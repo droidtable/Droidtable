@@ -38,3 +38,5 @@ google-services.json
 /compatibility/local/
 /docs/sample1.cr2
 /docs/sample1.cr2.xmp
+/docs/IMG_*.CR2
+/docs/IMG_*.CR2.xmp
