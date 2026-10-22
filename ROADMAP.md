@@ -142,6 +142,8 @@ Engine baseline changes require explicit review and baseline regeneration.
   caveats: a parametric-only mask is not yet exercised, and IMG_8136 needs the
   Lensfun database in `install\share\lensfun` (copied from MSYS2).
 - [ ] Cover legacy migration (older module parameter versions).
+- Per-module and per-feature coverage, with the RAW file used for each, is
+  tracked in `docs/test-coverage.md`.
 - [x] Add unknown-module/future-version probes and missing-companion guard cases.
   Native 5.6.2 still exports the unsupported histories; explicit rejection is an
   Android-adapter requirement, not an upstream guarantee.

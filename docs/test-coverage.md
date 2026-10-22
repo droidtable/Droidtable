@@ -1,0 +1,218 @@
+# Test coverage: modules and features
+
+This file tracks which darktable modules and editing features have been
+verified with a real RAW file and its sidecar. It covers the darktable 5.6.2
+engine, both GTK-free and desktop builds.
+
+**What "tested" means.** The final edit state of a fixture sidecar uses the
+module or feature (history entries undone by `history_end` do not count). The
+fixture renders **bit-identically** to the source-built darktable-cli through
+both the host adapter and the GTK-free engine with all 93 modules. Each render
+runs twice at preview size (2048 px) in `tools\Test-HostAdapter.ps1` and
+`tools\Test-EngineHostAdapter.ps1`. sample1.cr2 also renders at full resolution in
+the suite. The mask fixtures were verified at full resolution (two cycles) on
+2026-10-22, outside the suite.
+Untested modules still build without GTK, and their params layout matches
+desktop (`tools\Compare-ModuleSignatures.ps1`). Their pixel output has not
+been checked against a reference.
+
+**Updating this file.** After adding a fixture to
+`compatibility/fixtures.json`, regenerate the module table with:
+
+```
+msys64\ucrt64\bin\python.exe tools\fixture-coverage\fixture_coverage.py <darktable>\src <Darkdroid> --json coverage.json
+```
+
+Fill the feature table from the JSON summary. The script decodes each sidecar's
+final state: active modules and instances, mask shapes, mask modes, blend
+modes, and retouch algorithms.
+
+## Test RAW files
+
+All fixtures are private and live in `compatibility/local/inputs` (not
+committed).
+
+| RAW file | Fixture id | Camera | Lens | Sensor / decoder | Highlights of the edit |
+| --- | --- | --- | --- | --- | --- |
+| sample1.cr2 | `canon-cr2-sample1` | Canon EOS 5DS | EF24-105mm f/4L IS USM | Bayer, rawspeed | scene-referred default with sigmoid; standard order v4 |
+| IMG_7894.CR2 | `canon-cr2-masks-7894` | Canon EOS M5 | EF50mm f/1.8 STM | Bayer, rawspeed | AgX, retouch (heal), 3 exposure instances, brush masks, drawn+parametric mask, **custom module order** |
+| IMG_8136.CR2 | `canon-cr2-masks-8136` | Canon EOS M5 | EF-M15-45mm f/3.5-6.3 IS STM | Bayer, rawspeed | AgX, retouch (heal), 4 exposure instances, circle/ellipse/gradient masks, crop, sharpen, tone equalizer, lens correction (Lensfun), denoise (profiled) |
+
+## Modules
+
+Legend:
+
+- ✅ tested: active in a fixture's final edit.
+- ◐ disabled only: the module appears in a history but is switched off, so
+  only loading and validation are exercised.
+- — not tested: no fixture uses the module.
+
+Instance counts appear in parentheses.
+
+| Module | Operation | Status | RAW files (active instances) | Notes |
+| --- | --- | --- | --- | --- |
+| AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
+| rotate and perspective | `ashift` | — not tested | — |  |
+| contrast equalizer | `atrous` | — not tested | — |  |
+| base curve | `basecurve` | — not tested | — |  |
+| basic adjustments | `basicadj` | — not tested | — | deprecated in darktable |
+| local contrast | `bilat` | ✅ tested | IMG_8136.CR2 | also disabled in IMG_7894.CR2 |
+| surface blur | `bilateral` | — not tested | — |  |
+| bloom | `bloom` | — not tested | — |  |
+| blurs | `blurs` | — not tested | — |  |
+| framing | `borders` | — not tested | — |  |
+| cacorrect | `cacorrect` | — not tested | — |  |
+| chromatic aberrations | `cacorrectrgb` | — not tested | — |  |
+| censorize | `censorize` | — not tested | — |  |
+| channel mixer | `channelmixer` | — not tested | — | deprecated in darktable |
+| color calibration | `channelmixerrgb` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| old local contrast | `clahe` | — not tested | — | deprecated in darktable |
+| crop and rotate | `clipping` | — not tested | — | deprecated in darktable |
+| contrast brightness saturation | `colisa` | — not tested | — | deprecated in darktable |
+| color balance | `colorbalance` | — not tested | — |  |
+| color balance rgb | `colorbalancergb` | — not tested | — |  |
+| color look up table | `colorchecker` | — not tested | — |  |
+| color contrast | `colorcontrast` | — not tested | — |  |
+| color correction | `colorcorrection` | — not tested | — |  |
+| color equalizer | `colorequal` | — not tested | — |  |
+| color harmonizer | `colorharmonizer` | — not tested | — |  |
+| input color profile | `colorin` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| colorize | `colorize` | — not tested | — |  |
+| color mapping | `colormapping` | — not tested | — |  |
+| output color profile | `colorout` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| color reconstruction | `colorreconstruct` | — not tested | — |  |
+| color transfer | `colortransfer` | — not tested | — | deprecated in darktable |
+| color zones | `colorzones` | — not tested | — |  |
+| crop | `crop` | ✅ tested | IMG_8136.CR2 |  |
+| defringe | `defringe` | — not tested | — | deprecated in darktable |
+| demosaic | `demosaic` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| denoise (profiled) | `denoiseprofile` | ✅ tested | IMG_8136.CR2 |  |
+| diffuse or sharpen | `diffuse` | — not tested | — |  |
+| dither or posterize | `dither` | — not tested | — |  |
+| enlarge canvas | `enlargecanvas` | — not tested | — |  |
+| legacy equalizer | `equalizer` | — not tested | — | deprecated in darktable |
+| exposure | `exposure` | ✅ tested | sample1.cr2, IMG_7894.CR2 (3), IMG_8136.CR2 (4) |  |
+| filmic | `filmic` | — not tested | — | deprecated in darktable |
+| filmic rgb | `filmicrgb` | — not tested | — |  |
+| scale into final size | `finalscale` | ✅ tested (implicit) | every RAW file | never stored in history; darktable runs it in every export |
+| orientation | `flip` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| display encoding | `gamma` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| global tonemap | `globaltonemap` | — not tested | — | deprecated in darktable |
+| graduated density | `graduatednd` | — not tested | — |  |
+| grain | `grain` | — not tested | — |  |
+| haze removal | `hazeremoval` | — not tested | — |  |
+| highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| highpass | `highpass` | — not tested | — |  |
+| hot pixels | `hotpixels` | — not tested | — |  |
+| invert | `invert` | — not tested | — | deprecated in darktable |
+| lens correction | `lens` | ✅ tested | IMG_8136.CR2 |  |
+| levels | `levels` | — not tested | — | deprecated in darktable |
+| liquify | `liquify` | — not tested | — |  |
+| lowlight vision | `lowlight` | — not tested | — |  |
+| lowpass | `lowpass` | — not tested | — |  |
+| LUT 3D | `lut3d` | — not tested | — |  |
+| mask manager | `mask_manager` | ◐ disabled only | — | present but disabled in IMG_8136.CR2 |
+| monochrome | `monochrome` | — not tested | — |  |
+| negadoctor | `negadoctor` | — not tested | — |  |
+| astrophoto denoise | `nlmeans` | — not tested | — |  |
+| overexposed | `overexposed` | — not tested | — |  |
+| composite | `overlay` | — not tested | — |  |
+| rgb primaries | `primaries` | — not tested | — |  |
+| unbreak input profile | `profile_gamma` | — not tested | — |  |
+| external raster masks | `rasterfile` | — not tested | — |  |
+| raw denoise | `rawdenoise` | — not tested | — |  |
+| raw overexposed | `rawoverexposed` | — not tested | — |  |
+| raw black/white point | `rawprepare` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| fill light | `relight` | — not tested | — | deprecated in darktable |
+| retouch | `retouch` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
+| rgb curve | `rgbcurve` | — not tested | — |  |
+| rgb levels | `rgblevels` | — not tested | — |  |
+| rotate pixels | `rotatepixels` | — not tested | — |  |
+| scale pixels | `scalepixels` | — not tested | — |  |
+| shadows and highlights | `shadhi` | — not tested | — |  |
+| sharpen | `sharpen` | ✅ tested | IMG_8136.CR2 |  |
+| sigmoid | `sigmoid` | ✅ tested | sample1.cr2 |  |
+| soften | `soften` | — not tested | — |  |
+| split-toning | `splittoning` | — not tested | — |  |
+| spot removal | `spots` | — not tested | — | deprecated in darktable |
+| white balance | `temperature` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| tone curve | `tonecurve` | — not tested | — |  |
+| tone equalizer | `toneequal` | ✅ tested | IMG_8136.CR2 |  |
+| tone mapping | `tonemap` | — not tested | — | deprecated in darktable |
+| velvia | `velvia` | — not tested | — |  |
+| vibrance | `vibrance` | — not tested | — | deprecated in darktable |
+| vignetting | `vignette` | — not tested | — |  |
+| watermark | `watermark` | — not tested | — |  |
+| zone system | `zonesystem` | — not tested | — | deprecated in darktable |
+
+**Summary:** 20 of 93 modules tested (19 from fixture histories plus
+`finalscale`), 1 disabled only, 72 not tested. 17 of the untested modules are
+deprecated in darktable; they cannot be added to new edits but still render
+old sidecars.
+
+## Features
+
+| Area | Feature | Status | RAW files | Notes |
+| --- | --- | --- | --- | --- |
+| Drawn masks | brush | ✅ | IMG_7894.CR2 | exposure "darken hair" |
+| Drawn masks | circle | ✅ | IMG_8136.CR2 | exposure instances |
+| Drawn masks | ellipse | ✅ | IMG_8136.CR2 | exposure instances |
+| Drawn masks | gradient | ✅ | IMG_8136.CR2 | exposure instances |
+| Drawn masks | path | — | — | not exercised yet |
+| Drawn masks | object (AI segmentation) | — | — | AI is disabled in the engine build (`USE_AI=OFF`) |
+| Drawn masks | groups of several shapes | ✅ | IMG_7894.CR2, IMG_8136.CR2 | shapes combined in one mask group |
+| Drawn masks | shape combination modes (union/intersection/difference/exclusion) | — | — | not decoded or verified per shape |
+| Mask modes | drawn mask only | ✅ | IMG_7894.CR2, IMG_8136.CR2 | mask mode 3 |
+| Mask modes | drawn + parametric | ✅ | IMG_7894.CR2 | mask mode 7 |
+| Mask modes | parametric only | — | — | not exercised yet |
+| Mask modes | raster mask (reused from another module) | — | — | not exercised yet |
+| Mask modes | external raster mask file (`rasterfile`) | — | — | not exercised yet |
+| Mask options | inverted mask / mask combine "include" | — | — | all masks use combine mode 0 (exclusive, not inverted) |
+| Mask options | feathering, blurring, contrast/brightness refinement | ? | — | blend params not decoded for these fields yet |
+| Blending | blend mode normal | ✅ | IMG_7894.CR2, IMG_8136.CR2 | all masked instances |
+| Blending | other blend modes (multiply, screen, overlay, …) | — | — | not exercised yet |
+| Blending | opacity below 100% | — | — | all masked instances use 100% |
+| Retouch | heal | ✅ | IMG_7894.CR2, IMG_8136.CR2 | brush shapes |
+| Retouch | clone | — | — | not exercised yet |
+| Retouch | blur | — | — | not exercised yet |
+| Retouch | fill | — | — | not exercised yet |
+| Retouch | wavelet scales | ? | — | not decoded yet |
+| Instances | multiple instances of one module | ✅ | IMG_7894.CR2 (3), IMG_8136.CR2 (4) | exposure |
+| Instances | user-named instances | ✅ | IMG_7894.CR2, IMG_8136.CR2 | "darken hair", "Heads", "Eyes" |
+| Module order | standard order v5.0 (v4 in XMP) | ✅ | sample1.cr2, IMG_8136.CR2 | IMG_8136 also stores an explicit list |
+| Module order | custom order (moved modules) | ✅ | IMG_7894.CR2 | `iop_order_version=0` with list |
+| Module order | legacy / v3.0 orders, JPEG orders | — | — | not exercised yet |
+| History | undone entries after `history_end` | — | — | all fixtures use the full history |
+| History | disabled module in final state | ✅ | IMG_7894.CR2, IMG_8136.CR2 | bilat, mask_manager |
+| History | legacy parameter migration (older module versions) | — | — | adapter rejects older versions on purpose (status 7) |
+| History | XMP v5 | ✅ | all | other XMP versions are rejected |
+| Geometry | crop | ✅ | IMG_8136.CR2 | |
+| Geometry | orientation (flip, auto) | ✅ | all | |
+| Geometry | lens correction via Lensfun database | ✅ | IMG_8136.CR2 | needs `share\lensfun` |
+| Geometry | lens correction via embedded metadata | — | — | Canon CR2 has none; needs e.g. DNG/Sony/Fuji |
+| Geometry | rotate and perspective, liquify | — | — | not exercised yet |
+| Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
+| Input | other Bayer brands, X-Trans, LibRaw-decoded formats (e.g. CR3), DNG | — | — | planned in fixtures.json |
+| Input | JPEG/TIFF/HEIF input | — | — | not exercised yet |
+| Output | 16-bit PNG, sRGB, preview and full resolution | ✅ | all | the only format the worker writes |
+| Output | other export formats (JPEG, TIFF, …) | — | — | not built in engine mode yet |
+| Processing | CPU, multithreaded | ✅ | all | IMG_8136 matches within ±1/65535 (denoiseprofile depends on thread count) |
+| Processing | CPU, single-threaded (bit-exact mode) | ✅ | IMG_8136.CR2 | used for exact comparison |
+| Processing | OpenCL / GPU | — | — | engine is CPU-only |
+| Robustness | rejection of unknown/future/legacy modules, future blend versions, invalid params/sequence, undeclared instances, custom order without list, incomplete masks, missing/malformed sidecars | ✅ | sample1.cr2, IMG_7894.CR2 | negative cases in the regression suite |
+| Robustness | missing resources, truncated RAW, worker crash/timeout/restart | ✅ | sample1.cr2 | |
+
+## Wanted fixtures
+
+Ordered by value for the Android port:
+
+1. A **parametric-only mask** and a **raster mask** (e.g. exposure reusing
+   another module's mask).
+2. **Retouch** with clone, blur, and fill, plus a **path** mask.
+3. **Other blend modes** and **opacity below 100%**.
+4. A sidecar saved by an **older darktable** version (legacy migration).
+5. **X-Trans** (Fujifilm), another Bayer brand (Nikon/Sony), and a
+   **LibRaw**-decoded format (Canon CR3).
+6. Frequently used modules not yet covered: color balance rgb, filmic rgb,
+   diffuse or sharpen, rgb curve, rgb levels, color equalizer, haze removal,
+   rotate and perspective, vignetting, watermark/framing.
