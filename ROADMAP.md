@@ -243,14 +243,19 @@ protocol, supervisor, and process-level regression tests are documented in
     loader stores NULL and the module ABI (version 25) is unchanged. Audit the
     processing paths for `gui_data`/picker/histogram reads, such as the
     `exposure` deflicker cache, and keep the headless fallbacks identical.
-  - [ ] Remaining IOP modules in engine mode (separate step), so that module
-    list, default order, and history validation match desktop.
+  - [x] Remaining IOP modules in engine mode (separate step), so that module
+    list, default order, and history validation match desktop. All 93 IOP
+    plugins build without GTK; none imports a GTK DLL.
   - [x] The normal GTK desktop build from the same branch compiles (894 build
     steps, 0 failures). Its darktable-cli renders the fixture bit-identically
     to the pristine build. This only holds with the same compiler flags:
     `BINARY_PACKAGE_BUILD=OFF` (`-march=native`) changed 6.5% of samples.
-  - [ ] Compare module list/versions/order and history validation results
+  - [x] Compare module list/versions/order and history validation results
     between the engine and desktop builds, after all modules build.
+    `tools\Compare-ModuleSignatures.ps1` finds all 93 modules identical: module
+    and ABI versions, params sizes, all 948 introspected fields (types,
+    offsets, min/max/defaults, enum values), and `sizeof(dt_iop_module_t)`. The
+    engine regression suite still passes with all 93 modules loaded.
   - [x] Fixture render check: the engine smoke build, loading only the 13
     engine plugins, renders preview and full resolution (2 cycles)
     bit-identically to darktable-cli, with no GTK DLL loaded at runtime.

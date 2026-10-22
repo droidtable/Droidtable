@@ -274,9 +274,77 @@ therefore require identical compiler flags. Android/ARM output cannot be
 expected to match an x86 reference bit-for-bit and will need a tolerance
 policy.
 
-Remaining Step 2d work: build the remaining IOP plugins and the host worker in engine
-mode (IOP `gui_*` code still needs guarding), then repeat the pixel
-comparisons. No processing code has been changed.
+### All 93 modules in engine mode (2026-10-22)
+
+All 93 IOP plugins now build with `DARKTABLE_ENGINE_ONLY`, and none imports a
+GTK, GDK, ATK, or epoxy DLL. The work followed the same rules as for the
+fixture modules and was largely automated by a session helper (`autoguard`).
+
+**What was guarded automatically:**
+
+- Non-API helpers and callbacks that contain GUI calls.
+- Helpers the compiler reports as unused once their callers are guarded, and
+  forward declarations of guarded functions.
+
+**What always went to manual review:** module API functions such as `process`,
+`commit_params`, and `reload_defaults`, plus file-scope code. A guarded helper
+that processing still needs cannot change behavior silently; it surfaces as a
+compile error.
+
+**Notable manual decisions:**
+
+- **`bauhaus.h` has an engine branch.** The engine includes only its core
+  headers and declares no widget API. Modules can therefore include it
+  unchanged, and any remaining widget call still fails to compile. This
+  replaced per-module include guards and fixed include-order breakage in
+  modules that relied on it transitively.
+- **New opaque pointer types and guarded fields.** `gtk_types.h` gains opaque
+  pointer types (`GtkStack`, `GtkSpinButton`, `GtkRadioButton`, and the dtgtk
+  reset-label and gradient-slider types). By-value GTK and Pango members in
+  `gui_data` structs (`GtkAllocation`, `GtkStateFlags`, `GdkModifierType`,
+  `PangoRectangle`, an icon function pointer) are guarded; `gui_data` is never
+  allocated in the engine.
+- **Shortcut tables are guarded as whole blocks** (atrous, colorequal,
+  colorzones, rgblevels): action element tables and definitions.
+- **`reload_defaults` widget updates are guarded as whole
+  `if(g)`/`if(self->widget)` blocks** (ashift, cacorrectrgb, colorequal,
+  denoiseprofile, invert, lens, rawdenoise).
+- **Processing paths kept intact:**
+  - **overlay:** the cairo render path stays. Only tooltip and redraw calls
+    behind `if(g)` are guarded. `dt_view_create_surface` (pure cairo, in the
+    excluded `views/view.c`) gets an identical-body inline in `view.h`'s engine
+    branch.
+  - **watermark:** the SVG builder stays. The engine includes Pango directly;
+    Pango is not GTK and is now an explicit engine dependency. The colour string
+    previously produced by GDK's `gdk_rgba_to_string` is formatted directly.
+    A test against the real GDK function found 0 mismatches over 1,091,713
+    values.
+  - **colorharmonizer** `_update_histogram` and **retouch**
+    `masks_selection_changed` already return early without `gui_data`; only the
+    code after that return is guarded.
+
+**Module signature comparison.** `tools\Compare-ModuleSignatures.ps1` loads
+every plugin of both builds and reads its exported module and ABI versions and
+its introspected params layout. The engine and desktop plugin sets are
+identical:
+
+- 93 of 93 modules present in both, with the same module and ABI versions.
+- The same params sizes and all 948 fields: names, types, sizes, offsets,
+  min/max/defaults, and enum values.
+- The same `sizeof(dt_iop_module_t)`.
+
+Since module order comes from shared core code and history validation depends
+on these values, the engine validates sidecars exactly as desktop does. The
+full regression suite (`tools\Test-EngineHostAdapter.ps1`) also passes with all
+93 modules loaded: 7/7 renders are bit-identical, and the rejection, worker,
+and no-GTK checks pass.
+
+Step 2d status: complete on the Windows host. The core library, all 93 IOP
+plugins, the PNG format, and the host worker build without GTK and match the
+desktop build. The only engine-only change to processing output formatting
+is watermark's colour string, which is verified identical to GDK's. Not yet
+built in engine mode: the remaining image formats, the storage plugins, and
+darktable-cli. The host worker does not use them.
 
 ### Fixture-scoped module boundary probe
 
