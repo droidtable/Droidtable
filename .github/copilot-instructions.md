@@ -1,0 +1,54 @@
+# Copilot instructions for Darkdroid
+
+Darkdroid is an Android app built on darktable's native engine. It reuses
+darktable's processing modules and XMP sidecars, and has a Kotlin UI under the
+package root `darkdroid`. The plan and its current state are in `ROADMAP.md`.
+Technical findings are in `docs/` (start with `docs/native-engine.md` and
+`docs/test-coverage.md`).
+
+## Working mode: proceed autonomously
+
+The owner wants few interruptions. Do not ask for confirmation in these cases;
+do the work and report it afterwards.
+
+- **Roadmap steps:** continue from one step or sub-step to the next without
+  asking "shall I start?".
+- **Files:** create, edit, move, or delete files anywhere under
+  `D:\privat\Programming`, including the `darkdroid-build` worktrees and the
+  darktable branch `darkdroid/5.6.2-engine`.
+- **Tools:** download and install tools, SDK/NDK packages, and libraries into
+  `D:\privat\Programming\darkdroid-build`.
+- **Technical decisions:** choose library versions, build options, file layout,
+  test design, and workarounds. Record each decision and its reason in
+  `ROADMAP.md` or `docs/`.
+- **Git:** after each verified unit of work, commit locally with a clear
+  message.
+- **Device:** run builds, tests, and adb commands against the connected test
+  phone (Fairphone 6).
+
+## Still ask first
+
+- Changes outside `D:\privat\Programming`, other than reading, and except for
+  the existing Android SDK's platform-tools (adb) and user-level caches that
+  tools create automatically.
+- `git push`, creating GitHub repositories, forks, issues or pull requests, or
+  anything publicly visible.
+- Changes to product scope or user-facing behavior, such as features, the UI
+  design, supported Android versions, or the package name.
+- Licensing questions, or redistributing third-party or private files (the RAW
+  fixtures are private).
+- Anything that needs the owner's hands: the device, new test images, or
+  account logins.
+
+## Standing rules
+
+- Keep darktable's processing behavior unchanged. Engine-only changes must be
+  guards, opaque types, or exact headless equivalents, never fake GTK APIs.
+  Verify them with pixel comparisons.
+- Use the darktable 5.6.2 pin and the engine branch; keep the pristine
+  `darkdroid-build\source` checkout unmodified.
+- Do not commit private fixtures (`docs/*.CR2`, `docs/*.cr2`, their XMPs, and
+  `compatibility/local/`).
+- Keep `ROADMAP.md`, `docs/native-engine.md`, and `docs/test-coverage.md`
+  current when results change.
+- Keep the existing line endings of each file.
