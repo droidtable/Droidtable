@@ -632,6 +632,31 @@ histories, unchanged inputs, and comparison with the source-built CLI.
 GTK may still be a linked host dependency at this stage; that is not an Android
 port or proof of a GTK-free engine.
 
+### Step 2e: Android native toolchain (2026-10-22)
+
+**Toolchain.** NDK r29 (29.0.14206865) and CMake 3.31.6 are installed in a
+user-local SDK root, `D:\privat\Programming\darkdroid-build\android-sdk`.
+Your existing SDK is untouched, and only its license acceptances were reused.
+Target: `arm64-v8a`, minimum API 35 (Android 15), by user decision. The app's
+`minSdk` is now 35 and `assembleDebug` still builds.
+
+**Device check.** `tools\Test-AndroidToolchain.ps1` cross-compiles
+`native\toolchain-check`: a C++ shared library plus a test executable using
+`c++_shared`, exceptions, `std::thread`, and OpenMP. The script:
+
+1. Verifies with `llvm-readelf` that every binary is AArch64 with 16 KB-aligned
+   LOAD segments (mandatory for Android 15+ devices with 16 KB pages).
+2. Verifies that every needed library ships or is a system library.
+3. Runs the program on the device over adb.
+
+On the Fairphone 6 (SM7635, Android 16 / API 36, 4 KB pages, 8 cores) it
+passes in three consecutive runs. Evidence is in
+`evidence\android-toolchain-check.json`.
+
+**Decision: one shared OpenMP runtime.** darktable's core and ~95 plugins all
+use OpenMP. Linking `libomp` statically into each would create several
+OpenMP runtimes and thread pools in one process. The engine will instead ship
+the NDK's single `libomp.so`, alongside `libc++_shared.so`.
 ### Step 2d onward
 
 Only after host adapter correctness, split desktop dependencies and prove a

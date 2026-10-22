@@ -317,11 +317,25 @@ behavior-exact headless inlines. The next units are:
 
 ### 2e. Establish the Android native toolchain
 
-- [ ] Select/install a user-local Android NDK compatible with the project AGP,
+- [x] Select/install a user-local Android NDK compatible with the project AGP,
   record NDK/CMake/API-level versions, and avoid system-wide changes.
-- [ ] Cross-compile a minimal C/C++ `arm64-v8a` shared library and load/run it
-  on an available emulator or physical device.
-- [ ] Verify ABI/API-level, C++ runtime, linker, and packaging requirements.
+  NDK r29 (29.0.14206865) and CMake 3.31.6 live in
+  `D:\privat\Programming\darkdroid-build\android-sdk`. The ABI is `arm64-v8a`
+  and the minimum API is 35 (Android 15), by user decision; `app` `minSdk`
+  is 35. The test device is a Fairphone 6.
+- [x] Cross-compile a minimal C/C++ `arm64-v8a` shared library and load/run it
+  on an available emulator or physical device. `tools\Test-AndroidToolchain.ps1`
+  builds `native\toolchain-check` (libc++_shared, exceptions, threads,
+  OpenMP), pushes it with adb, and runs it on the Fairphone 6 (SM7635, Android
+  16 / API 36). The run passes: 8 hardware threads, 8 OpenMP threads, and the
+  C++ runtime works across the library boundary.
+- [x] Verify ABI/API-level, C++ runtime, linker, and packaging requirements.
+  All binaries are AArch64 with 16 KB LOAD alignment (required on Android 15+
+  devices), including `libc++_shared.so` and `libomp.so`; the test phone itself
+  uses 4 KB pages. Every needed library either ships with the app or is an
+  Android system library. Decisions: link against the shared C++ runtime
+  (`c++_shared`), and ship one shared `libomp.so` for the core and all plugins
+  rather than linking OpenMP statically into each library.
 
 **Exit gate:** a verified Android toolchain and executable ARM64 native test;
 this does not yet build or render darktable.
