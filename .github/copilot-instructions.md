@@ -21,8 +21,8 @@ do the work and report it afterwards.
 - **Technical decisions:** choose library versions, build options, file layout,
   test design, and workarounds. Record each decision and its reason in
   `ROADMAP.md` or `docs/`.
-- **Git:** after each verified unit of work, commit locally with a clear
-  message.
+- **Git:** all git operations, including commits, branches, rebases, and
+  `git push` to existing remotes. Commit after each verified unit of work.
 - **Device:** run builds, tests, and adb commands against the connected test
   phone (Fairphone 6).
 
