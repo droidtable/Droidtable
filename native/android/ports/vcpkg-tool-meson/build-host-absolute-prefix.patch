@@ -1,0 +1,13 @@
+diff --git a/mesonbuild/options.py b/mesonbuild/options.py
+--- a/mesonbuild/options.py
++++ b/mesonbuild/options.py
+@@ -803,5 +803,9 @@
+         if isinstance(path_obj, pathlib.PureWindowsPath) and path_obj.root:
+             # Accept Windows root-relative paths (root but no drive, like /myprog)
+             # so that the same path can be used in cross-compilation setups
+             return True
++        if os.path.isabs(path):
++            # Darkdroid: also accept paths that are absolute on the build machine,
++            # e.g. a Windows install prefix when cross-compiling for Android.
++            return True
+         return path_obj.is_absolute()

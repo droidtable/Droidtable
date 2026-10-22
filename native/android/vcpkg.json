@@ -1,0 +1,26 @@
+{
+  "name": "darkdroid-engine-deps",
+  "version-string": "0.1.0",
+  "description": "Third-party libraries for the GTK-free darktable 5.6.2 engine on Android (arm64-v8a, API 35).",
+  "builtin-baseline": "67972e92edd181d433927b42d8ab4bfa52ac164a",
+  "dependencies": [
+    "glib",
+    "gettext-libintl",
+    "json-glib",
+    { "name": "libxml2", "default-features": false, "features": ["zlib"] },
+    "sqlite3",
+    "pugixml",
+    "zlib",
+    "libpng",
+    "libjpeg-turbo",
+    { "name": "tiff", "default-features": false, "features": ["jpeg", "zip"] },
+    "lcms",
+    { "name": "exiv2", "features": ["xmp", "png", "bmff"] },
+    "lensfun",
+    "potrace",
+    "cairo",
+    "pango",
+    { "name": "gdk-pixbuf", "default-features": false, "features": ["png", "jpeg", "tiff"] },
+    "librsvg"
+  ]
+}

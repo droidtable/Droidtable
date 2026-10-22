@@ -1,0 +1,14 @@
+diff --git a/glib/meson.build b/glib/meson.build
+--- a/glib/meson.build
++++ b/glib/meson.build
+@@ -567,7 +567,9 @@
+ gdb_conf = configuration_data()
+ gdb_conf.set('datadir', glib_datadir)
+ # This is also used in gobject/meson.build
+-if host_system != 'windows'
++# Darkdroid: a Windows build machine also puts a drive letter into the path,
++# e.g. when cross-compiling for Android.
++if host_system != 'windows' and build_machine.system() != 'windows'
+   gdb_install = true
+ else
+   # FIXME: Cannot install on Windows because the path will contain a drive
