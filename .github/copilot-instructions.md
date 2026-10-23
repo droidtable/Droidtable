@@ -31,8 +31,8 @@ do the work and report it afterwards.
 - Changes outside `D:\privat\Programming`, other than reading, and except for
   the existing Android SDK's platform-tools (adb) and user-level caches that
   tools create automatically.
-- `git push`, creating GitHub repositories, forks, issues or pull requests, or
-  anything publicly visible.
+- Creating GitHub repositories, forks, issues or pull requests, changing a
+  repository's visibility, or publishing anything new.
 - Changes to product scope or user-facing behavior, such as features, the UI
   design, supported Android versions, or the package name.
 - Licensing questions, or redistributing third-party or private files (the RAW

@@ -152,13 +152,19 @@ Engine baseline changes require explicit review and baseline regeneration.
   16-bit sample code value; preserve that observation.
 - [ ] Obtain a representative multi-source corpus before claiming broad
   compatibility; 20 variants of one photo do not satisfy that coverage goal.
-- [ ] Define numerical comparison tolerances using measured desktop/ARM results;
+- [x] Define numerical comparison tolerances using measured desktop/ARM results;
   do not assume bitwise equality across architectures. Measured input: on
   IMG_8136, desktop darktable's denoiseprofile output depends on the thread count
   (1 thread vs all threads: 15% of samples differ, max 22/65535). Repeated
   multithreaded desktop renders also differ by up to 1/65535 on 0.5% of samples.
   Phones with other core counts will therefore not match a desktop reference
   bit-for-bit, even on the same architecture.
+  The policy is defined in `compatibility/comparison-policy.json`: mean and
+  RMSE at most 64, at most 0.01% of samples off by more than one 8-bit level,
+  and at most 0.001% off by more than four levels. Max error is reported but
+  not enforced, because gamut-clipping discontinuities make it unbounded.
+  Measured on the Fairphone 6 for all three fixtures at preview and full
+  resolution.
 
 **Exit gate:** a reproducible desktop reference corpus with explicit expected
 behavior. Initial Android work may use the first pair, but broad compatibility
@@ -342,14 +348,46 @@ this does not yet build or render darktable.
 
 ### 2f. Cross-build the engine, dependencies, and modules
 
-- [ ] Derive a transitive dependency/build-generator matrix from the successful
+- [x] Derive a transitive dependency/build-generator matrix from the successful
   host build; separate build-host tools from Android target libraries.
-- [ ] Cross-build required image codecs, GLib-family libraries, color/profile
+  `native/android/vcpkg.json` lists the target libraries. The host tools are
+  MSYS2 MinGW-UCRT (vcpkg host triplet `x64-mingw-dynamic`) plus perl,
+  xsltproc, intltool, and msgfmt for darktable's own build. curl was dropped:
+  its only users are not part of the engine.
+- [x] Cross-build required image codecs, GLib-family libraries, color/profile
   dependencies, RawSpeed/LibRaw paths, and the GTK-free core for ARM64.
-- [ ] Build core/modules from one pinned darktable revision with a compatible
-  module ABI and an explicit CPU-only feature set.
-- [ ] Resolve Android platform differences with minimal, documented patches;
-  preserve upstream history and run link/symbol/size checks.
+  `tools\Build-AndroidDeps.ps1` builds 50 shared libraries with vcpkg, all
+  16 KB aligned with unversioned sonames. It uses overlay ports for potrace
+  (missing from vcpkg), lensfun (arm restriction), and meson/glib
+  (Windows-host cross fixes).
+- [x] Build core/modules from one pinned darktable revision with a compatible
+  module ABI and an explicit CPU-only feature set. `tools\Build-AndroidEngine.ps1`
+  builds `libdarktable.so`, all 93 IOP plugins, the PNG format, and the smoke
+  tool from `darkdroid/5.6.2-engine` (OpenCL and optional formats off).
+- [x] Resolve Android platform differences with minimal, documented patches;
+  preserve upstream history and run link/symbol/size checks. Patches:
+  - pthread cancellation is absent in bionic;
+  - clang flags additional unused helpers;
+  - curl is optional in engine builds;
+  - a `stat` macro collision in the host adapter.
+
+  All 97 binaries are AArch64 and 16 KB aligned, and every needed library is
+  shipped or part of the system.
+- [x] **On-device render** (`tools\Test-AndroidEngine.ps1`, Fairphone 6):
+
+  | Fixture | Preview | Full resolution | Peak RAM |
+  | --- | --- | --- | --- |
+  | sample1 | 8 s | 27 s | 2.2 GB |
+  | IMG_7894 | 36 s | 44 s | 1.4 GB |
+  | IMG_8136 | 14 s | 20 s | 2.3 GB |
+
+  All renders pass the measured tolerance policy in
+  `compatibility/comparison-policy.json`. ARM vs x86 differences come from libm
+  (1-ulp `powf`/`expf`/`logf` differences, amplified by sigmoid; FMA was ruled
+  out) and from gamut-clipping discontinuities.
+- [ ] Known packaging follow-up for 2g: meson-built dependencies carry a
+  build-machine RUNPATH (`D:/...`). It is harmless (bionic warns and ignores
+  it) but must be stripped before APK packaging.
 
 **Exit gate:** a linked ARM64 worker and required modules/resources with an
 audited target dependency closure; no Android UI or sidecar write path yet.

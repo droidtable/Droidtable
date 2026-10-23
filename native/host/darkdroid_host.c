@@ -280,8 +280,8 @@ static dd_status validate_order(const char *list, dt_imgid_t imported, dd_error 
 
 static dd_status validate_history(const char *sidecar, dt_imgid_t imported, dd_error *error)
 {
-  GStatBuf stat;
-  if(g_stat(sidecar, &stat) || stat.st_size <= 0 || stat.st_size > 4 * 1024 * 1024)
+  GStatBuf file_info;
+  if(g_stat(sidecar, &file_info) || file_info.st_size <= 0 || file_info.st_size > 4 * 1024 * 1024)
     return result(error, DD_INVALID_SIDECAR, "Sidecar must be a readable XML file under 4 MiB");
   xmlDoc *document = xmlReadFile(sidecar, NULL, XML_PARSE_NONET);
   if(!document) return result(error, DD_INVALID_SIDECAR, "Cannot parse sidecar XML");
@@ -641,15 +641,15 @@ dd_status dd_host_render(dd_image_handle image, const char *output, uint32_t max
       }
       else
       {
-        GStatBuf stat;
-        int stat_result = g_stat(temporary_output, &stat);
+        GStatBuf file_info;
+        int stat_result = g_stat(temporary_output, &file_info);
         if(stat_result)
         {
           int saved_errno = errno;
           status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
                              "Cannot inspect the rendered PNG: %s", g_strerror(saved_errno));
         }
-        else if(!S_ISREG(stat.st_mode) || stat.st_size <= 0)
+        else if(!S_ISREG(file_info.st_mode) || file_info.st_size <= 0)
           status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
                              "PNG writer returned success without a nonempty output file");
         else

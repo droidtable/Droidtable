@@ -657,6 +657,86 @@ passes in three consecutive runs. Evidence is in
 use OpenMP. Linking `libomp` statically into each would create several
 OpenMP runtimes and thread pools in one process. The engine will instead ship
 the NDK's single `libomp.so`, alongside `libc++_shared.so`.
+### Step 2f: engine on Android (2026-10-23)
+
+**Dependencies.** vcpkg builds the engine's 50 third-party shared libraries for
+`arm64-android-darkdroid` (API 35, shared linkage) from
+`native/android/vcpkg.json`. The command is `tools\Build-AndroidDeps.ps1`;
+it takes about an hour on the first run and is cached afterwards. Host tools
+are built with the MSYS2 MinGW-UCRT compiler, so Visual Studio is not needed.
+
+Shared linkage is deliberate: the core and all plugins must share one GLib and
+GObject type system. Every library is 16 KB aligned and has an unversioned
+soname, so APK packaging needs no renaming.
+
+Overlay ports in `native/android/ports`:
+
+- **potrace:** library only; vcpkg has no port.
+- **lensfun:** upstream excludes every ARM target, although its portfile
+  already disables SSE.
+- **meson:** accept build-host absolute prefixes when cross-compiling from
+  Windows. Meson 1.12 rejects `D:/...` under POSIX target rules.
+- **glib:** skip gdb auto-load scripts on a Windows build machine.
+
+**Engine.** `tools\Build-AndroidEngine.ps1` configures the engine branch with
+the NDK and vcpkg toolchains. It runs CPU-only, with OpenMP through one shared
+`libomp.so`, and with optional formats, Lua, AI, and printing off. It builds
+`libdarktable.so`, all 93 IOP plugins, the PNG format, and the smoke tool.
+
+Android-specific darktable patches (engine branch):
+
+- curl is optional in engine builds; its only users are AI downloads, Piwigo,
+  and the location panel.
+- `pthread_setcancelstate` is skipped on bionic, which has no thread
+  cancellation.
+- Mask helpers that clang reports as unused once GUI code is guarded are
+  guarded too.
+
+The host adapter renamed a variable that collided with the `g_stat`/`stat`
+macro. All 97 binaries are AArch64 and 16 KB aligned, and their dependency
+closure is fully shipped or provided by the system.
+
+**On the Fairphone 6** (SM7635, 8 cores, Android 16).
+`tools\Test-AndroidEngine.ps1` pushes a self-contained tree (libraries,
+plugins, desktop 5.6.2 resources plus the Lensfun database, fixtures) to
+`/data/local/tmp/darkdroid`. It renders through the smoke tool, then compares
+the result against the x86 desktop darktable-cli:
+
+| Fixture | Preview time / RAM | Full time / RAM | Preview mean / >1 level | Full mean / >1 level |
+| --- | --- | --- | --- | --- |
+| sample1 (50 MP) | 7.9 s / 1.8 GB | 26.7 s / 2.2 GB | 30.2 / 44 samples | 30.1 / 4 samples |
+| IMG_7894 | 35.7 s / 1.4 GB | 43.8 s / 1.4 GB | 0.06 / 0 | 0.05 / 0 |
+| IMG_8136 (1 thread) | 14.0 s / 2.3 GB | 19.8 s / 2.3 GB | 1.0 / 33 | 2.2 / 178 |
+
+Errors are in 16-bit steps, where 256 equals one 8-bit output level. Device
+results are deterministic across runs.
+
+**Why ARM differs from x86.** The cause was established by cutting sample1's
+history short at several points. Up to exposure, the difference stays at
+rounding level (5-7% of samples, mean ≤0.07). Adding **sigmoid** raises it to
+99% of samples with a mean of 30.
+
+A libm comparison over 2 million inputs shows that bionic and Windows UCRT
+differ by 1 ulp for 0.07-0.4% of `powf`/`expf`/`logf` calls. Sigmoid
+derives its curve constants from nearly cancelling `powf` differences, which
+amplify that ulp. A full `-ffp-contract=off` build produced byte-identical
+metrics, so FMA contraction is not a cause.
+
+The largest single-sample errors (IMG_8136 full resolution, up to 13487) are 14
+samples in 13 pixels. They sit at gamut-clipping discontinuities, where one
+platform clips a channel to 0 and the other does not.
+
+**Tolerance policy.** The acceptance limits in
+`compatibility/comparison-policy.json`, enforced by the device test:
+
+- mean and RMSE at most 64;
+- at most 0.01% of samples off by more than one 8-bit level;
+- at most 0.001% off by more than four levels;
+- max error reported only.
+
+**Open for 2g.** Strip build-machine RUNPATH entries from the meson-built
+libraries. Package the libraries, plugins, and resources into the APK, and run
+the engine in a dedicated `:engine` process.
 ### Step 2d onward
 
 Only after host adapter correctness, split desktop dependencies and prove a

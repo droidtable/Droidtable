@@ -199,8 +199,23 @@ old sidecars.
 | Processing | CPU, multithreaded | ✅ | all | IMG_8136 matches within ±1/65535 (denoiseprofile depends on thread count) |
 | Processing | CPU, single-threaded (bit-exact mode) | ✅ | IMG_8136.CR2 | used for exact comparison |
 | Processing | OpenCL / GPU | — | — | engine is CPU-only |
+| Processing | **Android arm64 (Fairphone 6)**, preview and full resolution | ✅ | all | within the tolerance policy; see *Android device* below |
 | Robustness | rejection of unknown/future/legacy modules, future blend versions, invalid params/sequence, undeclared instances, custom order without list, incomplete masks, missing/malformed sidecars | ✅ | sample1.cr2, IMG_7894.CR2 | negative cases in the regression suite |
 | Robustness | missing resources, truncated RAW, worker crash/timeout/restart | ✅ | sample1.cr2 | |
+
+## Android device
+
+All fixtures render on a Fairphone 6 (SM7635, Android 16) through the cross-built
+GTK-free engine with all 93 modules, using `tools\Test-AndroidEngine.ps1`. ARM
+output is not bit-identical to x86 desktop, because libm implementations differ
+by 1 ulp. The results are checked against the measured tolerance policy in
+`compatibility/comparison-policy.json`.
+
+| RAW file | Preview | Full resolution | Mean error (16-bit) | Samples off by more than one 8-bit level |
+| --- | --- | --- | --- | --- |
+| sample1.cr2 | ✅ 7.9 s | ✅ 26.7 s | 30 | 44 preview / 4 full |
+| IMG_7894.CR2 | ✅ 35.7 s | ✅ 43.8 s | 0.06 | 0 |
+| IMG_8136.CR2 | ✅ 14.0 s (1 thread) | ✅ 19.8 s (1 thread) | 1-2 | 33 preview / 178 full |
 
 ## Wanted fixtures
 

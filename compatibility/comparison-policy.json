@@ -18,7 +18,27 @@
     "status": "Observed once, exact on rerun. Retain as a nonzero-error observation, not automatic acceptance."
   },
   "androidComparison": {
-    "status": "Deferred until actual ARM renders exist.",
-    "policy": "Measure max absolute, mean absolute, and root mean square sample errors separately for previews and full resolution. Do not derive ARM acceptance thresholds solely from x86 repeatability."
+    "status": "Measured on 2026-10-23: Fairphone 6 (arm64, Android 16), preview 2048 px, against x86 desktop darktable-cli 5.6.2.",
+    "cause": "ARM and x86 libm (bionic vs Windows UCRT) differ by 1 ulp on about 0.07-0.4% of powf/expf/logf inputs. Most modules stay at rounding level. sigmoid's ill-conditioned parameter derivation amplifies the difference into a small systematic shift. FMA contraction was tested and is not a cause. Thread-dependent fixtures (denoiseprofile) run single-threaded on both sides.",
+    "acceptance": {
+      "meanAbsoluteError16Bit": 64,
+      "rootMeanSquareError16Bit": 64,
+      "maxSamplesAbove256Fraction": 0.0001,
+      "maxSamplesAbove1024Fraction": 0.00001,
+      "maxAbsoluteError16Bit": null,
+      "maxAbsoluteErrorNote": "Reported, not enforced: at gamut-clipping discontinuities a 1-ulp difference can flip a channel to 0. IMG_8136 at full resolution has 14 such samples in 13 pixels out of 53 million, up to 13487. The fraction limits bound how often this happens.",
+      "rationale": "256 sixteen-bit steps are one 8-bit output level. Limits keep about 2x margin over the worst measured fixture and stay well below visible differences."
+    },
+    "observedFullResolution": [
+      { "fixture": "canon-cr2-sample1", "threads": 8, "mean": 30.11, "max": 460, "samplesAbove256": 4, "seconds": 27.0, "peakRssMiB": 2240 },
+      { "fixture": "canon-cr2-masks-7894", "threads": 8, "mean": 0.051, "max": 182, "samplesAbove256": 0, "seconds": 44.1, "peakRssMiB": 1407 },
+      { "fixture": "canon-cr2-masks-8136", "threads": 1, "mean": 2.17, "max": 13487, "samplesAbove256": 178, "samplesAbove1024": 14, "seconds": 19.5, "peakRssMiB": 2301, "note": "max at gamut-clipping pixels" }
+    ],
+    "observed": [
+      { "fixture": "canon-cr2-sample1", "threads": 8, "mean": 30.15, "rmse": 33.74, "max": 358, "samplesAbove256": 44, "samplesAbove1024": 0, "note": "sigmoid amplifies libm differences" },
+      { "fixture": "canon-cr2-masks-7894", "threads": 8, "mean": 0.059, "rmse": 0.31, "max": 69, "samplesAbove256": 0, "samplesAbove1024": 0 },
+      { "fixture": "canon-cr2-masks-8136", "threads": 1, "mean": 1.0, "rmse": 2.42, "max": 993, "samplesAbove256": 33, "samplesAbove1024": 0, "note": "lens resampling and denoiseprofile" }
+    ],
+    "policy": "Measure separately for previews and full resolution. Bit-exact comparison remains required for x86 desktop vs x86 engine."
   }
 }

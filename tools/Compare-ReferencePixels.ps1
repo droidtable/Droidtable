@@ -7,13 +7,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore
-if (-not ('DarkdroidPixelError' -as [type])) {
+if (-not ('DarkdroidPixelErrorV2' -as [type])) {
     Add-Type -TypeDefinition @'
-public sealed class DarkdroidPixelError
+public sealed class DarkdroidPixelErrorV2
 {
     public long Samples;
     public long Changed;
     public int Maximum;
+    public long Above256;
+    public long Above1024;
     public double AbsoluteSum;
     public double SquaredSum;
     public void Add(byte[] first, byte[] second, int length)
@@ -26,6 +28,8 @@ public sealed class DarkdroidPixelError
             Samples++;
             if (difference != 0) Changed++;
             Maximum = System.Math.Max(Maximum, difference);
+            if (difference > 256) Above256++;
+            if (difference > 1024) Above1024++;
             AbsoluteSum += difference;
             SquaredSum += (double)difference * difference;
         }
@@ -51,7 +55,7 @@ try {
     $stride = $frames[0].PixelWidth * 6
     $a = New-Object byte[] ($stride * 64)
     $b = New-Object byte[] ($stride * 64)
-    $metric = New-Object DarkdroidPixelError
+    $metric = New-Object DarkdroidPixelErrorV2
     for ($row = 0; $row -lt $frames[0].PixelHeight; $row += 64) {
         $rows = [Math]::Min(64, $frames[0].PixelHeight - $row)
         $rectangle = [Windows.Int32Rect]::new(0, $row, $frames[0].PixelWidth, $rows)
@@ -66,6 +70,9 @@ try {
         meanAbsoluteError16Bit = $metric.AbsoluteSum / $metric.Samples
         rootMeanSquareError16Bit = [Math]::Sqrt($metric.SquaredSum / $metric.Samples)
         normalizedMaxAbsoluteError = $metric.Maximum / 65535.0
+        # > 256 is more than one 8-bit output level; > 1024 more than four levels
+        samplesAbove256 = $metric.Above256
+        samplesAbove1024 = $metric.Above1024
     }
 } finally {
     foreach ($stream in $streams) { $stream.Dispose() }
