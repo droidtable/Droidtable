@@ -376,7 +376,10 @@ Two findings matter for Android:
    comparisons of IMG_8136 therefore run single-threaded
    (`OMP_NUM_THREADS=1`). In multithreaded mode the engine stays within the
    same ±1 band as desktop vs itself. Android devices with other core counts
-   need a tolerance-based policy.
+   need a tolerance-based policy. Update in Step 2g: desktop multithreaded
+   renders of IMG_7894 are occasionally not repeatable either (84 of 8.4 M
+   samples, mean 0.0004), so the device test runs both mask fixtures
+   single-threaded.
 2. **The Lensfun database is a required resource.** The source-built desktop
    install had no `share\lensfun`, so lens correction was silently skipped:
    both sides matched, but neither was correct. After copying MSYS2's
@@ -617,7 +620,7 @@ worker, discards its staged/published output, and does not automatically replay
 the request. The regression harness distinguishes unsupported-history rejection
 from a fatal worker exit and verifies a fresh worker after fatal exit and timeout.
 The supervised output must also match the source-built CLI exactly. Android
-worker service and IPC integration are deferred to Step 2g, after the GTK-free
+worker service and IPC integration are deferred to Step 2h, after the GTK-free
 ARM64 engine is built. Decoder/resource/output failures are classified where
 upstream exposes reliable status; later pipeline and PNG-writer failures remain
 a generic export error because upstream returns only a boolean.
@@ -734,9 +737,34 @@ platform clips a channel to 0 and the other does not.
 - at most 0.001% off by more than four levels;
 - max error reported only.
 
-**Open for 2g.** Strip build-machine RUNPATH entries from the meson-built
+**Open for 2h.** Strip build-machine RUNPATH entries from the meson-built
 libraries. Package the libraries, plugins, and resources into the APK, and run
 the engine in a dedicated `:engine` process.
+
+### Step 2g: darktable fork and engine package (2026-10-23)
+
+The darktable changes are a patch queue of 9 commits on `release-5.6.2`
+(157 files, +3796/-57; submodules and `data/` unchanged). The fork, branch,
+tag, pinning, packaging and upstream-update process is in
+`docs/darktable-fork.md`.
+
+- Local checkout: remote `origin` renamed to `upstream` with pushing disabled;
+  branch renamed to `darkdroid/5.6.2`; annotated tag `darkdroid-5.6.2-dd.1` on
+  `9584ac62db`.
+- `compatibility/darktable-target.json` has the `engineSource` pin, status
+  `local-only` until the GitHub fork exists.
+- The guard helpers from Step 2d are in `tools/engine-port`.
+- `tools\New-EnginePackage.ps1` checks the checkout against the pin (commit,
+  tag, upstream base, clean tree), rebuilds incrementally, and requires the
+  embedded version to match: the previous build still said
+  `5.6.2+8~gfaba90c9ca-dirty`, the package says `5.6.2+9~g9584ac62db`. It then
+  stages the runtime, checks every ELF file (AArch64, 16 KB LOAD alignment,
+  NEEDED closure against the package and the API 35 system libraries), and
+  writes `manifest.json` with SHA-256 hashes. Result:
+  `darkdroid-engine-5.6.2-dd.1-arm64-v8a.zip`, 924 files, 72 MB, 149 ELF
+  files, 21 still carrying the build RUNPATH.
+- `tools\Test-AndroidEngine.ps1 -Package` renders from the package; all three
+  fixtures pass the tolerance policy on the Fairphone 6.
 ### Step 2d onward
 
 Only after host adapter correctness, split desktop dependencies and prove a

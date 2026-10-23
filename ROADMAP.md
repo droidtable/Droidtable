@@ -56,7 +56,7 @@ This file is the entry point for resuming work in a later chat.
   protocol. Repeated Canon preview/full image lifecycles match the source-built
   CLI exactly. Bounded resource preflight, decoder-stage errors, and staged PNG
   publication are implemented. The upstream audit and remaining host-worker
-  tasks are tracked in Step 2c. Android IPC/JNI is deliberately deferred to 2g.
+  tasks are tracked in Step 2c. Android IPC/JNI is deliberately deferred to 2h.
   The project
   now uses GPL-3.0-or-later for project-owned source. Full GPLv3 terms are in
   `COPYING`; the former Apache-2.0 text is retained in `LICENSES`.
@@ -69,7 +69,7 @@ This file is the entry point for resuming work in a later chat.
   GTK separation remains unimplemented.
 - Next action: finish the host-only Step 2c worker contract and failure evidence,
   then prove a GTK-free host target in Step 2d. Android service/JNI integration
-  is deferred until Step 2g, after ARM64 cross-build feasibility. Broader
+  is deferred until Step 2h, after ARM64 cross-build feasibility. Broader
   history coverage remains pending; add genuine fixtures when available.
 - Step 2b is complete for the supplied Canon fixture: the user authorized a separate Windows host
   toolchain, installed without administrator access under
@@ -86,6 +86,11 @@ This file is the entry point for resuming work in a later chat.
   error at 2048 x 1370 and 8726 x 5840. Build identities, commands, metrics,
   and run paths are recorded in `evidence`; see `docs/desktop-source-build.md`.
   This host setup does not install the Android NDK from Step 2e.
+
+- Steps 2d-2f are complete: the GTK-free engine renders all fixtures on a
+  Fairphone 6. Current step: 2g, moving the darktable changes into a GitHub
+  fork and packaging the engine (`docs/darktable-fork.md`). Then 2h (APK
+  packaging and engine service) and 2i (on-device service validation).
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -244,7 +249,7 @@ Complete as a source audit; it does not claim runtime separation has been built.
 native worker, receive a versioned structured success/error result, detect a
 fatal exit, and successfully restart the worker. Pixel output still matches the
 source-built CLI. GTK linkage is permitted at this stage. Android service/IPC
-is intentionally excluded and is wired in Step 2g. The C ABI, host-worker
+is intentionally excluded and is wired in Step 2h. The C ABI, host-worker
 protocol, supervisor, and process-level regression tests are documented in
 `native\host\README.md`.
 
@@ -255,7 +260,7 @@ protocol, supervisor, and process-level regression tests are documented in
 - [x] Separate only the required UI and processing surfaces, preserving native
   processing, module state, order, and existing history validation behavior.
   - [x] Core `lib_darktable` builds and links without GTK (engine-only branch
-    `darkdroid/5.6.2-engine`).
+    `darkdroid/5.6.2`).
   - [x] Engine-mode plugin build for the fixture's 11 operations (`rawprepare`,
     `demosaic`, `colorin`, `colorout`, `gamma`, `temperature`, `highlights`,
     `channelmixerrgb`, `exposure`, `flip`, `sigmoid`) plus the export
@@ -363,7 +368,7 @@ this does not yet build or render darktable.
 - [x] Build core/modules from one pinned darktable revision with a compatible
   module ABI and an explicit CPU-only feature set. `tools\Build-AndroidEngine.ps1`
   builds `libdarktable.so`, all 93 IOP plugins, the PNG format, and the smoke
-  tool from `darkdroid/5.6.2-engine` (OpenCL and optional formats off).
+  tool from `darkdroid/5.6.2` (OpenCL and optional formats off).
 - [x] Resolve Android platform differences with minimal, documented patches;
   preserve upstream history and run link/symbol/size checks. Patches:
   - pthread cancellation is absent in bionic;
@@ -385,14 +390,41 @@ this does not yet build or render darktable.
   `compatibility/comparison-policy.json`. ARM vs x86 differences come from libm
   (1-ulp `powf`/`expf`/`logf` differences, amplified by sigmoid; FMA was ruled
   out) and from gamut-clipping discontinuities.
-- [ ] Known packaging follow-up for 2g: meson-built dependencies carry a
+- [ ] Known packaging follow-up for 2h: meson-built dependencies carry a
   build-machine RUNPATH (`D:/...`). It is harmless (bionic warns and ignores
   it) but must be stripped before APK packaging.
 
 **Exit gate:** a linked ARM64 worker and required modules/resources with an
 audited target dependency closure; no Android UI or sidecar write path yet.
 
-### 2g. Package native modules/resources and add Android worker IPC
+### 2g. Fork darktable, track engine changes, and package engine builds
+
+The darktable changes from 2d and 2f exist only in a local branch. The process
+is defined in `docs/darktable-fork.md`.
+
+- [x] Define the fork, branch, tag and commit rules, the Darkdroid pin, the
+  engine package format, and the upstream release adoption procedure with its
+  validation gate (`docs/darktable-fork.md`).
+- [x] Prepare the local checkout: remote `upstream` for darktable-org, patch
+  queue branch renamed to `darkdroid/5.6.2`.
+- [x] Move the reusable GTK-guard helpers from the chat session into
+  `tools/engine-port`, so future upstream updates can use them.
+- [x] Add `engineSource` to `compatibility/darktable-target.json` and build a
+  verified engine package with `tools\New-EnginePackage.ps1`.
+- [ ] User: create the GitHub fork `MichaelJakubec/darktable` (needs the
+  user's GitHub account; no fork-capable tool is available to the agent).
+- [ ] Push `darkdroid/5.6.2` and tag `darkdroid-5.6.2-dd.1` to the fork; set
+  the pin's status to `published` and make packaging refuse unpublished
+  commits.
+- [ ] Use the vcpkg binary cache for Android dependencies so a fresh machine
+  does not rebuild them for an hour.
+- [ ] Decide with the user whether engine packages are published as release
+  assets on the fork, and whether to propose the engine target upstream.
+
+**Exit gate:** every darktable change is in the public fork, the app pins one
+tagged fork commit, and an engine package can be rebuilt from that pin.
+
+### 2h. Package native modules/resources and add Android worker IPC
 
 - [ ] Define Android-safe module registration/loading and private resource paths,
   not desktop directory assumptions.
@@ -410,7 +442,7 @@ audited target dependency closure; no Android UI or sidecar write path yet.
 opens the supplied RAW/XMP, and the UI process survives/reports worker death.
 This pulls forward only the minimal Kotlin service/JNI boundary from Step 3.
 
-### 2h. Render and compare on a physical Android device
+### 2i. Render and compare on a physical Android device
 
 - [ ] Render the existing preview and full-resolution references on-device.
 - [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles.
@@ -430,7 +462,7 @@ building the full editor.
 - [ ] Migrate package declarations, Android namespace, application ID, manifest,
   resources, tests, and any JNI naming consistently to `darkdroid`.
 - [ ] Keep Groovy Gradle scripts unless a separate DSL migration is justified.
-- [ ] Connect the Compose UI to the Android engine service from Step 2g using
+- [ ] Connect the Compose UI to the Android engine service from Step 2h using
   IPC; keep JNI/native handles out of the UI process.
 - [ ] Keep native pointers and binary parameter layouts out of UI code.
 - [ ] Run rendering off the UI thread; define ownership, cleanup, and cancellation.

@@ -1,0 +1,169 @@
+# darktable fork and engine change process
+
+Darkdroid reuses darktable's own processing core, modules and XMP handling.
+The changes needed for that (GTK-free engine target, Android build fixes) live
+in a fork of darktable. This document defines how those changes are tracked,
+how the engine is packaged for the app, and how new darktable releases are
+adopted. It is the reference for Step 2g in `ROADMAP.md` and for all later
+engine work.
+
+## Repositories
+
+| Repository | Role |
+| --- | --- |
+| `darktable-org/darktable` (remote `upstream`) | Upstream source. Read-only for us. |
+| `MichaelJakubec/darktable` (remote `origin`) | GitHub fork. Holds Darkdroid engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
+| `MichaelJakubec/Darkdroid` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
+
+The local checkout is `D:\privat\Programming\darkdroid-build\source-darkdroid-2d`.
+Its `upstream` remote has pushing disabled. The patch queue branch was called
+`darkdroid/5.6.2-engine` before Step 2g; older log entries use that name.
+Submodules (rawspeed, LibRaw, ...) are used unmodified at upstream's pinned
+revisions. If one ever needs a change, fork that submodule the same way and
+record it here; do not vendor patched copies.
+
+## Branches and tags in the fork
+
+- `master` and upstream release tags (`release-X.Y.Z`): mirrors of upstream.
+  Never commit to them.
+- `darkdroid/X.Y.Z`: the **patch queue**. It is the upstream tag
+  `release-X.Y.Z` plus Darkdroid commits on top, e.g. `darkdroid/5.6.2`. One
+  branch per adopted upstream release. Once the app has shipped or pinned a
+  commit from a branch, that branch is never rebased or force-pushed.
+- `darkdroid/X.Y.Z-wip/<topic>`: optional short-lived topic branches. They are
+  rebased onto `darkdroid/X.Y.Z` and fast-forwarded into it.
+- `darkdroid-X.Y.Z-dd.N`: annotated tag for every engine revision the app
+  pins or packages, e.g. `darkdroid-5.6.2-dd.1`. `N` increases with each engine
+  change on the same upstream base.
+
+A linear patch queue (rebase, never merge upstream into our branch) keeps
+every Darkdroid change visible as a reviewable commit, makes conflicts local to
+one commit, and keeps commits upstreamable.
+
+## Commit rules for engine changes
+
+- Prefix by kind, so the queue can be sorted and reviewed:
+  - `build:` CMake options and targets (`DARKTABLE_ENGINE_ONLY`);
+  - `engine:` separation of GUI code from core code;
+  - `android:` platform fixes (bionic, NDK clang);
+  - `darkdroid:` Darkdroid-only behavior that upstream would not take.
+- Every commit builds the desktop target unchanged and, from the commit that
+  introduces it, the engine target.
+- Minimise conflict surface: wrap code in `#ifndef DARKTABLE_ENGINE_ONLY`
+  instead of moving it; add new files instead of restructuring existing ones;
+  never reformat untouched code; keep guards at function granularity so an
+  upstream change inside a function rarely touches our lines.
+- Upstream fixes that we need before the next release are cherry-picked with
+  `git cherry-pick -x` and the prefix `backport:`. They disappear on the next
+  rebase.
+- Desktop processing output must stay identical: an engine change that alters
+  pixels is a bug unless it is an explicitly documented Android tolerance case.
+
+## Pinning the engine from Darkdroid
+
+`compatibility/darktable-target.json` has an `engineSource` object with the
+fork URL, branch, tag, exact commit, and upstream base tag/commit. It is the
+single source of truth: build scripts check the local checkout against it and
+refuse to package a different or dirty commit. A Darkdroid commit that needs an
+engine change updates the pin in the same commit, after the fork commit is
+pushed.
+
+A git submodule was rejected: darktable plus its recursive submodules is about
+1 GB, and the Windows build needs short paths outside the app repository. The
+pin file plus a fetch step gives the same exactness without cloning darktable
+with the app.
+
+## Packages
+
+The Android build produces one versioned, self-contained engine package:
+
+`darkdroid-engine-<upstream>-dd.<N>-arm64-v8a.zip`, built by
+`tools\New-EnginePackage.ps1`, containing:
+
+- `lib/`: `libdarktable.so`, `libdarkdroid_host.so`, all target dependency
+  libraries, `libc++_shared.so`, and `libomp.so`;
+- `lib/darktable/plugins/`: the 93 IOP modules and the PNG format plugin;
+- `bin/darkdroid_host_smoke`: the device test tool (not part of the APK);
+- `share/darktable` and `share/lensfun`: platform-independent data resources;
+- `manifest.json`: engine tag and commit, upstream base, Darkdroid commit,
+  vcpkg commit, NDK version, API level, build flags, ELF check results, and
+  the SHA-256 of every file.
+
+The script refuses to package unless the checkout is the pinned, tagged,
+clean commit and the build embeds that commit's version. Every ELF file must be
+AArch64 with 16 KB-aligned segments, and every needed library must be in the
+package or the API 35 system libraries. `tools\Test-AndroidEngine.ps1
+-Package <zip>` renders the fixtures on the device from a package.
+
+The app build (Step 2h) consumes this package. It does not build darktable
+itself, so app development does not need the native toolchain. Dependency
+builds are reused through vcpkg's binary cache. Packages are build artifacts:
+they are not committed. Once the fork exists they can be attached to the
+matching tag as a GitHub release asset, alongside the source it was built from.
+Publishing binaries is a distribution decision for the user.
+
+## Adopting a new darktable release
+
+darktable publishes feature releases roughly twice a year (X.Y) and patch
+releases (X.Y.Z) in between. A desktop release can raise module parameter
+versions; the engine rejects XMPs written with newer module versions. So the
+app lags behind desktop users until it adopts the release.
+
+### Policy
+
+- Track releases, not `master`. Darkdroid ships only engines based on a
+  release tag.
+- Patch releases: adopt promptly; they rarely conflict.
+- Feature releases: adopt as a planned work item. The previous engine stays in
+  use until the new one passes every gate below.
+- Keep the minimum supported desktop version (`minimumDesktopVersion`) at
+  5.6.1 unless the user decides otherwise. Older XMPs keep working because
+  darktable migrates legacy parameters.
+- Optional early warning, once CI exists: rebase the queue onto upstream
+  `master` on a schedule as a dry run, and report conflicts without publishing.
+
+### Procedure
+
+1. `git fetch upstream --tags` and read the release notes for new or changed
+   modules, new dependencies, and changes to `CMakeLists.txt`, `src/common`,
+   `src/develop` and `src/control`.
+2. Create `darkdroid/<new>` from `release-<new>` and replay the queue:
+   `git rebase --onto release-<new> release-<old> darkdroid/<new>`, starting
+   from a copy of `darkdroid/<old>`. Drop `backport:` commits that upstream
+   already contains.
+3. Resolve conflicts commit by commit. For new or changed modules, rebuild the
+   engine target and use the guard helpers in `tools/engine-port` with the
+   compiler log to guard new GUI-only code. Review everything they flag for
+   manual handling.
+4. Update the dependency manifest (`native/android/vcpkg.json`) if upstream
+   requires new or newer libraries, and rebuild the Android dependencies.
+5. Run the validation gate below. Build the desktop target and desktop
+   references from the new release tag.
+6. Tag `darkdroid-<new>-dd.1` and push the branch and tag to the fork.
+7. In Darkdroid, update `engineSource`, `version`, `tag` and `commit` in
+   `darktable-target.json`, plus the compatibility docs and
+   `docs/test-coverage.md`. Then build and record the new engine package.
+
+### Validation gate
+
+An engine revision may be pinned only when all of these pass:
+
+| Check | Tool | Requirement |
+| --- | --- | --- |
+| Desktop build from the fork branch | `docs/desktop-source-build.md` | identical output to the official release CLI (bit-exact) |
+| Module ABI | `tools\Compare-ModuleSignatures.ps1` | every module and introspected field matches desktop |
+| Host engine vs desktop | `tools\Test-EngineHostAdapter.ps1`, `tools\Test-HostAdapter.ps1` | all fixtures bit-exact, negative cases rejected |
+| Android build | `tools\Build-AndroidEngine.ps1` | all binaries 16 KB aligned, dependency closure satisfied |
+| Device render | `tools\Test-AndroidEngine.ps1` | all fixtures within `comparison-policy.json` at preview and full size |
+| Sidecar compatibility | fixtures from the previous release | still load; new module versions documented |
+
+Failures that come from upstream behavior changes (new defaults, changed
+algorithms) are recorded and the references regenerated from the new desktop
+release. Failures from our patches are fixed in the queue.
+
+## Contributing upstream
+
+The `build:`, `engine:` and `android:` commits are written so that they could
+be proposed to darktable: an upstream GTK-free engine target would remove most
+of our maintenance cost. Opening upstream issues or pull requests is a public
+action; ask the user first.

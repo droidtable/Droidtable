@@ -25,11 +25,14 @@ do the work and report it afterwards.
   `git push` to existing remotes. Commit after each verified unit of work.
 - **Device:** run builds, tests, and adb commands against the connected test
   phone (Fairphone 6).
+- **Own state:** You are allowed to read your own session state in
+  `Get-ChildItem C:\Users\A538578\.copilot\session-state` without asking. 
+  You may also read the owner's session state in `C:\Users\A538578\.copilot\session-state`.
 
 ## Still ask first
 
-- Changes outside `D:\privat\Programming`, other than reading, and except for
-  the existing Android SDK's platform-tools (adb) and user-level caches that
+- Changes outside `D:\privat\Programming` or `C:\Users\A538578\.copilot\session-state`, other than reading,
+  and except for the existing Android SDK's platform-tools (adb) and user-level caches that
   tools create automatically.
 - Creating GitHub repositories, forks, issues or pull requests, changing a
   repository's visibility, or publishing anything new.

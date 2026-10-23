@@ -6,6 +6,8 @@ param(
     [int]$Threads = 0,
     [string[]]$FixtureIds = @('canon-cr2-sample1', 'canon-cr2-masks-7894', 'canon-cr2-masks-8136'),
     [string]$BuildDirectory,
+    # engine package zip from New-EnginePackage.ps1; staged instead of the build tree
+    [string]$Package,
     [switch]$SkipPush
 )
 
@@ -39,21 +41,27 @@ if ($devices.Count -ne 1) { throw "Expected exactly one authorized adb device, f
 if (-not $SkipPush) {
     $stage = Join-Path $HostRoot 'android-stage'
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-    foreach ($d in @('lib', 'lib\darktable\plugins\imageio\format', 'bin', 'share', 'fixtures')) {
-        [void](New-Item -ItemType Directory -Path (Join-Path $stage $d) -Force)
+    if ($Package) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $Package).Path, $stage)
+        [void](New-Item -ItemType Directory -Path (Join-Path $stage 'fixtures'))
+    } else {
+        foreach ($d in @('lib', 'lib\darktable\plugins\imageio\format', 'bin', 'share', 'fixtures')) {
+            [void](New-Item -ItemType Directory -Path (Join-Path $stage $d) -Force)
+        }
+        Get-ChildItem $deps -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $build 'bin\libdarktable.so') (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') (Join-Path $stage 'lib')
+        Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' |
+            Copy-Item -Destination (Join-Path $stage 'lib')
+        Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
+        Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\libpng.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
+        Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
+        # darktable data files are platform independent; reuse the desktop 5.6.2 install
+        Copy-Item (Join-Path $HostRoot 'install\share\darktable') (Join-Path $stage 'share') -Recurse
+        Copy-Item (Join-Path $HostRoot 'install\share\lensfun') (Join-Path $stage 'share') -Recurse
     }
-    Get-ChildItem $deps -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib')
-    Copy-Item (Join-Path $build 'bin\libdarktable.so') (Join-Path $stage 'lib')
-    Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') (Join-Path $stage 'lib')
-    Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') (Join-Path $stage 'lib')
-    Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' |
-        Copy-Item -Destination (Join-Path $stage 'lib')
-    Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
-    Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\libpng.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
-    Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
-    # darktable data files are platform independent; reuse the desktop 5.6.2 install
-    Copy-Item (Join-Path $HostRoot 'install\share\darktable') (Join-Path $stage 'share') -Recurse
-    Copy-Item (Join-Path $HostRoot 'install\share\lensfun') (Join-Path $stage 'share') -Recurse
     foreach ($id in $FixtureIds) {
         $case = @($inventory.cases | Where-Object id -eq $id)[0]
         $dir = Join-Path $stage "fixtures\$id"; [void](New-Item -ItemType Directory -Path $dir)
@@ -67,7 +75,7 @@ if (-not $SkipPush) {
 # darktable's denoiseprofile output depends on the thread count, and desktop
 # multithreaded renders of these fixtures are not repeatable: compare them
 # single-threaded on both sides.
-$threadDependent = @('canon-cr2-masks-8136')
+$threadDependent = @('canon-cr2-masks-7894', 'canon-cr2-masks-8136')
 $results = @()
 foreach ($id in $FixtureIds) {
     $case = @($inventory.cases | Where-Object id -eq $id)[0]
