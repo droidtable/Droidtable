@@ -101,10 +101,19 @@ Set-Content -LiteralPath (Join-Path $licenses 'lensfun-database.txt') -Encoding 
     'https://creativecommons.org/licenses/by-sa/3.0/  Source: https://github.com/lensfun/lensfun (data/db).')
 $darkdroidCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
 $vcpkgCommit = (Invoke-Git (Join-Path $HostRoot 'vcpkg') @('rev-parse', 'HEAD')) -join ''
+# The Darkdroid repository is private, so the Darkdroid parts of the corresponding
+# source (host adapter, vcpkg manifest/triplet/overlay ports, build scripts) ship as
+# a source archive next to the package, taken from the committed tree.
+$sourceZip = Join-Path $out "$name-darkdroid-source.zip"
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+& git -C $root archive --format=zip --prefix="darkdroid-$($darkdroidCommit.Substring(0, 10))/" -o $sourceZip $darkdroidCommit -- `
+    COPYING native tools/Build-AndroidDeps.ps1 tools/Build-AndroidEngine.ps1 tools/New-EnginePackage.ps1 tools/android 2>&1 | Out-Null
+$archiveCode = $LASTEXITCODE; $ErrorActionPreference = $old
+if ($archiveCode -ne 0) { throw 'git archive of the Darkdroid source failed' }
 Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @(
     "# Corresponding source for $name", '',
     "- darktable engine (GPL-3.0-or-later): $($pin.repository)/tree/$($pin.tag) (commit $($pin.commit), based on darktable $($pin.upstreamBaseTag)).",
-    "- Darkdroid host adapter, build scripts, vcpkg manifest, triplet and overlay ports: https://github.com/MichaelJakubec/Darkdroid/tree/$darkdroidCommit",
+    "- Darkdroid host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): $name-darkdroid-source.zip, published next to this package (Darkdroid commit $darkdroidCommit).",
     "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds.",
     "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
     '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',

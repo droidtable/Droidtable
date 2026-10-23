@@ -95,9 +95,12 @@ The Android build produces one versioned, self-contained engine package:
 - `licenses/`: darktable and Darkdroid license texts, the vcpkg copyright file
   of every dependency that ships a library, the NDK toolchain notice (libc++,
   libomp), and the Lensfun database license (CC BY-SA 3.0);
-- `SOURCES.md`: where the corresponding source of every part is (fork tag,
-  Darkdroid commit with the vcpkg manifest and overlay ports, vcpkg commit,
-  NDK version).
+- `SOURCES.md`: where the corresponding source of every part is: the fork tag,
+  the vcpkg commit, the NDK version, and
+  `<package>-darkdroid-source.zip`. That archive is a `git archive` of the
+  Darkdroid parts used for the build (host adapter, vcpkg manifest, triplet and
+  overlay ports, build scripts) and is published next to the package, because
+  the Darkdroid repository itself is private.
 
 The script refuses to package unless the checkout is the pinned, tagged,
 clean commit and the build embeds that commit's version. Every ELF file must be
@@ -111,9 +114,9 @@ build artifacts and are not committed.
 
 **Publishing (decided in Step 2g).** Every pinned engine package is published
 as a pre-release on the fork, attached to the engine tag it was built from:
-`tools\Publish-EnginePackage.ps1` uploads the zip, its `.sha256` and the
-manifest. It refuses packages built from a dirty or unpushed Darkdroid commit
-or an unpublished pin, so the links in `SOURCES.md` always resolve. Reasons:
+`tools\Publish-EnginePackage.ps1` uploads the zip, its `.sha256`, the
+Darkdroid source archive and the manifest. It refuses packages built from a
+dirty or unpushed Darkdroid commit or an unpublished pin. Reasons:
 the binary sits next to the exact source tag (GPL corresponding source), app
 builds can download a known engine instead of building it, and the
 pre-release label marks it as a development artifact, not a darktable release.

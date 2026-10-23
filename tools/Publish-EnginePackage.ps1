@@ -13,7 +13,8 @@ $dir = if ($PackageDirectory) { $PackageDirectory } else { Join-Path $HostRoot '
 $name = "darkdroid-engine-$($pin.engineVersion)-arm64-v8a"
 $zip = Join-Path $dir "$name.zip"
 $manifestPath = Join-Path $dir "$name\manifest.json"
-foreach ($p in @($zip, "$zip.sha256", $manifestPath)) { if (-not (Test-Path -LiteralPath $p)) { throw "Missing $p; run New-EnginePackage.ps1" } }
+$sourceZip = Join-Path $dir "$name-darkdroid-source.zip"
+foreach ($p in @($zip, "$zip.sha256", $manifestPath, $sourceZip)) { if (-not (Test-Path -LiteralPath $p)) { throw "Missing $p; run New-EnginePackage.ps1" } }
 $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
 $expected = ((Get-Content "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "$zip does not match its .sha256" }
@@ -22,7 +23,7 @@ if ($manifest.darkdroid.dirty) { throw 'Package was built from a dirty Darkdroid
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $onRemote = & git -C $root branch -r --contains $manifest.darkdroid.commit 2>$null
 $ErrorActionPreference = $old
-if (-not $onRemote) { throw "Darkdroid commit $($manifest.darkdroid.commit) is not pushed; SOURCES.md would point nowhere" }
+if (-not $onRemote) { throw "Darkdroid commit $($manifest.darkdroid.commit) is not pushed" }
 
 $credential = "protocol=https`nhost=github.com`n`n" | git credential fill
 $token = (($credential | Select-String '^password=').Line).Substring(9)
@@ -41,7 +42,9 @@ the dependency libraries, and the darktable and Lensfun data files.
 - vcpkg commit: $($manifest.vcpkgCommit), Android NDK $($manifest.ndkVersion)
 - SHA-256: ``$expected``
 
-Corresponding source and licenses are listed in ``SOURCES.md`` and ``licenses/`` inside the archive.
+Corresponding source: the darktable engine is this tag; the Darkdroid parts (host adapter, build scripts, vcpkg
+manifest and overlay ports) are in ``$name-darkdroid-source.zip`` below. ``SOURCES.md`` and ``licenses/`` inside the
+archive list every component and its license.
 This is a development build for the Darkdroid app, not a darktable release.
 "@
 try { $release = Invoke-RestMethod -Uri "$api/releases/tags/$($pin.tag)" -Headers $headers }
@@ -51,6 +54,7 @@ if ($release) { $release = Invoke-RestMethod -Method Patch -Uri "$api/releases/$
 else { $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -Body $payload -ContentType 'application/json' }
 
 foreach ($asset in @(@{ path = $zip; type = 'application/zip' }, @{ path = "$zip.sha256"; type = 'text/plain' },
+                     @{ path = $sourceZip; type = 'application/zip' },
                      @{ path = $manifestPath; type = 'application/json'; name = "$name.manifest.json" })) {
     $assetName = if ($asset.name) { $asset.name } else { Split-Path -Leaf $asset.path }
     foreach ($existing in @($release.assets | Where-Object name -eq $assetName)) {

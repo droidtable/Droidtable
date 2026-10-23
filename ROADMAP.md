@@ -88,12 +88,12 @@ This file is the entry point for resuming work in a later chat.
   This host setup does not install the Android NDK from Step 2e.
 
 - Steps 2d-2f are complete: the GTK-free engine renders all fixtures on a
-  Fairphone 6. Step 2g is mostly complete: the darktable changes are published
+  Fairphone 6. Step 2g is complete: the darktable changes are published
   in the fork `MichaelJakubec/darktable` (branch `darkdroid/5.6.2`, tag
-  `darkdroid-5.6.2-dd.1`), and `tools\New-EnginePackage.ps1` builds the
-  engine package (`docs/darktable-fork.md`). Open in 2g: the vcpkg binary
-  cache and two user decisions. Next: 2h (APK packaging and engine service),
-  then 2i (on-device service validation).
+  `darkdroid-5.6.2-dd.1`), `tools\New-EnginePackage.ps1` builds the engine
+  package and `tools\Publish-EnginePackage.ps1` releases it on the fork
+  (`docs/darktable-fork.md`). Dependency builds are cached. Next: 2h (APK
+  packaging and engine service), then 2i (on-device service validation).
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -425,10 +425,17 @@ is defined in `docs/darktable-fork.md`.
   `release-5.6.2` to the fork; the pin's status is `published`.
   `New-EnginePackage.ps1` checks that the fork serves the tag at the pinned
   commit and refuses unpublished pins unless `-AllowUnpublished` is given.
-- [ ] Use the vcpkg binary cache for Android dependencies so a fresh machine
-  does not rebuild them for an hour.
-- [ ] Decide with the user whether engine packages are published as release
-  assets on the fork, and whether to propose the engine target upstream.
+- [x] Cache the Android dependency builds: `Build-AndroidDeps.ps1` uses a
+  vcpkg file binary cache (`darkdroid-build\vcpkg-binary-cache`, 51 packages,
+  87 MB). Measured: cold build 252 min, restore into an empty install 1.5 min
+  with byte-identical libraries. The rebuilt dependencies render all fixtures
+  on the device with unchanged metrics.
+- [x] Decide package publishing and upstream proposal (the user delegated both
+  decisions). Packages are published as pre-releases on the fork tag with
+  license texts, `SOURCES.md` and a Darkdroid source archive, because the
+  Darkdroid repository is private (`tools\Publish-EnginePackage.ps1`). The
+  engine target is proposed upstream in stages after Step 2i and one upstream
+  release adoption. Rationale in `docs/darktable-fork.md`.
 
 **Exit gate:** every darktable change is in the public fork, the app pins one
 tagged fork commit, and an engine package can be rebuilt from that pin.

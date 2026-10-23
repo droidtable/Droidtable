@@ -778,6 +778,17 @@ tag, pinning, packaging and upstream-update process is in
   files, none with a RUNPATH.
 - `tools\Test-AndroidEngine.ps1 -Package` renders from the package; all three
   fixtures pass the tolerance policy on the Fairphone 6.
+- **Binary cache.** A cold dependency build with the vcpkg file cache took
+  252 minutes, dominated by the host gettext tools under MSYS autotools. A
+  rebuild into an empty install restored all 51 packages in 29 s (1.5 minutes
+  in total, including the RUNPATH strip), byte-identical to the cold build.
+  Compared with the Step 2f build, only libjpeg, libturbojpeg and libexiv2
+  differ (same sizes, embedded build strings); device renders are unchanged.
+- **Licenses and source.** The package carries `licenses/` (36 files) and
+  `SOURCES.md`. The Darkdroid repository is private, so a `git archive` of the
+  Darkdroid build inputs (`native/`, the build and package scripts, `COPYING`)
+  is published next to each package as its corresponding source. Before
+  distributing an APK, also mirror the dependency source archives.
 
 ### Step 2d onward
 
