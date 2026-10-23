@@ -91,7 +91,13 @@ The Android build produces one versioned, self-contained engine package:
 - `share/darktable` and `share/lensfun`: platform-independent data resources;
 - `manifest.json`: engine tag and commit, upstream base, Darkdroid commit,
   vcpkg commit, NDK version, API level, build flags, ELF check results, and
-  the SHA-256 of every file.
+  the SHA-256 of every file;
+- `licenses/`: darktable and Darkdroid license texts, the vcpkg copyright file
+  of every dependency that ships a library, the NDK toolchain notice (libc++,
+  libomp), and the Lensfun database license (CC BY-SA 3.0);
+- `SOURCES.md`: where the corresponding source of every part is (fork tag,
+  Darkdroid commit with the vcpkg manifest and overlay ports, vcpkg commit,
+  NDK version).
 
 The script refuses to package unless the checkout is the pinned, tagged,
 clean commit and the build embeds that commit's version. Every ELF file must be
@@ -100,11 +106,27 @@ package or the API 35 system libraries. `tools\Test-AndroidEngine.ps1
 -Package <zip>` renders the fixtures on the device from a package.
 
 The app build (Step 2h) consumes this package. It does not build darktable
-itself, so app development does not need the native toolchain. Dependency
-builds are reused through vcpkg's binary cache. Packages are build artifacts:
-they are not committed. Once the fork exists they can be attached to the
-matching tag as a GitHub release asset, alongside the source it was built from.
-Publishing binaries is a distribution decision for the user.
+itself, so app development does not need the native toolchain. Packages are
+build artifacts and are not committed.
+
+**Publishing (decided in Step 2g).** Every pinned engine package is published
+as a pre-release on the fork, attached to the engine tag it was built from:
+`tools\Publish-EnginePackage.ps1` uploads the zip, its `.sha256` and the
+manifest. It refuses packages built from a dirty or unpushed Darkdroid commit
+or an unpublished pin, so the links in `SOURCES.md` always resolve. Reasons:
+the binary sits next to the exact source tag (GPL corresponding source), app
+builds can download a known engine instead of building it, and the
+pre-release label marks it as a development artifact, not a darktable release.
+Before an APK is distributed to other people, mirror the dependency source
+archives as well (vcpkg keeps them in `vcpkg\downloads`), because upstream
+download URLs can disappear.
+
+**Dependency binary cache.** `tools\Build-AndroidDeps.ps1` uses a vcpkg
+file cache in `darkdroid-build\vcpkg-binary-cache` (option `-BinaryCache`).
+Each package is stored under its ABI hash, which covers the port, triplet,
+vcpkg commit and compiler. A rebuilt or fresh install restores from the cache
+instead of compiling. Copy the directory to another machine with the same
+vcpkg commit, NDK and MSYS2 toolchain to get the same effect there.
 
 ## Adopting a new darktable release
 
@@ -169,5 +191,33 @@ release. Failures from our patches are fixed in the queue.
 
 The `build:`, `engine:` and `android:` commits are written so that they could
 be proposed to darktable: an upstream GTK-free engine target would remove most
-of our maintenance cost. Opening upstream issues or pull requests is a public
-action; ask the user first.
+of our maintenance cost.
+
+**Decision (Step 2g): not yet; propose in stages once the engine is proven in
+the app.** Reasons:
+
+- The queue (157 files) is only proven for headless rendering through the
+  smoke tool. Its embedding API will still change in 2h/2i (engine service,
+  resource paths) and in Step 4 (XMP writing). A proposal now would describe a
+  moving target.
+- An engine-only build mode is an architecture change for darktable. Its
+  maintainers should see it working in a real app, with the same output as
+  desktop, before being asked to carry `#ifndef DARKTABLE_ENGINE_ONLY` guards
+  in their GUI code.
+- Carrying the queue through one upstream release first shows how much
+  conflict work it really causes, which is the strongest argument either way.
+
+**Trigger and order.** After Step 2i passes and the queue has been adopted onto
+one newer darktable release:
+
+1. Open a discussion issue at darktable-org/darktable describing the engine
+   target, its evidence (bit-exact desktop comparison, Android device results)
+   and the guard approach, and ask whether a series of PRs is welcome.
+2. If welcome, send small independent PRs first: the `android:` fixes (bionic
+   pthread cancellation, unused helpers) and optional curl, which help any
+   embedded build. Then the CMake option, then the header split, then the
+   per-area GUI guards.
+3. Each merged change drops out of our queue at the next rebase.
+
+Opening the issue and PRs happens under the owner's GitHub account; the agent
+may do it once the trigger is met, and reports it afterwards.

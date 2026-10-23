@@ -1,6 +1,10 @@
 param(
     [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
-    [string]$NdkVersion = '29.0.14206865'
+    [string]$NdkVersion = '29.0.14206865',
+    # vcpkg binary cache (zip per package and ABI hash). Copy this directory to
+    # another machine with the same vcpkg commit, NDK and MSYS2 toolchain to
+    # skip the one-hour dependency build there.
+    [string]$BinaryCache
 )
 
 # Step 2f: build the engine's third-party libraries for Android with vcpkg.
@@ -19,8 +23,12 @@ $log = Join-Path $HostRoot 'evidence\android-deps-build.log'
 foreach ($path in @($vcpkg, $ndk)) { if (-not (Test-Path -LiteralPath $path)) { throw "Missing: $path" } }
 
 $saved = @{ PATH = $env:PATH; ANDROID_NDK_HOME = $env:ANDROID_NDK_HOME; VCPKG_ROOT = $env:VCPKG_ROOT
-            VCPKG_DEFAULT_HOST_TRIPLET = $env:VCPKG_DEFAULT_HOST_TRIPLET; VCPKG_DISABLE_METRICS = $env:VCPKG_DISABLE_METRICS }
+            VCPKG_DEFAULT_HOST_TRIPLET = $env:VCPKG_DEFAULT_HOST_TRIPLET; VCPKG_DISABLE_METRICS = $env:VCPKG_DISABLE_METRICS
+            VCPKG_BINARY_SOURCES = $env:VCPKG_BINARY_SOURCES }
+if (-not $BinaryCache) { $BinaryCache = Join-Path $HostRoot 'vcpkg-binary-cache' }
+[void](New-Item -ItemType Directory -Path $BinaryCache -Force)
 try {
+    $env:VCPKG_BINARY_SOURCES = "clear;files,$BinaryCache,readwrite"
     $env:ANDROID_NDK_HOME = $ndk
     $env:VCPKG_ROOT = Split-Path -Parent $vcpkg
     $env:VCPKG_DEFAULT_HOST_TRIPLET = 'x64-mingw-dynamic'

@@ -75,6 +75,41 @@ Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $s
 if (@(Invoke-Git $source @('diff', '--name-only', $pin.upstreamBaseCommit, $pin.commit, '--', 'data')).Count) { throw 'The patch queue changes data/; package resources from the engine build instead' }
 Copy-Item (Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 'install\share\lensfun') (Join-Path $stage 'share') -Recurse
 
+# Licenses and corresponding-source pointers: the package is distributable
+# only together with these (GPL-3.0-or-later engine, LGPL/MIT/... dependencies).
+$licenses = Join-Path $stage 'licenses'
+foreach ($d in @('darktable', 'darkdroid', 'dependencies', 'android-ndk')) { [void](New-Item -ItemType Directory -Path (Join-Path $licenses $d) -Force) }
+Copy-Item (Join-Path $source 'LICENSE') (Join-Path $licenses 'darktable')
+Copy-Item (Join-Path $root 'COPYING') (Join-Path $licenses 'darkdroid')
+$depShare = Join-Path (Split-Path -Parent $deps) 'share'
+$vcpkgInfo = Join-Path (Split-Path -Parent (Split-Path -Parent $deps)) 'vcpkg\info'
+foreach ($list in Get-ChildItem $vcpkgInfo -Filter '*_arm64-android-darkdroid.list') {
+    $port = ($list.BaseName -split '_')[0]
+    $copyright = Join-Path $depShare "$port\copyright"
+    if (Test-Path -LiteralPath $copyright) {
+        $dir = Join-Path $licenses "dependencies\$port"; [void](New-Item -ItemType Directory -Path $dir -Force)
+        Copy-Item $copyright $dir
+    } elseif (@(Get-Content $list.FullName | Where-Object { $_ -match '\.so$' }).Count) {
+        throw "Dependency $port ships libraries but has no copyright file"
+    }
+}
+$ndkRoot = Join-Path $HostRoot "android-sdk\ndk\$NdkVersion"
+Copy-Item (Join-Path $ndkRoot 'NOTICE.toolchain') (Join-Path $licenses 'android-ndk')
+Set-Content -LiteralPath (Join-Path $licenses 'lensfun-database.txt') -Encoding UTF8 -Value @(
+    'share/lensfun contains the Lensfun lens database (version_1 format), taken from the MSYS2 lensfun package.',
+    'The Lensfun database is licensed under the Creative Commons Attribution-ShareAlike 3.0 license:',
+    'https://creativecommons.org/licenses/by-sa/3.0/  Source: https://github.com/lensfun/lensfun (data/db).')
+$darkdroidCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
+$vcpkgCommit = (Invoke-Git (Join-Path $HostRoot 'vcpkg') @('rev-parse', 'HEAD')) -join ''
+Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @(
+    "# Corresponding source for $name", '',
+    "- darktable engine (GPL-3.0-or-later): $($pin.repository)/tree/$($pin.tag) (commit $($pin.commit), based on darktable $($pin.upstreamBaseTag)).",
+    "- Darkdroid host adapter, build scripts, vcpkg manifest, triplet and overlay ports: https://github.com/MichaelJakubec/Darkdroid/tree/$darkdroidCommit",
+    "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds.",
+    "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
+    '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',
+    '', 'License texts are in licenses/.')
+
 # 4. ELF checks: AArch64, 16 KB LOAD alignment, dependency closure.
 $system = @(Get-ChildItem (Join-Path $prebuilt "sysroot\usr\lib\aarch64-linux-android\$apiLevel") -Filter '*.so' | ForEach-Object Name)
 $elves = @(Get-ChildItem (Join-Path $stage 'lib'), (Join-Path $stage 'bin') -Recurse -File)
@@ -95,7 +130,6 @@ foreach ($f in $elves) {
 if ($problems.Count) { throw "ELF checks failed:`n$($problems -join "`n")" }
 
 # 5. Manifest and archive.
-$darkdroidCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
 $darkdroidDirty = @(Invoke-Git $root @('status', '--porcelain', '--untracked-files=no')).Count -gt 0
 $cache = Get-Content (Join-Path $build 'CMakeCache.txt')
 $files = @(Get-ChildItem $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -108,13 +142,14 @@ $manifest = [ordered]@{
     darktablePackageVersion = $packageVersion
     engineSource = $pin
     darkdroid = [ordered]@{ commit = $darkdroidCommit; dirty = $darkdroidDirty }
-    vcpkgCommit = (Invoke-Git (Join-Path $HostRoot 'vcpkg') @('rev-parse', 'HEAD')) -join ''
+    vcpkgCommit = $vcpkgCommit
     ndkVersion = $NdkVersion
     abi = 'arm64-v8a'
     apiLevel = $apiLevel
     buildType = (($cache -match '^CMAKE_BUILD_TYPE:') -split '=', 2)[1]
     extraCompilerFlags = (($cache -match '^CMAKE_C_FLAGS:') -split '=', 2)[1]
     resources = 'share/darktable and share/lensfun from the darktable 5.6.2 desktop install (patch queue does not change data/)'
+    licenses = 'licenses/ and SOURCES.md'
     elfChecks = [ordered]@{ files = $elves.Count; aarch64 = $true; minLoadAlignment = 16384; closureSatisfied = $true; noRunpath = $true }
     createdUtc = [DateTime]::UtcNow.ToString('o')
     files = $files
