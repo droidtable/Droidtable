@@ -751,8 +751,10 @@ tag, pinning, packaging and upstream-update process is in
 - Local checkout: remote `origin` renamed to `upstream` with pushing disabled;
   branch renamed to `darkdroid/5.6.2`; annotated tag `darkdroid-5.6.2-dd.1` on
   `9584ac62db`.
-- `compatibility/darktable-target.json` has the `engineSource` pin, status
-  `local-only` until the GitHub fork exists.
+- `compatibility/darktable-target.json` has the `engineSource` pin. The fork
+  `MichaelJakubec/darktable` was created through the GitHub REST API (public,
+  master only) and now serves `darkdroid/5.6.2`, `darkdroid-5.6.2-dd.1` and
+  `release-5.6.2`; the pin's status is `published`.
 - The guard helpers from Step 2d are in `tools/engine-port`.
 - `tools\New-EnginePackage.ps1` checks the checkout against the pin (commit,
   tag, upstream base, clean tree), rebuilds incrementally, and requires the

@@ -88,9 +88,12 @@ This file is the entry point for resuming work in a later chat.
   This host setup does not install the Android NDK from Step 2e.
 
 - Steps 2d-2f are complete: the GTK-free engine renders all fixtures on a
-  Fairphone 6. Current step: 2g, moving the darktable changes into a GitHub
-  fork and packaging the engine (`docs/darktable-fork.md`). Then 2h (APK
-  packaging and engine service) and 2i (on-device service validation).
+  Fairphone 6. Step 2g is mostly complete: the darktable changes are published
+  in the fork `MichaelJakubec/darktable` (branch `darkdroid/5.6.2`, tag
+  `darkdroid-5.6.2-dd.1`), and `tools\New-EnginePackage.ps1` builds the
+  engine package (`docs/darktable-fork.md`). Open in 2g: the vcpkg binary
+  cache and two user decisions. Next: 2h (APK packaging and engine service),
+  then 2i (on-device service validation).
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -411,11 +414,13 @@ is defined in `docs/darktable-fork.md`.
   `tools/engine-port`, so future upstream updates can use them.
 - [x] Add `engineSource` to `compatibility/darktable-target.json` and build a
   verified engine package with `tools\New-EnginePackage.ps1`.
-- [ ] User: create the GitHub fork `MichaelJakubec/darktable` (needs the
-  user's GitHub account; no fork-capable tool is available to the agent).
-- [ ] Push `darkdroid/5.6.2` and tag `darkdroid-5.6.2-dd.1` to the fork; set
-  the pin's status to `published` and make packaging refuse unpublished
-  commits.
+- [x] Create the GitHub fork `MichaelJakubec/darktable` (public, master only;
+  created through the GitHub API with the user's git credential at the user's
+  request). Upstream workflows stay disabled, as GitHub does for forks.
+- [x] Push `darkdroid/5.6.2`, tag `darkdroid-5.6.2-dd.1` and the base tag
+  `release-5.6.2` to the fork; the pin's status is `published`.
+  `New-EnginePackage.ps1` checks that the fork serves the tag at the pinned
+  commit and refuses unpublished pins unless `-AllowUnpublished` is given.
 - [ ] Use the vcpkg binary cache for Android dependencies so a fresh machine
   does not rebuild them for an hour.
 - [ ] Decide with the user whether engine packages are published as release

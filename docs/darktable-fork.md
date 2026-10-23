@@ -15,8 +15,8 @@ engine work.
 | `MichaelJakubec/darktable` (remote `origin`) | GitHub fork. Holds Darkdroid engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
 | `MichaelJakubec/Darkdroid` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
 
-The local checkout is `D:\privat\Programming\darkdroid-build\source-darkdroid-2d`.
-Its `upstream` remote has pushing disabled. The patch queue branch was called
+The local checkout is `D:\privat\Programming\darkdroid-build\source-darkdroid-2d`,
+with remotes `origin` (the fork) and `upstream` (pushing disabled). The patch queue branch was called
 `darkdroid/5.6.2-engine` before Step 2g; older log entries use that name.
 Submodules (rawspeed, LibRaw, ...) are used unmodified at upstream's pinned
 revisions. If one ever needs a change, fork that submodule the same way and
@@ -70,8 +70,12 @@ pushed.
 
 A git submodule was rejected: darktable plus its recursive submodules is about
 1 GB, and the Windows build needs short paths outside the app repository. The
-pin file plus a fetch step gives the same exactness without cloning darktable
-with the app.
+pin file gives the same exactness without cloning darktable with the app. A
+fresh machine gets the pinned engine source with:
+
+    git clone --branch darkdroid-5.6.2-dd.1 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
+    git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
+    git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
 
 ## Packages
 

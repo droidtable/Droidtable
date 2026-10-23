@@ -3,6 +3,8 @@ param(
     [string]$NdkVersion = '29.0.14206865',
     [string]$BuildDirectory,
     [string]$OutputDirectory,
+    # package a pin that is not (yet) on the fork; for local experiments only
+    [switch]$AllowUnpublished,
     [switch]$SkipBuild
 )
 
@@ -40,7 +42,14 @@ $baseCommit = (Invoke-Git $source @('rev-parse', "$($pin.upstreamBaseTag)^{commi
 if ($baseCommit -ne $pin.upstreamBaseCommit) { throw "Upstream base $($pin.upstreamBaseTag) is $baseCommit, pin says $($pin.upstreamBaseCommit)" }
 $null = Invoke-Git $source @('merge-base', '--is-ancestor', $pin.upstreamBaseCommit, $pin.commit)
 if (@(Invoke-Git $source @('status', '--porcelain', '--untracked-files=no')).Count) { throw "Engine checkout $source has uncommitted changes" }
-if ($pin.status -ne 'published') { Write-Warning "Engine pin status is '$($pin.status)': this package is for local use only" }
+# Published means the fork serves the tag at the pinned commit (GPL corresponding source).
+$remoteTag = if ($pin.status -eq 'published') { (Invoke-Git $source @('ls-remote', "$($pin.repository).git", "refs/tags/$($pin.tag)^{}")) -join '' } else { '' }
+$published = $remoteTag -match "^$($pin.commit)\s"
+if ($pin.status -eq 'published' -and -not $published) { throw "Pin says published, but $($pin.repository) does not serve $($pin.tag) at $($pin.commit)" }
+if (-not $published) {
+    if (-not $AllowUnpublished) { throw "Engine pin is '$($pin.status)'; push it to the fork first or pass -AllowUnpublished" }
+    Write-Warning "Engine pin is '$($pin.status)': this package is for local use only"
+}
 
 # 2. Build incrementally so the embedded version matches the pinned commit.
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'Build-AndroidEngine.ps1') -HostRoot $HostRoot -NdkVersion $NdkVersion -BuildDirectory $build }
