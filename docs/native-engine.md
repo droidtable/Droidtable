@@ -737,9 +737,20 @@ platform clips a channel to 0 and the other does not.
 - at most 0.001% off by more than four levels;
 - max error reported only.
 
-**Open for 2h.** Strip build-machine RUNPATH entries from the meson-built
-libraries. Package the libraries, plugins, and resources into the APK, and run
-the engine in a dedicated `:engine` process.
+**RUNPATH (closed 2026-10-23).** meson records the vcpkg library directory
+(`D:/privat/.../android-deps/arm64-android-darkdroid/lib`) as RUNPATH in 21
+libraries (GLib, cairo, pango, harfbuzz, fontconfig, gdk-pixbuf, librsvg,
+json-glib); vcpkg only fixes RUNPATHs on Linux hosts, and MSYS2 has no
+patchelf. `tools\android\strip_elf_runpath.py` drops DT_RUNPATH/DT_RPATH from
+the dynamic array in place, compacting it and padding with DT_NULL, so no
+offsets change; the unreferenced string stays in `.dynstr`. `readelf -d`
+differs only by the removed entry. `Build-AndroidDeps.ps1` applies it after
+each install and the package check rejects any RUNPATH. Device renders from
+the stripped package match the earlier metrics exactly and bionic no longer
+logs `unable to normalize "D"`.
+
+**Open for 2h.** Package the libraries, plugins, and resources into the APK,
+and run the engine in a dedicated `:engine` process.
 
 ### Step 2g: darktable fork and engine package (2026-10-23)
 
@@ -764,9 +775,10 @@ tag, pinning, packaging and upstream-update process is in
   NEEDED closure against the package and the API 35 system libraries), and
   writes `manifest.json` with SHA-256 hashes. Result:
   `darkdroid-engine-5.6.2-dd.1-arm64-v8a.zip`, 924 files, 72 MB, 149 ELF
-  files, 21 still carrying the build RUNPATH.
+  files, none with a RUNPATH.
 - `tools\Test-AndroidEngine.ps1 -Package` renders from the package; all three
   fixtures pass the tolerance policy on the Fairphone 6.
+
 ### Step 2d onward
 
 Only after host adapter correctness, split desktop dependencies and prove a

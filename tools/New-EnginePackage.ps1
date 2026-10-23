@@ -79,7 +79,7 @@ Copy-Item (Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 
 $system = @(Get-ChildItem (Join-Path $prebuilt "sysroot\usr\lib\aarch64-linux-android\$apiLevel") -Filter '*.so' | ForEach-Object Name)
 $elves = @(Get-ChildItem (Join-Path $stage 'lib'), (Join-Path $stage 'bin') -Recurse -File)
 $shipped = @($elves | ForEach-Object Name)
-$problems = @(); $runpaths = 0
+$problems = @()
 foreach ($f in $elves) {
     $info = & $readelf -h -l -d --wide $f.FullName 2>&1 | ForEach-Object { "$_" }
     if (-not ($info -match 'Machine:\s+AArch64')) { $problems += "$($f.Name): not AArch64" }
@@ -90,7 +90,7 @@ foreach ($f in $elves) {
     foreach ($needed in @($info | Select-String 'Shared library: \[([^\]]+)\]' | ForEach-Object { $_.Matches[0].Groups[1].Value })) {
         if ($shipped -notcontains $needed -and $system -notcontains $needed) { $problems += "$($f.Name): unresolved $needed" }
     }
-    if ($info -match '\((RUNPATH|RPATH)\)') { $runpaths++ }
+    if ($info -match '\((RUNPATH|RPATH)\)') { $problems += "$($f.Name): has a RUNPATH/RPATH (run Build-AndroidDeps.ps1 or tools\android\strip_elf_runpath.py)" }
 }
 if ($problems.Count) { throw "ELF checks failed:`n$($problems -join "`n")" }
 
@@ -115,7 +115,7 @@ $manifest = [ordered]@{
     buildType = (($cache -match '^CMAKE_BUILD_TYPE:') -split '=', 2)[1]
     extraCompilerFlags = (($cache -match '^CMAKE_C_FLAGS:') -split '=', 2)[1]
     resources = 'share/darktable and share/lensfun from the darktable 5.6.2 desktop install (patch queue does not change data/)'
-    elfChecks = [ordered]@{ files = $elves.Count; aarch64 = $true; minLoadAlignment = 16384; closureSatisfied = $true; filesWithRunpath = $runpaths }
+    elfChecks = [ordered]@{ files = $elves.Count; aarch64 = $true; minLoadAlignment = 16384; closureSatisfied = $true; noRunpath = $true }
     createdUtc = [DateTime]::UtcNow.ToString('o')
     files = $files
 }
@@ -126,4 +126,4 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name.zip" -Encoding ASCII
-Write-Host ("{0}: {1} files, {2:N0} MB zipped, {3} ELF files OK ({4} with build RUNPATH), sha256 {5}" -f $zip, $files.Count, ((Get-Item $zip).Length / 1MB), $elves.Count, $runpaths, $hash)
+Write-Host ("{0}: {1} files, {2:N0} MB zipped, {3} ELF files OK, sha256 {4}" -f $zip, $files.Count, ((Get-Item $zip).Length / 1MB), $elves.Count, $hash)

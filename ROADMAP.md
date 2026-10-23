@@ -393,9 +393,13 @@ this does not yet build or render darktable.
   `compatibility/comparison-policy.json`. ARM vs x86 differences come from libm
   (1-ulp `powf`/`expf`/`logf` differences, amplified by sigmoid; FMA was ruled
   out) and from gamut-clipping discontinuities.
-- [ ] Known packaging follow-up for 2h: meson-built dependencies carry a
-  build-machine RUNPATH (`D:/...`). It is harmless (bionic warns and ignores
-  it) but must be stripped before APK packaging.
+- [x] Strip the build-machine RUNPATH (`D:/...`) that meson writes into 21
+  dependency libraries; bionic warned "unable to normalize" and ignored it.
+  `tools\android\strip_elf_runpath.py` removes RUNPATH/RPATH entries in place;
+  `Build-AndroidDeps.ps1` runs it after every vcpkg install, and
+  `New-EnginePackage.ps1` rejects any remaining entry. The package renders all
+  fixtures at preview and full resolution with unchanged metrics and no linker
+  warnings.
 
 **Exit gate:** a linked ARM64 worker and required modules/resources with an
 audited target dependency closure; no Android UI or sidecar write path yet.

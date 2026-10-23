@@ -39,4 +39,8 @@ try {
 }
 Get-Content $log -Tail 15
 if ($code -ne 0) { throw "vcpkg failed ($code); see $log" }
+# meson records build-machine library directories as RUNPATH; vcpkg cleans
+# them only on Linux hosts. Strip them so no consumer ships a D:/ path.
+& (Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe') (Join-Path $PSScriptRoot 'android\strip_elf_runpath.py') (Join-Path $install 'arm64-android-darkdroid\lib')
+if ($LASTEXITCODE -ne 0) { throw 'Stripping RUNPATH entries failed' }
 Write-Host "Android dependencies installed: $install\arm64-android-darkdroid"
