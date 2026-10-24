@@ -1,0 +1,18 @@
+{
+  "description": "Dependency libraries that the vcpkg build produces but the engine never loads. Proven by the ELF NEEDED closure of libdarktable.so, libdarkdroid_host.so, darkdroid_host_smoke and every plugin, and by the absence of the library names as strings in all shipped binaries (no dlopen by name). Omitted from engine packages and device staging trees; New-EnginePackage.ps1 re-checks that the remaining set is closed.",
+  "libraries": [
+    "libbrotlienc.so",
+    "libcairo-gobject.so",
+    "libcairo-script-interpreter.so",
+    "libgirepository-2.0.so",
+    "libharfbuzz-gpu.so",
+    "libharfbuzz-raster.so",
+    "libharfbuzz-subset.so",
+    "libharfbuzz-vector.so",
+    "libpcre2-16.so",
+    "libpcre2-32.so",
+    "libpcre2-posix.so",
+    "libspng.so",
+    "libturbojpeg.so"
+  ]
+}

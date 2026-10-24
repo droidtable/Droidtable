@@ -64,7 +64,8 @@ $stage = Join-Path $out $name
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 foreach ($d in @('lib\darktable\plugins\imageio\format', 'bin', 'share')) { [void](New-Item -ItemType Directory -Path (Join-Path $stage $d) -Force) }
 $lib = Join-Path $stage 'lib'
-Get-ChildItem $deps -Filter '*.so' -File | Copy-Item -Destination $lib
+$excluded = @((Get-Content (Join-Path $root 'compatibility\engine-excluded-libraries.json') -Raw | ConvertFrom-Json).libraries)
+Get-ChildItem $deps -Filter '*.so' -File | Where-Object { $excluded -notcontains $_.Name } | Copy-Item -Destination $lib
 Copy-Item (Join-Path $build 'bin\libdarktable.so'), (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') $lib
 Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') $lib
 Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' | Copy-Item -Destination $lib

@@ -807,6 +807,21 @@ tag, pinning, packaging and upstream-update process is in
   is published next to each package as its corresponding source. Before
   distributing an APK, also mirror the dependency source archives.
 
+### Unused dependency libraries removed (2026-10-24)
+
+13 libraries from the vcpkg install are not in the NEEDED closure of
+`libdarktable.so`, `libdarkdroid_host.so`, the host tools or any of the 94
+plugins, and none of their names occurs as a string in a shipped binary (so none
+is `dlopen`ed): brotlienc, cairo-gobject, cairo-script-interpreter,
+girepository, harfbuzz-gpu/-raster/-subset/-vector, pcre2-16/-32/-posix, spng
+and turbojpeg (about 75 MB uncompressed, 49 MB of it `libharfbuzz-subset`). They
+are listed in `compatibility/engine-excluded-libraries.json` and skipped by
+`New-EnginePackage.ps1` and `Test-AndroidEngine.ps1`. The package check
+(136 ELF files, all dependencies resolved) passes, the zip shrinks from 72 MB to
+54 MB, and all three fixtures still pass the Fairphone 6 tolerance at preview
+size. The published `dd.1` package still contains them; the next package build
+drops them.
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,

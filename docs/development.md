@@ -88,6 +88,11 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
   shows the pattern. Never print the token.
 - **Long jobs.** A cold dependency build takes about 4 hours; full-size device
   tests about 10 minutes. Run them in the background and say so up front.
+- **Workspace location.** In this checkout the build workspace is
+  `D:\privat\Programming\darkdroid\darkdroid-build`, not the documented
+  `D:\privat\Programming\darkdroid-build`. Pass `-HostRoot` to the tools, and
+  never let a tool create the documented path by accident. The fork worktree's
+  git pointers were repaired with `git -C source worktree repair <worktree>`.
 - **Python** for helper scripts: `msys64\ucrt64\bin\python.exe`.
 
 ## Planned product changes

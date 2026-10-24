@@ -49,7 +49,8 @@ if (-not $SkipPush) {
         foreach ($d in @('lib', 'lib\darktable\plugins\imageio\format', 'bin', 'share', 'fixtures')) {
             [void](New-Item -ItemType Directory -Path (Join-Path $stage $d) -Force)
         }
-        Get-ChildItem $deps -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib')
+        $excluded = @((Get-Content (Join-Path $root 'compatibility\engine-excluded-libraries.json') -Raw | ConvertFrom-Json).libraries)
+        Get-ChildItem $deps -Filter '*.so' -File | Where-Object { $excluded -notcontains $_.Name } | Copy-Item -Destination (Join-Path $stage 'lib')
         Copy-Item (Join-Path $build 'bin\libdarktable.so') (Join-Path $stage 'lib')
         Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') (Join-Path $stage 'lib')
         Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') (Join-Path $stage 'lib')

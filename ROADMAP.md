@@ -415,6 +415,11 @@ tagged fork commit, and an engine package can be rebuilt from that pin.
   not desktop directory assumptions.
 - [ ] Package required camera, color, lens, noise-profile, and other resources;
   validate them at worker startup with actionable diagnostics.
+- [x] Drop dependency libraries the engine provably never loads (13 libraries,
+  about 75 MB uncompressed; list in `compatibility/engine-excluded-libraries.json`).
+- [ ] Keep the APK small: `arm64-v8a` only, stripped native libraries, compressed
+  `share` assets (extract once per engine version), and report the APK and
+  installed sizes (extracted libraries count twice with `extractNativeLibs`).
 - [ ] Add a minimal Kotlin engine service in a dedicated `:engine` process.
   Load JNI/native code only in that process; expose a versioned Binder/IPC
   request/result contract to the UI process.
@@ -493,6 +498,10 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
 - [ ] Measure preview/export latency, peak native memory, and thermal behavior on
   named physical devices before setting product performance budgets.
 - [ ] Add preview scaling, caching, render scheduling, and memory limits.
+- [ ] Reduce download and install size further: audit unused plugins and data
+  (lensfun, themes, watermarks and other desktop-only resources), consider
+  an App Bundle with asset packs if publishing on Google Play (200 MB base limit),
+  and keep the exclusion list current when dependencies change.
 - [ ] Exercise repeated open/render/close cycles and lifecycle interruptions.
 - [ ] Investigate GPU acceleration only after CPU correctness is established.
   OpenCL availability and Vulkan reuse must not be assumed.
