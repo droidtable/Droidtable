@@ -36,8 +36,8 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 2i** (on-device validation: full-size renders, memory, latency,
-repeated lifecycles, death during init/decode/export). Step 2h is complete.
+**Current step: 3** (Kotlin Android shell; the package rename to `darkdroid` needs the
+owner's go-ahead, see `docs/development.md`). Step 2 is complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -422,9 +422,11 @@ tagged fork commit, and an engine package can be rebuilt from that pin.
   `dd_host_initialize` unchanged).
 - [x] Drop dependency libraries the engine provably never loads (13 libraries,
   about 75 MB uncompressed; list in `compatibility/engine-excluded-libraries.json`).
-- [ ] Keep the APK small: `arm64-v8a` only, stripped native libraries, compressed
-  `share` assets (extract once per engine version), and report the APK and
-  installed sizes (extracted libraries count twice with `extractNativeLibs`).
+- [x] Keep the APK small (done 2026-10-24): `arm64-v8a` only, libraries stripped at
+  packaging (`New-EnginePackage.ps1`, `-NoStrip` to keep symbols), 13 unused libraries
+  dropped. Debug APK 17.4 MB (was 255 MB of libraries), 45 MB installed in `/data/app`
+  plus 15.6 MB of extracted share data. Not done, deliberately: compressing the
+  extracted share data (10 MB, small); an App Bundle (Step 6).
 - [x] Add a minimal Kotlin engine service in a dedicated `:engine` process.
   Load JNI/native code only in that process; expose a versioned Binder/IPC
   request/result contract to the UI process (done: AIDL protocol v1,
@@ -450,20 +452,25 @@ Evidence and decisions: `docs/native-engine.md`, "Engine service and JNI boundar
 - [x] Measure pixel errors, memory, latency, failures, and repeated image lifecycles
   (done: `tools\Test-AndroidResilience.ps1`; the app-path latency gap is tracked in Step 6,
   "Investigate the app-path latency gap").
-- [ ] Probe the output descriptor before rendering: an unwritable output currently
-  fails only after the full render (22 s), at delivery.
+- [x] Probe the output descriptor before rendering (done: a read-only output now
+  fails in 7 ms with `io-error`, nothing is rendered).
 - [x] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d (done in 2f; `compatibility/comparison-policy.json`).
 - [x] Verify original assets remain unchanged and unsupported history fails explicitly
-  (device-side SHA-256 of RAW and XMP checked after every render; an unsupported
-  history returned `native-error` status 6 and the engine continued; the latter was a
-  manual run, not yet part of the script).
-- [ ] Exercise service process death/restart during initialization, decode, and
-  export; confirm errors/logs reach the UI without terminating it.
+  (device-side SHA-256 of RAW and XMP checked after every render; unsupported history
+  and seven other bad inputs are part of `tools\Test-AndroidResilience.ps1`).
+- [x] Exercise service process death/restart during initialization, decode, and
+  export; confirm errors/logs reach the UI without terminating it
+  (done: `tools\Test-AndroidDeath.ps1`; reasons such as "killed by signal 9" or
+  "exited by itself with status 1" reach the UI; a hung engine is ended after the
+  request timeout, default 5 minutes).
 
-**Exit gate:** actual darktable modules render a desktop edit on Android without
+**Exit gate (met 2026-10-24):** actual darktable modules render a desktop edit on Android without
 a display server or GTK initialization, and the app survives worker failure.
-If engine separation or worker isolation is too invasive, reassess before
-building the full editor.
+Engine separation was not too invasive. Evidence: `docs/native-engine.md`.
+
+**Step 2 is complete.** Carried forward, tracked in Step 6: the app-path latency gap,
+memory budget, per-device performance; not done in Step 2: the Windows-only suites for
+5.6.1/X-Trans/legacy migration (Step 1d items stay open).
 
 ## Step 3: Establish the Kotlin Android shell
 

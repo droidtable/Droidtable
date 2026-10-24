@@ -154,6 +154,26 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun anUnwritableOutputIsRejectedBeforeAnyWork() {
+        val result = worker.handle(
+            WorkRequest(
+                EngineProtocol.VERSION, "req-1", "CR2", ByteArrayInputStream(ByteArray(1)),
+                ByteArrayInputStream(ByteArray(1)), ByteArrayOutputStream(), 1024, outputWritable = { false },
+            ),
+        )
+        assertEquals(EngineOutcome.IO_ERROR, result.outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun reportsEveryStageToTheFaultHook() {
+        val stages = mutableListOf<String>()
+        val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
+        hooked.handle(request())
+        assertEquals(listOf("initialize", "stage", "open", "render", "deliver"), stages)
+    }
+
+    @Test
     fun missingEngineFilesAreReportedAndRetried() {
         prepareFailures = 1
         val first = worker.handle(request("a"))

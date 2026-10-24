@@ -5,6 +5,8 @@ param(
     [string]$OutputDirectory,
     # package a pin that is not (yet) on the fork; for local experiments only
     [switch]$AllowUnpublished,
+    # keep debug information and static symbol tables in the packaged libraries
+    [switch]$NoStrip,
     [switch]$SkipBuild
 )
 
@@ -119,6 +121,20 @@ Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @
     "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
     '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',
     '', 'License texts are in licenses/.')
+
+# 3b. Strip debug information and the static symbol table (dynamic symbols stay). The
+# unstripped libraries remain in the build directory to symbolize backtraces; on the
+# device they only cost download and storage size.
+if (-not $NoStrip) {
+    $strip = Join-Path $prebuilt 'bin\llvm-strip.exe'
+    $before = (Get-ChildItem (Join-Path $stage 'lib'), (Join-Path $stage 'bin') -Recurse -File | Measure-Object Length -Sum).Sum
+    foreach ($f in Get-ChildItem (Join-Path $stage 'lib'), (Join-Path $stage 'bin') -Recurse -File) {
+        & $strip --strip-unneeded $f.FullName
+        if ($LASTEXITCODE -ne 0) { throw "llvm-strip failed for $($f.Name)" }
+    }
+    $after = (Get-ChildItem (Join-Path $stage 'lib'), (Join-Path $stage 'bin') -Recurse -File | Measure-Object Length -Sum).Sum
+    Write-Host ("Stripped native files: {0:N0} MB -> {1:N0} MB" -f ($before / 1MB), ($after / 1MB))
+}
 
 # 4. ELF checks: AArch64, 16 KB LOAD alignment, dependency closure.
 $system = @(Get-ChildItem (Join-Path $prebuilt "sysroot\usr\lib\aarch64-linux-android\$apiLevel") -Filter '*.so' | ForEach-Object Name)

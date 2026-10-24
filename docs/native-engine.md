@@ -998,6 +998,28 @@ Android's low-memory killer.
 Testing note: after a large adb push or an install, `logcat -c` can take effect late and
 swallow the first job's lines; the script therefore reads logcat from a device timestamp.
 
+### Step 2i: process death, timeout, size (2026-10-24)
+
+`tools\Test-AndroidDeath.ps1` (run `compatibility\local\android-death\20261024T173750778Z`).
+A debug-only `FileFaultInjector` ends the engine process at a named stage (initialize, stage,
+open, render, deliver) by SIGKILL, `exit(1)` or a hang; each case is followed by a normal
+render. All 8 scenarios plus a real darktable `exit(1)` during native initialization (broken
+white-balance presets) pass: the request fails at once with `worker-died` and the reason from
+`getHistoricalProcessExitReasons` ("killed by signal 9", "exited by itself with status 1"),
+the UI process keeps its pid, the next request runs in a new engine process, no staging
+directory is left. A hung engine gives `timeout` after the per-request limit (default 5
+minutes, client-side) and the client kills that engine process. The fault hook is only
+active when the app is debuggable.
+
+Output probe: a read-only output descriptor is rejected in 7 ms.
+
+Size: native libraries are stripped at packaging (167 MB to 26 MB; debug symbols stay in the
+build tree): engine zip 14 MB, debug APK 17.4 MB, 45 MB in `/data/app`, 15.6 MB extracted share
+data. The stripped build renders as before (sample1 preview 28.6 s, full 82.6 s, same errors).
+Fork commit `904efd61f2` and tag `darkdroid-5.6.2-dd.2` were pushed to the fork after
+`Test-EngineHostAdapter.ps1` passed bit-exact on the final host code (x86 engine vs desktop,
+after rebuilding the host targets, which the earlier failed runs had not covered).
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,

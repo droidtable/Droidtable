@@ -3,9 +3,12 @@ package com.michaeljakubec.darkdroid.engine
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
@@ -29,6 +32,8 @@ class EngineService : Service() {
 
     private val binder = object : IEngineService.Stub() {
         override fun getProtocolVersion(): Int = EngineProtocol.VERSION
+
+        override fun getProcessId(): Int = Process.myPid()
 
         override fun render(request: RenderRequest?, callback: IEngineCallback?) {
             if (callback == null) return
@@ -93,16 +98,29 @@ class EngineService : Service() {
                 sidecar = ParcelFileDescriptor.AutoCloseInputStream(request.sidecar),
                 output = ParcelFileDescriptor.AutoCloseOutputStream(request.output),
                 maxDimension = request.maxDimension,
+                outputWritable = { isWritable(request.output) },
             ),
         )
     }
 
-    private fun createWorker() = EngineWorker(
-        resources = EngineResources.forContext(this),
-        bridge = NativeEngine,
-        stagingRoot = File(noBackupFilesDir, "darkdroid/requests"),
-        onUnusable = { restartRequested = true },
-    )
+    /** A read-only descriptor can never receive the image, so say so before rendering for 20 seconds. */
+    private fun isWritable(descriptor: ParcelFileDescriptor): Boolean = try {
+        Os.fcntlInt(descriptor.fileDescriptor, OsConstants.F_GETFL, 0) and OsConstants.O_ACCMODE != OsConstants.O_RDONLY
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun createWorker(): EngineWorker {
+        val root = File(noBackupFilesDir, "darkdroid")
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        return EngineWorker(
+            resources = EngineResources.forContext(this),
+            bridge = NativeEngine,
+            stagingRoot = File(root, "requests"),
+            onUnusable = { restartRequested = true },
+            faults = if (debuggable) FileFaultInjector(File(root, "fault.txt")) else FaultInjector.None,
+        )
+    }
 
     /** Memory, descriptors and threads of this process, to spot leaks across requests. */
     private fun processStats(): String {

@@ -15,6 +15,8 @@ class WorkRequest(
     val sidecar: InputStream,
     val output: OutputStream,
     val maxDimension: Int,
+    /** Says whether [output] can be written; checked before any work is done. */
+    val outputWritable: () -> Boolean = { true },
 )
 
 class WorkResult(
@@ -27,6 +29,18 @@ class WorkResult(
 )
 
 /**
+ * Test hook (debug builds only): lets a test end or stall the engine process at a named stage
+ * (`initialize`, `stage`, `open`, `render`, `deliver`) to exercise death and timeout handling.
+ */
+fun interface FaultInjector {
+    fun at(stage: String)
+
+    companion object {
+        val None = FaultInjector { }
+    }
+}
+
+/**
  * Runs in the `:engine` process. Initializes darktable once, then serves one request at a time:
  * stage the inputs privately, open, render, close, deliver the PNG. The originals are only read.
  *
@@ -37,6 +51,7 @@ class EngineWorker(
     private val resources: EngineFiles,
     private val bridge: NativeBridge,
     private val stagingRoot: File,
+    private val faults: FaultInjector = FaultInjector.None,
     private val onUnusable: () -> Unit,
 ) {
     private var initialized = false
@@ -46,6 +61,9 @@ class EngineWorker(
     fun handle(request: WorkRequest): WorkResult {
         val id = request.requestId
         validate(request)?.let { return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = it) }
+        if (!request.outputWritable()) {
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "The output is not writable; nothing was rendered")
+        }
         if (unusable) {
             return WorkResult(id, EngineOutcome.ENGINE_UNUSABLE, message = "The engine is restarting; retry.")
         }
@@ -59,6 +77,7 @@ class EngineWorker(
             val raw = File(directory, "image.${request.rawExtension}")
             val sidecar = File(directory, "image.${request.rawExtension}.xmp")
             val png = File(directory, "render.png")
+            faults.at("stage")
             try {
                 copy(request.raw, raw)
                 copy(request.sidecar, sidecar)
@@ -73,14 +92,17 @@ class EngineWorker(
 
     private fun renderStaged(request: WorkRequest, raw: File, sidecar: File, png: File): WorkResult {
         val id = request.requestId
+        faults.at("open")
         val opened = bridge.open(raw.path, sidecar.path)
         if (!opened.ok) return nativeError(id, opened)
         try {
+            faults.at("render")
             val rendered = bridge.render(opened.handle, png.path, request.maxDimension)
             if (!rendered.ok) return nativeError(id, rendered)
         } finally {
             bridge.close(opened.handle)
         }
+        faults.at("deliver")
         return try {
             png.inputStream().use { it.copyTo(request.output) }
             request.output.flush()
@@ -95,6 +117,7 @@ class EngineWorker(
             stagingRoot.deleteRecursively()
             stagingRoot.mkdirs()
             resources.cleanupRuns()
+            faults.at("initialize")
             val directories = resources.prepare()
             val private = resources.newPrivateDirectories("engine-${System.nanoTime()}")
             val result = bridge.initialize(

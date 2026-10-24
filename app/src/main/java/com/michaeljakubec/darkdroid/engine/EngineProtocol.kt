@@ -20,6 +20,8 @@ object EngineOutcome {
     const val IO_ERROR = "io-error"
     /** The engine could not initialize and is restarting; retry. */
     const val ENGINE_UNUSABLE = "engine-unusable"
+    /** Client side only: the request exceeded its time limit; the engine process was ended. */
+    const val TIMEOUT = "timeout"
     /** Client side only: the engine process died while the request was active. */
     const val WORKER_DIED = "worker-died"
     /** Client side only: the engine service could not be bound. */

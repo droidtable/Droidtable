@@ -18,14 +18,18 @@ import java.util.concurrent.TimeUnit
  * Single job:
  *   adb shell am start -n <pkg>/.engine.EngineDebugActivity --es raw NAME.CR2 --es xmp NAME.CR2.xmp
  *       --ei max 2048 --ei repeat 1
- * Several jobs, `;`-separated, each `label|raw|xmp|max[|ro]` (`ro`: the output descriptor is read-only):
+ * Several jobs, `;`-separated, each `label|raw|xmp|max[|options]`; options are comma-separated:
+ * `ro` (the output descriptor is read-only), `timeout=MILLIS` (request time limit):
  *   --es jobs "good|a.CR2|a.xmp|1024;bad|a.CR2|broken.xmp|1024;readonly|a.CR2|a.xmp|1024|ro"
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
     private lateinit var client: EngineClient
 
-    private class Job(val label: String, val raw: String, val xmp: String, val max: Int, val readOnlyOutput: Boolean)
+    private class Job(
+        val label: String, val raw: String, val xmp: String, val max: Int,
+        val readOnlyOutput: Boolean, val timeoutMillis: Long,
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,12 +47,19 @@ class EngineDebugActivity : Activity() {
         intent.getStringExtra("jobs")?.let { text ->
             return text.split(';').filter { it.isNotBlank() }.map {
                 val part = it.split('|')
-                Job(part[0], part[1], part[2], part[3].toInt(), part.getOrNull(4) == "ro")
+                val options = part.getOrNull(4)?.split(',').orEmpty()
+                Job(
+                    part[0], part[1], part[2], part[3].toInt(), "ro" in options,
+                    options.firstOrNull { it.startsWith("timeout=") }?.substringAfter('=')?.toLong()
+                        ?: EngineClient.DEFAULT_TIMEOUT_MILLIS,
+                )
             }
         }
         val raw = intent.getStringExtra("raw") ?: ""
         val xmp = intent.getStringExtra("xmp") ?: ""
-        return List(intent.getIntExtra("repeat", 1)) { Job("job", raw, xmp, intent.getIntExtra("max", 2048), false) }
+        return List(intent.getIntExtra("repeat", 1)) {
+            Job("job", raw, xmp, intent.getIntExtra("max", 2048), false, EngineClient.DEFAULT_TIMEOUT_MILLIS)
+        }
     }
 
     private fun run(directory: File, job: Job, n: Int) {
@@ -66,7 +77,7 @@ class EngineDebugActivity : Activity() {
             request.output = ParcelFileDescriptor.open(output, ParcelFileDescriptor.MODE_READ_ONLY)
         }
         val result = try {
-            client.render(request).get(10, TimeUnit.MINUTES)
+            client.render(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
         } catch (t: Throwable) {
             null
         } finally {
