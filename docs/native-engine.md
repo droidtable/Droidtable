@@ -6,11 +6,14 @@
 93 modules builds for Windows and Android arm64. It renders every fixture
 bit-identically to desktop darktable on x86, and within the measured tolerance
 policy on a Fairphone 6. The darktable changes are published in the fork
-`MichaelJakubec/darktable` (see `docs/darktable-fork.md`). Next are Steps 2h and
-2i (engine in the APK, separate engine process). This file is a chronological
+`MichaelJakubec/darktable` (see `docs/darktable-fork.md`). Step 2 is complete: the
+engine also runs inside the app in a separate `:engine` process behind a Binder
+contract, and the app-path renders, failure, lifecycle, death and timeout tests
+pass on the Fairphone 6 (see the Step 2h and 2i sections near the end). Next is Step 3
+(Kotlin shell). This file is a chronological
 log: later sections supersede statements in earlier ones, which are kept as
 the record of what was known at the time. The sections are: Step 2a audit
-(below), Step 2d GTK separation, masks, Step 2c/2b gates, then Steps 2e-2g.
+(below), Step 2d GTK separation, masks, Step 2c/2b gates, then Steps 2e-2i.
 
 **Step 2a (original scope).** Completed a source-level audit of darktable 5.6.2, pinned to
 `20891f6c6fa7be995e5bf9dff9d1ee5062051773`. This is an implementation map and
@@ -766,7 +769,8 @@ each install and the package check rejects any RUNPATH. Device renders from
 the stripped package match the earlier metrics exactly and bionic no longer
 logs `unable to normalize "D"`.
 
-**Open for 2h.** Package the libraries, plugins, and resources into the APK,
+**Open for 2h (done 2026-10-24, see "Android module and resource layout" and
+"Engine service and JNI boundary").** Package the libraries, plugins, and resources into the APK,
 and run the engine in a dedicated `:engine` process.
 
 ### Step 2g: darktable fork and engine package (2026-10-23)
@@ -945,7 +949,7 @@ after every render. Latency is 1.5 to 4 times that of the shell tool
 priority and CPU placement of a service process, OpenMP thread count under the app's
 limits, first-run page-cache effects). To be investigated before any performance budget.
 
-### Step 2i: failures and repeated lifecycles (2026-10-24)
+### Step 2i: peak memory, Windows vs Android (2026-10-24)
 
 Peak memory, Windows vs Android (same engine, same fixtures, one render per process;
 Windows: x86 engine build, `darkdroid_host_smoke.exe`, 8 logical CPUs, 31.7 GiB RAM,
@@ -1020,14 +1024,13 @@ Fork commit `904efd61f2` and tag `darkdroid-5.6.2-dd.2` were pushed to the fork 
 `Test-EngineHostAdapter.ps1` passed bit-exact on the final host code (x86 engine vs desktop,
 after rebuilding the host targets, which the earlier failed runs had not covered).
 
-### Next: Steps 2h and 2i
+### Next: Step 3
 
-Package the engine package's libraries, plugins and resources into the APK,
-load them from Android-safe private paths, and run the engine in a dedicated
-`:engine` process behind a versioned Binder contract (2h). Then validate on the
-device that the app survives and reports engine-process death during
-initialization, decode and export (2i). A trivial JNI function is a toolchain
-gate, not evidence of native darktable reuse.
+Step 2 is complete. Next is the Kotlin Android shell (Step 3): replace the Java starter,
+rename the package to `darkdroid`, and connect a Compose UI to `EngineClient`
+(`SafRequests` builds requests from Storage Access Framework URIs). The debug harness
+`EngineDebugActivity` and `FileFaultInjector` are test tools and stay out of release builds.
+Open performance and memory items are in `ROADMAP.md`, Step 6.
 
 ## Pinned source references
 

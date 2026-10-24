@@ -52,8 +52,9 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2e Android NDK toolchain | Complete | `docs/native-engine.md` |
 | 2f Engine on Android | Complete; renders all fixtures on the Fairphone 6 within tolerance | `docs/native-engine.md`, `docs/test-coverage.md` |
 | 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
-| 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine pin `5.6.2-dd.2` is local, not yet pushed or published | `docs/native-engine.md` |
-| 2i, 3-5 | Not started | this file |
+| 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed to the fork (package release not yet published) | `docs/native-engine.md` |
+| 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
+| 3-5 | Not started | this file |
 
 Standing facts:
 

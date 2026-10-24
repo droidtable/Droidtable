@@ -208,12 +208,15 @@ report** proposed in `docs\native-engine.md`. In particular:
   Engine initialization is deliberately once per worker; repeated
   `dt_init`/`dt_cleanup` inside one process remains unsupported.
 - Therefore this adapter is **not safe to embed in the Android UI process**.
-  The worker/supervisor is a Windows proof of the required process boundary,
-  not an Android worker service or IPC implementation. Android must host native
-  rendering in a separate, restartable process before using this adapter.
-- Migrations, same-process engine
-  reinitialization, Android worker/IPC integration, and broader fault-injection
-  coverage remain open before production integration.
+  The worker/supervisor is a Windows proof of the required process boundary.
+  The Android counterpart (Step 2h) is the `:engine` service in the app
+  (`EngineService`, AIDL protocol v1, `libdarkdroid_jni.so` from `darkdroid_jni.c`),
+  which loads this library only in its own restartable process; see
+  `docs/native-engine.md`, "Engine service and JNI boundary". Two host behaviours
+  were added for it: `dd_host_initialize` restores the signal dispositions it
+  found before `dt_init`, and `dd_host_close` evicts the full RAW and float
+  preview buffers from darktable's cache.
+- Migrations and same-process engine reinitialization remain open.
 
 Use this prototype with trusted local fixtures, not as an untrusted-XMP service
 or an Android-facing API.

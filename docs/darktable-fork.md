@@ -73,7 +73,7 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch darkdroid-5.6.2-dd.1 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
+    git clone --branch darkdroid-5.6.2-dd.2 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
 
@@ -84,8 +84,11 @@ The Android build produces one versioned, self-contained engine package:
 `darkdroid-engine-<upstream>-dd.<N>-arm64-v8a.zip`, built by
 `tools\New-EnginePackage.ps1`, containing:
 
-- `lib/`: `libdarktable.so`, `libdarkdroid_host.so`, all target dependency
-  libraries, `libc++_shared.so`, and `libomp.so`;
+- `lib/`: `libdarktable.so`, `libdarkdroid_host.so`, `libdarkdroid_jni.so` (Android
+  JNI shim), all target dependency libraries except the 13 listed in
+  `compatibility/engine-excluded-libraries.json`, `libc++_shared.so`, and `libomp.so`.
+  All ELF files are stripped of debug information (`-NoStrip` keeps it; the unstripped
+  libraries stay in the build tree);
 - `lib/darktable/plugins/`: the 93 IOP modules and the PNG format plugin;
 - `bin/darkdroid_host_smoke`: the device test tool (not part of the APK);
 - `share/darktable` and `share/lensfun`: platform-independent data resources;
@@ -108,7 +111,10 @@ AArch64 with 16 KB-aligned segments, and every needed library must be in the
 package or the API 35 system libraries. `tools\Test-AndroidEngine.ps1
 -Package <zip>` renders the fixtures on the device from a package.
 
-The app build (Step 2h) consumes this package. It does not build darktable
+The app build (Step 2h) consumes this package: `app/build.gradle` unpacks the zip named by
+`darkdroid.enginePackage` and ships the plugins flat in `jniLibs` (the APK installer
+extracts only flat `lib/<abi>/*.so`; see `docs/native-engine.md`, "Android module and
+resource layout"). It does not build darktable
 itself, so app development does not need the native toolchain. Packages are
 build artifacts and are not committed.
 
@@ -184,6 +190,7 @@ An engine revision may be pinned only when all of these pass:
 | Host engine vs desktop | `tools\Test-EngineHostAdapter.ps1`, `tools\Test-HostAdapter.ps1` | all fixtures bit-exact, negative cases rejected |
 | Android build | `tools\Build-AndroidEngine.ps1` | all binaries 16 KB aligned, dependency closure satisfied |
 | Device render | `tools\Test-AndroidEngine.ps1` | all fixtures within `comparison-policy.json` at preview and full size |
+| App path on the device | `tools\Test-AndroidApp.ps1`, `tools\Test-AndroidResilience.ps1`, `tools\Test-AndroidDeath.ps1` | same tolerance through the `:engine` service; bad inputs rejected, memory flat over repeated renders, death and timeout survived |
 | Sidecar compatibility | fixtures from the previous release | still load; new module versions documented |
 
 Failures that come from upstream behavior changes (new defaults, changed
@@ -199,9 +206,10 @@ of our maintenance cost.
 **Decision (Step 2g): not yet; propose in stages once the engine is proven in
 the app.** Reasons:
 
-- The queue (157 files) is only proven for headless rendering through the
-  smoke tool. Its embedding API will still change in 2h/2i (engine service,
-  resource paths) and in Step 4 (XMP writing). A proposal now would describe a
+- The queue (157 files) was only proven for headless rendering through the
+  smoke tool when this decision was made; Step 2h/2i have since proven it in an app
+  service (one further `android:` commit, `dd.2`). The embedding API will still change in
+  Step 4 (XMP writing). A proposal now would describe a
   moving target.
 - An engine-only build mode is an architecture change for darktable. Its
   maintainers should see it working in a real app, with the same output as
@@ -210,7 +218,7 @@ the app.** Reasons:
 - Carrying the queue through one upstream release first shows how much
   conflict work it really causes, which is the strongest argument either way.
 
-**Trigger and order.** After Step 2i passes and the queue has been adopted onto
+**Trigger and order.** Step 2i has passed; the trigger is now that the queue has been adopted onto
 one newer darktable release:
 
 1. Open a discussion issue at darktable-org/darktable describing the engine
