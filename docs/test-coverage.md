@@ -200,8 +200,12 @@ old sidecars.
 | Processing | CPU, single-threaded (bit-exact mode) | ✅ | IMG_7894.CR2, IMG_8136.CR2 | used for exact comparison; desktop multithreaded renders of both are not always repeatable |
 | Processing | OpenCL / GPU | — | — | engine is CPU-only |
 | Processing | **Android arm64 (Fairphone 6)**, preview and full resolution | ✅ | all | within the tolerance policy; see *Android device* below |
+| Processing | Android arm64 through the app path (`:engine` service, Binder) | ✅ | all | same pixel errors as the shell tool; see *Android app path* below |
 | Robustness | rejection of unknown/future/legacy modules, future blend versions, invalid params/sequence, undeclared instances, custom order without list, incomplete masks, missing/malformed sidecars | ✅ | sample1.cr2, IMG_7894.CR2 | negative cases in the regression suite |
 | Robustness | missing resources, truncated RAW, worker crash/timeout/restart | ✅ | sample1.cr2 | |
+| Robustness | the same bad inputs and unwritable output on Android, engine stays usable | ✅ | sample1.cr2 | `Test-AndroidResilience.ps1` |
+| Robustness | engine process killed, exited or hung at every request stage, UI survives | ✅ | sample1.cr2 | `Test-AndroidDeath.ps1` |
+| Lifecycle | repeated render cycles (10) and alternating images in one engine process | ✅ | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | memory, descriptors and threads flat |
 
 ## Android device
 
@@ -217,6 +221,34 @@ reproduced from the published engine package (`Test-AndroidEngine.ps1 -Package`)
 | sample1.cr2 | ✅ 7.9 s | ✅ 26.7 s | 30 | 44 preview / 4 full |
 | IMG_7894.CR2 | ✅ 35.2 s (1 thread) | ✅ 43.3 s (1 thread) | 0.05-0.06 | 0 |
 | IMG_8136.CR2 | ✅ 14.0 s (1 thread) | ✅ 19.8 s (1 thread) | 1-2 | 33 preview / 178 full |
+
+## Android app path (Step 2h/2i)
+
+The same fixtures rendered through the app: debug harness, `EngineClient`, Binder,
+`:engine` process (`tools\Test-AndroidApp.ps1`, 2026-10-24). Inputs are pushed with
+adb, SHA-256 of the originals is checked on the device after every render, and the
+tolerance policy is the one above. Seconds are for the whole request including engine
+start; the app path is slower than the shell tool (tracked in `ROADMAP.md`, Step 6).
+
+| RAW file | Preview 2048 px | Full resolution | Peak engine memory | Mean error (16-bit) |
+| --- | --- | --- | --- | --- |
+| sample1.cr2 | ✅ 28 s | ✅ 83-104 s | 1.8 / 2.3 GiB | 30 |
+| IMG_7894.CR2 | ✅ 59 s | ✅ 87 s | 1.5 GiB | 0.05-0.06 |
+| IMG_8136.CR2 | ✅ 59 s | ✅ 67 s | 2.4 GiB | 1-2 |
+
+Further Android suites (sample1.cr2 unless noted, preview 1024 px):
+
+| Suite | What it covers | Result |
+| --- | --- | --- |
+| `Test-AndroidResilience.ps1 -Part Failures` | missing module, future module version, truncated/garbage/empty XMP, truncated/garbage RAW, read-only output, between two good renders | all explicit errors, engine survives, renders before and after identical |
+| `-Part Cycles` | 10 renders in one engine process | 22-23 s each, RSS 160 MiB, peak 1.83 GiB, 105 descriptors, 18 threads, flat |
+| `-Part Mixed` | sample1, IMG_7894, IMG_8136 alternating twice | second render equals the first (IMG_8136 within 1 LSB on about 5,000 samples) |
+| `Test-AndroidDeath.ps1` | kill, exit or hang at initialize, stage, open, render, deliver; real darktable `exit(1)` in initialization | UI process keeps its pid, reason reported, next request works |
+
+Not covered on the device yet: low-memory kills under real memory pressure, a hung
+engine that still answers Binder calls, devices other than the Fairphone 6, Storage
+Access Framework pickers (the harness uses `file://` URIs through the same
+`ContentResolver` path), and renders while the app is in the background.
 
 ## Wanted fixtures
 
