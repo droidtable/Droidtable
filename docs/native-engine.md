@@ -823,7 +823,8 @@ are listed in `compatibility/engine-excluded-libraries.json` and skipped by
 `New-EnginePackage.ps1` and `Test-AndroidEngine.ps1`. The package check
 (136 ELF files, all dependencies resolved) passes, the zip shrinks from 72 MB to
 54 MB, and all three fixtures still pass the Fairphone 6 tolerance at preview
-size. The published `dd.1` package still contains them; the next package build
+size. The published `dd.1` package still contains them; `dd.2` (published 2026-10-24,
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.2) does not; the next package build
 drops them.
 
 ### Android module and resource layout (2026-10-24, Step 2h)
