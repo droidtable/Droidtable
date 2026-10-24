@@ -64,13 +64,13 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         sidecar = accept(uri)
     }
 
-    fun render() {
+    fun render(full: Boolean = false) {
         val rawFile = raw ?: return
         val sidecarFile = sidecar ?: return
         if (state is PreviewState.Rendering) return
         state = PreviewState.Rendering
         job = viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { renderPreview(rawFile.uri, sidecarFile.uri) }
+            val outcome = withContext(Dispatchers.IO) { renderPreview(rawFile.uri, sidecarFile.uri, if (full) FULL_SIZE else PREVIEW_MAX_DIMENSION) }
             state = outcome
         }
     }
@@ -81,12 +81,12 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         state = PreviewState.Failed(EngineOutcome.CANCELLED, "Cancelled")
     }
 
-    private suspend fun renderPreview(rawUri: Uri, sidecarUri: Uri): PreviewState {
+    private suspend fun renderPreview(rawUri: Uri, sidecarUri: Uri, maxDimension: Int): PreviewState {
         val resolver = getApplication<Application>().contentResolver
         val started = System.nanoTime()
         previewFile.delete()
         val request = try {
-            SafRequests.create(resolver, rawUri, sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION)
+            SafRequests.create(resolver, rawUri, sidecarUri, Uri.fromFile(previewFile), maxDimension)
         } catch (e: Exception) {
             return PreviewState.Failed(EngineOutcome.IO_ERROR, "Cannot open the selected files: ${e.message}")
         }
@@ -95,13 +95,22 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
             if (result.outcome != EngineOutcome.SUCCESS) {
                 return PreviewState.Failed(result.outcome, result.message ?: "No message from the engine")
             }
-            val bitmap = BitmapFactory.decodeFile(previewFile.path)
+            val bitmap = decodeForDisplay(previewFile)
                 ?: return PreviewState.Failed(EngineOutcome.IO_ERROR, "The engine wrote no readable preview")
             return PreviewState.Ready(bitmap, (System.nanoTime() - started) / 1_000_000)
         } finally {
             // The engine process holds its own duplicates; ours must be closed on every path.
             SafRequests.close(request)
         }
+    }
+
+    /** A full-size render can exceed what is sensible to hold as a bitmap; the file keeps every pixel. */
+    private fun decodeForDisplay(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > DISPLAY_MAX_DIMENSION) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     /** Suspends until [future] completes; cancelling the coroutine calls [onCancel] (not the future). */
@@ -133,5 +142,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     private companion object {
         const val PREVIEW_MAX_DIMENSION = 2048
+        /** The engine renders at the full image size for 0. */
+        const val FULL_SIZE = 0
+        const val DISPLAY_MAX_DIMENSION = 4096
     }
 }

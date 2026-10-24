@@ -85,7 +85,9 @@ The Android build produces one versioned, self-contained engine package:
 `tools\New-EnginePackage.ps1`, containing:
 
 - `lib/`: `libdarktable.so`, `libdarkdroid_host.so`, `libdarkdroid_jni.so` (Android
-  JNI shim), all target dependency libraries except the 13 listed in
+  JNI shim; its Java class names must match the app package, `darkdroid.engine`, so a package
+  made before the Step 3 rename, including the first published `dd.2` asset, does not work with
+  the current app), all target dependency libraries except the 13 listed in
   `compatibility/engine-excluded-libraries.json`, `libc++_shared.so`, and `libomp.so`.
   All ELF files are stripped of debug information (`-NoStrip` keeps it; the unstripped
   libraries stay in the build tree);

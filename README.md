@@ -3,7 +3,7 @@
 An Android photo editor built on darktable's own processing engine. It reuses
 darktable's original processing modules and reads and writes the same XMP
 sidecar files as desktop darktable, so edits move between desktop and phone.
-The UI is written in Kotlin under the package root `darkdroid`.
+The UI is written in Kotlin under the package root `darkdroid` (application ID `darkdroid.app`).
 
 ## Architecture
 
@@ -28,8 +28,8 @@ The UI is written in Kotlin under the package root `darkdroid`.
 |---|---|
 | Engine, modules and dependencies on Android | Done (Step 2f) |
 | darktable fork and engine packages | Done (Step 2g) |
-| Engine inside the APK, separate engine process, IPC | Next (Steps 2h, 2i) |
-| Kotlin UI | Step 3 |
+| Engine inside the APK, separate engine process, IPC | Done (Steps 2h, 2i) |
+| Kotlin UI shell: pick RAW and XMP, render preview or full size, cancel | Done (Step 3) |
 | Writing XMPs back in the desktop format | Step 4 |
 | Small editor | Step 5 |
 

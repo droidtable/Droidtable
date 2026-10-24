@@ -9,8 +9,8 @@ policy on a Fairphone 6. The darktable changes are published in the fork
 `MichaelJakubec/darktable` (see `docs/darktable-fork.md`). Step 2 is complete: the
 engine also runs inside the app in a separate `:engine` process behind a Binder
 contract, and the app-path renders, failure, lifecycle, death and timeout tests
-pass on the Fairphone 6 (see the Step 2h and 2i sections near the end). Next is Step 3
-(Kotlin shell). This file is a chronological
+pass on the Fairphone 6 (see the Step 2h and 2i sections near the end). Step 3 (Kotlin shell)
+is complete, see the last section. This file is a chronological
 log: later sections supersede statements in earlier ones, which are kept as
 the record of what was known at the time. The sections are: Step 2a audit
 (below), Step 2d GTK separation, masks, Step 2c/2b gates, then Steps 2e-2i.
@@ -882,8 +882,7 @@ deletes the staging directory, then streams the PNG to the output descriptor.
 Decisions and findings:
 
 - **JNI shim** `native/host/darkdroid_jni.c` knows only the C ABI; natives are
-  registered in `JNI_OnLoad` (class names are two macros, changed by the Step 3
-  package rename). Only `NativeLibrary` loads it, only in `:engine`. It also forwards
+  registered in `JNI_OnLoad` (class names are two macros; renamed to `darkdroid/engine/...` in Step 3). Only `NativeLibrary` loads it, only in `:engine`. It also forwards
   stdout/stderr to logcat (tag `DarkdroidNative`) and logs a backtrace when `exit()`
   is called, which is how the two failures below were found.
 - **Signal handlers.** `dt_init` replaces ART's SIGSEGV handler and re-installs
@@ -1025,13 +1024,39 @@ Fork commit `904efd61f2` and tag `darkdroid-5.6.2-dd.2` were pushed to the fork 
 `Test-EngineHostAdapter.ps1` passed bit-exact on the final host code (x86 engine vs desktop,
 after rebuilding the host targets, which the earlier failed runs had not covered).
 
-### Next: Step 3
+### Step 3: Kotlin Android shell (2026-10-24)
 
-Step 2 is complete. Next is the Kotlin Android shell (Step 3): replace the Java starter,
-rename the package to `darkdroid`, and connect a Compose UI to `EngineClient`
-(`SafRequests` builds requests from Storage Access Framework URIs). The debug harness
+The Java starter is replaced by Kotlin and Jetpack Compose (BOM 2025.04.01, Material 3, dark
+theme, Kotlin Compose compiler plugin 2.1.20; Gradle scripts stay Groovy).
+
+- **Identity.** Kotlin package and namespace `darkdroid`, application ID `darkdroid.app`
+  (a single-segment ID is invalid on Android; chosen with the owner). The sources moved from
+  `com/michaeljakubec/darkdroid` to `darkdroid`; the JNI class macros in `darkdroid_jni.c`
+  and the `tools\Test-Android*.ps1` scripts (package, `darkdroid.engine.EngineDebugActivity`)
+  follow. The JNI shim is part of the engine package, so the package was rebuilt locally
+  (`tools\New-EnginePackage.ps1 -OutputDirectory ...engine-stage\jni-rename`); the zip published
+  for `dd.2` still carries the old class names and must be re-uploaded before the app can be
+  built from it. The fork commit and tag are unchanged.
+- **UI.** `MainActivity` hosts `darkdroid.ui.PreviewScreen`, driven by `PreviewViewModel`:
+  system pickers (`OpenDocument`) for RAW and XMP, persistable read grants, **Render preview**
+  (2048 px), **Render full** (`maxDimension` 0 = full size) and **Cancel**. The picture is
+  decoded for display with `inSampleSize` up to 4096 px; the engine output file keeps every
+  pixel. The preview file is `cacheDir/preview.png`, replaced per render and deleted with the
+  view model.
+- **Process model unchanged.** The UI process loads no native code and sees only
+  `RenderRequest`/`EngineResult`. `SafRequests` opens descriptors in the UI process; no staging
+  copy is needed. Rendering runs on `Dispatchers.IO`.
+- **Cancellation.** `EngineClient.cancel(requestId)` completes the request with the new outcome
+  `cancelled` and ends the engine process (a native render cannot be interrupted); the next request
+  starts a new engine. Cancelling the coroutine does the same.
+- **Verification (Fairphone 6).** `Test-AndroidApp.ps1 -Modes preview` after the rename: all 3 fixtures
+  pass (sample1 30 s, mean 30.2; IMG_7894 63 s, mean 0.06; IMG_8136 51 s, mean 1.0; originals
+  unchanged). By hand through the UI: picker, preview, cancel (UI process survives), rotation during a
+  render (state kept, preview 1366 x 2048 px after 50 s), full render of IMG_7894 (2009 x 3011 px, 58 s).
+  Not automated: there are no Compose UI tests yet.
+
 `EngineDebugActivity` and `FileFaultInjector` are test tools and stay out of release builds.
-Open performance and memory items are in `ROADMAP.md`, Step 6.
+Open performance and memory items are in `ROADMAP.md`, Step 6. Next is Step 4 (sidecar round-tripping).
 
 ## Pinned source references
 

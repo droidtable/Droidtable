@@ -247,8 +247,10 @@ Further Android suites (sample1.cr2 unless noted, preview 1024 px):
 
 Not covered on the device yet: low-memory kills under real memory pressure, a hung
 engine that still answers Binder calls, devices other than the Fairphone 6, Storage
-Access Framework pickers (the harness uses `file://` URIs through the same
-`ContentResolver` path), and renders while the app is in the background.
+Access Framework pickers in automated tests (the harness uses `file://` URIs through the same
+`ContentResolver` path; the real picker, cancel, rotation and a full render were checked by hand,
+see "Step 3" in `docs/native-engine.md`; there are no Compose UI tests), and renders while the app
+is in the background.
 
 ## Wanted fixtures
 

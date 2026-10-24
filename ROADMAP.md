@@ -498,6 +498,7 @@ memory budget, per-device performance; not done in Step 2: the Windows-only suit
 - [x] Verify the Compose flow on the phone (done 2026-10-24, Fairphone 6: picked IMG_7894 and
   its XMP in the system picker, cancel gives `cancelled` and the UI stays alive, rotating during a
   render keeps the state, the preview 1366 x 2048 px appeared after 49.6 s).
+  A **Render full** button (full-size render, 2009 x 3011 px in 58 s on IMG_7894) was added afterwards.
 
 **Exit gate (met 2026-10-24):** the Kotlin app selects a RAW/XMP pair and displays a native preview.
 A minimal shell can accompany Step 2, but a full editor should wait for its gate.

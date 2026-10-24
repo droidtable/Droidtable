@@ -85,7 +85,7 @@ static void redirect_output(void)
   atexit(drain_output_at_exit);
 }
 
-/* Slash-separated names; the Step 3 package rename changes these two lines only. */
+/* Slash-separated names; they must match the Kotlin package `darkdroid.engine`. */
 #ifndef DARKDROID_NATIVE_ENGINE_CLASS
 #define DARKDROID_NATIVE_ENGINE_CLASS "darkdroid/engine/NativeLibrary"
 #endif

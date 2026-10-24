@@ -45,7 +45,10 @@ fun PreviewScreen(model: PreviewViewModel) {
             if (model.state is PreviewState.Rendering) {
                 Button(model::cancel, Modifier.fillMaxWidth()) { Text("Cancel") }
             } else {
-                Button(model::render, Modifier.fillMaxWidth(), enabled = model.canRender) { Text("Render preview") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ model.render() }, Modifier.weight(1f), enabled = model.canRender) { Text("Render preview") }
+                    Button({ model.render(full = true) }, Modifier.weight(1f), enabled = model.canRender) { Text("Render full") }
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val state = model.state) {
