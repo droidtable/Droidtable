@@ -36,64 +36,33 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-- Step 1a is complete: the desktop scope is 5.6.1 or later, with an exact engine
-  baseline pinned to 5.6.2.
-- Step 1b is complete: compatibility rules and a fixture inventory exist.
-  The supplied Canon CR2/XMP pair is registered with hashes and private local copies.
-  The user confirmed darktable 5.6.2 last saved the sidecar and authorized local
-  testing only. The supplied assets must remain private.
-- Step 1c is complete for the supplied fixture on darktable 5.6.2: two isolated
-  CPU-only full-resolution exports agree pixel-for-pixel at 8726 x 5840, as do
-  preview exports at 2048 x 1370. Configuration, binary/resource identities,
-  environment, commands, logs, timings, and input/output hashes are recorded.
-  Desktop 5.6.1 coverage and round-trip validation are still pending.
-- No Android native port or Kotlin migration exists.
-- Step 2c has a working first Windows host adapter in `native\host`: a shared
-  library with initialize/open/render/close/shutdown, opaque handles, serialized
-  calls, native history/processing, and explicit narrow-history rejection.
-  A host test harness contains a malformed-resource fatal exit in a child
-  process, then starts fresh workers; this is not yet a versioned worker
-  protocol. Repeated Canon preview/full image lifecycles match the source-built
-  CLI exactly. Bounded resource preflight, decoder-stage errors, and staged PNG
-  publication are implemented. The upstream audit and remaining host-worker
-  tasks are tracked in Step 2c. Android IPC/JNI is deliberately deferred to 2h.
-  The project
-  now uses GPL-3.0-or-later for project-owned source. Full GPLv3 terms are in
-  `COPYING`; the former Apache-2.0 text is retained in `LICENSES`.
-- Step 1d's available 5.6.2 work is recorded: 20 private synthetic Canon history
-  variants, numeric comparison tools/policy, and negative probes. Broader source
-  coverage and ARM comparison thresholds remain pending. At user request, 5.6.1
-  compatibility is assumed for planning, not tested or claimed as a verified pass.
-- Step 2a is complete: pinned-source initialization/export/module coupling audit
-  and a proposed engine boundary are documented in `docs/native-engine.md`.
-  GTK separation remains unimplemented.
-- Next action: finish the host-only Step 2c worker contract and failure evidence,
-  then prove a GTK-free host target in Step 2d. Android service/JNI integration
-  is deferred until Step 2h, after ARM64 cross-build feasibility. Broader
-  history coverage remains pending; add genuine fixtures when available.
-- Step 2b is complete for the supplied Canon fixture: the user authorized a separate Windows host
-  toolchain, installed without administrator access under
-  `D:\privat\Programming\darkdroid-build\msys64`. UCRT64 GCC/G++ 16.2.0,
-  CMake 4.4.4, Ninja 1.13.2, and upstream development dependencies are installed.
-  C/C++ smoke builds and execution succeeded; package identities and logs are in
-  the sibling `evidence` directory. See `docs/desktop-source-build.md` for launch
-  instructions. The pinned darktable source and all seven recursive submodules
-  are checked out in `D:\privat\Programming\darkdroid-build\source`; the detached
-  checkout is clean and matches the recorded revisions. The unmodified source
-  configured, compiled, and installed in the sibling `install` directory.
-  Two exports per resolution are pixel-repeatable; comparisons against the
-  installed 5.6.2 references have zero changed samples and zero maximum/RMSE
-  error at 2048 x 1370 and 8726 x 5840. Build identities, commands, metrics,
-  and run paths are recorded in `evidence`; see `docs/desktop-source-build.md`.
-  This host setup does not install the Android NDK from Step 2e.
+**Current step: 2h** (engine in the APK, dedicated `:engine` process with a
+Binder contract), then 2i (on-device service validation). In a new session also
+read `docs/development.md` (workspace, commands, machine pitfalls).
 
-- Steps 2d-2f are complete: the GTK-free engine renders all fixtures on a
-  Fairphone 6. Step 2g is complete: the darktable changes are published
-  in the fork `MichaelJakubec/darktable` (branch `darkdroid/5.6.2`, tag
-  `darkdroid-5.6.2-dd.1`), `tools\New-EnginePackage.ps1` builds the engine
-  package and `tools\Publish-EnginePackage.ps1` releases it on the fork
-  (`docs/darktable-fork.md`). Dependency builds are cached. Next: 2h (APK
-  packaging and engine service), then 2i (on-device service validation).
+| Step | State | Where the details are |
+| --- | --- | --- |
+| 1a-1c Desktop target, contract, references | Complete for darktable 5.6.2 | `docs/compatibility.md` |
+| 1d Baseline expansion | Partly: masks, instances, custom order and ARM tolerances done; X-Trans/LibRaw, legacy migration, 5.6.1 and a broad corpus open | `docs/compatibility.md`, `docs/test-coverage.md` |
+| 2a Source audit | Complete | `docs/native-engine.md` |
+| 2b Pristine desktop source build | Complete, bit-exact with the official 5.6.2 | `docs/desktop-source-build.md` |
+| 2c Host adapter and worker (Windows) | Complete | `native/host/README.md` |
+| 2d GTK-free engine, all 93 modules | Complete, bit-exact with desktop | `docs/native-engine.md` |
+| 2e Android NDK toolchain | Complete | `docs/native-engine.md` |
+| 2f Engine on Android | Complete; renders all fixtures on the Fairphone 6 within tolerance | `docs/native-engine.md`, `docs/test-coverage.md` |
+| 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
+| 2h-2i, 3-5 | Not started | this file |
+
+Standing facts:
+
+- Desktop scope is darktable 5.6.1 or later; the engine is pinned to 5.6.2.
+  5.6.1 compatibility is assumed at the user's request, not tested.
+- The three fixtures are private (local testing only); see
+  `compatibility/fixtures.json`.
+- Project-owned source is GPL-3.0-or-later (`COPYING`); the former Apache-2.0
+  text is in `LICENSES`.
+- The app is still the Java starter under `com.michaeljakubec.darkdroid`; the
+  Kotlin migration and the move to package `darkdroid` are Step 3.
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -462,7 +431,7 @@ This pulls forward only the minimal Kotlin service/JNI boundary from Step 3.
 
 - [ ] Render the existing preview and full-resolution references on-device.
 - [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles.
-- [ ] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d.
+- [x] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d (done in 2f; `compatibility/comparison-policy.json`).
 - [ ] Verify original assets remain unchanged and unsupported history fails explicitly.
 - [ ] Exercise service process death/restart during initialization, decode, and
   export; confirm errors/logs reach the UI without terminating it.

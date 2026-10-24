@@ -118,6 +118,8 @@ Changing the project license alone does not satisfy all distribution obligations
 ## Documentation
 
 - [ROADMAP.md](ROADMAP.md): plan, current step and next action.
+- [docs/development.md](docs/development.md): build workspace layout, everyday
+  commands, and pitfalls of the development machine.
 - [docs/compatibility.md](docs/compatibility.md): compatibility contract;
   pinned target and fixtures in `compatibility/`.
 - [docs/native-engine.md](docs/native-engine.md): engine port log, findings

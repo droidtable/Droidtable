@@ -1,0 +1,98 @@
+# Development environment and working notes
+
+Practical knowledge for continuing the work in a new session: where everything
+lives, how to rebuild and test, and pitfalls of this machine. The plan is in
+`ROADMAP.md`; the darktable fork process is in `docs/darktable-fork.md`.
+
+## Build workspace
+
+Everything outside this repository lives in `D:\privat\Programming\darkdroid-build`
+(no administrator rights, no system-wide PATH changes).
+
+| Directory | Contents | Created by |
+| --- | --- | --- |
+| `msys64` | MSYS2 with the UCRT64 compilers, CMake, Ninja, Python and darktable's desktop dependencies | `docs/desktop-source-build.md` |
+| `source` | Pristine darktable `release-5.6.2` checkout with submodules. Never modify. | `docs/desktop-source-build.md` §3 |
+| `build`, `install` | Pristine desktop build and install; the reference darktable-cli | `docs/desktop-source-build.md` §4 |
+| `source-darkdroid-2d` | Fork checkout, branch `darkdroid/5.6.2`; remotes `origin` (fork) and `upstream` (push disabled) | `docs/darktable-fork.md` |
+| `build-2d-desktop`, `install-2d-desktop` | Desktop build from the fork branch (validation gate) | `docs/desktop-source-build.md` §6 |
+| `build-2d` | x86 GTK-free engine build with the host adapter | see below |
+| `android-sdk` | NDK 29.0.14206865 and CMake 3.31.6 | `docs/native-engine.md` Step 2e |
+| `vcpkg`, `android-deps`, `vcpkg-binary-cache` | Android dependency build, install and cache | `tools\Build-AndroidDeps.ps1` |
+| `build-android` | Android arm64 engine build | `tools\Build-AndroidEngine.ps1` |
+| `build-android-check` | NDK toolchain smoke build | `tools\Test-AndroidToolchain.ps1` |
+| `packages` | Engine packages (zip, sha256, source archive) | `tools\New-EnginePackage.ps1` |
+| `android-stage` | Last tree pushed to the phone | `tools\Test-AndroidEngine.ps1` |
+| `evidence` | Build logs and records | most scripts |
+| `engine-stage` | Scratch; can be deleted | — |
+
+The adb used is the user's SDK: `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+The test phone is a Fairphone 6 (Android 16, API 36; app minimum API 35).
+
+### Configuring the x86 engine build (`build-2d`)
+
+Same options as the desktop build (`docs/desktop-source-build.md` §4) plus the
+engine switch and the host adapter hook, in UCRT64:
+
+```bash
+cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cmake -G Ninja -S source-darkdroid-2d -B build-2d \
+  -DCMAKE_BUILD_TYPE=Release -DBINARY_PACKAGE_BUILD=ON -DBUILD_MSYS2_INSTALL=ON \
+  -DDARKTABLE_ENGINE_ONLY=ON \
+  "-DCMAKE_PROJECT_INCLUDE=D:/privat/Programming/darkdroid/Darkdroid/native/host/InjectHost.cmake" \
+  -DUSE_OPENCL=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF -DUSE_CAMERA_SUPPORT=OFF \
+  -DUSE_COLORD=OFF -DBUILD_PRINT=OFF -DUSE_KWALLET=OFF -DUSE_LIBSECRET=OFF \
+  -DUSE_PORTMIDI=OFF -DUSE_AI=OFF -DUSE_SDL2=OFF -DUSE_GMIC=OFF -DUSE_LIBRAW=ON
+```
+
+Build with `tools\engine-port\Invoke-EngineBuildLog.ps1` (it summarises
+failures), or `ninja -C build-2d` from UCRT64.
+
+## Everyday commands
+
+Run from the repository root in Windows PowerShell.
+
+| Purpose | Command |
+| --- | --- |
+| Engine vs desktop, x86, all fixtures | `.\tools\Test-EngineHostAdapter.ps1` |
+| Host adapter suite on the desktop build | `.\tools\Test-HostAdapter.ps1` |
+| Module parameter layouts vs desktop | `.\tools\Compare-ModuleSignatures.ps1` |
+| Android dependencies (cached: ~2 min) | `.\tools\Build-AndroidDeps.ps1` |
+| Android engine | `.\tools\Build-AndroidEngine.ps1` |
+| Engine package from the pinned commit | `.\tools\New-EnginePackage.ps1` |
+| Render on the phone (preview; `-MaxDimension 0` for full size) | `.\tools\Test-AndroidEngine.ps1 -Package <zip>` |
+| Publish the package on the fork | `.\tools\Publish-EnginePackage.ps1` |
+| Desktop reference render | `.\tools\Render-DesktopReference.ps1 -DarktableCli <cli> -FixtureId <id>` |
+
+The fixtures (`sample1.cr2`, `IMG_7894.CR2`, `IMG_8136.CR2` and their XMPs)
+are private: they live in `docs\` and `compatibility\local\` and are git-ignored.
+IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
+
+## Pitfalls on this machine
+
+- **Windows PowerShell 5.1.** No `&&`/`||`. With `$ErrorActionPreference='Stop'`,
+  anything a native tool (cmake, ninja, adb, git) writes to stderr aborts the
+  script: set `'Continue'` around native calls and check `$LASTEXITCODE`.
+  Variable names are case-insensitive (`$r` and `$R` are the same variable).
+- **Encodings.** `Get-Content`/`Set-Content` without `-Encoding` read UTF-8 as
+  ANSI and corrupt characters such as `→`, `±`, `≤`; `Set-Content -Encoding UTF8`
+  adds a BOM. Use `[IO.File]::ReadAllText/WriteAllText` with
+  `New-Object Text.UTF8Encoding $false`. Logs written with `*>` are UTF-16.
+- **Line endings.** Keep each file's existing endings: `compatibility.md`,
+  `darktable-fork.md`, `desktop-source-build.md` and `native-engine.md` use
+  CRLF; most other files use LF.
+- **Git refs in PowerShell.** Quote `'tag^{commit}'`, otherwise PowerShell
+  mangles the braces.
+- **GitHub.** There is no `gh` CLI. The GitHub REST API works with the token
+  from `git credential fill` (host github.com); `tools\Publish-EnginePackage.ps1`
+  shows the pattern. Never print the token.
+- **Long jobs.** A cold dependency build takes about 4 hours; full-size device
+  tests about 10 minutes. Run them in the background and say so up front.
+- **Python** for helper scripts: `msys64\ucrt64\bin\python.exe`.
+
+## Planned product changes
+
+- The app's package and application ID move from `com.michaeljakubec.darkdroid`
+  to `darkdroid` in Step 3, as the owner requested at the start of the project.
+  Changing the application ID changes the installed app's identity.
+- UI and product-scope decisions from Step 3 on are made with the owner.

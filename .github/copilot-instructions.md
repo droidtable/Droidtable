@@ -3,8 +3,10 @@
 Darkdroid is an Android app built on darktable's native engine. It reuses
 darktable's processing modules and XMP sidecars, and has a Kotlin UI under the
 package root `darkdroid`. The plan and its current state are in `ROADMAP.md`.
-Technical findings are in `docs/` (start with `docs/native-engine.md` and
-`docs/test-coverage.md`).
+Technical findings are in `docs/`. In a new session read, in this order:
+`ROADMAP.md` (status and next step), `docs/development.md` (workspace, commands,
+pitfalls of this machine), `docs/darktable-fork.md` (how darktable changes are
+tracked), then `docs/native-engine.md` and `docs/test-coverage.md` as needed.
 
 ## Working mode: proceed autonomously
 
