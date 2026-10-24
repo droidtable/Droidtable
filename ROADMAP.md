@@ -531,6 +531,8 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
 - [ ] Add preview scaling, caching, render scheduling, and memory limits. Peak engine
   memory is 1.5 to 2.4 GiB per render (50 MP RAWs, measured in 2i) and is reached
   at decode, independent of the output size; budget it against low-memory devices.
+  Windows peaks are within 4 to 13 percent of the Android ones (IMG_8136: Android
+  0.7 GiB higher, cause unknown; check this when profiling memory).
 - [ ] Reduce download and install size further: audit unused plugins and data
   (lensfun, themes, watermarks and other desktop-only resources), consider
   an App Bundle with asset packs if publishing on Google Play (200 MB base limit),

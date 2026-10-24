@@ -947,6 +947,28 @@ limits, first-run page-cache effects). To be investigated before any performance
 
 ### Step 2i: failures and repeated lifecycles (2026-10-24)
 
+Peak memory, Windows vs Android (same engine, same fixtures, one render per process;
+Windows: x86 engine build, `darkdroid_host_smoke.exe`, 8 logical CPUs, 31.7 GiB RAM,
+peak working set polled every 100 ms, measured 2026-10-24 after the harness's recorded
+`PeakWorkingSet64` values turned out to be 0, because they were read after exit;
+Android: Fairphone 6 app path, `VmHWM` of the `:engine` process):
+
+| Fixture | Size | Windows peak | Android peak | Windows time | Android time (app) |
+| --- | --- | --- | --- | --- | --- |
+| sample1 | 2048 px | 1772 MiB | 1845 MiB | 17.7 s | 27.8 s |
+| sample1 | full | 2036 MiB | 2294 MiB | 27.5 s | 104.4 s |
+| IMG_7894 | 2048 px | 1393 MiB | 1460 MiB | 22.6 s | 59.0 s |
+| IMG_7894 | full | 1392 MiB | 1462 MiB | 31.9 s | 87.3 s |
+| IMG_8136 | 2048 px | 1669 MiB | 2358 MiB | 15.4 s | 58.5 s |
+| IMG_8136 | full | 1551 MiB | 2360 MiB | 23.5 s | 67.4 s |
+
+Android peaks are 4 to 13 percent above Windows, except IMG_8136 (about 0.7 to 0.8 GiB
+more; not yet explained, possibly allocator behaviour or the thread count in the lens and
+denoise modules). Memory is dominated by decode and the pipeline, not by output size,
+on both platforms. The time columns include process start; the Android latency gap is tracked in Step 6.
+
+### Step 2i: failures and repeated lifecycles (2026-10-24)
+
 `tools\Test-AndroidResilience.ps1` (Fairphone 6, app path, preview 1024 px, last run
 `compatibility\local\android-resilience\20261024T163217018Z`). Each part runs in one
 engine process, which logs RSS, peak, descriptors and threads after every request.
