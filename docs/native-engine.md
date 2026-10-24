@@ -822,6 +822,47 @@ are listed in `compatibility/engine-excluded-libraries.json` and skipped by
 size. The published `dd.1` package still contains them; the next package build
 drops them.
 
+### Android module and resource layout (2026-10-24, Step 2h)
+
+Decisions and their reasons:
+
+- **Flat libraries, symlinked module tree.** The APK installer extracts only
+  `lib/<abi>/*.so` (no subdirectories), and executable code may be loaded only
+  from the native library directory, not from app data. darktable finds modules
+  by file name (`lib<name>.so` in `plugins/` and `plugins/imageio/format/`).
+  So all 94 plugins ship flat in `jniLibs/arm64-v8a`, and `EngineResources`
+  builds `modules/plugins/...` as symbolic links to them at run time. The
+  native `--moduledir` option is unchanged. The PNG format plugin is renamed
+  `libdd_format_png.so` in the APK because `libpng.so` is also the libpng
+  dependency; its link keeps the name `libpng.so`.
+- **Data files** (`share/darktable`, `share/lensfun`, about 10 MB) are APK assets,
+  extracted once per engine package to `noBackupFilesDir/darkdroid/engine-<version>-<sha12>/`
+  (staged, then moved atomically, `.ready` marker). Older versions and half-finished
+  extractions are removed. The directory is derived from the package hash, so a new
+  engine package re-extracts, an unchanged one is reused.
+- **Private directories** (config, cache, tmp) are created per initialization as
+  not-yet-existing paths under `darkdroid/runs/<runId>/`, as `dd_host_initialize`
+  requires; `cleanupRuns()` removes the leftovers of crashed runs at engine start.
+- **Build.** `app/build.gradle` unpacks the engine package given by
+  `darkdroid.enginePackage` (`local.properties` or `-P`) with `prepareEngine`, and
+  `generateEngineLayout` writes `assets/darkdroid-engine/layout.json` (module
+  list, engine version, package hash). `useLegacyPackaging` keeps the libraries
+  extracted on disk. ABI is limited to `arm64-v8a`.
+- **Diagnostics.** `EngineStartupException` carries stable codes (`layout-missing`,
+  `layout-version`, `abi`, `library-missing`, `resource-missing`,
+  `module-link-broken`, `extract-failed`, `run-directory`), each with the action to take.
+
+Verification on the Fairphone 6 (debug probe `EngineSmokeActivity`, process
+`:engine`): extraction 381 ms; `System.load` of `libdarkdroid_host.so` (pulls in
+`libdarktable.so` and its dependencies from the app namespace) and of
+`libexposure.so` and the PNG format library through the symlinks in app data both
+succeed, so the linker accepts symlinks whose real path is the native library
+directory. The 8 JVM unit tests in `EngineResourcesTest` need symbolic links and
+are skipped on this Windows machine (no Developer Mode); they run where links
+are allowed. The APK with the pruned engine package is 62 MB. Not yet done:
+initializing darktable through these directories (next subtasks: JNI shim and
+service), stripping native libraries (AGP finds no NDK to strip with).
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,

@@ -54,6 +54,7 @@ Run from the repository root in Windows PowerShell.
 
 | Purpose | Command |
 | --- | --- |
+| Engine package into the APK (`darkdroid.enginePackage` in `local.properties`) | `.\gradlew.bat assembleDebug` |
 | Engine vs desktop, x86, all fixtures | `.\tools\Test-EngineHostAdapter.ps1` |
 | Host adapter suite on the desktop build | `.\tools\Test-HostAdapter.ps1` |
 | Module parameter layouts vs desktop | `.\tools\Compare-ModuleSignatures.ps1` |

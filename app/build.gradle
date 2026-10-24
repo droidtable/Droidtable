@@ -1,5 +1,96 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Step 2h: the darktable engine package (tools\New-EnginePackage.ps1) is
+// unpacked into the APK. Android installs only flat lib/<abi>/*.so files, so
+// the darktable plugins, which darktable discovers by file name in plugins/ and
+// plugins/imageio/format/, are shipped flat next to the dependency libraries.
+// EngineResources builds the directory tree darktable expects at run time
+// (docs/native-engine.md, "Android module and resource layout").
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.isFile()) localPropertiesFile.withInputStream { localProperties.load(it) }
+def enginePackagePath = providers.gradleProperty('darkdroid.enginePackage')
+        .orElse(localProperties.getProperty('darkdroid.enginePackage') ?: '').get()
+def engineZip = enginePackagePath ? file(enginePackagePath) : null
+def engineRoot = layout.buildDirectory.dir('engine')
+def engineLayoutRoot = layout.buildDirectory.dir('engine-layout')
+// The PNG format plugin is named libpng.so, as is the libpng dependency.
+def formatPluginRename = 'libdd_format_png.so'
+
+def requireEnginePackage = {
+    if (engineZip == null || !engineZip.isFile()) {
+        throw new GradleException(
+                'Set darkdroid.enginePackage (gradle.properties or local.properties) to the engine package zip ' +
+                'made by tools\\New-EnginePackage.ps1; got: ' + (enginePackagePath ?: '<unset>'))
+    }
+}
+
+def prepareEngine = tasks.register('prepareEngine', Sync) {
+    description = 'Unpacks the engine package into jniLibs (flat) and assets.'
+    doFirst { requireEnginePackage() }
+    into engineRoot
+    includeEmptyDirs = false
+    if (engineZip != null) {
+        inputs.file(engineZip)
+        def zip = zipTree(engineZip)
+        from(zip) {
+            include 'lib/*.so'
+            eachFile { path = 'jniLibs/arm64-v8a/' + name }
+        }
+        from(zip) {
+            include 'lib/darktable/plugins/*.so'
+            eachFile { path = 'jniLibs/arm64-v8a/' + name }
+        }
+        from(zip) {
+            include 'lib/darktable/plugins/imageio/format/libpng.so'
+            eachFile { path = 'jniLibs/arm64-v8a/' + formatPluginRename }
+        }
+        from(zip) {
+            include 'share/**', 'licenses/**', 'manifest.json', 'SOURCES.md'
+            eachFile { path = 'assets/darkdroid-engine/' + path }
+        }
+    }
+}
+
+// layout.json tells EngineResources which flat libraries are darktable modules.
+def generateEngineLayout = tasks.register('generateEngineLayout') {
+    description = 'Describes the module tree EngineResources must build.'
+    def output = engineLayoutRoot.map { it.file('assets/darkdroid-engine/layout.json') }
+    outputs.file(output)
+    doFirst { requireEnginePackage() }
+    if (engineZip != null) inputs.file(engineZip)
+    doLast {
+        def plugins = []
+        String manifestText = null
+        zipTree(engineZip).visit { d ->
+            def p = d.relativePath.pathString
+            if (d.directory) return
+            if (p == 'manifest.json') manifestText = d.file.text
+            else if (p.startsWith('lib/darktable/plugins/') && p.endsWith('.so')
+                    && !p.substring('lib/darktable/plugins/'.length()).contains('/')) plugins << d.name
+        }
+        plugins.sort()
+        def manifest = new groovy.json.JsonSlurper().parseText(manifestText)
+        def sha = java.security.MessageDigest.getInstance('SHA-256')
+                .digest(engineZip.bytes).encodeHex().toString()
+        def description = [
+                layoutVersion    : 1,
+                engineVersion    : manifest.engineVersion,
+                packageSha256    : sha,
+                abi              : manifest.abi,
+                // module file name inside plugins/ -> flat library in the native library directory
+                iopModules       : plugins.collect { [link: it, library: it] },
+                formatModules    : [[link: 'libpng.so', library: formatPluginRename]],
+                requiredResources: ['darktable/darktablerc', 'darktable/wb_presets.json',
+                                    'darktable/noiseprofiles.json', 'darktable/rawspeed/cameras.xml']
+        ]
+        def file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(description))
+    }
 }
 
 android {
@@ -12,5 +103,37 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
     }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // darktable dlopens its plugins by path, so the libraries must exist as files.
+        jniLibs { useLegacyPackaging = true }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDir engineRoot.map { it.dir('jniLibs') }
+            assets.srcDir engineRoot.map { it.dir('assets') }
+            assets.srcDir engineLayoutRoot.map { it.dir('assets') }
+        }
+    }
+}
+
+kotlin {
+    jvmToolchain 17
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn prepareEngine, generateEngineLayout
 }

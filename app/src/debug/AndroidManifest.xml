@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Temporary Step 2h probe; replaced by the engine service. Runs where native code must run. -->
+        <activity
+            android:name=".engine.EngineSmokeActivity"
+            android:exported="true"
+            android:process=":engine" />
+    </application>
+</manifest>

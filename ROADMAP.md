@@ -411,8 +411,9 @@ tagged fork commit, and an engine package can be rebuilt from that pin.
 
 ### 2h. Package native modules/resources and add Android worker IPC
 
-- [ ] Define Android-safe module registration/loading and private resource paths,
-  not desktop directory assumptions.
+- [x] Define Android-safe module registration/loading and private resource paths,
+  not desktop directory assumptions (done: `EngineResources`, verified on the
+  Fairphone 6; see `docs/native-engine.md`, "Android module and resource layout").
 - [ ] Package required camera, color, lens, noise-profile, and other resources;
   validate them at worker startup with actionable diagnostics.
 - [x] Drop dependency libraries the engine provably never loads (13 libraries,
