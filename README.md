@@ -1,6 +1,106 @@
 # Darkdroid
 
-An Android photo editor inspired by darktable.
+An Android photo editor built on darktable's own processing engine. It reuses
+darktable's original processing modules and reads and writes the same XMP
+sidecar files as desktop darktable, so edits move between desktop and phone.
+The UI is written in Kotlin under the package root `darkdroid`.
+
+## Architecture
+
+```
+┌─────────────── Android app (package darkdroid) ───────────────┐
+│ UI process: Kotlin + Jetpack Compose                          │
+│   file browser, preview, editing controls, undo/redo          │
+│        │  Binder IPC (versioned requests and results)         │
+│        ▼                                                      │
+│ :engine process (separate; a crash here doesn't kill the UI)  │
+│   Kotlin service → JNI → libdarkdroid_host.so (our bridge)    │
+│        ▼                                                      │
+│   libdarktable.so: darktable engine, no GTK                   │
+│   + 93 original processing modules                            │
+│   + dependency libraries                                      │
+│   + darktable data files and the Lensfun lens database        │
+└───────────────────────────────────────────────────────────────┘
+      reads/writes   photo.CR2  +  photo.CR2.xmp  (desktop-compatible sidecar)
+```
+
+| Part | Status |
+|---|---|
+| Engine, modules and dependencies on Android | Done (Step 2f) |
+| darktable fork and engine packages | Done (Step 2g) |
+| Engine inside the APK, separate engine process, IPC | Next (Steps 2h, 2i) |
+| Kotlin UI | Step 3 |
+| Writing XMPs back in the desktop format | Step 4 |
+| Small editor | Step 5 |
+
+The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).
+
+## Where changes are stored
+
+| Location | Contents |
+|---|---|
+| Fork [`MichaelJakubec/darktable`](https://github.com/MichaelJakubec/darktable) (public), branch `darkdroid/5.6.2` | Every darktable change, one commit per change, labelled `build:`, `engine:` or `android:` |
+| Tags `darkdroid-X.Y.Z-dd.N` and [releases](https://github.com/MichaelJakubec/darktable/releases) on the fork | Each engine version, with its prebuilt package, licenses and corresponding source |
+| This repository | App, the bridge between app and darktable (`native/host`), build and test scripts (`tools/`), dependency recipes (`native/android`), docs, and the pinned engine commit (`compatibility/darktable-target.json`) |
+| [docs/darktable-fork.md](docs/darktable-fork.md), [docs/native-engine.md](docs/native-engine.md) | The process, and every technical decision and measurement |
+
+### What the darktable changes are
+
+- **Hiding the GUI code.** Code that only draws darktable's desktop interface
+  (sliders, mouse handling, GTK) is wrapped in `#ifndef DARKTABLE_ENGINE_ONLY`.
+  Processing code stays untouched.
+- **A build option.** `DARKTABLE_ENGINE_ONLY` builds darktable without GTK.
+- **Header splits.** Shared header files are separated into core and GUI parts.
+- **Android fixes.** Small differences in Android's C library and compiler,
+  plus making curl optional.
+
+Image processing itself is never changed: the same algorithms must give the
+same result as desktop darktable. For darktable 5.6.2 the changes are 9
+commits touching 157 files (+3,796 / −57 lines).
+
+## Adopting a new darktable release
+
+Darkdroid follows darktable releases only, never their daily development code.
+The full procedure is in [docs/darktable-fork.md](docs/darktable-fork.md).
+
+1. **Fetch** the new release and read its release notes: new modules, new
+   libraries, changes to the core.
+2. **Create a branch** `darkdroid/<new version>` starting at the new release.
+3. **Move our changes onto it** one by one. Git applies most automatically and
+   stops where darktable changed the same lines.
+4. **Fix those conflicts**, and guard new GUI code with the helper scripts in
+   [tools/engine-port](tools/engine-port/README.md).
+5. **Update the dependency list** if darktable needs new or newer libraries,
+   then rebuild them (cached builds take minutes; a cold build about 4 hours).
+6. **Run all compatibility checks** below. If anything fails, fix our changes;
+   the app keeps using the old engine meanwhile.
+7. **Tag** `darkdroid-<new version>-dd.1`, push it to the fork, and publish the
+   engine package (`tools\New-EnginePackage.ps1`, `tools\Publish-EnginePackage.ps1`).
+8. **Update the pinned version** in `compatibility/darktable-target.json` and
+   the docs.
+
+Expected effort: a bug-fix release (5.6.x) usually needs no or few conflict
+fixes, mainly running the checks. A feature release (5.8, 6.0) needs guarding
+of new modules and changed GUI code and possibly new dependencies; the estimate
+is one to a few days, to be measured on the first update.
+
+### Compatibility checks
+
+An engine version is only used when all of these pass:
+
+| Check | Tool | Requirement |
+|---|---|---|
+| Desktop build from our branch | [desktop source-build runbook](docs/desktop-source-build.md) | Output identical to the official darktable release |
+| Module parameters | `tools\Compare-ModuleSignatures.ps1` | All modules and parameters match desktop exactly |
+| Engine on the PC vs desktop darktable | `tools\Test-EngineHostAdapter.ps1`, `tools\Test-HostAdapter.ps1` | All test RAWs identical; bad sidecars rejected |
+| Android build | `tools\Build-AndroidEngine.ps1`, `tools\New-EnginePackage.ps1` | All libraries correct for the phone and complete |
+| Render on the phone | `tools\Test-AndroidEngine.ps1` | Within the measured tolerance limits, at preview and full size |
+| Sidecars from the previous release | fixtures in `compatibility/` | Still open correctly |
+
+Sidecars written by a newer desktop darktable than the app's engine are
+refused rather than misread; older sidecars are upgraded by darktable's own
+code. Test coverage per module and feature is tracked in
+[docs/test-coverage.md](docs/test-coverage.md).
 
 ## License
 
@@ -15,28 +115,19 @@ Distributing an application linked with darktable requires GPL compliance,
 including the applicable corresponding source and build/install information.
 Changing the project license alone does not satisfy all distribution obligations.
 
-## Roadmap
+## Documentation
 
-See [ROADMAP.md](ROADMAP.md) for the implementation plan, current milestone, and
-next action. Step 1 setup is documented in
-[the compatibility baseline](docs/compatibility.md), with the pinned desktop
-target and planned fixture inventory in `compatibility/`.
-The native-port milestones and completed Step 2a source audit are documented in
-[the native engine feasibility notes](docs/native-engine.md).
-Step 2b's user-local Windows setup is described in the
-[desktop source-build runbook](docs/desktop-source-build.md).
-The separate MSYS2/UCRT64 host toolchain is installed under
-`D:\privat\Programming\darkdroid-build\msys64`, without administrator access or
-system-wide PATH changes. The runbook includes its launch command and installed
-versions. The pinned darktable source and recursive submodules are checked out in
-`D:\privat\Programming\darkdroid-build\source`. Step 2b is complete: the source-built
-desktop installation is in the sibling `install` directory, and its preview and
-full-resolution Canon fixture renders match the installed references exactly.
-Step 2c has a [first in-process Windows host adapter](native/host/README.md),
-built with `tools\Build-HostAdapter.ps1` and exercised with
-`tools\Test-HostAdapter.ps1`. It reuses native processing behind a small C ABI;
-broader compatibility/error diagnostics and safe-embedding audits remain pending.
-Android NDK setup and GTK separation have not started.
+- [ROADMAP.md](ROADMAP.md): plan, current step and next action.
+- [docs/compatibility.md](docs/compatibility.md): compatibility contract;
+  pinned target and fixtures in `compatibility/`.
+- [docs/native-engine.md](docs/native-engine.md): engine port log, findings
+  and measurements.
+- [docs/desktop-source-build.md](docs/desktop-source-build.md): Windows host
+  toolchain (MSYS2/UCRT64 under `D:\privat\Programming\darkdroid-build\msys64`,
+  no administrator rights) and desktop source build.
+- [native/host/README.md](native/host/README.md): the C ABI bridge and worker.
+- [docs/darktable-fork.md](docs/darktable-fork.md): fork, packaging and
+  release-adoption process.
 
 ## Build
 
@@ -67,4 +158,6 @@ Gradle project. Build from PowerShell with `.\gradlew.bat assembleDebug`.
 
 The current Java app does not require an emulator, NDK, or CMake. Emulator
 acceleration and device USB drivers may need administrator assistance even though
-the SDK itself does not. Install native tools when the engine-port step needs them.
+the SDK itself does not. The native engine build uses a separate user-local NDK
+and toolchain under `D:\privat\Programming\darkdroid-build`; see
+[docs/native-engine.md](docs/native-engine.md).
