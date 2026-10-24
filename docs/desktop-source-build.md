@@ -67,7 +67,7 @@ warnings; neither required source changes.
 
 This completes the host baseline gate only. It does not establish GTK separation,
 an in-process adapter, Android compatibility, 5.6.1 validation, or wider camera
-coverage. The next milestone is Step 2c.
+coverage. Those followed in Steps 2c-2g (see `ROADMAP.md`).
 
 ### Installed toolchain record
 
@@ -96,8 +96,8 @@ cmake --build evidence/smoke-build --parallel 2
 ctest --test-dir evidence/smoke-build --verbose --output-on-failure
 ```
 
-This is the **Windows host** toolchain, not the Android NDK. Android cross-build
-toolchain installation remains Step 2e.
+This is the **Windows host** toolchain, not the Android NDK. The Android
+toolchain was installed separately in Step 2e (`docs/native-engine.md`).
 
 This runbook follows the pinned upstream
 [Windows instructions](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/packaging/windows/README.md).
@@ -341,6 +341,46 @@ That conservative DLL inventory does not claim all those DLLs were loaded.
 Do not claim the runner alone captures those external DLLs.
 If exact references or private inputs are absent in a later session, regenerate
 them from the authorized local fixture; do not download or publish the photograph.
+
+## 6. Desktop build from the Darkdroid engine branch
+
+This is the first check of the validation gate in `docs/darktable-fork.md`: the
+full GTK desktop application, built from the patch-queue branch with the engine
+switch off, must render exactly like the pristine build. It proves that our
+guards do not change desktop behavior.
+
+Use the fork checkout (`source-darkdroid-2d`, branch `darkdroid/X.Y.Z`) and
+separate `build-2d-desktop` and `install-2d-desktop` directories. In UCRT64:
+
+```bash
+set -euo pipefail
+cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cmake -G Ninja -S source-darkdroid-2d -B build-2d-desktop \
+  -DCMAKE_BUILD_TYPE=Release \
+  "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$DARKDROID_HOST_ROOT\\install-2d-desktop")" \
+  -DCMAKE_INSTALL_LIBDIR=lib -DBINARY_PACKAGE_BUILD=ON -DBUILD_MSYS2_INSTALL=ON \
+  -DDARKTABLE_ENGINE_ONLY=OFF \
+  -DUSE_OPENCL=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF -DUSE_CAMERA_SUPPORT=OFF \
+  -DUSE_COLORD=OFF -DBUILD_PRINT=OFF -DUSE_KWALLET=OFF -DUSE_LIBSECRET=OFF \
+  -DUSE_PORTMIDI=OFF -DUSE_AI=OFF -DUSE_SDL2=OFF -DUSE_GMIC=OFF -DUSE_LIBRAW=ON
+cmake --build build-2d-desktop --parallel 2
+cmake --install build-2d-desktop
+mkdir -p install-2d-desktop/share/lensfun
+cp -r msys64/ucrt64/share/lensfun/version_1 install-2d-desktop/share/lensfun/
+```
+
+`BINARY_PACKAGE_BUILD=ON` is required: the default compiles with
+`-march=native`, which changed 6.5% of samples in Step 2d. The Lensfun database
+must be copied because `cmake --install` does not ship it.
+
+Then render every fixture with `install-2d-desktop\bin\darktable-cli.exe` and
+compare each result with the pristine build's reference using
+`tools\Compare-ReferencePixels.ps1`; the requirement is zero changed samples.
+`tools\Render-DesktopReference.ps1` refuses non-release version strings such
+as `5.6.2+9~g…`, so call the CLI directly with the arguments recorded in a
+reference run's `export.command.json` and `effective-darktablerc.txt` (section
+5). Set `OMP_NUM_THREADS=1` for IMG_7894 and IMG_8136 on both sides, because
+their multithreaded desktop renders are not always repeatable.
 
 ## Completion checklist
 

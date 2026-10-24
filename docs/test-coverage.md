@@ -196,7 +196,7 @@ old sidecars.
 | Input | JPEG/TIFF/HEIF input | — | — | not exercised yet |
 | Output | 16-bit PNG, sRGB, preview and full resolution | ✅ | all | the only format the worker writes |
 | Output | other export formats (JPEG, TIFF, …) | — | — | not built in engine mode yet |
-| Processing | CPU, multithreaded | ✅ | all | IMG_8136 matches within ±1/65535 (denoiseprofile depends on thread count) |
+| Processing | CPU, multithreaded | ✅ | all | IMG_8136 matches within ±1/65535 (denoiseprofile depends on the thread count); two IMG_7894 desktop repeats once differed in 84 samples (max 695/65535), so both are compared single-threaded |
 | Processing | CPU, single-threaded (bit-exact mode) | ✅ | IMG_7894.CR2, IMG_8136.CR2 | used for exact comparison; desktop multithreaded renders of both are not always repeatable |
 | Processing | OpenCL / GPU | — | — | engine is CPU-only |
 | Processing | **Android arm64 (Fairphone 6)**, preview and full resolution | ✅ | all | within the tolerance policy; see *Android device* below |
@@ -209,7 +209,8 @@ All fixtures render on a Fairphone 6 (SM7635, Android 16) through the cross-buil
 GTK-free engine with all 93 modules, using `tools\Test-AndroidEngine.ps1`. ARM
 output is not bit-identical to x86 desktop, because libm implementations differ
 by 1 ulp. The results are checked against the measured tolerance policy in
-`compatibility/comparison-policy.json`.
+`compatibility/comparison-policy.json`. Since Step 2g the same results are
+reproduced from the published engine package (`Test-AndroidEngine.ps1 -Package`).
 
 | RAW file | Preview | Full resolution | Mean error (16-bit) | Samples off by more than one 8-bit level |
 | --- | --- | --- | --- | --- |

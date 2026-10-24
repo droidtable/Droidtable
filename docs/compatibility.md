@@ -10,9 +10,11 @@ remain pinned to `release-5.6.2`.
 At the user's request, assume 5.6.1 compatibility for planning while using 5.6.2
 for all current execution. This is untested, not a verified 5.6.1 pass; no 5.6.1
 installation is currently available. Later desktop releases remain in scope,
-not automatically verified. Maintain a release-specific compatibility matrix. The supplied
-fixture has passed 5.6.2 desktop full-resolution and preview repeatability checks, not Android
-compatibility or round-trip validation. Reject unsupported histories without overwriting
+not automatically verified. Maintain a release-specific compatibility matrix. The three
+private fixtures pass 5.6.2 desktop repeatability checks, render bit-identically through
+the GTK-free engine on x86, and render on Android within the tolerance policy in
+`compatibility/comparison-policy.json`. Sidecar round-tripping is not validated yet
+(Step 4). Reject unsupported histories without overwriting
 them, even when their producing desktop release meets the minimum version.
 
 The release version identifies a desktop installation; the source commit pins the
@@ -94,6 +96,11 @@ Current local setup:
   use of both assets for local testing only. Do not publish or redistribute them.
   This is user-confirmed provenance, not version metadata extracted from the XMP.
 - Original files in `docs` are also ignored and were left unchanged.
+- Two further user-supplied pairs with masks, multiple instances and a custom
+  module order, `docs\IMG_7894.CR2` and `docs\IMG_8136.CR2` with their XMPs,
+  are registered as `canon-cr2-masks-7894` and `canon-cr2-masks-8136` under the
+  same private, local-only terms. Per-module coverage is in
+  [test-coverage.md](test-coverage.md).
 
 Use a copy of the photo and sidecar, not the user's working library.
 
@@ -228,6 +235,11 @@ does not establish GTK-free or Android operation. See
 [the adapter notes](../native/host/README.md) for source locations, commands,
 evidence, and exact limits.
 
+*Update:* Step 2c was completed afterwards. Masks, multiple instances and
+custom module order are now accepted and verified bit-identically; legacy
+module versions are still rejected. GTK-free and Android operation followed in
+Steps 2d-2f (see [native-engine.md](native-engine.md)).
+
 ### Baseline procedure for additional fixtures
 
 1. Record CLI version, executable provenance/hash, operating system, architecture,
@@ -311,9 +323,11 @@ Corpus summaries count such non-exact cases rather than labelling them matches.
 The comparator was checked against identical pixels and a constructed one-channel,
 one-code-value difference.
 
-No ARM render exists yet, so ARM tolerances cannot honestly be calibrated here.
-Keep them deferred until Step 2 produces measurements; preview and full-resolution
-thresholds must be evaluated separately with identical profiles and settings.
+ARM tolerances were calibrated in Step 2f from measured device renders, separately
+for preview and full resolution with identical profiles and settings. They are the
+`androidComparison` limits in `compatibility/comparison-policy.json` (mean and RMSE
+at most 64, bounded fractions of samples off by more than one or four 8-bit levels)
+and are enforced by `tools\Test-AndroidEngine.ps1`.
 
 ### Negative behavior
 
@@ -335,12 +349,15 @@ destructive saves. It must not equate "PNG exists" with "all edits were supporte
 
 ### Deferred coverage
 
-Genuine X-Trans and verified LibRaw-path assets, multiple module instances, custom
-pipeline ordering, drawn/parametric masks, and older-version migration fixtures
-remain unavailable. Generating synthetic variants does not establish those facts,
+Multiple module instances, custom pipeline ordering, and drawn and
+drawn+parametric masks are now covered by IMG_7894 and IMG_8136. Still
+unavailable: genuine X-Trans and verified LibRaw-path assets, parametric-only
+and raster masks, and older-version migration fixtures (see the wanted list in
+[test-coverage.md](test-coverage.md)).
+Generating synthetic variants does not establish those facts,
 and a CR2 extension alone does not verify the sensor or selected decoder.
-The 5.6.1 assumption is also untested. The currently achievable 1d subset is
-complete; broad compatibility and ARM numerical gates remain open.
+The 5.6.1 assumption is also untested. ARM numerical gates are defined (see
+above); broad compatibility remains open.
 
 The initial inventory includes cases for Bayer, X-Trans, LibRaw decoding, multiple
 instances, custom pipeline order, drawn/parametric masks, and legacy migration.

@@ -1,8 +1,18 @@
-# Native engine feasibility: Step 2a
+# Native engine port log
 
 ## Status and scope
 
-Completed a source-level audit of darktable 5.6.2, pinned to
+**Current state (2026-10-24).** The GTK-free darktable 5.6.2 engine with all
+93 modules builds for Windows and Android arm64. It renders every fixture
+bit-identically to desktop darktable on x86, and within the measured tolerance
+policy on a Fairphone 6. The darktable changes are published in the fork
+`MichaelJakubec/darktable` (see `docs/darktable-fork.md`). Next are Steps 2h and
+2i (engine in the APK, separate engine process). This file is a chronological
+log: later sections supersede statements in earlier ones, which are kept as
+the record of what was known at the time. The sections are: Step 2a audit
+(below), Step 2d GTK separation, masks, Step 2c/2b gates, then Steps 2e-2g.
+
+**Step 2a (original scope).** Completed a source-level audit of darktable 5.6.2, pinned to
 `20891f6c6fa7be995e5bf9dff9d1ee5062051773`. This is an implementation map and
 proposed adapter contract. The audit itself is not proof that GTK can be removed.
 Step 2b subsequently established a separate unmodified Windows source build and
@@ -68,7 +78,10 @@ The audited `DefineOptions.cmake` exposes feature flags such as `USE_OPENCL`,
 `USE_LUA`, and `USE_MAP`, but no engine-only or GTK-free build switch. Adding such
 a build boundary is planned port work, not an option we can already enable.
 
-## Step 2d: GTK-free host dependency and call map (in progress)
+## Step 2d: GTK-free host dependency and call map (completed 2026-10-22)
+
+*The first subsections record the starting analysis; the result is in "All 93
+modules in engine mode" below.*
 
 The dependency map confirms that Step 2d requires changes to darktable's source
 and build definitions. The pinned source and original build remain untouched;
@@ -483,9 +496,9 @@ runbook and its local evidence directory.
 | --- | --- | --- |
 | Processing and state | GLib/GIO/GThread/GModule, SQLite, Exiv2, libxml2, pugixml, LCMS2, Lensfun, RawSpeed, LibRaw, PNG/JPEG/TIFF, JSON-GLib | Preserve the native paths; establish exact versions and cross-build requirements before pruning. |
 | Desktop/UI entanglement | GTK/GDK, Cairo/Pango, librsvg, Potrace, Bauhaus and dtgtk | Keep initially for a host build; determine actual processing/resource uses before separating or dropping anything. |
-| Other required build dependencies | curl and build-time code generators | Audit their actual uses and host-versus-target requirements; disabling optional features does not necessarily remove them. |
+| Other required build dependencies | curl and build-time code generators | Audit their actual uses and host-versus-target requirements; disabling optional features does not necessarily remove them. **2f:** curl is optional in engine builds and not shipped. |
 | Optional features | Lua, map, camera tethering, colord, printing, password backends, MIDI, AI, SDL2, G'MIC, extra image formats | Candidate exclusions for the spike, subject to successful builds and fixture checks. |
-| Acceleration | OpenCL and OpenMP | Disable OpenCL initially. Decide OpenMP after host baseline and Android toolchain measurement; CPU-only does not imply single-threaded. |
+| Acceleration | OpenCL and OpenMP | Disable OpenCL initially. Decide OpenMP after host baseline and Android toolchain measurement; CPU-only does not imply single-threaded. **Decided in 2e/2f:** OpenMP on, one shared `libomp.so`; OpenCL off. |
 
 Candidate host-spike switches, all present in the pinned options file:
 `USE_OPENCL=OFF`, `USE_LUA=OFF`, `USE_MAP=OFF`, `USE_CAMERA_SUPPORT=OFF`,
@@ -498,7 +511,7 @@ identical dependency closure across platforms.
 
 ## Proposed Darkdroid-owned boundary
 
-This is a project-owned contract being implemented in Step 2c, not an upstream API.
+This is a project-owned contract, implemented in Step 2c (`native/host`), not an upstream API.
 Expose a small C ABI usable by a host test executable and, later, JNI:
 
 | Operation | Required behavior |
@@ -628,6 +641,10 @@ Masks/instances/custom order and legacy migrations remain explicitly rejected.
 Native Lensfun database search warnings appear in captured process logs; the
 current fixture does not use lens correction. Same-process reinitialization is
 unsupported by design. See `native\host\README.md` for protocol and scope limits.
+*Update 2026-10-22:* masks, multiple instances and custom order are now
+accepted and verified (see "Masks, instances, and custom order"); legacy
+migrations are still rejected. The Lensfun database is now installed and used
+by IMG_8136.
 
 Run the same fixture through the in-process adapter, without spawning the CLI.
 Demonstrate image open/render/close cycles, explicit failures for the two unsupported
@@ -790,13 +807,14 @@ tag, pinning, packaging and upstream-update process is in
   is published next to each package as its corresponding source. Before
   distributing an APK, also mirror the dependency source archives.
 
-### Step 2d onward
+### Next: Steps 2h and 2i
 
-Only after host adapter correctness, split desktop dependencies and prove a
-GTK-free host target. Then establish the NDK arm64 toolchain and cross-build
-dependencies/core/modules, followed by Android resource packaging and physical
-device rendering. A trivial JNI function or NDK hello-world is a toolchain gate,
-not evidence of native darktable reuse.
+Package the engine package's libraries, plugins and resources into the APK,
+load them from Android-safe private paths, and run the engine in a dedicated
+`:engine` process behind a versioned Binder contract (2h). Then validate on the
+device that the app survives and reports engine-process death during
+initialization, decode and export (2i). A trivial JNI function is a toolchain
+gate, not evidence of native darktable reuse.
 
 ## Pinned source references
 
