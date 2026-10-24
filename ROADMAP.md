@@ -482,7 +482,8 @@ memory budget, per-device performance; not done in Step 2: the Windows-only suit
   resources, tests, and any JNI naming consistently to `darkdroid` (done: namespace
   `darkdroid`, application ID `darkdroid.app`, JNI class names in `darkdroid_jni.c`; the
   engine package was rebuilt for it and the three fixtures re-verified on the Fairphone 6).
-- [ ] Keep Groovy Gradle scripts unless a separate DSL migration is justified.
+- [x] Keep Groovy Gradle scripts unless a separate DSL migration is justified (done: `build.gradle`,
+  `app/build.gradle` and `settings.gradle` stay Groovy; the Compose plugin was added in Groovy).
 - [x] Connect the Compose UI to the Android engine service from Step 2h using
   IPC; keep JNI/native handles out of the UI process (done: `PreviewViewModel` uses `EngineClient`).
 - [x] Keep native pointers and binary parameter layouts out of UI code (the UI sees only
