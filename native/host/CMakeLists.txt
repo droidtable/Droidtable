@@ -36,3 +36,12 @@ if(WIN32)
 endif()
 set_target_properties(darkdroid_host_smoke darkdroid_host_worker PROPERTIES
   C_STANDARD 11 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/darkdroid-host")
+
+if(ANDROID)
+  # JNI boundary for the :engine process; knows only the C ABI, not darktable.
+  add_library(darkdroid_jni SHARED "${CMAKE_CURRENT_LIST_DIR}/darkdroid_jni.c")
+  target_include_directories(darkdroid_jni PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+  target_link_libraries(darkdroid_jni PRIVATE darkdroid_host log)
+  set_target_properties(darkdroid_jni PROPERTIES
+    C_STANDARD 11 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/darkdroid-host")
+endif()

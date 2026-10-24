@@ -17,12 +17,12 @@
   "initialAndroidAbi": "arm64-v8a",
   "engineSource": {
     "repository": "https://github.com/MichaelJakubec/darktable",
-    "status": "published",
+    "status": "local",
     "process": "docs/darktable-fork.md",
-    "engineVersion": "5.6.2-dd.1",
+    "engineVersion": "5.6.2-dd.2",
     "branch": "darkdroid/5.6.2",
-    "tag": "darkdroid-5.6.2-dd.1",
-    "commit": "9584ac62db2b789f755956d2b32746792d5dfd97",
+    "tag": "darkdroid-5.6.2-dd.2",
+    "commit": "904efd61f2bcbf12b9b68359d782c93372ac34a9",
     "upstreamBaseTag": "release-5.6.2",
     "upstreamBaseCommit": "20891f6c6fa7be995e5bf9dff9d1ee5062051773"
   }

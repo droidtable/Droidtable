@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.michaeljakubec.darkdroid.engine
+
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.util.Log
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * The darktable engine, in its own process (`:engine`, see the manifest). All native code and all
+ * native handles live here. A native fatal exit ends only this process; the client sees the binder
+ * death and fails the active request.
+ */
+class EngineService : Service() {
+    private val executor = Executors.newSingleThreadExecutor()
+    private var worker: EngineWorker? = null
+    private var restartRequested = false
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onDestroy() {
+        executor.shutdown()
+        super.onDestroy()
+    }
+
+    private val binder = object : IEngineService.Stub() {
+        override fun getProtocolVersion(): Int = EngineProtocol.VERSION
+
+        override fun render(request: RenderRequest?, callback: IEngineCallback?) {
+            if (callback == null) return
+            val received = request
+            executor.execute { serve(received, callback) }
+        }
+    }
+
+    private fun serve(request: RenderRequest?, callback: IEngineCallback) {
+        val id = request?.requestId ?: ""
+        val result = try {
+            handle(request)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Request $id failed unexpectedly", t)
+            WorkResult(id, EngineOutcome.IO_ERROR, message = "Unexpected engine error: $t")
+        } finally {
+            listOf(request?.raw, request?.sidecar, request?.output).forEach { closeQuietly(it) }
+        }
+        Log.i(TAG, "Request $id: ${result.outcome} status=${result.status} stage=${result.stage} ${result.message}")
+        try {
+            callback.onResult(
+                EngineResult().apply {
+                    protocolVersion = EngineProtocol.VERSION
+                    requestId = result.requestId
+                    outcome = result.outcome
+                    status = result.status
+                    stage = result.stage
+                    nativeCode = result.nativeCode
+                    message = result.message
+                },
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "The client of request $id is gone", e)
+        }
+        if (restartRequested) {
+            // darktable is unusable in this process; a fresh one initializes cleanly. A oneway
+            // callback has no acknowledgement, so give Binder a moment to deliver the result.
+            Thread.sleep(300)
+            Process.killProcess(Process.myPid())
+        }
+    }
+
+    private fun handle(request: RenderRequest?): WorkResult {
+        val id = request?.requestId ?: ""
+        if (request == null || request.raw == null || request.sidecar == null || request.output == null) {
+            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request, raw, sidecar and output are required")
+        }
+        val engine = try {
+            worker ?: createWorker().also { worker = it }
+        } catch (t: Throwable) {
+            return WorkResult(
+                id, EngineOutcome.STARTUP_ERROR,
+                message = "The native engine library cannot be loaded: $t. Reinstall the app built with the engine package.",
+            )
+        }
+        return engine.handle(
+            WorkRequest(
+                protocolVersion = request.protocolVersion,
+                requestId = request.requestId ?: "",
+                rawExtension = request.rawExtension ?: "",
+                raw = ParcelFileDescriptor.AutoCloseInputStream(request.raw),
+                sidecar = ParcelFileDescriptor.AutoCloseInputStream(request.sidecar),
+                output = ParcelFileDescriptor.AutoCloseOutputStream(request.output),
+                maxDimension = request.maxDimension,
+            ),
+        )
+    }
+
+    private fun createWorker() = EngineWorker(
+        resources = EngineResources.forContext(this),
+        bridge = NativeEngine,
+        stagingRoot = File(noBackupFilesDir, "darkdroid/requests"),
+        onUnusable = { restartRequested = true },
+    )
+
+    private fun closeQuietly(descriptor: ParcelFileDescriptor?) {
+        try {
+            descriptor?.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    private companion object {
+        const val TAG = "DarkdroidEngine"
+    }
+}

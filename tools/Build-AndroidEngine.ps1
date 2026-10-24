@@ -64,7 +64,7 @@ try {
     }
     $iops = @(Select-String -Path (Join-Path $source 'src\iop\CMakeLists.txt') -Pattern '^\s*add_iop\((\w+) ' |
         ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-    $targets = @('lib_darktable', 'png', 'darkdroid_host_smoke') + $iops
+    $targets = @('lib_darktable', 'png', 'darkdroid_host_smoke', 'darkdroid_jni') + $iops
     & (Join-Path $cmakeBin 'ninja.exe') -C $build -k 0 @targets *> $log
     $code = $LASTEXITCODE
 } finally {

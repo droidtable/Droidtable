@@ -863,6 +863,64 @@ are allowed. The APK with the pruned engine package is 62 MB. Not yet done:
 initializing darktable through these directories (next subtasks: JNI shim and
 service), stripping native libraries (AGP finds no NDK to strip with).
 
+### Engine service and JNI boundary (2026-10-24, Step 2h)
+
+Contract (`app/src/main/aidl`, protocol version 1): `IEngineService.render(RenderRequest,
+IEngineCallback)` is oneway; every request gets exactly one `EngineResult`
+(`outcome`: success, native-error, startup-error, invalid-request, io-error,
+engine-unusable; the client adds worker-died and unavailable). Requests carry
+file descriptors (RAW and XMP read-only, PNG output writable) opened by the UI
+process, so the engine process needs no URI permissions and never writes the
+originals. The worker stages copies privately, opens, renders, always closes and
+deletes the staging directory, then streams the PNG to the output descriptor.
+
+Decisions and findings:
+
+- **JNI shim** `native/host/darkdroid_jni.c` knows only the C ABI; natives are
+  registered in `JNI_OnLoad` (class names are two macros, changed by the Step 3
+  package rename). Only `NativeLibrary` loads it, only in `:engine`. It also forwards
+  stdout/stderr to logcat (tag `DarkdroidNative`) and logs a backtrace when `exit()`
+  is called, which is how the two failures below were found.
+- **Signal handlers.** `dt_init` replaces ART's SIGSEGV handler and re-installs
+  "preserved" handlers with `signal()`, which drops `SA_SIGINFO|SA_ONSTACK`.
+  `dd_host_initialize` now snapshots all `sigaction`s before `dt_init` and restores
+  them exactly afterwards (POSIX only).
+- **Directories relative to the executable.** The host executable is Android's
+  `/system/bin/app_process`; darktable derived `share` and `locale` from it and
+  `g_realpath()` called `exit(1)`. Fork commit `904efd61f2` ("android: derive share
+  and locale directories from an explicit data directory in the engine build") takes
+  them next to `--datadir`; engine tag `darkdroid-5.6.2-dd.2`, pin status `local`
+  (committed and tagged locally, not yet pushed or published).
+- **Stale module links.** Android assigns a new native library directory on every
+  install or update. The links are now rebuilt when that directory changes
+  (marker `.module-links`); found by `adb install -r` in the test below.
+- **One initialization per process.** After a failed `dd_host_initialize` the worker
+  answers `native-error`, then ends the process (after 300 ms for the oneway
+  callback); the next request starts a fresh one.
+
+Verification on the Fairphone 6 (debug harness `EngineDebugActivity`, files from the
+app's external files directory through `SafRequests` with `file://` URIs):
+`sample1.cr2` at 2048 px, two consecutive renders in one engine process, output
+identical in size and within 6 of 8.4 M samples (1 LSB) of the earlier on-device
+render; original hash unchanged; 25 to 29 s per render in the app process versus 8 s
+with the shell tool (to be investigated in Step 2i: process priority, thread
+count). An unsupported history (`nosuchmodule`) returns `native-error`
+status 6 and the engine continues. A corrupted white-balance preset file (valid JSON,
+wrong structure: darktable `exit(1)`) returns `worker-died` to the UI, whose process
+keeps running; the restarted engine process fails the same way while the data is
+damaged, and renders again after the extraction is deleted. JVM tests: `EngineWorkerTest`
+(7), `SafRequestsTest` (2) run; `EngineResourcesTest` (9) needs symbolic links and is
+skipped on this Windows machine.
+
+Open for later steps: a request timeout for a hung (not dead) engine, memory
+limits, and full-resolution renders. The x86 engine regression for the fork change
+is **not confirmed**: `Test-EngineHostAdapter.ps1` failed twice for reasons that look
+unrelated (once in the pristine desktop CLI's own repeatability check; once, with
+`OMP_NUM_THREADS=1` forced, comparing the supervised worker against a baseline
+rendered with default threads). The change only touches directory setup under
+`DARKTABLE_ENGINE_ONLY`, and the Android renders stay within 1 LSB of the earlier
+ones, but the x86 suite must pass before the pin is pushed and published.
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,

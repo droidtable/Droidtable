@@ -32,6 +32,34 @@ static dt_imgid_t active_id = NO_IMGID;
 static dd_image_handle active_handle, next_handle = 1;
 static char **initialization_arguments;
 
+#ifndef _WIN32
+#include <signal.h>
+
+/* dt_init installs darktable's crash handler and re-installs the "preserved" handlers through
+ * signal(), which drops sigaction flags (SA_SIGINFO, SA_ONSTACK). Embedded in a managed runtime such
+ * as Android's ART, which handles SIGSEGV itself for null checks and stack overflow, that breaks the
+ * host process. The host takes over crash containment (separate process), so the exact signal
+ * dispositions from before dt_init are restored afterwards. */
+static const int preserved_signals[] = { SIGHUP, SIGINT, SIGQUIT, SIGILL, SIGABRT, SIGBUS, SIGFPE,
+                                         SIGSEGV, SIGPIPE, SIGALRM, SIGTERM, SIGCHLD, SIGXCPU, SIGXFSZ };
+#define PRESERVED_SIGNALS (sizeof(preserved_signals) / sizeof(preserved_signals[0]))
+typedef struct { struct sigaction actions[PRESERVED_SIGNALS]; } signal_state;
+
+static void save_signal_state(signal_state *state)
+{
+  for(size_t i = 0; i < PRESERVED_SIGNALS; ++i) sigaction(preserved_signals[i], NULL, &state->actions[i]);
+}
+
+static void restore_signal_state(const signal_state *state)
+{
+  for(size_t i = 0; i < PRESERVED_SIGNALS; ++i) sigaction(preserved_signals[i], &state->actions[i], NULL);
+}
+#else
+typedef struct { int unused; } signal_state;
+static void save_signal_state(signal_state *state) { (void)state; }
+static void restore_signal_state(const signal_state *state) { (void)state; }
+#endif
+
 static dd_stage default_stage(dd_status code)
 {
   switch(code)
@@ -486,7 +514,11 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
       /* dt_init mutates argv and retains its program-name pointer. */
       char **mutable_arguments = g_memdup2(initialization_arguments, (count + 1) * sizeof(char *));
       lifecycle = FINISHED;
-      if(dt_init(count, mutable_arguments, FALSE, FALSE, NULL))
+      signal_state saved;
+      save_signal_state(&saved);
+      const int init_failed = dt_init(count, mutable_arguments, FALSE, FALSE, NULL);
+      restore_signal_state(&saved);
+      if(init_failed)
         status = result(error, DD_INITIALIZATION_FAILED, "Native initialization failed; restart the host process");
       else if(!dt_imageio_get_format_by_name("png"))
       {

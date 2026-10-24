@@ -33,6 +33,13 @@ data class PrivateDirectories(
     val temporary: File,
 )
 
+/** What the worker needs from the prepared engine files; [EngineResources] implements it. */
+interface EngineFiles {
+    fun prepare(): EngineDirectories
+    fun newPrivateDirectories(runId: String): PrivateDirectories
+    fun cleanupRuns()
+}
+
 /**
  * Prepares what darktable needs on disk, without touching native code.
  *
@@ -48,7 +55,7 @@ class EngineResources(
     private val root: File,
     private val supportedAbis: List<String>,
     private val assetRoot: String = "darkdroid-engine",
-) {
+) : EngineFiles {
     private val runsDirectory get() = File(root, "runs")
 
     fun readLayout(): EngineLayout {
@@ -83,7 +90,7 @@ class EngineResources(
      * Makes the engine directories ready and validated. Safe to call in every engine process start:
      * an up-to-date extraction is reused, a half-finished one is discarded.
      */
-    fun prepare(): EngineDirectories {
+    override fun prepare(): EngineDirectories {
         val layout = readLayout()
         val problems = mutableListOf<EngineDiagnostic>()
         if (layout.abi !in supportedAbis) {
@@ -101,10 +108,10 @@ class EngineResources(
             val staging = File(root, "staging-${System.nanoTime()}")
             try {
                 extractShare(staging)
-                buildModuleTree(layout, File(staging, "modules"))
                 File(staging, READY_MARKER).writeText(layout.packageSha256)
                 target.deleteRecursively()
                 Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                ensureModuleLinks(layout, target)
             } catch (e: IOException) {
                 staging.deleteRecursively()
                 throw EngineStartupException(
@@ -118,7 +125,13 @@ class EngineResources(
             }
         }
         removeOtherVersions(target)
-
+        try {
+            ensureModuleLinks(layout, target)
+        } catch (e: IOException) {
+            throw EngineStartupException(
+                listOf(EngineDiagnostic("extract-failed", "Cannot link the engine modules in $target: ${e.message}.")),
+            )
+        }
         val directories = EngineDirectories(File(target, "share/darktable"), File(target, "modules"))
         val invalid = validate(layout, directories)
         if (invalid.isNotEmpty()) {
@@ -130,7 +143,7 @@ class EngineResources(
     }
 
     /** Fresh, not yet existing config/cache/tmp directories for one engine initialization. */
-    fun newPrivateDirectories(runId: String): PrivateDirectories {
+    override fun newPrivateDirectories(runId: String): PrivateDirectories {
         require(runId.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid run id" }
         val run = File(runsDirectory, runId)
         if (!run.isDirectory && !run.mkdirs()) {
@@ -142,7 +155,7 @@ class EngineResources(
     }
 
     /** Removes the private directories of finished or crashed runs. Call before the engine starts. */
-    fun cleanupRuns() {
+    override fun cleanupRuns() {
         runsDirectory.deleteRecursively()
     }
 
@@ -173,6 +186,20 @@ class EngineResources(
             destination.mkdirs()
             children.forEach { copyAssetTree("$assetPath/$it", File(destination, it)) }
         }
+    }
+
+    /**
+     * Android gives an app a new native library directory on every install or update, while the
+     * extracted data stays valid; so the links are rebuilt whenever the directory they point to changed.
+     */
+    private fun ensureModuleLinks(layout: EngineLayout, target: File) {
+        val marker = File(target, LINKS_MARKER)
+        val libraryPath = nativeLibraryDir.path
+        if (marker.isFile && marker.readText() == libraryPath) return
+        val modules = File(target, "modules")
+        modules.deleteRecursively()
+        buildModuleTree(layout, modules)
+        marker.writeText(libraryPath)
     }
 
     private fun buildModuleTree(layout: EngineLayout, modules: File) {
@@ -216,5 +243,6 @@ class EngineResources(
 
     companion object {
         private const val READY_MARKER = ".ready"
+        private const val LINKS_MARKER = ".module-links"
     }
 }

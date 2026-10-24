@@ -53,6 +53,7 @@ if (-not $SkipPush) {
         Get-ChildItem $deps -Filter '*.so' -File | Where-Object { $excluded -notcontains $_.Name } | Copy-Item -Destination (Join-Path $stage 'lib')
         Copy-Item (Join-Path $build 'bin\libdarktable.so') (Join-Path $stage 'lib')
         Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_jni.so') (Join-Path $stage 'lib')
         Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') (Join-Path $stage 'lib')
         Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' |
             Copy-Item -Destination (Join-Path $stage 'lib')

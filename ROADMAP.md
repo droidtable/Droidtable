@@ -36,8 +36,9 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 2h** (engine in the APK, dedicated `:engine` process with a
-Binder contract), then 2i (on-device service validation). In a new session also
+**Current step: 2i** (on-device validation: full-size renders, memory, latency,
+repeated lifecycles, death during init/decode/export). Step 2h is complete.
+In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
 | Step | State | Where the details are |
@@ -51,7 +52,8 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2e Android NDK toolchain | Complete | `docs/native-engine.md` |
 | 2f Engine on Android | Complete; renders all fixtures on the Fairphone 6 within tolerance | `docs/native-engine.md`, `docs/test-coverage.md` |
 | 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
-| 2h-2i, 3-5 | Not started | this file |
+| 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine pin `5.6.2-dd.2` is local, not yet pushed or published | `docs/native-engine.md` |
+| 2i, 3-5 | Not started | this file |
 
 Standing facts:
 
@@ -414,24 +416,31 @@ tagged fork commit, and an engine package can be rebuilt from that pin.
 - [x] Define Android-safe module registration/loading and private resource paths,
   not desktop directory assumptions (done: `EngineResources`, verified on the
   Fairphone 6; see `docs/native-engine.md`, "Android module and resource layout").
-- [ ] Package required camera, color, lens, noise-profile, and other resources;
-  validate them at worker startup with actionable diagnostics.
+- [x] Package required camera, color, lens, noise-profile, and other resources;
+  validate them at worker startup with actionable diagnostics (done:
+  `EngineResources` diagnostics reach the UI as `startup-error`; native preflight in
+  `dd_host_initialize` unchanged).
 - [x] Drop dependency libraries the engine provably never loads (13 libraries,
   about 75 MB uncompressed; list in `compatibility/engine-excluded-libraries.json`).
 - [ ] Keep the APK small: `arm64-v8a` only, stripped native libraries, compressed
   `share` assets (extract once per engine version), and report the APK and
   installed sizes (extracted libraries count twice with `extractNativeLibs`).
-- [ ] Add a minimal Kotlin engine service in a dedicated `:engine` process.
+- [x] Add a minimal Kotlin engine service in a dedicated `:engine` process.
   Load JNI/native code only in that process; expose a versioned Binder/IPC
-  request/result contract to the UI process.
-- [ ] Keep native handles and parameters inside the engine process; stage
-  Storage Access Framework inputs/outputs safely and preserve URI permissions.
-- [ ] Detect service death, fail the active request explicitly, restart cleanly,
-  and verify the UI remains alive after a native worker fatal exit.
+  request/result contract to the UI process (done: AIDL protocol v1,
+  `EngineService`, `EngineWorker`, `libdarkdroid_jni.so`).
+- [x] Keep native handles and parameters inside the engine process; stage
+  Storage Access Framework inputs/outputs safely and preserve URI permissions
+  (done: descriptors only cross the boundary, `SafRequests`; the UI process calls
+  `takePersistableUriPermission` when the user picks a file, in Step 3).
+- [x] Detect service death, fail the active request explicitly, restart cleanly,
+  and verify the UI remains alive after a native worker fatal exit (done, with
+  a real darktable `exit(1)` on the Fairphone 6).
 
-**Exit gate:** Android initializes the real ARM64 engine in the isolated service,
+**Exit gate (met 2026-10-24):** Android initializes the real ARM64 engine in the isolated service,
 opens the supplied RAW/XMP, and the UI process survives/reports worker death.
 This pulls forward only the minimal Kotlin service/JNI boundary from Step 3.
+Evidence and decisions: `docs/native-engine.md`, "Engine service and JNI boundary".
 
 ### 2i. Render and compare on a physical Android device
 

@@ -140,6 +140,21 @@ class EngineResourcesTest {
     }
 
     @Test
+    fun relinksModulesWhenTheNativeLibraryDirectoryChanges() {
+        val first = resources().prepare()
+        File(first.resourceDirectory, "marker").writeText("kept")
+        val moved = temp.newFolder("lib2")
+        File(libDir, "libexposure.so").copyTo(File(moved, "libexposure.so"))
+        File(libDir, "libdd_format_png.so").copyTo(File(moved, "libdd_format_png.so"))
+        val second = EngineResources(assets, moved, root, listOf("arm64-v8a")).prepare()
+        assertTrue(File(second.resourceDirectory, "marker").isFile)
+        assertEquals(
+            File(moved, "libexposure.so").canonicalFile,
+            File(second.moduleDirectory, "plugins/libexposure.so").canonicalFile,
+        )
+    }
+
+    @Test
     fun privateDirectoriesAreFreshAndNotCreated() {
         val resources = resources()
         val dirs = resources.newPrivateDirectories("run-1")

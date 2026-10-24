@@ -111,6 +111,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        aidl true
+    }
+
     packaging {
         // darktable dlopens its plugins by path, so the libraries must exist as files.
         jniLibs { useLegacyPackaging = true }

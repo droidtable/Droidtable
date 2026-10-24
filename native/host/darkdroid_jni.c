@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* JNI boundary of the Android engine process. Thin: it converts arguments, calls the C ABI in
+ * darkdroid_host.h and returns a NativeResult. Native handles are opaque numbers and never leave
+ * the :engine process. Load this library only in that process. */
+#include "darkdroid_host.h"
+#include <android/log.h>
+#include <dlfcn.h>
+#include <jni.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <unwind.h>
+
+/* darktable reports through stdout/stderr, which Android discards for apps. Forward both to logcat
+ * (tag DarkdroidNative) so that fatal exits and decoder messages are visible. */
+static void *forward_output(void *argument)
+{
+  int fd = (int)(intptr_t)argument;
+  char buffer[2048];
+  size_t length = 0;
+  for(;;)
+  {
+    ssize_t count = read(fd, buffer + length, sizeof(buffer) - 1 - length);
+    if(count <= 0) break;
+    length += (size_t)count;
+    char *start = buffer;
+    char *newline;
+    while((newline = memchr(start, '\n', buffer + length - start)))
+    {
+      *newline = '\0';
+      __android_log_write(ANDROID_LOG_INFO, "DarkdroidNative", start);
+      start = newline + 1;
+    }
+    length = (size_t)(buffer + length - start);
+    memmove(buffer, start, length);
+    if(length == sizeof(buffer) - 1)
+    {
+      buffer[length] = '\0';
+      __android_log_write(ANDROID_LOG_INFO, "DarkdroidNative", buffer);
+      length = 0;
+    }
+  }
+  return NULL;
+}
+
+typedef struct { int count; } backtrace_state;
+
+static _Unwind_Reason_Code backtrace_frame(struct _Unwind_Context *context, void *argument)
+{
+  backtrace_state *state = argument;
+  uintptr_t pc = _Unwind_GetIP(context);
+  if(pc && state->count < 24)
+  {
+    Dl_info info;
+    if(dladdr((void *)pc, &info) && info.dli_fname)
+      __android_log_print(ANDROID_LOG_ERROR, "DarkdroidNative", "exit() backtrace #%d %s+0x%lx (%s)", state->count,
+                          info.dli_fname, (unsigned long)(pc - (uintptr_t)info.dli_fbase),
+                          info.dli_sname ? info.dli_sname : "?");
+    state->count++;
+  }
+  return _URC_NO_REASON;
+}
+
+static void drain_output_at_exit(void)
+{
+  backtrace_state state = { 0 };
+  _Unwind_Backtrace(backtrace_frame, &state);
+  fflush(stdout);
+  fflush(stderr);
+  usleep(300000); /* let the forwarder read what darktable wrote just before exit() */
+}
+
+static void redirect_output(void)
+{
+  int fds[2];
+  pthread_t thread;
+  if(pipe(fds) != 0) return;
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  setvbuf(stderr, NULL, _IONBF, 0);
+  if(dup2(fds[1], STDOUT_FILENO) < 0 || dup2(fds[1], STDERR_FILENO) < 0) return;
+  close(fds[1]);
+  if(pthread_create(&thread, NULL, forward_output, (void *)(intptr_t)fds[0]) == 0) pthread_detach(thread);
+  atexit(drain_output_at_exit);
+}
+
+/* Slash-separated names; the Step 3 package rename changes these two lines only. */
+#ifndef DARKDROID_NATIVE_ENGINE_CLASS
+#define DARKDROID_NATIVE_ENGINE_CLASS "com/michaeljakubec/darkdroid/engine/NativeLibrary"
+#endif
+#ifndef DARKDROID_NATIVE_RESULT_CLASS
+#define DARKDROID_NATIVE_RESULT_CLASS "com/michaeljakubec/darkdroid/engine/NativeResult"
+#endif
+
+static jclass result_class;
+static jmethodID result_constructor;
+
+static jobject make_result(JNIEnv *env, dd_status status, const dd_error *error, dd_image_handle handle)
+{
+  jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error->message);
+  if(!message) return NULL;
+  jobject result = (*env)->NewObject(env, result_class, result_constructor, (jint)status,
+                                     (jint)(status == DD_OK ? DD_STAGE_NONE : error->stage),
+                                     (jint)(status == DD_OK ? 0 : error->native_code), message,
+                                     (jlong)handle);
+  (*env)->DeleteLocalRef(env, message);
+  return result;
+}
+
+/* Returns NULL (with a Java exception pending) when a string cannot be converted. */
+static char *copy_string(JNIEnv *env, jstring text)
+{
+  if(!text) return NULL;
+  const char *chars = (*env)->GetStringUTFChars(env, text, NULL);
+  if(!chars) return NULL;
+  char *copy = strdup(chars);
+  (*env)->ReleaseStringUTFChars(env, text, chars);
+  return copy;
+}
+
+static void free_all(char **strings, int count)
+{
+  for(int i = 0; i < count; ++i) free(strings[i]);
+}
+
+static jobject invalid_argument(JNIEnv *env)
+{
+  dd_error error = { DD_INVALID_ARGUMENT, DD_STAGE_NONE, 0, "Missing or invalid argument" };
+  return make_result(env, DD_INVALID_ARGUMENT, &error, 0);
+}
+
+static jobject native_initialize(JNIEnv *env, jclass type, jstring config, jstring cache, jstring temporary,
+                                 jstring resources, jstring modules)
+{
+  (void)type;
+  char *strings[5] = { copy_string(env, config), copy_string(env, cache), copy_string(env, temporary),
+                       copy_string(env, resources), copy_string(env, modules) };
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    dd_error error = { 0 };
+    if(!strings[0] || !strings[1] || !strings[2] || !strings[3] || !strings[4])
+      result = invalid_argument(env);
+    else
+    {
+      dd_host_options options = { strings[0], strings[1], strings[2], strings[3], strings[4] };
+      dd_status status = dd_host_initialize(&options, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free_all(strings, 5);
+  return result;
+}
+
+static jobject native_open(JNIEnv *env, jclass type, jstring raw, jstring sidecar)
+{
+  (void)type;
+  char *strings[2] = { copy_string(env, raw), copy_string(env, sidecar) };
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!strings[0] || !strings[1]) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_image_handle handle = 0;
+      dd_status status = dd_host_open(strings[0], strings[1], &handle, &error);
+      result = make_result(env, status, &error, handle);
+    }
+  }
+  free_all(strings, 2);
+  return result;
+}
+
+static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring output, jint max_dimension)
+{
+  (void)type;
+  char *path = copy_string(env, output);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!path || max_dimension < 0) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_status status = dd_host_render((dd_image_handle)handle, path, (uint32_t)max_dimension, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(path);
+  return result;
+}
+
+static jobject native_close(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  dd_error error = { 0 };
+  dd_status status = dd_host_close((dd_image_handle)handle, &error);
+  return make_result(env, status, &error, 0);
+}
+
+static jobject native_shutdown(JNIEnv *env, jclass type)
+{
+  (void)type;
+  dd_error error = { 0 };
+  dd_status status = dd_host_shutdown(&error);
+  return make_result(env, status, &error, 0);
+}
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
+{
+  (void)reserved;
+  JNIEnv *env = NULL;
+  if((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+  redirect_output();
+  jclass local_result = (*env)->FindClass(env, DARKDROID_NATIVE_RESULT_CLASS);
+  jclass engine = (*env)->FindClass(env, DARKDROID_NATIVE_ENGINE_CLASS);
+  if(!local_result || !engine) return JNI_ERR;
+  result_class = (*env)->NewGlobalRef(env, local_result);
+  result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;J)V");
+  if(!result_class || !result_constructor) return JNI_ERR;
+
+  const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
+  char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
+      shutdown_signature[160];
+  snprintf(initialize_signature, sizeof(initialize_signature),
+           "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
+  snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
+  snprintf(render_signature, sizeof(render_signature), "(JLjava/lang/String;I)%s", result);
+  snprintf(close_signature, sizeof(close_signature), "(J)%s", result);
+  snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
+  const JNINativeMethod methods[] = {
+    { "initialize", initialize_signature, (void *)native_initialize },
+    { "open", open_signature, (void *)native_open },
+    { "render", render_signature, (void *)native_render },
+    { "close", close_signature, (void *)native_close },
+    { "shutdown", shutdown_signature, (void *)native_shutdown },
+  };
+  if((*env)->RegisterNatives(env, engine, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK) return JNI_ERR;
+  return JNI_VERSION_1_6;
+}
