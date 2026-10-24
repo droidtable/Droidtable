@@ -3,7 +3,7 @@ param(
     [string]$NdkVersion = '29.0.14206865',
     # vcpkg binary cache (zip per package and ABI hash). Copy this directory to
     # another machine with the same vcpkg commit, NDK and MSYS2 toolchain to
-    # skip the one-hour dependency build there.
+    # skip the dependency build there (about 4 hours cold, 1.5 minutes cached).
     [string]$BinaryCache
 )
 
