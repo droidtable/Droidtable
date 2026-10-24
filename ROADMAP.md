@@ -444,10 +444,16 @@ Evidence and decisions: `docs/native-engine.md`, "Engine service and JNI boundar
 
 ### 2i. Render and compare on a physical Android device
 
-- [ ] Render the existing preview and full-resolution references on-device.
-- [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles.
+- [x] Render the existing preview and full-resolution references on-device
+  (done through the app path, 2026-10-24: `tools\Test-AndroidApp.ps1`, all 3
+  fixtures at 2048 px and full size within tolerance; see `docs/native-engine.md`).
+- [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles
+  (pixel errors, peak memory and latency recorded; failures and repeated lifecycles open).
 - [x] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d (done in 2f; `compatibility/comparison-policy.json`).
-- [ ] Verify original assets remain unchanged and unsupported history fails explicitly.
+- [x] Verify original assets remain unchanged and unsupported history fails explicitly
+  (device-side SHA-256 of RAW and XMP checked after every render; an unsupported
+  history returned `native-error` status 6 and the engine continued; the latter was a
+  manual run, not yet part of the script).
 - [ ] Exercise service process death/restart during initialization, decode, and
   export; confirm errors/logs reach the UI without terminating it.
 

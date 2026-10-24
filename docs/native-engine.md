@@ -921,6 +921,30 @@ rendered with default threads). The change only touches directory setup under
 `DARKTABLE_ENGINE_ONLY`, and the Android renders stay within 1 LSB of the earlier
 ones, but the x86 suite must pass before the pin is pushed and published.
 
+### Step 2i: app-path renders on the device (2026-10-24)
+
+`tools\Test-AndroidApp.ps1` pushes the fixtures with adb into the app's external
+files directory and renders through `EngineDebugActivity` -> `EngineClient` -> Binder ->
+`:engine` (fresh engine process per render), then compares with desktop darktable-cli
+under `comparison-policy.json`. Fairphone 6, run `compatibility\local\android-app\20261024T151102896Z`
+(sample1 in an earlier run of the same script). Engine process only; fork `5.6.2-dd.2`:
+
+| Fixture | Size | Time | Peak engine RSS | Mean / max error (16 bit) | Samples above 256 | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| sample1 | 2048 px | 27.8 s | 1845 MiB | 30.15 / 358 | 44 | pass |
+| sample1 | full | 104.4 s | 2294 MiB | 30.11 / 460 | 4 | pass |
+| IMG_7894 | 2048 px | 59.0 s | 1460 MiB | 0.059 / 69 | 0 | pass |
+| IMG_7894 | full | 87.3 s | 1462 MiB | 0.051 / 182 | 0 | pass |
+| IMG_8136 | 2048 px | 58.5 s | 2358 MiB | 1.00 / 993 | 33 | pass |
+| IMG_8136 | full | 67.4 s | 2360 MiB | 2.16 / 13487 | 178 | pass |
+
+The errors equal the 2f shell-tool measurements, so the service path and the
+fork change do not alter pixels. The originals' device-side SHA-256 values were unchanged
+after every render. Latency is 1.5 to 4 times that of the shell tool
+(27 s for sample1 full, 8 s preview): the cause is not yet known (candidates: process
+priority and CPU placement of a service process, OpenMP thread count under the app's
+limits, first-run page-cache effects). To be investigated before any performance budget.
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,
