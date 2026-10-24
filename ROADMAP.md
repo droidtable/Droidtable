@@ -28,7 +28,7 @@ An Android engine port is a feasibility project, not an existing embeddable SDK.
 
 Use `darkdroid` as the root Kotlin package and Android namespace, with subpackages
 such as `darkdroid.ui`, `darkdroid.engine`, `darkdroid.storage`, and
-`darkdroid.library`. The planned application ID is also `darkdroid`; changing it
+`darkdroid.library`. The application ID is `darkdroid.app` (a single segment is invalid); changing it
 changes the installed app's identity. Do not retain `com.michaeljakubec` in the
 eventual app package.
 
@@ -36,8 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 3** (Kotlin Android shell; the package rename to `darkdroid` needs the
-owner's go-ahead, see `docs/development.md`). Step 2 is complete.
+**Current step: 3** (Kotlin Android shell, in progress; see Step 3 below). Step 2 is complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +53,8 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
-| 3-5 | Not started | this file |
+| 3 Kotlin Android shell | In progress (2026-10-24): package renamed, Compose shell with SAF picking and preview built; on-device UI check open | this file |
+| 4-5 | Not started | this file |
 
 Standing facts:
 
@@ -64,8 +64,9 @@ Standing facts:
   `compatibility/fixtures.json`.
 - Project-owned source is GPL-3.0-or-later (`COPYING`); the former Apache-2.0
   text is in `LICENSES`.
-- The app is still the Java starter under `com.michaeljakubec.darkdroid`; the
-  Kotlin migration and the move to package `darkdroid` are Step 3.
+- The Kotlin package and namespace are `darkdroid`; the application ID is `darkdroid.app`
+  (Android requires at least two segments, so a bare `darkdroid` is impossible; chosen
+  with the owner on 2026-10-24).
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -475,16 +476,26 @@ memory budget, per-device performance; not done in Step 2: the Windows-only suit
 
 ## Step 3: Establish the Kotlin Android shell
 
-- [ ] Replace the Java starter with Kotlin and Jetpack Compose.
-- [ ] Migrate package declarations, Android namespace, application ID, manifest,
-  resources, tests, and any JNI naming consistently to `darkdroid`.
+- [x] Replace the Java starter with Kotlin and Jetpack Compose (done: `MainActivity`,
+  `darkdroid.ui.PreviewScreen`; Compose BOM 2025.04.01, Material 3, dark theme).
+- [x] Migrate package declarations, Android namespace, application ID, manifest,
+  resources, tests, and any JNI naming consistently to `darkdroid` (done: namespace
+  `darkdroid`, application ID `darkdroid.app`, JNI class names in `darkdroid_jni.c`; the
+  engine package was rebuilt for it and the three fixtures re-verified on the Fairphone 6).
 - [ ] Keep Groovy Gradle scripts unless a separate DSL migration is justified.
-- [ ] Connect the Compose UI to the Android engine service from Step 2h using
-  IPC; keep JNI/native handles out of the UI process.
-- [ ] Keep native pointers and binary parameter layouts out of UI code.
-- [ ] Run rendering off the UI thread; define ownership, cleanup, and cancellation.
-- [ ] Support user-selected files through Android's Storage Access Framework.
-  Stage files locally when native code requires ordinary filesystem paths.
+- [x] Connect the Compose UI to the Android engine service from Step 2h using
+  IPC; keep JNI/native handles out of the UI process (done: `PreviewViewModel` uses `EngineClient`).
+- [x] Keep native pointers and binary parameter layouts out of UI code (the UI sees only
+  `RenderRequest`/`EngineResult`).
+- [x] Run rendering off the UI thread; define ownership, cleanup, and cancellation (done:
+  `Dispatchers.IO`; the view model owns client, descriptors and preview file; `EngineClient.cancel`
+  completes the request with `cancelled` and ends the engine process, since a native render cannot
+  be interrupted).
+- [x] Support user-selected files through Android's Storage Access Framework (done:
+  `OpenDocument`, persistable read grants, descriptors passed to the engine; no local staging is
+  needed because the engine reads descriptors).
+- [ ] Verify the Compose flow on the phone (needs the phone unlocked: pick RAW/XMP, render,
+  cancel, rotate). The headless app path (`tools\Test-AndroidApp.ps1`) passes after the rename.
 
 **Exit gate:** the Kotlin app selects a RAW/XMP pair and displays a native preview.
 A minimal shell can accompany Step 2, but a full editor should wait for its gate.

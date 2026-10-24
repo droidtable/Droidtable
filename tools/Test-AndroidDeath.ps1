@@ -12,7 +12,7 @@ param(
 # ends itself at a named stage), plus one real darktable exit(1) during native initialization.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'com.michaeljakubec.darkdroid'
+$package = 'darkdroid.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -41,7 +41,7 @@ function Start-Jobs([string]$Jobs, [string]$Name) {
     Invoke-Adb @('shell', "am force-stop $package") | Out-Null
     Invoke-Adb @('shell', "rm -f $remote/render-*.png") | Out-Null
     $since = ((Invoke-Adb @('shell', "date '+%m-%d %H:%M:%S.000'")) -join '').Trim()
-    Invoke-Adb @('shell', "am start -n $package/.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
+    Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
     $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes); $log = ''
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 3

@@ -99,7 +99,9 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
 
 ## Planned product changes
 
-- The app's package and application ID move from `com.michaeljakubec.darkdroid`
-  to `darkdroid` in Step 3, as the owner requested at the start of the project.
-  Changing the application ID changes the installed app's identity.
+- Done in Step 3 (2026-10-24): the Kotlin package and namespace are `darkdroid`; the
+  application ID is `darkdroid.app` (a single-segment ID is invalid on Android). The
+  installed app is a different app than the former `com.michaeljakubec.darkdroid`.
+- The engine package must be rebuilt when JNI class names change (`darkdroid_jni.c`);
+  the local build is `tools\New-EnginePackage.ps1 -OutputDirectory <dir>`, set in `local.properties`.
 - UI and product-scope decisions from Step 3 on are made with the owner.

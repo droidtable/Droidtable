@@ -87,10 +87,10 @@ static void redirect_output(void)
 
 /* Slash-separated names; the Step 3 package rename changes these two lines only. */
 #ifndef DARKDROID_NATIVE_ENGINE_CLASS
-#define DARKDROID_NATIVE_ENGINE_CLASS "com/michaeljakubec/darkdroid/engine/NativeLibrary"
+#define DARKDROID_NATIVE_ENGINE_CLASS "darkdroid/engine/NativeLibrary"
 #endif
 #ifndef DARKDROID_NATIVE_RESULT_CLASS
-#define DARKDROID_NATIVE_RESULT_CLASS "com/michaeljakubec/darkdroid/engine/NativeResult"
+#define DARKDROID_NATIVE_RESULT_CLASS "darkdroid/engine/NativeResult"
 #endif
 
 static jclass result_class;

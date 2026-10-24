@@ -17,7 +17,7 @@ param(
 # are unchanged.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'com.michaeljakubec.darkdroid'
+$package = 'darkdroid.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -42,7 +42,7 @@ if ($Install) {
 Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
 
 function Get-EnginePeakKiB {
-    $text = (Invoke-Adb @('shell', 'for p in $(pidof com.michaeljakubec.darkdroid:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
+    $text = (Invoke-Adb @('shell', 'for p in $(pidof darkdroid.app:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
     if ($text -match 'VmHWM:\s*(\d+)') { [int]$Matches[1] } else { 0 }
 }
 
@@ -65,7 +65,7 @@ foreach ($id in $FixtureIds) {
         Invoke-Adb @('shell', "am force-stop $package") | Out-Null
         Invoke-Adb @('shell', "rm -f $remote/render-1.png") | Out-Null
         Invoke-Adb @('logcat', '-c') | Out-Null
-        Invoke-Adb @('shell', "am start -n $package/.engine.EngineDebugActivity --es raw $raw --es xmp $xmp --ei max $max --ei repeat 1") | Out-Null
+        Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es raw $raw --es xmp $xmp --ei max $max --ei repeat 1") | Out-Null
         $peak = 0; $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
         while ([DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Seconds 3
