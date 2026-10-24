@@ -448,7 +448,8 @@ Evidence and decisions: `docs/native-engine.md`, "Engine service and JNI boundar
   (done through the app path, 2026-10-24: `tools\Test-AndroidApp.ps1`, all 3
   fixtures at 2048 px and full size within tolerance; see `docs/native-engine.md`).
 - [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles
-  (pixel errors, peak memory and latency recorded; failures and repeated lifecycles open).
+  (pixel errors, peak memory and latency recorded; failures and repeated lifecycles open;
+  the app-path latency gap is tracked in Step 6, "Investigate the app-path latency gap").
 - [x] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d (done in 2f; `compatibility/comparison-policy.json`).
 - [x] Verify original assets remain unchanged and unsupported history fails explicitly
   (device-side SHA-256 of RAW and XMP checked after every render; an unsupported
@@ -513,6 +514,18 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
 
 - [ ] Measure preview/export latency, peak native memory, and thermal behavior on
   named physical devices before setting product performance budgets.
+- [ ] **Investigate the app-path latency gap (found in 2i, 2026-10-24).** Renders in
+  the `:engine` service take 1.5 to 4 times as long as the same engine run from
+  `adb shell` (full-size sample1: 104 s vs 27 s; preview 28 s vs 8 s; the gap is
+  smaller for the masked fixtures). Pixels are identical, so this is only speed.
+  Suspects to test one at a time: scheduling priority and CPU placement of a
+  background/service process (try a foreground service, `Process.setThreadPriority`,
+  a bound-by-visible-activity state); OpenMP thread count under app limits
+  (log `omp_get_max_threads`, set `OMP_NUM_THREADS` explicitly); cgroup/CPU
+  limits for app processes; file I/O through the staging copy (the RAW is copied
+  once before decoding, measure it); first-run effects (page cache, JIT).
+  Measure each stage (stage copy, decode, pipeline, PNG write) inside the engine.
+  Evidence: `docs/native-engine.md`, "Step 2i: app-path renders".
 - [ ] Add preview scaling, caching, render scheduling, and memory limits.
 - [ ] Reduce download and install size further: audit unused plugins and data
   (lensfun, themes, watermarks and other desktop-only resources), consider
