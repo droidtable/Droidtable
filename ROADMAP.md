@@ -53,7 +53,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
-| 3 Kotlin Android shell | In progress (2026-10-24): package renamed, Compose shell with SAF picking and preview built; on-device UI check open | this file |
+| 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4-5 | Not started | this file |
 
 Standing facts:
@@ -494,10 +494,11 @@ memory budget, per-device performance; not done in Step 2: the Windows-only suit
 - [x] Support user-selected files through Android's Storage Access Framework (done:
   `OpenDocument`, persistable read grants, descriptors passed to the engine; no local staging is
   needed because the engine reads descriptors).
-- [ ] Verify the Compose flow on the phone (needs the phone unlocked: pick RAW/XMP, render,
-  cancel, rotate). The headless app path (`tools\Test-AndroidApp.ps1`) passes after the rename.
+- [x] Verify the Compose flow on the phone (done 2026-10-24, Fairphone 6: picked IMG_7894 and
+  its XMP in the system picker, cancel gives `cancelled` and the UI stays alive, rotating during a
+  render keeps the state, the preview 1366 x 2048 px appeared after 49.6 s).
 
-**Exit gate:** the Kotlin app selects a RAW/XMP pair and displays a native preview.
+**Exit gate (met 2026-10-24):** the Kotlin app selects a RAW/XMP pair and displays a native preview.
 A minimal shell can accompany Step 2, but a full editor should wait for its gate.
 
 ## Step 4: Prove sidecar round-tripping
