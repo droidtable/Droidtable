@@ -8,6 +8,7 @@
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/iop_order.h"
+#include "common/mipmap_cache.h"
 #include "control/conf.h"
 #include "develop/blend.h"
 #include "develop/imageop.h"
@@ -725,7 +726,13 @@ dd_status dd_host_close(dd_image_handle image, dd_error *error)
     status = result(error, DD_INVALID_STATE, "Invalid or closed image handle");
   else
   {
-    dt_image_remove(active_id);
+    const dt_imgid_t closing = active_id;
+    dt_image_remove(closing);
+    /* dt_image_remove clears only the thumbnail mip levels. The full RAW buffer and the float
+     * preview buffer would otherwise stay cached (about 100 MiB per 50 MP image) until the
+     * cache's entry limit evicts them, and their ids could be reused by a later image. */
+    dt_mipmap_cache_evict_at_size(closing, DT_MIPMAP_FULL);
+    dt_mipmap_cache_evict_at_size(closing, DT_MIPMAP_F);
     active_id = NO_IMGID;
     active_handle = 0;
     status = result(error, DD_OK, "Closed image");

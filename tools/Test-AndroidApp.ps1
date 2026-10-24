@@ -76,7 +76,7 @@ foreach ($id in $FixtureIds) {
         $peak = [Math]::Max($peak, (Get-EnginePeakKiB))
         Set-Content -LiteralPath (Join-Path $dir 'logcat.txt') -Value $log -Encoding UTF8
         $entry = [ordered]@{ id = $id; mode = $mode; maxDimension = $max }
-        if ($log -match '#1 outcome=(\S+) status=(\d+) stage=(\d+) native=(\d+) ms=(\d+) outputBytes=(\d+) rawUnchanged=(\S+) message=(.*)') {
+        if ($log -match '#1 case=\S+ outcome=(\S+) status=(\d+) stage=(\d+) native=(\d+) ms=(\d+) outputBytes=(\d+) rawUnchanged=(\S+) message=(.*)') {
             $entry.outcome = $Matches[1]; $entry.status = [int]$Matches[2]; $entry.milliseconds = [int]$Matches[5]
             $entry.outputBytes = [long]$Matches[6]; $entry.rawUnchanged = ($Matches[7] -eq 'true'); $entry.message = $Matches[8]
         } else { $entry.outcome = 'no-result' }

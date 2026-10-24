@@ -47,7 +47,7 @@ class EngineService : Service() {
         } finally {
             listOf(request?.raw, request?.sidecar, request?.output).forEach { closeQuietly(it) }
         }
-        Log.i(TAG, "Request $id: ${result.outcome} status=${result.status} stage=${result.stage} ${result.message}")
+        Log.i(TAG, "Request $id: ${result.outcome} status=${result.status} stage=${result.stage} ${result.message} [${processStats()}]")
         try {
             callback.onResult(
                 EngineResult().apply {
@@ -103,6 +103,20 @@ class EngineService : Service() {
         stagingRoot = File(noBackupFilesDir, "darkdroid/requests"),
         onUnusable = { restartRequested = true },
     )
+
+    /** Memory, descriptors and threads of this process, to spot leaks across requests. */
+    private fun processStats(): String {
+        val status = try {
+            File("/proc/self/status").readLines()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        fun value(key: String) = status.firstOrNull { it.startsWith("$key:") }?.substringAfter(':')?.trim()
+            ?.substringBefore(' ') ?: "?"
+        val descriptors = File("/proc/self/fd").list()?.size ?: -1
+        return "pid=${Process.myPid()} rssKiB=${value("VmRSS")} peakKiB=${value("VmHWM")} " +
+            "threads=${value("Threads")} fds=$descriptors"
+    }
 
     private fun closeQuietly(descriptor: ParcelFileDescriptor?) {
         try {

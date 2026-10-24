@@ -447,9 +447,11 @@ Evidence and decisions: `docs/native-engine.md`, "Engine service and JNI boundar
 - [x] Render the existing preview and full-resolution references on-device
   (done through the app path, 2026-10-24: `tools\Test-AndroidApp.ps1`, all 3
   fixtures at 2048 px and full size within tolerance; see `docs/native-engine.md`).
-- [ ] Measure pixel errors, memory, latency, failures, and repeated image lifecycles
-  (pixel errors, peak memory and latency recorded; failures and repeated lifecycles open;
-  the app-path latency gap is tracked in Step 6, "Investigate the app-path latency gap").
+- [x] Measure pixel errors, memory, latency, failures, and repeated image lifecycles
+  (done: `tools\Test-AndroidResilience.ps1`; the app-path latency gap is tracked in Step 6,
+  "Investigate the app-path latency gap").
+- [ ] Probe the output descriptor before rendering: an unwritable output currently
+  fails only after the full render (22 s), at delivery.
 - [x] Calibrate preview/full-resolution ARM tolerances deferred from Step 1d (done in 2f; `compatibility/comparison-policy.json`).
 - [x] Verify original assets remain unchanged and unsupported history fails explicitly
   (device-side SHA-256 of RAW and XMP checked after every render; an unsupported
@@ -526,7 +528,9 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
   once before decoding, measure it); first-run effects (page cache, JIT).
   Measure each stage (stage copy, decode, pipeline, PNG write) inside the engine.
   Evidence: `docs/native-engine.md`, "Step 2i: app-path renders".
-- [ ] Add preview scaling, caching, render scheduling, and memory limits.
+- [ ] Add preview scaling, caching, render scheduling, and memory limits. Peak engine
+  memory is 1.5 to 2.4 GiB per render (50 MP RAWs, measured in 2i) and is reached
+  at decode, independent of the output size; budget it against low-memory devices.
 - [ ] Reduce download and install size further: audit unused plugins and data
   (lensfun, themes, watermarks and other desktop-only resources), consider
   an App Bundle with asset packs if publishing on Google Play (200 MB base limit),

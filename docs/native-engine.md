@@ -945,6 +945,37 @@ after every render. Latency is 1.5 to 4 times that of the shell tool
 priority and CPU placement of a service process, OpenMP thread count under the app's
 limits, first-run page-cache effects). To be investigated before any performance budget.
 
+### Step 2i: failures and repeated lifecycles (2026-10-24)
+
+`tools\Test-AndroidResilience.ps1` (Fairphone 6, app path, preview 1024 px, last run
+`compatibility\local\android-resilience\20261024T163217018Z`). Each part runs in one
+engine process, which logs RSS, peak, descriptors and threads after every request.
+
+- **Failure cases.** Ten jobs in one process; every one gives the expected explicit
+  result and the engine survives: missing module in the history (status 6), future
+  module version (7), truncated / garbage / empty XMP (5), truncated and garbage
+  RAW (13, stage decode, darktable load status 3), unwritable output (`io-error`).
+  The render before and after the failures is bit-identical, descriptors stay at 105,
+  threads at 18, no staging directory is left, the originals are unchanged. Rejections
+  after XMP validation cost about 0.5 s, decoder rejections about 0.1 s.
+- **Ten repeated cycles.** Latency 22 to 23 s per cycle (first 26 to 31 s), resident memory 160 MiB,
+  peak 1.83 GiB, 105 descriptors, 18 threads: all flat. First and last output identical.
+- **Different images alternating** (sample1, IMG_7894, IMG_8136, twice): each image
+  renders identically the second time (IMG_8136 within 1 LSB on about 5,000
+  samples: its known thread dependence); outputs differ per image.
+
+Bug found and fixed (host, not the fork): the first cycle test grew resident memory by
+a constant 100 MiB per render (RSS 361 to 1165 MiB, peak 1.9 to 2.7 GiB over 10 cycles).
+`dt_image_remove` clears only the thumbnail mip levels; the full RAW buffer
+(`DT_MIPMAP_FULL`) and the float preview buffer (`DT_MIPMAP_F`) stay in darktable's
+cache, which is bounded only by entry count (tens of entries, so gigabytes on a phone),
+and cached ids could be reused by a later image. `dd_host_close` now evicts both with
+`dt_mipmap_cache_evict_at_size`. Without it a long editing session would be killed by
+Android's low-memory killer.
+
+Testing note: after a large adb push or an install, `logcat -c` can take effect late and
+swallow the first job's lines; the script therefore reads logcat from a device timestamp.
+
 ### Next: Steps 2h and 2i
 
 Package the engine package's libraries, plugins and resources into the APK,
