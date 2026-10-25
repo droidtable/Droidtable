@@ -128,6 +128,51 @@ static int run(int argc, char **argv)
         fprintf(stderr, "Cannot read native parameter edit probe\n");
         goto failure;
       }
+      char original_path[4096];
+      if(strlen(argv[13]) + sizeof(".original") > sizeof(original_path))
+      {
+        free(params);
+        goto failure;
+      }
+      snprintf(original_path, sizeof(original_path), "%s.original", argv[13]);
+      uint8_t *original_params = NULL;
+      uint32_t original_size = 0;
+      if(!read_parameter_file(original_path, &original_params, &original_size))
+      {
+        free(params);
+        fprintf(stderr, "Cannot read unchanged parameter probe\n");
+        goto failure;
+      }
+      status = dd_host_set_module_params(image, argv[12], (int32_t)priority,
+                                         original_params, original_size, &error);
+      free(original_params);
+      if(status != DD_NO_CHANGES)
+      {
+        free(params);
+        fprintf(stderr, "Opening native edit state changed the original parameters\n");
+        goto failure;
+      }
+      dd_history_report initialized = { 0 };
+      status = dd_host_get_history_report(image, &initialized, &error);
+      if(status != DD_OK || memcmp(&initialized, &report, sizeof(report)))
+      {
+        free(params);
+        fprintf(stderr, "Opening native edit state changed report: "
+                        "history=%u/%u end=%u/%u masks=%u/%u order=%u/%u capabilities=%u/%u\n",
+                report.history_count, initialized.history_count, report.history_end, initialized.history_end,
+                report.mask_history_count, initialized.mask_history_count,
+                report.iop_order_version, initialized.iop_order_version,
+                report.editable_modules, initialized.editable_modules);
+        goto failure;
+      }
+      snprintf(staging, sizeof(staging), "%s/initialized-%lu.xmp", argv[3], iteration);
+      status = dd_host_write_sidecar(image, staging, &error);
+      if(status != DD_OK)
+      {
+        free(params);
+        goto failure;
+      }
+      printf("edit-initialize status=0 unchanged-history=1\n");
       status = dd_host_set_module_params(image, argv[12], (int32_t)priority,
                                          params, params_size, &error);
       printf("edit status=%d stage=%d message=%s\n", status, error.stage, error.message);

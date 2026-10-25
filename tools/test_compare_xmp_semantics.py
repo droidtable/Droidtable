@@ -117,10 +117,12 @@ class CompareXmpSemanticsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             xmp, params = [Path(directory) / name for name in ("input.xmp", "params")]
             payload = struct.pack("<iff ffii", 0, 0.0, 1.0, 50.0, -4.0, 0, 1)
-            item = history_item(payload.hex()).replace('dt:modversion="4"', 'dt:modversion="7"')
+            item = history_item(payload.hex(), blend="00000000").replace(
+                'dt:modversion="4"', 'dt:modversion="7"')
             xmp.write_bytes(sidecar(item))
             prepare(xmp, "exposure", params)
             self.assertEqual(struct.unpack_from("<f", params.read_bytes(), 8)[0], 1.5)
+            self.assertEqual(Path(str(params) + ".original").read_bytes(), payload)
             xmp.write_bytes(sidecar(item.replace('dt:modversion="7"', 'dt:modversion="6"')))
             with self.assertRaises(ValueError):
                 prepare(xmp, "exposure", params)
@@ -128,6 +130,56 @@ class CompareXmpSemanticsTest(unittest.TestCase):
             xmp.write_bytes(sidecar(item + disabled).replace(b'dt:history_end="1"', b'dt:history_end="2"'))
             with self.assertRaises(ValueError):
                 prepare(xmp, "exposure", params)
+
+    def test_probe_targets_requested_named_instance_not_last_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            xmp, params = [Path(directory) / name for name in ("input.xmp", "params")]
+            first_payload = struct.pack("<iff ffii", 0, 0.0, 1.0, 50.0, -4.0, 0, 1)
+            second_payload = struct.pack("<iff ffii", 0, 0.0, 2.0, 50.0, -4.0, 0, 1)
+            first = history_item(first_payload.hex(), blend="00000000").replace(
+                'dt:modversion="4"', 'dt:modversion="7"')
+            second = history_item(second_payload.hex(), blend="07000000", number="1").replace(
+                'dt:modversion="4"', 'dt:modversion="7"').replace(
+                'dt:multi_priority="0"', 'dt:multi_priority="1"').replace(
+                'dt:multi_name=""', 'dt:multi_name="masked instance"')
+            xmp.write_bytes(sidecar(first + second).replace(b'dt:history_end="1"', b'dt:history_end="2"'))
+            for priority, expected_exposure, named, mask_mode in ((0, 1.5, False, 0), (1, 2.5, True, 7)):
+                report = prepare(xmp, "exposure", params, priority)
+                self.assertEqual(report["instancePriority"], priority)
+                self.assertEqual(report["instanceNamed"], named)
+                self.assertEqual(report["maskMode"], mask_mode)
+                self.assertEqual(struct.unpack_from("<f", params.read_bytes(), 8)[0], expected_exposure)
+            with self.assertRaises(ValueError):
+                prepare(xmp, "exposure", params, 2)
+
+    def test_edit_preserves_named_masked_instances_and_custom_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            before, after, params = [Path(directory) / name for name in ("before.xmp", "after.xmp", "params")]
+            first = history_item("00").replace('dt:multi_name=""', 'dt:multi_name="first"')
+            second = history_item("22", blend="aabb", number="1").replace(
+                'dt:multi_priority="0"', 'dt:multi_priority="1"').replace(
+                'dt:multi_name=""', 'dt:multi_name="masked"')
+            masks = '<dt:masks_history><rdf:Seq><rdf:li dt:mask_points="0011"/></rdf:Seq></dt:masks_history>'
+            original = sidecar(first + second, masks, order="0").replace(
+                b'dt:history_end="1"', b'dt:history_end="2" dt:iop_order_list="exposure,1,exposure,0"')
+            before.write_bytes(original)
+            params.write_bytes(b"\x33")
+            appended = second.replace('dt:num="1"', 'dt:num="2"').replace('dt:params="22"', 'dt:params="33"')
+            candidate = original.replace(b'</rdf:Seq></dt:history>', appended.encode() + b'</rdf:Seq></dt:history>').replace(
+                b'dt:history_end="2"', b'dt:history_end="3" dt:history_current_hash="' + b"00" * 16 + b'"')
+            after.write_bytes(candidate)
+            self.assertTrue(compare_edit(before, after, "exposure", params, 1)["equal"])
+            corruptions = (
+                (b'dt:mask_points="0011"', b'dt:mask_points="0012"'),
+                (b'dt:multi_name="masked"', b'dt:multi_name="renamed"'),
+                (b'dt:iop_order_list="exposure,1,exposure,0"', b'dt:iop_order_list="exposure,0,exposure,1"'),
+                (b'dt:blendop_params="aabb"', b'dt:blendop_params="aabc"'),
+            )
+            for old, new in corruptions:
+                after.write_bytes(candidate.replace(old, new))
+                self.assertFalse(compare_edit(before, after, "exposure", params, 1)["equal"])
+            after.write_bytes(candidate)
+            self.assertFalse(compare_edit(before, after, "exposure", params, 0)["equal"])
 
     def test_detects_parameter_version_and_metadata_changes(self):
         original = sidecar(history_item("00"), '<dc:title>Before</dc:title>')

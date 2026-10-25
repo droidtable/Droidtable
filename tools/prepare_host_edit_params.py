@@ -55,12 +55,15 @@ def prepare(xmp_path, operation, output_path, priority=None):
     version, size, offset, delta = offsets[operation]
     if len(params) != size or int(item.get(DT + "modversion", "")) != version:
         raise ValueError("parameter version or size differs from the pinned probe layout")
+    Path(str(output_path) + ".original").write_bytes(params)
     current = struct.unpack_from("<f", params, offset)[0]
     struct.pack_into("<f", params, offset, current + delta)
     Path(output_path).write_bytes(params)
     return {
         "operation": operation,
         "instancePriority": selected_priority,
+        "instanceNamed": bool(item.get(DT + "multi_name")),
+        "maskMode": struct.unpack_from("<I", decode_params(item.get(DT + "blendop_params", "")))[0],
         "parameterBytes": len(params),
         "probe": "exposure +0.5 EV" if operation == "exposure" else "local contrast detail +0.2",
     }

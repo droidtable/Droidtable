@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a complete; 4b.3 host no-op/edit reload proof complete; 4b coverage/isolation gates and Android integration remain). Steps 2 and 3 are complete.
+**Current step: 4** (4a and 4b.1-4b.4 complete on the host; 4b.5 write-isolation gate and Android integration remain). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a and 4b.1-4b.3 complete on the Windows host; remaining host gates and 4c-4e open | this file |
+| 4 Sidecar round-tripping | 4a and 4b.1-4b.4 complete on the Windows host; 4b.5 and 4c-4e open | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -533,7 +533,7 @@ in parallel with 4b) -> 4d -> 4e.
 - [x] Tests: desktop XMP -> host no-op write -> semantic diff is empty; render matches the
   desktop reference within tolerance; exposure and local-contrast changes -> write ->
   `darktable-cli` reload -> render matches the host render.
-- [ ] Cover all three fixtures plus the masks, instances and custom-order cases (likeliest
+- [x] Cover all three fixtures plus the masks, instances and custom-order cases (likeliest
   to lose data). Prove no hidden state is added on open (auto-applied presets/history).
 - [ ] Prove writes stay in the isolated in-memory library and never touch the user's sidecar.
 
@@ -562,6 +562,28 @@ host exposure/local-contrast save checks also pass. Android saves, new-instance
 creation, and the remaining coverage/isolation checks are not implied by this
 host proof. Historical failing reports remain under
 `compatibility\local\host-adapter\20261025T134922226Z-3cf2e84e37d64be4865edd42cf8751f0`.
+
+**4b.4 completion (2026-10-25):** the expanded suite passed 29 host cases,
+11 original render comparisons and nine exact saved-XMP desktop reload
+comparisons: no-op for all three fixtures, exposure/local-contrast from 4b.3,
+and masked named exposure priorities 1/2 in IMG_7894 and 1/3 in IMG_8136.
+The four new edits exercise custom order, drawn+parametric and drawn-only masks
+and all measurably change pixels. Independent semantic checks preserve all other
+instances/names, full mask histories, blend params, metadata and module order.
+Before each of the six edits, submitting original params initializes native
+edit state with `DD_NO_CHANGES`; history/mask/order reports and six serialized
+initialization snapshots remain unchanged. This rules out hidden default or
+preset history on opening edit state for the current fixtures.
+
+The new invariant exposed a host-reporting bug: a loaded develop context's
+internal order classification was reported as version 0 instead of persisted
+version 4. The report now uses the same persisted order lookup as the native
+XMP writer; no darktable processing behavior was changed.
+Evidence: `compatibility\local\host-adapter\20261025T204910034Z-ae386b000b9d40c8b2c38293b620a601`.
+All original fixture hashes are unchanged and no private XMP candidates leaked.
+Fifteen Python comparator/probe tests pass; targeted GTK-free masked edits also
+preserve initialization and edited semantics. New-instance creation, broader
+fixtures, Android saves, and the dedicated 4b.5 write-isolation gate remain open.
 
 ### 4c. Safe save semantics
 

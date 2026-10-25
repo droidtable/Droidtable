@@ -109,6 +109,8 @@ function Invoke-HostCase(
                 throw "Expected $Cycles sidecar preflight results for $Name"
             }
             if ($EditOperation) {
+                $initializeStatuses = [regex]::Matches($stdoutText, 'edit-initialize status=0 unchanged-history=1')
+                if ($initializeStatuses.Count -ne $Cycles) { throw "Hidden state changed on edit initialization: $Name" }
                 $editStatuses = [regex]::Matches($stdoutText, 'edit status=(\d+)')
                 if ($editStatuses.Count -ne $Cycles) {
                     throw "Expected $Cycles native edit results for $Name"
@@ -129,6 +131,13 @@ function Invoke-HostCase(
                     throw "Expected a validated native sidecar for $Name cycle $cycle, got $statusCode"
                 }
                 $writtenSidecar = Join-Path $work "sidecar-$cycle.xmp"
+                if ($EditOperation) {
+                    $initializedSidecar = Join-Path $work "initialized-$cycle.xmp"
+                    $initializeReport = & $python -B $semanticComparator $Sidecar $initializedSidecar --json
+                    $initializeExit = $LASTEXITCODE
+                    $initializeReport | Set-Content (Join-Path $work "initialized-$cycle-comparison.json") -Encoding UTF8
+                    if ($initializeExit -ne 0) { throw "Edit initialization changed semantic state: $Name" }
+                }
                 $compareArgs = @('-B', $semanticComparator, $Sidecar, $writtenSidecar, '--json')
                 if ($EditOperation) {
                     $compareArgs += @('--edit-operation', $EditOperation, '--edit-params',
@@ -376,13 +385,45 @@ try {
         -RawOverride $localContrastRaw -EditOperation $localContrastMetadata.operation `
         -EditPriority $localContrastMetadata.instancePriority -EditParamsFile $localContrastParams
 
+    $reloadCases = @(
+        @{ name = 'preview cycles'; fixture = $fixture[0]; edited = $false; threads = $oldEditThreads },
+        @{ name = 'exposure-native-edit-append'; fixture = $fixture[0]; edited = $true; threads = '1' },
+        @{ name = 'local-contrast-native-edit-append'; fixture = $localContrastFixture[0]; edited = $true; threads = '1' }
+    )
+    foreach ($maskFixture in $maskFixtures) {
+        $complexFixture = @($inventory.cases | Where-Object id -eq $maskFixture.id)[0]
+        $reloadCases += @{
+            name = "$($complexFixture.id) cycles"; fixture = $complexFixture; edited = $false; threads = '1'
+        }
+    }
+    $maskedEditCases = @(
+        @{ fixtureId = 'canon-cr2-masks-7894'; priority = 1; maskMode = 7 },
+        @{ fixtureId = 'canon-cr2-masks-7894'; priority = 2; maskMode = 3 },
+        @{ fixtureId = 'canon-cr2-masks-8136'; priority = 1; maskMode = 3 },
+        @{ fixtureId = 'canon-cr2-masks-8136'; priority = 3; maskMode = 3 }
+    )
+    foreach ($maskedEdit in $maskedEditCases) {
+        $complexFixture = @($inventory.cases | Where-Object id -eq $maskedEdit.fixtureId)[0]
+        $complexRaw = Join-Path $local $complexFixture.rawPath
+        $complexXmp = Join-Path $local $complexFixture.xmpPath
+        $caseName = "$($complexFixture.id)-exposure-$($maskedEdit.priority)"
+        $params = Join-Path $editProbeDirectory "$caseName.bin"
+        $metadata = (& $python -B $editParamHelper $complexXmp exposure $params `
+            --priority $maskedEdit.priority | ConvertFrom-Json)
+        if ($LASTEXITCODE -ne 0) { throw "Cannot prepare masked-instance probe: $caseName" }
+        if ($metadata.instancePriority -ne $maskedEdit.priority -or -not $metadata.instanceNamed -or
+            $metadata.maskMode -ne $maskedEdit.maskMode) {
+            throw "Fixture no longer exercises the intended named/masked instance: $caseName"
+        }
+        $cases += Invoke-HostCase $caseName $complexXmp 2048 1 0 `
+            -RawOverride $complexRaw -EditOperation exposure `
+            -EditPriority $maskedEdit.priority -EditParamsFile $params
+        $reloadCases += @{ name = $caseName; fixture = $complexFixture; edited = $true; threads = '1' }
+    }
+
     $editComparisons = @()
-    foreach ($editCase in @(
-        @{ name = 'preview cycles'; fixture = $fixture[0] },
-        @{ name = 'exposure-native-edit-append'; fixture = $fixture[0] },
-        @{ name = 'local-contrast-native-edit-append'; fixture = $localContrastFixture[0] }
-    )) {
-        $env:OMP_NUM_THREADS = if ($editCase.name -eq 'preview cycles') { $oldEditThreads } else { '1' }
+    foreach ($editCase in $reloadCases) {
+        $env:OMP_NUM_THREADS = $editCase.threads
         $work = Join-Path $run $editCase.name
         $editedFixture = $editCase.fixture | ConvertTo-Json -Depth 10 | ConvertFrom-Json
         $savedSidecar = Join-Path $work 'sidecar-1.xmp'
@@ -398,7 +439,7 @@ try {
             -First (Join-Path $work 'render-1.png') -Second (Join-Path $reloaded 'render-1\reference.png')
         if ($metrics.changedSamples -ne 0) { throw "Saved edit reload differs: $($editCase.name)" }
         $effect = $null
-        if ($editCase.name -ne 'preview cycles') {
+        if ($editCase.edited) {
             $originalWork = if ($editedFixture.id -eq 'canon-cr2-sample1') {
                 Join-Path $run 'preview cycles'
             } else { Join-Path $run "$($editedFixture.id) cycles" }
@@ -406,7 +447,8 @@ try {
                 -First (Join-Path $originalWork 'render-1.png') -Second (Join-Path $work 'render-1.png')
             if ($effect.changedSamples -eq 0) { throw "Edit had no visible pixel effect: $($editCase.name)" }
         }
-        $editComparisons += @{ name = $editCase.name; desktopReload = $reloaded; metrics = $metrics; editEffect = $effect }
+        $editComparisons += @{ name = $editCase.name; edited = $editCase.edited
+            desktopReload = $reloaded; metrics = $metrics; editEffect = $effect }
     }
     $env:OMP_NUM_THREADS = $oldEditThreads
 
@@ -460,6 +502,12 @@ try {
     if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
         (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256 -or
         (Get-Sha256 $variant) -ne $variantHash) { throw 'Fixture inputs changed' }
+    foreach ($complexFixture in @($inventory.cases | Where-Object status -eq 'available')) {
+        if ((Get-Sha256 (Join-Path $local $complexFixture.rawPath)) -ne $complexFixture.rawSha256 -or
+            (Get-Sha256 (Join-Path $local $complexFixture.xmpPath)) -ne $complexFixture.xmpSha256) {
+            throw "Original fixture changed: $($complexFixture.id)"
+        }
+    }
     [ordered]@{
         sourceCommit = $target.commit
         buildDirectory = $BuildDirectory

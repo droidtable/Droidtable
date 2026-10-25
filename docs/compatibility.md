@@ -522,6 +522,15 @@ save/edit support.
 
 ## Later round-trip checks
 
+The Step 4b.4 host matrix targets named masked exposure instances by explicit
+priority, rather than whichever instance happens to appear last. It checks
+that opening native edit state with unchanged params is a strict no-op,
+then permits exactly one appended edit while preserving all other instances,
+names, blending, mask histories, and custom module order. Desktop reloads cover
+all original fixtures and each edited output; thread counts match and pixel
+equality is exact. Fixtures remain private and only existing instances are
+edited; new-instance creation and missing mask/module cases are not inferred.
+
 Import the RAW/XMP in each desktop version being validated, render a version-specific
 baseline, open/save in Android, then explicitly reload the updated sidecar in an
 isolated desktop library using that same desktop version.

@@ -234,6 +234,25 @@ remain unchanged. Native semantic unit tests and 13 Python comparator/probe test
 pass. The GTK-free host also compiles and saves both edits with independent
 semantic equality checks; this is not an on-device save result.
 
+Step 4b.4 expanded this on 2026-10-25:
+`compatibility\local\host-adapter\20261025T204910034Z-ae386b000b9d40c8b2c38293b620a601`.
+All 29 host cases, 11 original render comparisons, and nine exact saved-XMP
+reload comparisons pass. No-op reloads now cover all three fixtures. Edits
+add named exposure priorities 1/2 of IMG_7894 (custom order, drawn+parametric
+and drawn masks) and 1/3 of IMG_8136 (drawn masks) to the original exposure
+and local-contrast cases. All six edits change pixels, append exactly one
+history item, and preserve unrelated history, names, mask data, blending,
+metadata, and processing order.
+
+Every edit case first submits unchanged native params and verifies
+`DD_NO_CHANGES`, identical history/mask/order reports, and a serialized
+initialization snapshot with zero semantic differences. All six initialization
+checks pass; no defaults/presets are silently inserted on opening edit state
+for these fixtures. The suite also rechecks all three original RAW/XMP hashes
+at the end. Fifteen Python comparator/probe tests cover wrong-instance
+selection and corruption of names, masks, blending and custom order.
+The dedicated write-isolation gate is still Step 4b.5.
+
 ## Android device
 
 All fixtures render on a Fairphone 6 (SM7635, Android 16) through the cross-built

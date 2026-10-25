@@ -45,6 +45,36 @@ unit tests live in `xmp_semantics_test.c`; Python remains an independent test
 oracle, not an app dependency. Android integration, new-instance creation,
 and provider backup/conflict/publish semantics are still later work.
 
+## Step 4b.4: complex-history matrix
+
+The suite explicitly selects exposure priorities 1 and 2 in IMG_7894 (custom
+module order, drawn+parametric and drawn-only masks) and priorities 1 and 3 in
+IMG_8136 (named drawn-mask instances). Probe metadata asserts the intended
+priority, nonempty instance name, and mask mode before running the edit.
+The independent semantic oracle requires all previous history, other
+instances/names, mask payloads, blending, metadata, and order to remain intact.
+No-op saved sidecars from all three fixtures and all six edited sidecars are
+explicitly reloaded by desktop CLI, with thread-matched pixel comparisons.
+Each edited output must measurably differ from its original.
+
+The parameter helper emits `<params-file>.original` alongside the changed
+payload. The smoke executable first submits the unchanged params to initialize
+the native develop state: it must return `DD_NO_CHANGES`, retain the original
+history/mask/order counts and capabilities, and serialize `initialized-N.xmp`
+with zero semantic differences from the input. This catches hidden presets,
+default history, or unrelated state changes on entering an edit session.
+Repeated identical edited params must still add no further history.
+
+Verified evidence:
+`compatibility\local\host-adapter\20261025T204910034Z-ae386b000b9d40c8b2c38293b620a601`
+(29 cases, 11 original render comparisons, nine saved-XMP reload comparisons,
+six unchanged initialization snapshots; all pass). The new invariant also
+fixed history-report order semantics: report the persisted XMP version, not
+the develop context's internal list classification. The 15 Python
+comparator/probe tests include wrong-instance and mask/name/order-corruption
+cases. This does not establish the separate write-isolation gate or Android
+save support.
+
 ## Build and exercise
 
 First complete Step 2b using the separate user-local workspace. From repository

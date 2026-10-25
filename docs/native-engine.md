@@ -44,6 +44,43 @@ semantic tests pass, as do 13 Python comparator/probe tests. GTK-free exposure a
 local-contrast saves were also exercised at 64 px and passed the independent
 edit oracle; full Android round-trip validation remains Step 4e.
 
+## Step 4b.4: complex histories and edit-session invariance (2026-10-25)
+
+The host matrix now explicitly targets named exposure priorities 1 and 2 in
+IMG_7894 (custom order, drawn+parametric and drawn-only masks) and priorities
+1 and 3 in IMG_8136 (drawn masks). Tests assert nonempty names, requested
+priorities, and the expected mask mode before editing; the semantic oracle
+then checks all other instances, names, masks, blending, and module order.
+Saved no-op sidecars from both complex fixtures now also get explicit desktop
+reload comparisons, rather than relying only on semantic equality.
+
+Every edit probe first submits the original native params, before changing
+anything. This initializes the native develop context but must return
+`DD_NO_CHANGES`, leave the history/mask/order report identical, and serialize
+an `initialized-N.xmp` snapshot semantically equal to the input. It then changes
+one module and verifies exactly one appended history item and a real pixel
+effect. This distinguishes loading edit state from an explicit user edit.
+
+The new report invariant caught a host reporting bug: after initializing the
+develop context, `dd_history_report` used `dev->iop_order_version`, an internal
+order-list classification that was 0 even for the fixture's persisted version
+4. The report now queries `dt_ioppr_get_iop_order_version(active_id)`, as the
+native sidecar writer does. The explicit order list and serialized version
+still undergo strict semantic validation; no processing or fork code changed.
+
+The final run
+`compatibility\local\host-adapter\20261025T204910034Z-ae386b000b9d40c8b2c38293b620a601`
+passes 29 cases, 11 original render comparisons and nine saved-sidecar
+desktop reload comparisons, all exact. Three are no-op reloads, six are edits.
+The four new masked edits change 332,563 / 180,676 channel samples in IMG_7894
+(priorities 1/2) and 6,970,635 / 1,998,616 in IMG_8136 (priorities 1/3).
+All six initialization snapshots have zero semantic differences, all original
+fixture hashes remain unchanged, and no private candidate files remain.
+Fifteen Python comparator/probe tests pass. Targeted GTK-free checks cover
+IMG_7894 priority 2 and IMG_8136 priority 3, preserving both initialized and
+edited semantics. This is current-fixture coverage, not proof for missing mask
+types, new-instance creation, redo branches, or Android saves.
+
 ## Status and scope
 
 **Current state (2026-10-24).** The GTK-free darktable 5.6.2 engine with all

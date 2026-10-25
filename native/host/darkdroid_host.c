@@ -491,7 +491,8 @@ static dd_status fill_history_report(dd_history_report *report, dd_error *error)
     report->xmp_version = 5;
     report->history_count = (uint32_t)g_list_length(active_develop.history);
     report->history_end = (uint32_t)active_develop.history_end;
-    report->iop_order_version = (uint32_t)active_develop.iop_order_version;
+    /* Report the persisted XMP order, not the develop loader's internal list classification. */
+    report->iop_order_version = (uint32_t)dt_ioppr_get_iop_order_version(active_id);
     sqlite3_stmt *rows = NULL;
     if(sqlite3_prepare_v2(dt_database_get(darktable.db),
                           "SELECT count(*) FROM main.masks_history WHERE imgid=?1",
