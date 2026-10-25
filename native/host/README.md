@@ -1,9 +1,49 @@
-# Read-only Windows host engine and worker: Step 2c
+# Windows host engine and worker
 
 This GPL-3.0-or-later prototype links to the pinned darktable core in-process.
 It does not launch `darktable-cli` to render, reimplement image operations,
 expose upstream structs through its public API, or change the Android app.
 GTK is still linked. It is not an Android library or a production-safe SDK.
+
+## Step 4b.1: native history and sidecar ABI
+
+The host ABI now declares a history report, an exposure/local-contrast
+parameter mutation, and native XMP serialization to a new staging path.
+`dd_history_report` contains scalar counts and capability flags only. The
+parameter setter accepts opaque, current-version module bytes and rejects
+other operations, sizes, inactive instances, and histories with redo entries
+that darktable's native append operation would discard. Blend and mask
+parameters are retained from the active native instance. The setter writes the
+updated history only to the isolated in-memory darktable library; it does not
+write the input sidecar.
+
+`dd_host_write_sidecar` seeds an engine-private temporary candidate from the
+explicitly opened sidecar snapshot and calls `dt_exif_xmp_write`. It no longer
+uses `dt_exif_xmp_read_string`, which discovers a companion beside the RAW and
+is not the actual sidecar writer. Before delivering the requested staging path,
+the adapter validates native history and compares the candidate's semantic
+model against the opened snapshot plus the exact requested parameter edits.
+Namespace prefixes, property ordering, and blob compression are not edits.
+Masks, blending, unrelated history, metadata, timestamps, and original basic/auto
+hashes must survive. A native edit can regenerate only its current history hash.
+Lossy candidates return `DD_UNSUPPORTED_HISTORY` and are removed; the requested
+staging path is not created. No unvalidated output is published.
+
+Metadata import flags are explicitly enabled in the isolated config while
+`write_sidecar_files=never` stays set. The adapter restores the sidecar's
+timestamp/hash provenance in its in-memory database before serialization:
+the upstream v5 importer otherwise reinterprets timestamps and can introduce
+missing hashes. Module parameters and masks are still serialized exclusively
+by darktable, not by the host XML validator.
+
+The host suite checks strict semantic no-op preservation, meaningful
+exposure (+0.5 EV) and local-contrast (detail +0.2) edits, desktop CLI reload
+pixel parity, and safe rejection of a multilingual copyright field that the
+upstream metadata importer cannot preserve. `tools\prepare_host_edit_params.py`
+uses the pinned module layouts for these test-only changes. Native semantic
+unit tests live in `xmp_semantics_test.c`; Python remains an independent test
+oracle, not an app dependency. Android integration, new-instance creation,
+and provider backup/conflict/publish semantics are still later work.
 
 ## Build and exercise
 

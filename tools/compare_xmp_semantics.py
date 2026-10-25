@@ -1,0 +1,263 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Compare darktable XMP sidecars by RDF/XMP semantics, not serialized bytes."""
+
+import argparse
+import base64
+import binascii
+import copy
+import hashlib
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+import zlib
+from pathlib import Path
+
+
+DT_NS = "http://darktable.sf.net/"
+RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+XML_NS = "http://www.w3.org/XML/1998/namespace"
+CONTROL_ATTRIBUTES = {
+    f"{{{RDF_NS}}}about",
+    f"{{{RDF_NS}}}nodeID",
+    f"{{{RDF_NS}}}ID",
+}
+RDF_CONTAINERS = {
+    f"{{{RDF_NS}}}Alt",
+    f"{{{RDF_NS}}}Bag",
+    f"{{{RDF_NS}}}Description",
+    f"{{{RDF_NS}}}Seq",
+}
+MAX_SIDECAR_BYTES = 4 * 1024 * 1024
+MAX_PARAMETER_BYTES = 16 * 1024 * 1024
+PARAMETER_PROPERTIES = {
+    "params", "blendop_params", "mask_points", "mask_src",
+    "history_basic_hash", "history_auto_hash", "history_current_hash",
+}
+DTD_DECLARATION = re.compile(br"<!\s*(?:DOCTYPE|ENTITY)\b")
+
+
+class XmpError(ValueError):
+    """The sidecar cannot be safely parsed or its native payload is invalid."""
+
+
+def _parameter_payload(value):
+    try:
+        if value.startswith("gz"):
+            if len(value) < 5 or not value[2:4].isdigit() or value[2:4] == "00":
+                raise XmpError("invalid compressed native parameter encoding")
+            compressed = base64.b64decode(value[4:], validate=True)
+            decoder = zlib.decompressobj()
+            payload = decoder.decompress(compressed, MAX_PARAMETER_BYTES + 1)
+            if (len(payload) > MAX_PARAMETER_BYTES or not decoder.eof
+                    or decoder.unused_data or decoder.unconsumed_tail):
+                raise XmpError("compressed native parameter payload exceeds limits or is incomplete")
+        else:
+            payload = binascii.unhexlify(value)
+    except (ValueError, binascii.Error, zlib.error) as error:
+        raise XmpError("invalid native parameter payload") from error
+    return {
+        "$bytes": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def _value(name, value):
+    namespace, separator, local_name = name[1:].partition("}") if name.startswith("{") else ("", "", name)
+    if separator and namespace == DT_NS and local_name in PARAMETER_PROPERTIES:
+        return _parameter_payload(value)
+    return value
+
+
+def _property_element_value(element):
+    if not element.attrib and not len(element) and element.tag not in RDF_CONTAINERS:
+        value = element.text or ""
+        return _value(element.tag, value)
+    return _canonical_element(element)
+
+
+def _canonical_element(element):
+    if not isinstance(element.tag, str):
+        return None
+
+    name = element.tag
+    attributes = []
+    children = []
+
+    if name == f"{{{RDF_NS}}}Description":
+        subject = {}
+        properties = {}
+        for key, value in element.attrib.items():
+            canonical_value = _value(key, value)
+            if key in CONTROL_ATTRIBUTES or key == f"{{{XML_NS}}}lang":
+                subject[key] = canonical_value
+            else:
+                properties.setdefault(key, []).append(canonical_value)
+        for child in element:
+            canonical_child = _property_element_value(child)
+            if canonical_child is not None:
+                properties.setdefault(child.tag, []).append(canonical_child)
+        for values in properties.values():
+            values.sort(key=_json_key)
+        return {
+            "name": name,
+            "subject": subject,
+            "properties": properties,
+        }
+
+    for key, value in element.attrib.items():
+        attributes.append((key, _value(key, value)))
+    for child in element:
+        canonical_child = _canonical_element(child)
+        if canonical_child is not None:
+            children.append(canonical_child)
+
+    if name == f"{{{RDF_NS}}}RDF":
+        children.sort(key=_json_key)
+    elif name in (f"{{{RDF_NS}}}Bag", f"{{{RDF_NS}}}Alt"):
+        children.sort(key=_json_key)
+
+    text = element.text
+    if children and text is not None and not text.strip():
+        text = None
+    if text is not None:
+        text = _value(name, text)
+    tail = element.tail
+    if tail is not None and not tail.strip():
+        tail = None
+
+    return {
+        "name": name,
+        "attributes": dict(attributes),
+        "text": text,
+        "children": children,
+        "tail": tail,
+    }
+
+
+def _json_key(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def canonical_xmp(source):
+    """Return a deterministic representation of an XMP file or XML byte string."""
+    if isinstance(source, (str, Path)):
+        try:
+            data = Path(source).read_bytes()
+        except OSError as error:
+            raise XmpError(f"cannot read sidecar: {error}") from error
+    else:
+        data = bytes(source)
+
+    if not data or len(data) > MAX_SIDECAR_BYTES:
+        raise XmpError(f"sidecar must be nonempty and at most {MAX_SIDECAR_BYTES} bytes")
+    if DTD_DECLARATION.search(data):
+        raise XmpError("DTD and entity declarations are not supported")
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as error:
+        raise XmpError(f"invalid XML: {error}") from error
+
+    versioned_descriptions = root.findall(f".//{{{RDF_NS}}}Description[@{{{DT_NS}}}xmp_version]")
+    if len(versioned_descriptions) != 1 or versioned_descriptions[0].get(f"{{{DT_NS}}}xmp_version") != "5":
+        raise XmpError("expected exactly one darktable xmp_version=5 description")
+
+    model = _canonical_element(root)
+    if model is None:
+        raise XmpError("sidecar has no document element")
+    return model
+
+
+def _differences(left, right, path=""):
+    if type(left) is not type(right):
+        yield path or "/"
+    elif isinstance(left, dict):
+        for key in sorted(left.keys() | right.keys()):
+            child_path = f"{path}/{key.replace('~', '~0').replace('/', '~1')}"
+            if key not in left or key not in right:
+                yield child_path
+            else:
+                yield from _differences(left[key], right[key], child_path)
+    elif isinstance(left, list):
+        if len(left) != len(right):
+            yield f"{path}/length"
+        for index, (left_item, right_item) in enumerate(zip(left, right)):
+            yield from _differences(left_item, right_item, f"{path}/{index}")
+    elif left != right:
+        yield path or "/"
+
+
+def compare_xmp(left, right):
+    """Return equality and changed semantic paths without exposing property values."""
+    left_model = canonical_xmp(left)
+    right_model = canonical_xmp(right)
+    paths = list(_differences(left_model, right_model))
+    return {"equal": not paths, "differenceCount": len(paths), "differences": paths}
+
+
+def compare_edit(before, after, operation, params_path, priority):
+    """Allow exactly one new history entry with the requested native parameters."""
+    if operation not in {"exposure", "bilat"}:
+        raise XmpError("unsupported edit operation")
+    # Validate both inputs before constructing the independent expected model.
+    canonical_xmp(before)
+    canonical_xmp(after)
+    source = ET.parse(before).getroot()
+    candidate = ET.parse(after).getroot()
+    dt, rdf = f"{{{DT_NS}}}", f"{{{RDF_NS}}}"
+    description = source.find(f".//{rdf}Description[@{dt}xmp_version]")
+    actual = candidate.find(f".//{rdf}Description[@{dt}xmp_version]")
+    history = description.find(f"./{dt}history/{rdf}Seq")
+    if history is None or int(description.get(dt + "history_end")) != len(history):
+        raise XmpError("edit requires a complete active history")
+    matches = [item for item in history if item.get(dt + "operation") == operation
+               and int(item.get(dt + "multi_priority")) == priority]
+    if not matches:
+        raise XmpError("edited instance is not present")
+    appended = copy.deepcopy(matches[-1])
+    appended.set(dt + "num", str(len(history)))
+    appended.set(dt + "params", Path(params_path).read_bytes().hex())
+    history.append(appended)
+    description.set(dt + "history_end", str(len(history)))
+    current_hash = actual.get(dt + "history_current_hash")
+    if current_hash is None or _parameter_payload(current_hash)["$bytes"] != 16:
+        raise XmpError("edited sidecar must contain a native 16-byte current history hash")
+    description.set(dt + "history_current_hash", current_hash)
+    return compare_xmp(ET.tostring(source), ET.tostring(candidate))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before", type=Path, help="original XMP sidecar")
+    parser.add_argument("after", type=Path, help="round-tripped XMP sidecar")
+    parser.add_argument("--json", action="store_true", help="print a JSON report")
+    parser.add_argument("--edit-operation", choices=["exposure", "bilat"])
+    parser.add_argument("--edit-params", type=Path)
+    parser.add_argument("--instance-priority", type=int, default=0)
+    arguments = parser.parse_args(argv)
+    if bool(arguments.edit_operation) != bool(arguments.edit_params):
+        parser.error("--edit-operation and --edit-params must be supplied together")
+
+    try:
+        if arguments.edit_operation:
+            report = compare_edit(arguments.before, arguments.after, arguments.edit_operation,
+                                  arguments.edit_params, arguments.instance_priority)
+        else:
+            report = compare_xmp(arguments.before, arguments.after)
+    except XmpError as error:
+        print(f"XMP comparison failed: {error}", file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        print(json.dumps(report, indent=2))
+    elif report["equal"]:
+        print("XMP sidecars are semantically equal.")
+    else:
+        print(f"XMP sidecars differ at {report['differenceCount']} semantic path(s):")
+        for path in report["differences"]:
+            print(f"  {path}")
+    return 0 if report["equal"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

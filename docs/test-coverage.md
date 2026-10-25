@@ -207,6 +207,33 @@ old sidecars.
 | Robustness | engine process killed, exited or hung at every request stage, UI survives | ✅ | sample1.cr2 | `Test-AndroidDeath.ps1` |
 | Lifecycle | repeated render cycles (10) and alternating images in one engine process | ✅ | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | memory, descriptors and threads flat |
 
+## Sidecar validation (Step 4b)
+
+Host save validation now compares a native private candidate against the
+opened snapshot plus explicitly requested edits. No-op writes preserve all
+history, metadata, timestamps, hashes, order, and masks. Native and Python
+semantic tests normalize compressed mask blobs and reject real payload,
+metadata, language, blend, or unrelated-history changes. A synthetic
+multilingual copyright case exercises a native import limitation: it must be
+rejected with status 9 before creating caller-visible staging output.
+
+The host edit probes use exposure +0.5 EV and local-contrast detail +0.2 on
+existing instances, check one appended native history item and no extra history
+for repeated identical params, then explicitly reload the saved XMP through
+desktop CLI. New-instance creation, redo-branch editing, broader metadata
+representations, and Android sidecar saves are not established by these probes.
+
+Verified on 2026-10-25 in
+`compatibility\local\host-adapter\20261025T180419223Z-a21eda65f8f64074b2d2680aea4649cf`:
+25 host cases, 11 original render comparisons, strict semantic no-op equality
+for all three fixtures, and three saved-sidecar desktop reload comparisons
+(sample1 no-op, sample1 exposure, IMG_8136 local contrast), all pixel-exact.
+Both edits change millions of channel samples relative to their original
+renders. The lossy-language case returns status 9 with no output; originals
+remain unchanged. Native semantic unit tests and 13 Python comparator/probe tests
+pass. The GTK-free host also compiles and saves both edits with independent
+semantic equality checks; this is not an on-device save result.
+
 ## Android device
 
 All fixtures render on a Fairphone 6 (SM7635, Android 16) through the cross-built

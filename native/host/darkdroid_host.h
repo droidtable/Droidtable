@@ -35,7 +35,9 @@ typedef enum dd_status
   DD_MISSING_RESOURCE,
   DD_DECODE_FAILED,
   DD_MEMORY_FAILED,
-  DD_OUTPUT_FAILED
+  DD_OUTPUT_FAILED,
+  DD_UNSUPPORTED_EDIT,
+  DD_NO_CHANGES
 } dd_status;
 
 typedef enum dd_stage
@@ -71,13 +73,51 @@ typedef struct dd_host_options
 
 typedef uint64_t dd_image_handle;
 
+typedef enum dd_edit_capability
+{
+  DD_EDIT_CAPABILITY_EXPOSURE = 1u << 0,
+  DD_EDIT_CAPABILITY_LOCAL_CONTRAST = 1u << 1
+} dd_edit_capability;
+
+typedef struct dd_history_report
+{
+  uint32_t struct_size;
+  uint32_t xmp_version;
+  uint32_t history_count;
+  uint32_t history_end;
+  uint32_t mask_history_count;
+  uint32_t iop_order_version;
+  uint32_t editable_modules;
+} dd_history_report;
+
 /* UTF-8 absolute paths; options are copied. One initialization per process.
  * Private directories must not exist. Calls are serialized internally.
  * An initialization failure requires a new process; reinitialization is unproven. */
 DD_API dd_status dd_host_initialize(const dd_host_options *options, dd_error *error);
-/* One image at a time. The first spike rejects legacy/custom/masked histories. */
+/* One image at a time. The selected RAW and sidecar are imported into the isolated in-memory library. */
 DD_API dd_status dd_host_open(const char *raw, const char *sidecar,
                               dd_image_handle *image, dd_error *error);
+/* Report parsed history counts and the narrow edit capabilities supported by this engine build. */
+DD_API dd_status dd_host_get_history_report(dd_image_handle image,
+                                            dd_history_report *report,
+                                            dd_error *error);
+/* Set current native module params and append an undoable native history item.
+ * Only exposure and local contrast are accepted; params are opaque native bytes
+ * at the current module version, and blend/mask state is preserved. */
+DD_API dd_status dd_host_set_module_params(dd_image_handle image,
+                                           const char *operation,
+                                           int32_t instance_priority,
+                                           const uint8_t *params,
+                                           uint32_t params_size,
+                                           dd_error *error);
+/* Serialize an engine-private candidate seeded from the opened XMP snapshot.
+ * Verify native history and all semantic state against the snapshot plus explicit
+ * edits before delivering to a new staging path. Lossy candidates are deleted.
+ * The RAW and imported sidecar paths are never valid outputs.
+ * The caller still owns backups, conflict detection, and publishing to originals. */
+DD_API dd_status dd_host_write_sidecar(dd_image_handle image,
+                                       const char *staging_path,
+                                       dd_error *error);
 /* RGB48 PNG, sRGB, relative colorimetric, HQ, no upscale; 0 means full size.
  * Output must not already exist. Failed writes are staged and removed when possible.
  * Inputs must remain unchanged while open. */

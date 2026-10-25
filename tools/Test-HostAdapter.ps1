@@ -10,6 +10,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
+$editParamHelper = Join-Path $PSScriptRoot 'prepare_host_edit_params.py'
+$semanticComparator = Join-Path $PSScriptRoot 'compare_xmp_semantics.py'
 $target = Get-Content (Join-Path $root 'compatibility\darktable-target.json') -Raw | ConvertFrom-Json
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
 $fixture = @($inventory.cases | Where-Object id -eq 'canon-cr2-sample1')
@@ -32,6 +35,7 @@ $run = Join-Path $local ('host-adapter\' + [DateTime]::UtcNow.ToString('yyyyMMdd
 $resources = Join-Path $HostRoot 'install\share\darktable'
 $modules = $ModuleDirectory
 $oldPath = $env:PATH
+$originalOmpThreads = $env:OMP_NUM_THREADS
 $cases = @()
 $workerCases = @()
 
@@ -39,7 +43,8 @@ function Invoke-HostCase(
     [string]$Name, [string]$Sidecar, [int]$Dimension, [int]$Cycles, [int]$Expected,
     [int]$ExpectedInit = 0, [int]$ExpectedRender = 0, [string]$RenderTest = 'none',
     [string]$RawOverride = $null, [string]$ResourceOverride = $null,
-    [int]$ExpectedProcessExit = 0
+    [int]$ExpectedProcessExit = 0, [string]$EditOperation = $null,
+    [int]$EditPriority = 0, [string]$EditParamsFile = $null
 ) {
     $work = Join-Path $run $Name
     [void](New-Item -ItemType Directory -Path $work)
@@ -49,6 +54,10 @@ function Invoke-HostCase(
         $caseResources, $modules, $work, $caseRaw, $Sidecar, "$Dimension", "$Cycles",
         "$Expected", "$ExpectedInit", "$ExpectedRender", $RenderTest
     )
+    if ($EditOperation) {
+        if (-not $EditParamsFile) { throw 'Edit probe requires a native parameter file' }
+        $arguments += @($EditOperation, $EditParamsFile, "$EditPriority")
+    }
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $exe
     $info.Arguments = (@(foreach ($argument in $arguments) {
@@ -90,8 +99,51 @@ function Invoke-HostCase(
                 Where-Object { $_.Name -match '^render-\d+\.png$' })
             $staged = @(Get-ChildItem -LiteralPath $work -File -Recurse |
                 Where-Object { $_.Name -like '*.png*' -and $_.Name -notmatch '^render-\d+\.png$' })
-            if ($published.Count -ne $Cycles -or $staged.Count) {
+            $expectedPngs = if ($RenderTest -eq 'lossy-sidecar') { 0 } else { $Cycles }
+            if ($published.Count -ne $expectedPngs -or $staged.Count) {
                 throw "Successful case $Name did not publish exactly $Cycles PNGs cleanly"
+            }
+            $stdoutText = Get-Content -Raw -LiteralPath (Join-Path $work 'stdout.txt')
+            $writeStatuses = [regex]::Matches($stdoutText, 'sidecar-write status=(\d+)')
+            if ($writeStatuses.Count -ne $Cycles) {
+                throw "Expected $Cycles sidecar preflight results for $Name"
+            }
+            if ($EditOperation) {
+                $editStatuses = [regex]::Matches($stdoutText, 'edit status=(\d+)')
+                if ($editStatuses.Count -ne $Cycles) {
+                    throw "Expected $Cycles native edit results for $Name"
+                }
+                foreach ($editStatus in $editStatuses) {
+                    if ([int]$editStatus.Groups[1].Value -ne 0) {
+                        throw "Native $EditOperation edit did not append history in $Name"
+                    }
+                }
+            }
+            foreach ($cycle in 1..$Cycles) {
+                $statusCode = [int]$writeStatuses[$cycle - 1].Groups[1].Value
+                if ($RenderTest -eq 'lossy-sidecar') {
+                    if ($statusCode -ne 9) { throw 'Lossy metadata serialization was not rejected' }
+                    continue
+                }
+                if ($statusCode -ne 0) {
+                    throw "Expected a validated native sidecar for $Name cycle $cycle, got $statusCode"
+                }
+                $writtenSidecar = Join-Path $work "sidecar-$cycle.xmp"
+                $compareArgs = @('-B', $semanticComparator, $Sidecar, $writtenSidecar, '--json')
+                if ($EditOperation) {
+                    $compareArgs += @('--edit-operation', $EditOperation, '--edit-params',
+                                     $EditParamsFile, '--instance-priority', "$EditPriority")
+                }
+                $json = & $python @compareArgs
+                $comparisonExit = $LASTEXITCODE
+                $reportText = $json -join [Environment]::NewLine
+                $reportText | Set-Content (Join-Path $work "sidecar-$cycle-comparison.json") -Encoding UTF8
+                if ($comparisonExit -ne 0) { throw "Sidecar preservation failed: $Name cycle $cycle" }
+            }
+            $writtenSidecars = @(Get-ChildItem -LiteralPath $work -File -Filter 'sidecar-*.xmp')
+            $expectedSidecars = if ($RenderTest -eq 'lossy-sidecar') { 0 } else { $Cycles }
+            if ($writtenSidecars.Count -ne $expectedSidecars) {
+                throw "Expected exactly $Cycles validated sidecars for $Name"
             }
         }
     } finally { $process.Dispose() }
@@ -132,6 +184,20 @@ try {
     $env:PATH = "$RuntimeBinDirectory;$(Join-Path $HostRoot 'msys64\ucrt64\bin');$oldPath"
     $cases += Invoke-HostCase 'preview cycles' $xmp 2048 2 0
     $cases += Invoke-HostCase 'full cycles' $xmp 0 2 0
+    [xml]$lossyDocument = Get-Content -Raw -Encoding UTF8 -LiteralPath $xmp
+    $lossyNs = New-Object Xml.XmlNamespaceManager($lossyDocument.NameTable)
+    $lossyNs.AddNamespace('dc', 'http://purl.org/dc/elements/1.1/')
+    $lossyNs.AddNamespace('rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+    $alternative = $lossyDocument.SelectSingleNode('//dc:rights/rdf:Alt', $lossyNs)
+    $extraLanguage = $lossyDocument.CreateElement('rdf', 'li', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+    $languageAttribute = $lossyDocument.CreateAttribute('xml', 'lang', 'http://www.w3.org/XML/1998/namespace')
+    $languageAttribute.Value = 'fr'
+    [void]$extraLanguage.Attributes.Append($languageAttribute)
+    $extraLanguage.InnerText = 'Synthetic rights translation for rejection test'
+    [void]$alternative.AppendChild($extraLanguage)
+    $lossyXmp = Join-Path $run 'multilingual-rights.xmp'
+    $lossyDocument.Save($lossyXmp)
+    $cases += Invoke-HostCase 'reject-lossy-language-alternative' $lossyXmp 1 1 0 -RenderTest 'lossy-sidecar'
     $cases += Invoke-HostCase 'missing core resources' $xmp 2048 1 0 `
         -ExpectedInit 12 -ResourceOverride (Join-Path $run 'missing-resource-root')
     $cases += Invoke-HostCase 'missing output directory' $xmp 2048 1 0 `
@@ -248,7 +314,7 @@ try {
 
     # Drawn masks, retouch, multiple named instances and custom order (user-supplied fixtures).
     $maskFixtures = @(
-        @{ id = 'canon-cr2-masks-7894'; singleThread = $false },
+        @{ id = 'canon-cr2-masks-7894'; singleThread = $true },
         # denoiseprofile output depends on the thread count; compare deterministically
         @{ id = 'canon-cr2-masks-8136'; singleThread = $true }
     )
@@ -283,6 +349,67 @@ try {
             $cases += Invoke-HostCase 'missing-mask-id' $missingMaskId 2048 1 5 -RawOverride $maskRaw
         }
     }
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+        throw 'The configured MSYS2 Python interpreter is missing'
+    }
+    $editProbeDirectory = Join-Path $run 'edit-parameter-probes'
+    [void](New-Item -ItemType Directory -Path $editProbeDirectory)
+    $exposureParams = Join-Path $editProbeDirectory 'exposure-params.bin'
+    $exposureMetadata = (& $python $editParamHelper $xmp exposure $exposureParams |
+        ConvertFrom-Json)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the exposure edit probe' }
+    $oldEditThreads = $env:OMP_NUM_THREADS
+    $env:OMP_NUM_THREADS = '1'
+    $cases += Invoke-HostCase 'exposure-native-edit-append' $xmp 2048 1 0 `
+        -RawOverride $raw -EditOperation $exposureMetadata.operation `
+        -EditPriority $exposureMetadata.instancePriority -EditParamsFile $exposureParams
+
+    $localContrastFixture = @($inventory.cases | Where-Object id -eq 'canon-cr2-masks-8136')
+    if ($localContrastFixture.Count -ne 1) { throw 'Expected the local-contrast fixture' }
+    $localContrastRaw = Join-Path $local $localContrastFixture[0].rawPath
+    $localContrastXmp = Join-Path $local $localContrastFixture[0].xmpPath
+    $localContrastParams = Join-Path $editProbeDirectory 'local-contrast-params.bin'
+    $localContrastMetadata = (& $python $editParamHelper $localContrastXmp bilat $localContrastParams |
+        ConvertFrom-Json)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the local-contrast edit probe' }
+    $cases += Invoke-HostCase 'local-contrast-native-edit-append' $localContrastXmp 2048 1 0 `
+        -RawOverride $localContrastRaw -EditOperation $localContrastMetadata.operation `
+        -EditPriority $localContrastMetadata.instancePriority -EditParamsFile $localContrastParams
+
+    $editComparisons = @()
+    foreach ($editCase in @(
+        @{ name = 'preview cycles'; fixture = $fixture[0] },
+        @{ name = 'exposure-native-edit-append'; fixture = $fixture[0] },
+        @{ name = 'local-contrast-native-edit-append'; fixture = $localContrastFixture[0] }
+    )) {
+        $env:OMP_NUM_THREADS = if ($editCase.name -eq 'preview cycles') { $oldEditThreads } else { '1' }
+        $work = Join-Path $run $editCase.name
+        $editedFixture = $editCase.fixture | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+        $savedSidecar = Join-Path $work 'sidecar-1.xmp'
+        $editedFixture.xmpPath = $savedSidecar.Substring($local.Length + 1)
+        $editedFixture.xmpSha256 = Get-Sha256 $savedSidecar
+        $editedInventory = Join-Path $work 'edited-fixture.json'
+        @{ cases = @($editedFixture) } | ConvertTo-Json -Depth 12 |
+            Set-Content -LiteralPath $editedInventory -Encoding UTF8
+        $reloaded = @(& (Join-Path $PSScriptRoot 'Render-DesktopReference.ps1') `
+            -DarktableCli (Join-Path $HostRoot 'install\bin\darktable-cli.exe') `
+            -InventoryPath $editedInventory -FixtureId $editedFixture.id -MaxDimension 2048)[-1]
+        $metrics = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+            -First (Join-Path $work 'render-1.png') -Second (Join-Path $reloaded 'render-1\reference.png')
+        if ($metrics.changedSamples -ne 0) { throw "Saved edit reload differs: $($editCase.name)" }
+        $effect = $null
+        if ($editCase.name -ne 'preview cycles') {
+            $originalWork = if ($editedFixture.id -eq 'canon-cr2-sample1') {
+                Join-Path $run 'preview cycles'
+            } else { Join-Path $run "$($editedFixture.id) cycles" }
+            $effect = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') `
+                -First (Join-Path $originalWork 'render-1.png') -Second (Join-Path $work 'render-1.png')
+            if ($effect.changedSamples -eq 0) { throw "Edit had no visible pixel effect: $($editCase.name)" }
+        }
+        $editComparisons += @{ name = $editCase.name; desktopReload = $reloaded; metrics = $metrics; editEffect = $effect }
+    }
+    $env:OMP_NUM_THREADS = $oldEditThreads
+
     $previewBaseline = Get-Content (Join-Path $HostRoot 'evidence\preview-run-directory.txt')
     $fullBaseline = Get-Content (Join-Path $HostRoot 'evidence\full-run-directory.txt')
     $comparisons = @()
@@ -343,11 +470,15 @@ try {
         cases = $cases
         workerCases = $workerCases
         comparisons = $comparisons
+        editComparisons = $editComparisons
         explicitSidecarBaseline = $variantBaseline
         maskFixtures = $maskResults
         explicitSidecarDifferenceFromOriginal = $variantDifference
         inputsUnchanged = $true
     } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8
-} finally { $env:PATH = $oldPath }
+} finally {
+    $env:PATH = $oldPath
+    $env:OMP_NUM_THREADS = $originalOmpThreads
+}
 Write-Host "Host adapter checks passed: $run"
 return $run

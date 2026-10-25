@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "darkdroid_host.h"
+#include "xmp_semantics.h"
 
 #include "common/darktable.h"
 #include "common/database.h"
@@ -9,8 +10,10 @@
 #include "common/image_cache.h"
 #include "common/iop_order.h"
 #include "common/mipmap_cache.h"
+#include "common/metadata.h"
 #include "control/conf.h"
 #include "develop/blend.h"
+#include "develop/develop.h"
 #include "develop/imageop.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
@@ -32,6 +35,23 @@ static enum { FRESH, READY, FINISHED } lifecycle;
 static dt_imgid_t active_id = NO_IMGID;
 static dd_image_handle active_handle, next_handle = 1;
 static char **initialization_arguments;
+static char *active_raw_path, *active_sidecar_path;
+static dt_develop_t active_develop;
+static gboolean active_develop_ready;
+static xmlDoc *expected_sidecar;
+static char *opened_sidecar_bytes, *candidate_directory;
+static gsize opened_sidecar_size;
+
+static xmlNode *expected_description(void)
+{
+  xmlNode *root = xmlDocGetRootElement(expected_sidecar);
+  if(!root) return NULL;
+  for(xmlNode *rdf = root->children; rdf; rdf = rdf->next)
+    for(xmlNode *node = rdf->children; node; node = node->next)
+      if(node->type == XML_ELEMENT_NODE && xmlHasNsProp(node, BAD_CAST "xmp_version", DT_NS))
+        return node;
+  return NULL;
+}
 
 #ifndef _WIN32
 #include <signal.h>
@@ -70,7 +90,8 @@ static dd_stage default_stage(dd_status code)
     case DD_INVALID_SIDECAR:
     case DD_UNSUPPORTED_MODULE_VERSION:
     case DD_UNSUPPORTED_BLEND_VERSION:
-    case DD_UNSUPPORTED_HISTORY: return DD_STAGE_SIDECAR;
+    case DD_UNSUPPORTED_HISTORY:
+    case DD_UNSUPPORTED_EDIT: return DD_STAGE_SIDECAR;
     case DD_MISSING_MODULE: return DD_STAGE_RESOURCE;
     case DD_IMPORT_FAILED: return DD_STAGE_IMPORT;
     case DD_DECODE_FAILED: return DD_STAGE_DECODE;
@@ -456,6 +477,236 @@ done:
   return status;
 }
 
+static gboolean supported_edit_operation(const char *operation)
+{
+  return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat"));
+}
+
+static dd_status fill_history_report(dd_history_report *report, dd_error *error)
+{
+  memset(report, 0, sizeof(*report));
+  report->struct_size = sizeof(*report);
+  if(active_develop_ready)
+  {
+    report->xmp_version = 5;
+    report->history_count = (uint32_t)g_list_length(active_develop.history);
+    report->history_end = (uint32_t)active_develop.history_end;
+    report->iop_order_version = (uint32_t)active_develop.iop_order_version;
+    sqlite3_stmt *rows = NULL;
+    if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                          "SELECT count(*) FROM main.masks_history WHERE imgid=?1",
+                          -1, &rows, NULL) != SQLITE_OK
+       || sqlite3_bind_int(rows, 1, active_id) != SQLITE_OK
+       || sqlite3_step(rows) != SQLITE_ROW)
+    {
+      sqlite3_finalize(rows);
+      return result(error, DD_IMPORT_FAILED, "Cannot count imported mask history");
+    }
+    report->mask_history_count = (uint32_t)sqlite3_column_int(rows, 0);
+    sqlite3_finalize(rows);
+  }
+  else
+  {
+    xmlDoc *document = xmlReadFile(active_sidecar_path, NULL, XML_PARSE_NONET);
+    if(!document) return result(error, DD_INVALID_SIDECAR, "Cannot parse imported sidecar for history report");
+    xmlXPathContext *context = xmlXPathNewContext(document);
+    xmlXPathObject *descriptions = NULL, *items = NULL, *masks = NULL;
+    dd_status status = DD_INVALID_SIDECAR;
+    if(document->intSubset || document->extSubset || !context)
+    {
+      result(error, status, "DTD sidecars are not supported");
+      goto report_done;
+    }
+    xmlXPathRegisterNs(context, BAD_CAST "rdf", RDF_NS);
+    xmlXPathRegisterNs(context, BAD_CAST "dt", DT_NS);
+    descriptions = xmlXPathEvalExpression(BAD_CAST "//rdf:Description[@dt:xmp_version]", context);
+    items = xmlXPathEvalExpression(BAD_CAST "//dt:history/rdf:Seq/rdf:li", context);
+    masks = xmlXPathEvalExpression(BAD_CAST "//dt:masks_history/rdf:Seq/rdf:li", context);
+    if(!descriptions || !descriptions->nodesetval || descriptions->nodesetval->nodeNr != 1
+       || !items || !items->nodesetval || !masks || !masks->nodesetval)
+    {
+      result(error, status, "Cannot read history report from imported sidecar");
+      goto report_done;
+    }
+
+    int version, history_end, order_version;
+    xmlNode *description = descriptions->nodesetval->nodeTab[0];
+    if(!integer_property(description, "xmp_version", &version)
+       || !integer_property(description, "history_end", &history_end)
+       || !integer_property(description, "iop_order_version", &order_version)
+       || history_end > items->nodesetval->nodeNr)
+    {
+      result(error, status, "Imported sidecar has invalid history report fields");
+      goto report_done;
+    }
+    report->xmp_version = (uint32_t)version;
+    report->history_count = (uint32_t)items->nodesetval->nodeNr;
+    report->history_end = (uint32_t)history_end;
+    report->mask_history_count = (uint32_t)masks->nodesetval->nodeNr;
+    report->iop_order_version = (uint32_t)order_version;
+    status = DD_OK;
+
+report_done:
+    xmlXPathFreeObject(masks);
+    xmlXPathFreeObject(items);
+    xmlXPathFreeObject(descriptions);
+    xmlXPathFreeContext(context);
+    xmlFreeDoc(document);
+    if(status != DD_OK) return status;
+  }
+  for(GList *entry = darktable.iop; entry; entry = entry->next)
+  {
+    const dt_iop_module_so_t *module = entry->data;
+    if(!strcmp(module->op, "exposure"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_EXPOSURE;
+    else if(!strcmp(module->op, "bilat"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_LOCAL_CONTRAST;
+  }
+  return result(error, DD_OK, "Reported validated darktable history");
+}
+
+static dd_status initialize_edit_develop(const dd_history_report *imported, dd_error *error)
+{
+  if(active_develop_ready) return DD_OK;
+  dt_dev_init(&active_develop, FALSE);
+  active_develop.image_storage.id = active_id;
+  active_develop.iop = dt_iop_load_modules(&active_develop);
+  if(!active_develop.iop)
+  {
+    dt_dev_cleanup(&active_develop);
+    return result(error, DD_IMPORT_FAILED, "Cannot initialize native editing modules");
+  }
+  active_develop_ready = TRUE;
+  dt_dev_read_history_ext(&active_develop, active_id, TRUE);
+  dt_dev_pop_history_items_ext(&active_develop, active_develop.history_end);
+  if(imported->history_count != (uint32_t)g_list_length(active_develop.history)
+     || imported->history_end != (uint32_t)active_develop.history_end)
+  {
+    dt_dev_cleanup(&active_develop);
+    active_develop_ready = FALSE;
+    return result(error, DD_IMPORT_FAILED, "Native history state differs from the validated sidecar");
+  }
+  return DD_OK;
+}
+
+static dd_status expect_module_edit(const dt_iop_module_t *module, dd_error *error)
+{
+  xmlNode *description = expected_description(), *sequence = NULL, *previous = NULL;
+  for(xmlNode *node = description->children; node; node = node->next)
+    if(node->type == XML_ELEMENT_NODE && xmlStrEqual(node->name, BAD_CAST "history")
+       && node->ns && xmlStrEqual(node->ns->href, DT_NS))
+      for(xmlNode *child = node->children; child; child = child->next)
+        if(child->type == XML_ELEMENT_NODE && xmlStrEqual(child->name, BAD_CAST "Seq"))
+          sequence = child;
+  if(!sequence) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected history sequence");
+  int count = 0;
+  for(xmlNode *node = sequence->children; node; node = node->next)
+  {
+    if(node->type != XML_ELEMENT_NODE) continue;
+    ++count;
+    xmlChar *op = property(node, "operation");
+    int priority;
+    if(op && !strcmp((const char *)op, module->op)
+       && integer_property(node, "multi_priority", &priority) && priority == module->multi_priority)
+      previous = node;
+    xmlFree(op);
+  }
+  if(!previous) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected module instance");
+  xmlNode *next = xmlCopyNode(previous, 1);
+  xmlAddChild(sequence, next);
+  xmlNs *dt = xmlSearchNsByHref(expected_sidecar, description, DT_NS);
+  char *number = g_strdup_printf("%d", count);
+  xmlSetNsProp(next, dt, BAD_CAST "num", BAD_CAST number);
+  g_free(number);
+  number = g_strdup_printf("%d", count + 1);
+  xmlSetNsProp(description, dt, BAD_CAST "history_end", BAD_CAST number);
+  g_free(number);
+  char *encoded = dt_exif_xmp_encode(module->params, module->params_size, NULL);
+  xmlSetNsProp(next, dt, BAD_CAST "params", BAD_CAST encoded);
+  free(encoded);
+
+  sqlite3_stmt *row = NULL;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+      "SELECT current_hash FROM main.history_hash WHERE imgid=?1", -1, &row, NULL) != SQLITE_OK
+     || sqlite3_bind_int(row, 1, active_id) != SQLITE_OK || sqlite3_step(row) != SQLITE_ROW
+     || sqlite3_column_bytes(row, 0) <= 0)
+  {
+    sqlite3_finalize(row);
+    return result(error, DD_IMPORT_FAILED, "Cannot verify native edit history hash");
+  }
+  encoded = dt_exif_xmp_encode(sqlite3_column_blob(row, 0), sqlite3_column_bytes(row, 0), NULL);
+  xmlSetNsProp(description, dt, BAD_CAST "history_current_hash", BAD_CAST encoded);
+  free(encoded);
+  sqlite3_finalize(row);
+  return DD_OK;
+}
+
+static gboolean same_canonical_path(const char *first, const char *second)
+{
+  char *canonical_first = g_canonicalize_filename(first, NULL);
+  char *canonical_second = g_canonicalize_filename(second, NULL);
+  gboolean equal = g_strcmp0(canonical_first, canonical_second) == 0;
+  g_free(canonical_first);
+  g_free(canonical_second);
+  return equal;
+}
+
+static dd_status restore_sidecar_provenance(dd_error *error)
+{
+  xmlNode *description = expected_description();
+  if(!description) return result(error, DD_INVALID_SIDECAR, "Missing expected XMP description");
+  const char *timestamps[] = { "import_timestamp", "change_timestamp", "export_timestamp", "print_timestamp" };
+  sqlite3_stmt *row = NULL;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+      "UPDATE main.images SET import_timestamp=?1,change_timestamp=?2,export_timestamp=?3,"
+      "print_timestamp=?4 WHERE id=?5", -1, &row, NULL) != SQLITE_OK)
+    return result(error, DD_IMPORT_FAILED, "Cannot prepare sidecar timestamp preservation");
+  gboolean valid = TRUE;
+  for(int i = 0; valid && i < 4; ++i)
+  {
+    xmlChar *value = property(description, timestamps[i]);
+    if(value)
+    {
+      char *end;
+      errno = 0;
+      gint64 number = g_ascii_strtoll((const char *)value, &end, 10);
+      valid = *value && !*end && !errno && sqlite3_bind_int64(row, i + 1, number) == SQLITE_OK;
+    }
+    else valid = sqlite3_bind_null(row, i + 1) == SQLITE_OK;
+    xmlFree(value);
+  }
+  valid = valid && sqlite3_bind_int(row, 5, active_id) == SQLITE_OK && sqlite3_step(row) == SQLITE_DONE;
+  sqlite3_finalize(row);
+  if(!valid) return result(error, DD_IMPORT_FAILED, "Cannot preserve sidecar timestamps");
+
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+      "INSERT INTO main.history_hash(imgid,basic_hash,auto_hash,current_hash) VALUES(?1,?2,?3,?4)"
+      " ON CONFLICT(imgid) DO UPDATE SET basic_hash=excluded.basic_hash,auto_hash=excluded.auto_hash,"
+      "current_hash=excluded.current_hash", -1, &row, NULL) != SQLITE_OK)
+    return result(error, DD_IMPORT_FAILED, "Cannot prepare history hash preservation");
+  valid = sqlite3_bind_int(row, 1, active_id) == SQLITE_OK;
+  const char *hashes[] = { "history_basic_hash", "history_auto_hash", "history_current_hash" };
+  for(int i = 0; valid && i < 3; ++i)
+  {
+    xmlChar *value = property(description, hashes[i]);
+    GBytes *bytes = value ? dd_xmp_decode_blob(value) : NULL;
+    if(value && !bytes) valid = FALSE;
+    else if(bytes)
+    {
+      gsize size;
+      const void *data = g_bytes_get_data(bytes, &size);
+      valid = sqlite3_bind_blob(row, i + 2, data, (int)size, SQLITE_TRANSIENT) == SQLITE_OK;
+    }
+    else valid = sqlite3_bind_null(row, i + 2) == SQLITE_OK;
+    if(bytes) g_bytes_unref(bytes);
+    xmlFree(value);
+  }
+  valid = valid && sqlite3_step(row) == SQLITE_DONE;
+  sqlite3_finalize(row);
+  if(!valid) return result(error, DD_IMPORT_FAILED, "Cannot preserve sidecar history hashes");
+  return DD_OK;
+}
+
 dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
 {
   G_LOCK(engine);
@@ -506,6 +757,7 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
         "--tmpdir", options->temporary_directory, "--datadir", options->resource_directory,
         "--moduledir", options->module_directory,
         "--conf", "opencl=false", "--conf", "write_sidecar_files=never",
+        "--conf", "ui_last/import_apply_metadata=false",
         "--conf", "plugins/imageio/format/png/bpp=16",
         "--conf", "plugins/imageio/format/png/compression=5", NULL
       };
@@ -529,6 +781,17 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
       }
       else
       {
+        for(GList *entry = dt_metadata_get_list(); entry; entry = entry->next)
+        {
+          const dt_metadata_t *metadata = entry->data;
+          if(metadata->internal) continue;
+          char *key = g_strdup_printf("plugins/lighttable/metadata/%s_flag",
+                                      dt_metadata_get_tag_subkey(metadata->tagname));
+          dt_conf_set_int(key, DT_METADATA_FLAG_IMPORTED);
+          g_free(key);
+        }
+        dt_conf_set_bool("darkroom/ui/auto_module_name_update", FALSE);
+        candidate_directory = g_strdup(options->temporary_directory);
         lifecycle = READY;
         status = result(error, DD_OK, "Initialized CPU-only darktable engine");
       }
@@ -575,12 +838,205 @@ dd_status dd_host_open(const char *raw, const char *sidecar, dd_image_handle *im
         else if((status = validate_history(sidecar, id, error)) == DD_OK)
         {
           active_id = id;
-          *image = active_handle = next_handle++;
-          status = result(error, DD_OK, "Opened image with current-version history");
+          expected_sidecar = xmlReadFile(sidecar, NULL, XML_PARSE_NONET);
+          GError *io_error = NULL;
+          if(!expected_sidecar || !expected_description()
+             || !g_file_get_contents(sidecar, &opened_sidecar_bytes, &opened_sidecar_size, &io_error))
+            status = result(error, DD_INVALID_SIDECAR, "Cannot snapshot the opened sidecar");
+          else status = restore_sidecar_provenance(error);
+          g_clear_error(&io_error);
+          if(status == DD_OK)
+          {
+            active_raw_path = g_strdup(raw);
+            active_sidecar_path = g_strdup(sidecar);
+            *image = active_handle = next_handle++;
+            status = result(error, DD_OK, "Opened image with current-version history");
+          }
+          else
+          {
+            xmlFreeDoc(expected_sidecar);
+            expected_sidecar = NULL;
+            g_clear_pointer(&opened_sidecar_bytes, g_free);
+            active_id = NO_IMGID;
+          }
         }
       }
       if(status != DD_OK) dt_image_remove(id);
     }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *report, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for history report");
+  else if(!report)
+    status = result(error, DD_INVALID_ARGUMENT, "History report output is required");
+  else
+    status = fill_history_report(report, error);
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_set_module_params(dd_image_handle image, const char *operation,
+                                    int32_t instance_priority, const uint8_t *params,
+                                    uint32_t params_size, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for module edits");
+  else if(!supported_edit_operation(operation) || instance_priority < 0 || !params || !params_size)
+    status = result(error, DD_INVALID_ARGUMENT, "Only exposure/local-contrast native params are accepted");
+  else
+  {
+    dd_history_report report;
+    status = fill_history_report(&report, error);
+    if(status == DD_OK) status = initialize_edit_develop(&report, error);
+    if(status == DD_OK) status = fill_history_report(&report, error);
+    dt_iop_module_t *module = NULL;
+    if(status == DD_OK && report.history_count != report.history_end)
+      status = result(error, DD_UNSUPPORTED_EDIT,
+                      "Cannot edit while undone history entries are present; preserving redo history is unsupported");
+    for(GList *entry = active_develop.iop; status == DD_OK && entry; entry = entry->next)
+    {
+      dt_iop_module_t *candidate = entry->data;
+      if(!strcmp(candidate->op, operation) && candidate->multi_priority == instance_priority)
+      {
+        module = candidate;
+        break;
+      }
+    }
+    if(status == DD_OK && !module)
+      status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is unavailable");
+    if(status == DD_OK && params_size != module->params_size)
+      status = result(error, DD_INVALID_ARGUMENT, "Native parameter size does not match the current module version");
+
+    gboolean active_instance = FALSE;
+    if(status == DD_OK)
+    {
+      int index = 0;
+      for(GList *entry = active_develop.history; entry && index < active_develop.history_end;
+          entry = entry->next, ++index)
+      {
+        const dt_dev_history_item_t *item = entry->data;
+        if(item->module == module && item->multi_priority == instance_priority)
+          active_instance = TRUE;
+      }
+      if(!active_instance)
+        status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is not in active history");
+    }
+
+    if(status == DD_OK && !memcmp(module->params, params, params_size))
+      status = result(error, DD_NO_CHANGES, "Module parameters are unchanged");
+
+    if(status == DD_OK)
+    {
+      uint8_t *previous_params = g_memdup2(module->params, params_size);
+      const gboolean previous_focus_hash = active_develop.focus_hash;
+      const dt_dev_history_item_t *last_item = g_list_last(active_develop.history)
+                                                ? g_list_last(active_develop.history)->data : NULL;
+      memcpy(module->params, params, params_size);
+      if(last_item) active_develop.focus_hash = !last_item->focus_hash;
+      dt_dev_add_history_item_ext(&active_develop, module, module->enabled, TRUE);
+      active_develop.focus_hash = previous_focus_hash;
+
+      if(active_develop.history_end != report.history_end + 1
+         || g_list_length(active_develop.history) != report.history_count + 1)
+      {
+        memcpy(module->params, previous_params, params_size);
+        status = result(error, DD_UNSUPPORTED_EDIT, "Native engine did not append a history item");
+      }
+      else
+      {
+        dt_database_start_transaction(darktable.db);
+        dt_dev_write_history_ext(&active_develop, active_id);
+        dt_database_release_transaction(darktable.db);
+        status = expect_module_edit(module, error);
+        if(status == DD_OK) status = result(error, DD_OK, "Appended native module history");
+      }
+      g_free(previous_params);
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_write_sidecar(dd_image_handle image, const char *staging_path, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for sidecar write");
+  else if(!absolute_path(staging_path))
+    status = result(error, DD_INVALID_ARGUMENT, "Staging path must be absolute");
+  else if(same_canonical_path(staging_path, active_raw_path)
+          || same_canonical_path(staging_path, active_sidecar_path))
+    status = result(error, DD_INVALID_ARGUMENT, "Staging path must not be the RAW or imported sidecar");
+  else if(g_file_test(staging_path, G_FILE_TEST_EXISTS))
+    status = result(error, DD_OUTPUT_FAILED, "Staging path already exists");
+  else if((status = restore_sidecar_provenance(error)) != DD_OK)
+  {
+    /* No candidate can be trusted without the opened provenance. */
+  }
+  else
+  {
+    char *candidate = g_build_filename(candidate_directory, "sidecar-XXXXXX", NULL);
+    int fd = g_mkstemp(candidate);
+    GError *io_error = NULL;
+    if(fd < 0)
+      status = result(error, DD_OUTPUT_FAILED, "Cannot create engine-private XMP candidate");
+    else if(!g_close(fd, &io_error)
+            || !g_file_set_contents(candidate, opened_sidecar_bytes, opened_sidecar_size, &io_error))
+      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                         "Cannot seed private candidate from the opened XMP: %s",
+                         io_error ? io_error->message : "unknown I/O error");
+    else if(dt_exif_xmp_write(active_id, candidate, FALSE))
+      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Native darktable XMP writer failed");
+    else
+    {
+      GStatBuf file_info;
+      if(g_stat(candidate, &file_info) || !S_ISREG(file_info.st_mode) || file_info.st_size <= 0)
+        status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                           "Native writer did not produce a nonempty regular sidecar");
+      else
+        status = validate_history(candidate, active_id, error);
+      if(status == DD_OK)
+      {
+        xmlDoc *document = xmlReadFile(candidate, NULL, XML_PARSE_NONET);
+        char *expected = dd_xmp_semantic_model(expected_sidecar);
+        char *actual = dd_xmp_semantic_model(document);
+        if(!expected || !actual || strcmp(expected, actual))
+          status = result(error, DD_UNSUPPORTED_HISTORY,
+                          "Native candidate changes unapproved XMP state; staging output refused");
+        g_free(expected);
+        g_free(actual);
+        xmlFreeDoc(document);
+      }
+      if(status == DD_OK)
+      {
+        GFile *source = g_file_new_for_path(candidate);
+        GFile *destination = g_file_new_for_path(staging_path);
+        if(!g_file_move(source, destination, G_FILE_COPY_NONE, NULL, NULL, NULL, &io_error))
+          status = result(error, DD_OUTPUT_FAILED, "Cannot deliver validated XMP candidate: %s",
+                          io_error ? io_error->message : "unknown I/O error");
+        else status = result(error, DD_OK, "Native sidecar matches expected edits and preserved state");
+        g_object_unref(source);
+        g_object_unref(destination);
+      }
+    }
+    g_clear_error(&io_error);
+    if(fd >= 0 && g_file_test(candidate, G_FILE_TEST_EXISTS) && g_unlink(candidate))
+    {
+      int saved_errno = errno;
+      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                         "Cannot remove private XMP candidate %s: %s", candidate, g_strerror(saved_errno));
+    }
+    g_free(candidate);
   }
   G_UNLOCK(engine);
   return status;
@@ -727,6 +1183,16 @@ dd_status dd_host_close(dd_image_handle image, dd_error *error)
   else
   {
     const dt_imgid_t closing = active_id;
+    if(active_develop_ready)
+    {
+      dt_dev_cleanup(&active_develop);
+      active_develop_ready = FALSE;
+    }
+    g_clear_pointer(&active_raw_path, g_free);
+    g_clear_pointer(&active_sidecar_path, g_free);
+    g_clear_pointer(&opened_sidecar_bytes, g_free);
+    xmlFreeDoc(expected_sidecar);
+    expected_sidecar = NULL;
     dt_image_remove(closing);
     /* dt_image_remove clears only the thumbnail mip levels. The full RAW buffer and the float
      * preview buffer would otherwise stay cached (about 100 MiB per 50 MP image) until the
@@ -750,6 +1216,7 @@ dd_status dd_host_shutdown(dd_error *error)
   else
   {
     dt_cleanup();
+    g_clear_pointer(&candidate_directory, g_free);
     g_strfreev(initialization_arguments);
     initialization_arguments = NULL;
     lifecycle = FINISHED;

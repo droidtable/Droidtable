@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 3** (Kotlin Android shell, in progress; see Step 3 below). Step 2 is complete.
+**Current step: 4** (4a complete; 4b.3 host no-op/edit reload proof complete; 4b coverage/isolation gates and Android integration remain). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,8 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4-5 | Not started | this file |
+| 4 Sidecar round-tripping | 4a and 4b.1-4b.3 complete on the Windows host; remaining host gates and 4c-4e open | this file |
+| 5 | Not started | this file |
 
 Standing facts:
 
@@ -505,15 +506,107 @@ A minimal shell can accompany Step 2, but a full editor should wait for its gate
 
 ## Step 4: Prove sidecar round-tripping
 
-- [ ] Use native history loading, parameter migration, mutation, and XMP writing.
-- [ ] Preserve history position, module identities/versions, instance names,
-  processing order, blending parameters, masks, and supported metadata.
-- [ ] Test desktop -> Android no-op -> desktop semantic/render equivalence.
-- [ ] Test an Android exposure change followed by explicit desktop XMP reload.
-- [ ] Preserve originals and reject unsupported histories without destructive saves.
-- [ ] Define backup, conflict detection, and recoverable save behavior for document
-  providers; do not assume filesystem-style atomic replacement.
-- [ ] Handle companion files if required by the chosen compatibility target.
+Starting point: the engine is read-only (`dt_exif_xmp_read`, `write_sidecar_files=never`,
+read-only descriptors). Step 4 adds a native write path, a narrow mutation API and a safe
+save protocol. Editing controls stay in Step 5. Order: 4a -> 4b -> 4c (pure logic can run
+in parallel with 4b) -> 4d -> 4e.
+
+### 4a. Contract and test oracle (no engine code)
+
+- [x] Specify the XMP semantic model that must survive: history and `history_end`; per item
+  `operation`, `modversion`, `multi_priority`, `multi_name`, `enabled`, params,
+  `blendop_params` and version; masks and `masks_history`; `iop_order_version` and list;
+  in-scope metadata (defined in `docs/compatibility.md`, Step 4a.1).
+- [x] Add a semantic XMP comparator (parse and compare the model, not bytes) and its policy
+  in `compatibility/comparison-policy.json` (`tools/compare_xmp_semantics.py`).
+- [x] Decide no-op behavior, supported edits, and unsupported-history rejection policy
+  (specified in `docs/compatibility.md`, Step 4a.3; owner decisions recorded).
+
+### 4b. Desktop-host proof (Windows, existing host)
+
+- [x] Extend the C ABI (`native/host/darkdroid_host.h`) without exposing upstream layouts:
+  `dd_host_write_sidecar` (native `dt_exif_xmp_write` / `dt_image_write_sidecar_file`),
+  a history/compatibility report, and a narrow mutation such as `dd_host_set_module_params`
+  for exposure and local contrast through native `dt_dev_add_history_item`.
+- [x] Reject unsupported or lossy histories before creating caller-visible staging output.
+  Serialization may use an engine-private candidate, which is deleted on rejection.
+- [x] Tests: desktop XMP -> host no-op write -> semantic diff is empty; render matches the
+  desktop reference within tolerance; exposure and local-contrast changes -> write ->
+  `darktable-cli` reload -> render matches the host render.
+- [ ] Cover all three fixtures plus the masks, instances and custom-order cases (likeliest
+  to lose data). Prove no hidden state is added on open (auto-applied presets/history).
+- [ ] Prove writes stay in the isolated in-memory library and never touch the user's sidecar.
+
+**4b.3 resolution (2026-10-25):** empty import flags with automatic XMP writing
+disabled caused creator/copyright loss. Mask-point differences were compression
+only, with identical decoded bytes. The old preflight used the wrong native
+serialization path and compared intentional edits against unchanged originals.
+It is replaced by semantic validation of the actual `dt_exif_xmp_write`
+candidate seeded from the selected sidecar snapshot. Expected state permits
+only explicitly requested module params/history and a native current-hash
+update; timestamps and other hashes, metadata, order, masks, and blending stay
+unchanged. Automatic sidecar writes remain disabled. No engine-fork or pristine
+source changes were needed.
+
+`Test-HostAdapter.ps1` passed 25 host cases, 11 original pixel comparisons,
+and three bit-exact desktop reload comparisons (no-op sample1, exposure +0.5 EV,
+and local-contrast detail +0.2). Both edits measurably changed the image and
+append one history item; repeating identical params adds none. No-op semantic
+comparisons pass for all three fixtures, including masks/custom order. A
+synthetic multilingual rights field is safely rejected with status 9 and no
+caller-visible output; original RAW/XMP hashes are unchanged. Reload comparisons
+use identical thread counts, not a relaxed pixel tolerance.
+Evidence: `compatibility\local\host-adapter\20261025T180419223Z-a21eda65f8f64074b2d2680aea4649cf`.
+Native semantic unit tests, 13 Python comparator/probe tests, and targeted GTK-free
+host exposure/local-contrast save checks also pass. Android saves, new-instance
+creation, and the remaining coverage/isolation checks are not implied by this
+host proof. Historical failing reports remain under
+`compatibility\local\host-adapter\20261025T134922226Z-3cf2e84e37d64be4865edd42cf8751f0`.
+
+### 4c. Safe save semantics
+
+- [ ] Write to a staging file, validate (re-parse, semantic compare with the in-memory
+  history, reopen), and only then publish. Never modify the RAW; treat the original XMP as
+  read-only until the staged file validates.
+- [ ] Add an **in-app save validator** before publish: compare the staged sidecar against
+  the opened semantic snapshot and the explicit edit list, reject any unapproved change,
+  and surface a recoverable save error. The Python comparator from 4a.2 is a test oracle
+  only; it is not shipped or invoked by the app. Keep the validation logic testable on the
+  JVM and cover it with unit tests, including no-op, allowed-edit, lossy-change, and malformed
+  staged-sidecar cases.
+- [ ] Document providers (no atomic-replace assumption): backup beside the sidecar
+  (`<name>.xmp.darkdroid-bak-<timestamp>`) with app-private fallback; conflict detection
+  via size, `lastModified` and content hash recorded at open and rechecked before publish;
+  publish with a truncating descriptor and keep the backup until read-back verifies.
+- [ ] Implement as a testable `SidecarStore` in `darkdroid.storage` with JVM unit tests and
+  a fault-injecting fake provider.
+- [ ] Decide whether companion files are needed for the 5.6 target (likely none beyond
+  `.xmp`) and record it in `docs/compatibility.md`.
+
+### 4d. Android integration
+
+- [ ] Extend the Binder contract (`EngineProtocol`, `EngineWorker`, `NativeEngine`) with
+  `ApplyEdit` and `WriteSidecar` (the engine writes to a staging descriptor; the UI process
+  publishes).
+- [ ] Decide edit-session durability: engine death loses in-process history, so keep a
+  replayable edit list in the UI process (recommended).
+- [ ] Rebuild and publish the engine package (`dd.3`, fork tag and package update).
+- [ ] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
+
+### 4e. Verification and exit gate
+
+- [ ] Host matrix from 4b passes on all fixtures.
+- [ ] Phone: desktop XMP -> Android no-op -> pulled -> desktop render equals the reference.
+- [ ] Phone: exposure change -> saved XMP -> desktop reload -> render matches the Android
+  preview within tolerance.
+- [ ] Failure injection: external change (conflict), provider write failure, engine killed
+  mid-save, unsupported history. The original XMP stays intact and a recoverable backup
+  exists in each case.
+- [ ] Update `docs/native-engine.md`, `docs/test-coverage.md`, `docs/compatibility.md` and
+  the status table with the evidence.
+
+Main risks: lossy native write or reordering (the 4a comparator catches this early),
+process-global DB/cache writes, and hidden state added on open.
 
 **Exit gate:** a desktop edit survives Android round-trip, and a supported Android
 edit reloads correctly on desktop. Byte-identical XML is not required.

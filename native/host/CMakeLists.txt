@@ -6,7 +6,8 @@ endif()
 find_package(ZLIB REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED IMPORTED_TARGET json-glib-1.0)
-add_library(darkdroid_host SHARED "${CMAKE_CURRENT_LIST_DIR}/darkdroid_host.c")
+add_library(darkdroid_host SHARED "${CMAKE_CURRENT_LIST_DIR}/darkdroid_host.c"
+                                "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics.c")
 foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS)
   get_target_property(value darktable-cli ${property})
   if(value)
@@ -28,6 +29,13 @@ set_target_properties(darkdroid_host PROPERTIES
 
 add_executable(darkdroid_host_smoke "${CMAKE_CURRENT_LIST_DIR}/host_smoke.c")
 target_link_libraries(darkdroid_host_smoke PRIVATE darkdroid_host)
+add_executable(darkdroid_xmp_test "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics_test.c"
+                                 "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics.c")
+get_target_property(host_includes darkdroid_host INCLUDE_DIRECTORIES)
+target_include_directories(darkdroid_xmp_test PRIVATE ${host_includes})
+target_link_libraries(darkdroid_xmp_test PRIVATE lib_darktable ZLIB::ZLIB)
+set_target_properties(darkdroid_xmp_test PROPERTIES
+  C_STANDARD 11 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/darkdroid-host")
 add_executable(darkdroid_host_worker "${CMAKE_CURRENT_LIST_DIR}/host_worker.c")
 target_link_libraries(darkdroid_host_worker PRIVATE darkdroid_host PkgConfig::JSON_GLIB)
 if(WIN32)

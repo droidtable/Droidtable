@@ -1,5 +1,49 @@
 # Native engine port log
 
+## Step 4b: sidecar serialization correction (2026-10-25)
+
+The Windows host adapter now validates the actual native writer output, not
+`dt_exif_xmp_read_string`. The latter discovers the RAW-adjacent companion and
+was the wrong oracle for a separately selected XMP. The writer instead receives
+an engine-private candidate seeded from the opened sidecar snapshot. After
+native-history validation, a bounded semantic model checks all preserved state
+and the exact expected parameter edits before delivering the caller's staging
+path. Unsupported/lossy candidates are deleted and return status 9.
+
+The previous loss of creator/copyright fields was caused by empty metadata
+import flags with `write_sidecar_files=never`; all non-internal metadata fields
+now explicitly enable import in the isolated configuration. Automatic
+sidecar writes stay disabled. All four source timestamps and the presence/value
+of basic/auto/current history hashes are restored in the in-memory library
+before serialization; only the native current hash changes after an edit.
+This avoids the v5 importer's timestamp reinterpretation and synthetic hashes.
+No upstream processing code or pristine source checkout was changed.
+
+All previously reported mask-point differences decoded to identical bytes.
+Both native validation and the independent Python comparator now normalize
+module, blend, mask, and hash blobs by decoded bytes with a 16 MiB limit.
+The expected model retains the original history and appends only the explicitly
+requested exposure/local-contrast parameters; native module state is first
+restored from history, including existing blend/mask settings.
+
+The harness now uses meaningful exposure (+0.5 EV) and local-contrast
+(detail +0.2) edits, checks idempotent repeated parameter calls, and reloads
+saved sidecars explicitly through desktop CLI with matching thread settings.
+The native semantic unit executable is `darkdroid_xmp_test`; Python tests cover
+mask normalization, edit-aware comparison, and unrelated-state corruption.
+This is host-only; the Android package and Binder/JNI save integration are not
+updated by this work.
+
+Evidence: `compatibility\local\host-adapter\20261025T180419223Z-a21eda65f8f64074b2d2680aea4649cf`.
+The suite passes 25 cases, 11 original pixel comparisons, three saved-XMP
+desktop reload comparisons with zero changed samples, and semantic checks on
+all three fixtures. The exposure edit changes 8,405,295 channel samples; local
+contrast changes 6,966,433. The multilingual-rights rejection leaves no staging
+XMP. Original RAW/XMP hashes stay unchanged. Both desktop and GTK-free native
+semantic tests pass, as do 13 Python comparator/probe tests. GTK-free exposure and
+local-contrast saves were also exercised at 64 px and passed the independent
+edit oracle; full Android round-trip validation remains Step 4e.
+
 ## Status and scope
 
 **Current state (2026-10-24).** The GTK-free darktable 5.6.2 engine with all

@@ -368,6 +368,158 @@ not evidence. Use at least 20 representative fixtures before claiming broad
 compatibility; variants of one RAW alone are insufficient.
 Record unsupported cases honestly rather than generating success-shaped exports.
 
+## Step 4a: Contract and test oracle
+
+The decisions for this step define what a correct save must mean before
+implementing the native writer or Android save flow:
+
+- Compare XMP meaning, not serialized XML bytes. Require darktable
+  serialization v5 and preserve the full edit state described in Step 4a.1.
+- Use the Python comparator in Step 4a.2 only as an independent development
+  and test oracle. It is not an app dependency; the Android save path needs its
+  own JVM-testable staged-sidecar validator in Step 4c.
+- A Save with no pending edits reports "No changes to save" and does not write
+  or reserialize the sidecar.
+- Initially allow appending edits or changing an existing active instance for
+  exposure and local contrast. Use native darktable history so changing an
+  existing instance preserves its earlier state for undo.
+- Local-contrast edits change module parameters only. Preserve existing blend
+  and mask settings; editing those settings is outside the initial scope.
+- Preserve other supported modules and all unrelated history/state unchanged,
+  but do not offer editing controls for them. Reject unsupported or lossy
+  histories and out-of-scope edits before publishing; never silently drop data
+  or replace the original with an unvalidated sidecar.
+
+The subsections below define the preservation model, comparator behavior, and
+explicit save/rejection policy that later implementation and tests must follow.
+
+### Step 4a.1: XMP semantic preservation model
+
+The semantic model is the parsed XMP state darktable needs to reproduce the
+image and continue editing, not the XML byte stream. It applies to the pinned
+darktable 5.6.2 writer and XMP serialization v5; require and preserve
+`xmp_version=5`. This does not claim support for other serialization versions
+or older module-parameter migrations. The sidecar's `xmp_version` is distinct
+from the darktable application version.
+
+The state to preserve is:
+
+- **History:** `history_end` and the complete ordered `history` sequence,
+  including entries after `history_end` (undone edits). Each item retains its
+  sequence position and `num`, `operation`, `modversion`, `multi_priority`,
+  optional `multi_name`, `enabled`, native `params`, `blendop_params`, and
+  `blendop_version`. Instance identity is the operation plus instance
+  priority; names and disabled state are significant. Do not collapse entries
+  to the final state of each module.
+- **Native parameter payloads:** module params and blend params are opaque,
+  versioned native state, not portable slider values. Compare their decoded
+  payload bytes so an encoding or compression change alone is not a semantic
+  change; preserve the associated version fields exactly. Do not interpret or
+  rewrite these blobs in Kotlin.
+- **Masks:** preserve the complete ordered `masks_history`, including each
+  entry's `mask_num`, `mask_id`, `mask_type`, `mask_version`, `mask_nb`,
+  `mask_name`, `mask_points`, and `mask_src`. Preserve mask and blend settings
+  embedded in each history entry's blend params. Mask IDs and references
+  between entries are significant.
+- **Processing order:** preserve `iop_order_version` and the ordered
+  `iop_order_list` when present. A custom order is not equivalent to the
+  default order or to a reordered set of the same operations.
+- **Metadata and references:** preserve all other RDF/XMP properties and
+  referenced resources, including properties unknown to Darkdroid. For
+  comparison, expanded names and RDF values/structures matter, not namespace
+  prefixes or XML formatting. Retain RDF sequence order and language
+  alternatives; apply RDF's unordered semantics to bags. Missing or changed
+  metadata or required resources is not a successful round-trip.
+
+Only an explicitly requested supported edit may change its corresponding
+native history state; unrelated history, masks, order, metadata, and
+references must remain semantically unchanged. The comparator is specified in
+Step 4a.2; the supported-edit/rejection policy is specified in Step 4a.3.
+
+### Step 4a.2: Semantic XMP comparator
+
+`tools/compare_xmp_semantics.py` compares sidecars by expanded XML names and
+RDF/XMP structure, requiring exactly one `xmp_version=5` description and using
+the `xmpSemanticComparison` policy in
+`compatibility/comparison-policy.json`. It ignores serialization details while
+preserving RDF sequence order, treating RDF bags and alternatives as unordered,
+and compares darktable's hex or `gz`-prefixed native parameter blobs by their
+decoded bytes, including `mask_points`, `mask_src`, and history hashes.
+Difference reports contain paths only, not metadata values.
+Malformed XML, DTD/entity declarations, invalid or over-16-MiB decoded parameter
+payloads, and sidecars outside the 1-byte-to-4-MiB limit fail explicitly.
+
+Run the comparator and its standard-library tests from the repository root
+(replace the interpreter path with this machine's MSYS2 UCRT64 Python if needed):
+
+```powershell
+& 'D:\privat\Programming\darkdroid-build\msys64\ucrt64\bin\python.exe' .\tools\compare_xmp_semantics.py .\before.xmp .\after.xmp
+& 'D:\privat\Programming\darkdroid-build\msys64\ucrt64\bin\python.exe' -m unittest discover -s .\tools -p test_compare_xmp_semantics.py
+```
+
+The comparator exits 0 for semantic equality, 1 for differences, and 2 for
+invalid input or usage. Use `--json` for a machine-readable report. A no-op
+round-trip passes only with zero reported semantic differences.
+
+This Python comparator is an independent development/test oracle, not an app
+dependency or runtime save check. Step 4c must add a JVM-testable in-app save
+validator that checks the staged sidecar against the opened semantic snapshot
+and the explicit edit list before the app publishes it; no unapproved/lossy
+change may be published.
+
+For an explicit single-module edit the oracle also supports
+`--edit-operation exposure` (or `bilat`), `--edit-params <binary-file>`, and
+`--instance-priority <number>`. It requires exactly one appended history item
+with those params and a one-step `history_end` advance; all prior entries,
+metadata, order, and blending/masks must match. The native current history hash
+is regenerated after an edit; all other hashes and all four timestamps,
+including absent properties, are preserved. No-op comparison allows no hash
+or timestamp changes.
+
+The host's runtime validator now checks the actual `dt_exif_xmp_write`
+candidate, seeded from the explicitly selected sidecar, against an independent
+expected snapshot updated by successful API edits. Candidate files exist only
+in the engine's private temporary directory until validation passes. Lossy
+serialization is rejected before the caller's staging path is created. This
+supersedes the earlier canonical-XML/in-memory-string gate; it is not an
+Android save integration or permission to overwrite user files.
+
+### Step 4a.3: No-op, supported edits, and rejection policy
+
+**Owner decisions:** an explicit Save with no edits reports "No changes to
+save" and does not write or reserialize the sidecar. The initial editable
+modules are exposure (`exposure`) and local contrast (`bilat`). For both,
+the engine may append a new instance or change the module parameters of an
+existing active instance. An edit to an existing instance is recorded using
+native darktable history, retaining the earlier state for undo; it must not
+rewrite or remove unrelated history. Local-contrast edits are limited to that
+module's own parameters: existing blend and mask settings are preserved and
+cannot be edited in this scope.
+
+Other modules in a supported history remain loadable and must be preserved
+unchanged; they are not editable. A save must be rejected before publishing
+if the input cannot be confidently loaded or faithfully serialized, including:
+
+- missing, malformed, DTD-bearing, oversized, or non-v5 XMP;
+- an unknown or unavailable operation, unavailable required resource, or
+  module parameter version that is not exactly the version supported by the
+  engine (including versions requiring migration and future versions);
+- an unsupported blend version, malformed or incorrectly sized native
+  parameter payload, invalid history numbering/state, or an undeclared module
+  instance;
+- an unknown pipeline-order version, a custom order without its order list,
+  or imported order/history that differs from the validated sidecar;
+- incomplete mask history, unknown mask flags, or mask data that differs
+  between the sidecar and native import; or
+- a requested edit outside exposure/local-contrast module parameters,
+  including attempts to change blend or mask settings.
+
+Rejection is an explicit save error: do not publish a sidecar and do not
+discard the user's edits. The app must preserve the original and expose enough
+diagnostic information to explain that saving is unsupported, without exposing
+private parameter or metadata values. Rendering support alone does not imply
+save/edit support.
+
 ## Later round-trip checks
 
 Import the RAW/XMP in each desktop version being validated, render a version-specific
