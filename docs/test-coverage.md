@@ -344,7 +344,7 @@ Untested by design: a SAF `SidecarLocation` (needs `ContentResolver`), deferred 
 
 ## Step 4d and unit-test audit (2026-10-26)
 
-Run with `.\gradlew.bat testDebugUnitTest` (JUnit 4 and Robolectric 4.14.1): **132 tests, 0 failures, 9 skipped**
+Run with `.\gradlew.bat testDebugUnitTest` (JUnit 4 and Robolectric 4.14.1): **141 tests, 0 failures, 9 skipped**
 (`EngineResourcesTest` needs symbolic links, unavailable on this Windows machine; they run on Linux/CI or
 with Developer Mode). Python: 15 tests (`python -B -m unittest discover -s tools -p "test_*.py"`).
 Native: `darkdroid_xmp_test`, the host smoke and `tools\Test-HostAdapter.ps1` (29 cases).
@@ -364,3 +364,13 @@ Sufficiency per step: Steps 1-2 are covered by the reference/engine/host suites 
 Step 3 by `EngineWorkerTest`, `SafRequests*` and the device scripts; Step 4a-4c by the validator, store and
 parity tests plus the Windows host matrix; Step 4d by the rows above. Open before the exit gate: the on-device
 edit, save, conflict and failure-injection runs (4e), and a green run of `EngineResourcesTest` on a machine that allows symlinks.
+
+### Android device: edit and save (2026-10-26, Step 4d)
+
+`tools\Test-AndroidEdit.ps1` (Fairphone 6, engine `5.6.2-dd.3`): 13 checks for each of sample1, IMG_7894
+and IMG_8136 passed (edit preview differs from the plain render, save publishes a verified XMP accepted by the
+independent Python oracle, no backup left, no-op save writes nothing, RAW and fixtures unchanged, saved XMP
+renders pixel-identically to the edit preview). Still open for 4e: desktop reload of the pulled XMP compared with
+the phone preview, conflict and provider-failure injection on the device, engine killed mid-save, and the real
+Storage Access Framework picker path (the harness uses `file://` URIs and `FileSidecarLocation`).
+The Windows host matrix passed unchanged after the `DerivedFrom` and logging changes (29 cases, `compatibility\local\host-adapter\20261026T171632070Z-a2d2d41f9dea4e4eb5c4f9fa10d7335d`).

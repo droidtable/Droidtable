@@ -117,3 +117,10 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
 - The engine package must be rebuilt when JNI class names change (`darkdroid_jni.c`);
   the local build is `tools\New-EnginePackage.ps1 -OutputDirectory <dir>`, set in `local.properties`.
 - UI and product-scope decisions from Step 3 on are made with the owner.
+
+## Pointing the APK at an engine package
+
+`local.properties` (git-ignored) holds `darkdroid.enginePackage=<zip>`; use the package `tools\New-EnginePackage.ps1`
+built (currently `darkdroid-build\packages\darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip`). After changing host adapter
+code run `New-EnginePackage.ps1`, then `.\gradlew.bat assembleDebug`, then `tools\Test-AndroidEdit.ps1 -Install`
+(edit and save on the phone) or `tools\Test-AndroidApp.ps1 -Install` (renders).

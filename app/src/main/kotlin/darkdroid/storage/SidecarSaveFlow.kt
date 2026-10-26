@@ -49,7 +49,8 @@ class SaveReport(
  * published content only after a verified publish.
  */
 class SidecarSaveFlow(private val store: SidecarStore, private val stager: SidecarStager) {
-    fun save(location: SidecarLocation, session: EditSession): SaveReport {
+    /** [rawName] is the display name of the RAW the engine was given (expected as xmpMM:DerivedFrom). */
+    fun save(location: SidecarLocation, session: EditSession, rawName: String? = null): SaveReport {
         val edit = session.edit ?: return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
         val opened = session.opened
         val staged = when (val result = stager.stage(opened, edit)) {
@@ -60,7 +61,7 @@ class SidecarSaveFlow(private val store: SidecarStore, private val stager: Sidec
                 "The engine could not prepare the sidecar (${result.outcome}): ${result.message}. The sidecar was not changed.",
             )
         }
-        return when (val result = store.save(location, opened, staged, edit)) {
+        return when (val result = store.save(location, opened, staged, edit, rawName)) {
             SaveResult.NoChanges -> SaveReport(SaveKind.NO_CHANGES, "No changes to save")
             is SaveResult.Published -> {
                 session.rebase(result.sidecar)

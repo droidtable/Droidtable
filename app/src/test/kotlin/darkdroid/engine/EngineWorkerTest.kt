@@ -44,6 +44,7 @@ class EngineWorkerTest {
         val calls = mutableListOf<String>()
         var stagedRaw: String? = null
         var stagedSidecar: String? = null
+        var stagedName: String? = null
 
         private fun result(status: Int, stage: Int = 0, handle: Long = 0) =
             NativeResult(status, stage, 0, if (status == 0) "" else "native failure $status", handle)
@@ -57,7 +58,8 @@ class EngineWorkerTest {
             calls += "open"
             stagedRaw = File(raw).readText()
             stagedSidecar = File(sidecar).readText()
-            assertTrue(File(raw).name.startsWith("image.") && File(sidecar).name == File(raw).name + ".xmp")
+            stagedName = File(raw).name
+            assertEquals(File(raw).name + ".xmp", File(sidecar).name)
             return result(openStatus, 6, handle = 7)
         }
 
@@ -103,9 +105,10 @@ class EngineWorkerTest {
         max: Int = 2048,
         output: ByteArrayOutputStream = ByteArrayOutputStream(),
         edits: List<WorkEdit> = emptyList(),
+        rawName: String = "",
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
-        ByteArrayInputStream("XMP".toByteArray()), output, max, edits = edits,
+        ByteArrayInputStream("XMP".toByteArray()), output, max, edits = edits, rawName = rawName,
     )
 
     private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
@@ -121,6 +124,24 @@ class EngineWorkerTest {
         assertEquals("XMP", bridge.stagedSidecar)
         assertEquals(listOf("initialize", "open", "render:7:2048", "close:7"), bridge.calls)
         assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun stagesTheRawUnderItsRealNameSoDerivedFromIsReal() {
+        worker.handle(request(rawName = "IMG_0001.CR2"))
+        assertEquals("IMG_0001.CR2", bridge.stagedName)
+    }
+
+    @Test
+    fun unsafeOrInconsistentNamesFallBackToAGenericName() {
+        val unsafe = listOf("../x.CR2", "a/b.CR2", "a\\b.CR2", "..", ".", "a\u0000.CR2", "name.NEF", "noextension", "x".repeat(300) + ".CR2", "")
+        for (name in unsafe) {
+            bridge.stagedName = null
+            worker.handle(request(rawName = name))
+            assertEquals(name, "image.CR2", bridge.stagedName)
+        }
+        worker.handle(request(rawName = "Photo (1) \u00e9.cr2", extension = "cr2"))
+        assertEquals("Photo (1) \u00e9.cr2", bridge.stagedName)
     }
 
     @Test

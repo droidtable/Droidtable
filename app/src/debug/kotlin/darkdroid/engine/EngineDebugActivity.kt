@@ -122,7 +122,7 @@ class EngineDebugActivity : Activity() {
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
         val report = if (session == null) null else {
             val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
-            SidecarSaveFlow(store, EngineSidecarStager(engine)).save(FileSidecarLocation(xmp), session)
+            SidecarSaveFlow(store, EngineSidecarStager(engine)).save(FileSidecarLocation(xmp), session, raw.name)
         }
         val ms = (System.nanoTime() - started) / 1_000_000
         val siblings = xmp.parentFile!!.list { _, name -> name.startsWith(xmp.name + ".darkdroid-bak-") }?.size

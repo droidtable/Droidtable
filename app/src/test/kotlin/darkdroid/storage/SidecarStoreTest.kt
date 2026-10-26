@@ -125,6 +125,19 @@ class SidecarStoreTest {
     }
 
     @Test
+    fun theRawNameIsPassedToTheValidator() {
+        val desktop = TestXmp.build(extraDescriptionAttributes = TestXmp.derivedFrom("sample1.cr2"))
+        val stagedFile = TestXmp.build(
+            items = TestXmp.items() + TestXmp.Item("exposure", 0, TestXmp.editedParams), currentHash = TestXmp.HASH_B,
+            extraDescriptionAttributes = TestXmp.derivedFrom("IMG_0001.CR2"),
+        )
+        val location = FakeLocation(desktop)
+        val sidecar = opened(location)
+        assertTrue(store.save(location, sidecar, stagedFile, edit) is SaveResult.Rejected)
+        assertTrue(store.save(location, sidecar, stagedFile, edit, rawName = "IMG_0001.CR2") is SaveResult.Published)
+    }
+
+    @Test
     fun backupIsCreatedBesideTheSidecarWithTimestampedName() {
         val location = FakeLocation(original)
         val seen = mutableListOf<String>()

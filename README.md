@@ -30,7 +30,7 @@ The UI is written in Kotlin under the package root `darkdroid` (application ID `
 | darktable fork and engine packages | Done (Step 2g) |
 | Engine inside the APK, separate engine process, IPC | Done (Steps 2h, 2i) |
 | Kotlin UI shell: pick RAW and XMP, render preview or full size, cancel | Done (Step 3) |
-| Writing XMPs back in the desktop format | Step 4: host proof, safe save logic and Binder/SAF wiring done (4a-4d); phone verification (4e) and the new engine package open |
+| Writing XMPs back in the desktop format | Step 4: host proof, safe save logic, Binder/SAF wiring and a phone-verified edit and save of three fixtures done (4a-4d, engine `5.6.2-dd.3` built locally, release not published); desktop-reload and failure-injection verification (4e) open |
 | Small editor | Step 5 |
 
 The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).

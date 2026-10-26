@@ -967,6 +967,39 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
   return status;
 }
 
+/* Locates a difference of two semantic models in the log (tag DarkdroidNative on Android). The models
+ * contain metadata values, so only the offset and sizes are logged. */
+static void log_model_difference(const char *expected, const char *actual)
+{
+  size_t at = 0;
+  while(expected[at] && expected[at] == actual[at]) at++;
+  g_message("darkdroid: sidecar semantic models differ at offset %zu (expected %zu bytes, candidate %zu bytes)", at,
+            strlen(expected), strlen(actual));
+}
+
+#define XMPMM_NS BAD_CAST "http://ns.adobe.com/xap/1.0/mm/"
+
+/* darktable writes xmpMM:DerivedFrom from the file name of the RAW it was handed. The sidecar of a
+ * desktop keeps the desktop's file name, the engine may see the same file under another name, and a
+ * renamed RAW is rewritten by desktop darktable as well. So the one expected difference to the opened
+ * sidecar is this property taking the name of the opened RAW. It is never added when absent. */
+static void align_derived_from(void)
+{
+  xmlNode *description = expected_description();
+  if(!description || !active_raw_path) return;
+  char *name = g_path_get_basename(active_raw_path);
+  if(xmlHasNsProp(description, BAD_CAST "DerivedFrom", XMPMM_NS))
+  {
+    xmlNs *ns = xmlSearchNsByHref(expected_sidecar, description, XMPMM_NS);
+    if(ns) xmlSetNsProp(description, ns, BAD_CAST "DerivedFrom", BAD_CAST name);
+  }
+  for(xmlNode *child = description->children; child; child = child->next)
+    if(child->type == XML_ELEMENT_NODE && child->ns && !xmlStrcmp(child->name, BAD_CAST "DerivedFrom")
+       && !xmlStrcmp(child->ns->href, XMPMM_NS))
+      xmlNodeSetContent(child, BAD_CAST name);
+  g_free(name);
+}
+
 dd_status dd_host_write_sidecar(dd_image_handle image, const char *staging_path, dd_error *error)
 {
   G_LOCK(engine);
@@ -1009,8 +1042,10 @@ dd_status dd_host_write_sidecar(dd_image_handle image, const char *staging_path,
       if(status == DD_OK)
       {
         xmlDoc *document = xmlReadFile(candidate, NULL, XML_PARSE_NONET);
+        align_derived_from();
         char *expected = dd_xmp_semantic_model(expected_sidecar);
         char *actual = dd_xmp_semantic_model(document);
+        if(expected && actual && strcmp(expected, actual)) log_model_difference(expected, actual);
         if(!expected || !actual || strcmp(expected, actual))
           status = result(error, DD_UNSUPPORTED_HISTORY,
                           "Native candidate changes unapproved XMP state; staging output refused");

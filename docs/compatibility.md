@@ -564,3 +564,12 @@ layouts reproduce the native probe parameters of all six 4b edit cases (named an
 custom order) byte for byte (float within 1e-6 for the local contrast delta). Modules at another
 version or size are reported as not editable. One edited instance per save until multi-instance
 history is proven natively.
+
+## xmpMM:DerivedFrom (2026-10-26)
+
+darktable writes `xmpMM:DerivedFrom` from the file name of the RAW it is given. A save must therefore
+expect this one property to carry the real RAW name (it changes when a RAW was renamed, as it does on
+desktop) and everything else unchanged. The engine stages the RAW under its real display name; the native
+check (`align_derived_from`) and the Kotlin `SidecarValidator` (`rawName`) apply the same rule, and neither
+adds the property when the opened sidecar has none. The Python oracle compares it strictly (use it with the
+original RAW name, as `Test-AndroidEdit.ps1` does).

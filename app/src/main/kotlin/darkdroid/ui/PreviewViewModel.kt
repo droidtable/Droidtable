@@ -136,7 +136,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
             val report = withContext(Dispatchers.IO) {
                 val app = getApplication<Application>()
                 val engine = AndroidSidecarEngine(client, app.contentResolver, rawFile.uri, File(app.cacheDir, "sidecar-save"))
-                SidecarSaveFlow(store, EngineSidecarStager(engine)).save(location(sidecarFile), current)
+                SidecarSaveFlow(store, EngineSidecarStager(engine)).save(location(sidecarFile), current, rawFile.name)
             }
             saveMessage = report.message
             exposureEv = current.exposure()

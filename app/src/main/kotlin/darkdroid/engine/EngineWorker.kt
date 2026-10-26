@@ -18,6 +18,8 @@ class WorkRequest(
     /** Says whether [output] can be written; checked before any work is done. */
     val outputWritable: () -> Boolean = { true },
     val edits: List<WorkEdit> = emptyList(),
+    /** Display name of the RAW; staged under this name when it is a safe file name (see [EngineWorker.stagedName]). */
+    val rawName: String = "",
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
@@ -86,8 +88,9 @@ class EngineWorker(
             if (!directory.mkdirs()) {
                 return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot create staging directory $directory")
             }
-            val raw = File(directory, "image.${request.rawExtension}")
-            val sidecar = File(directory, "image.${request.rawExtension}.xmp")
+            val name = stagedName(request)
+            val raw = File(directory, name)
+            val sidecar = File(directory, "$name.xmp")
             val png = File(directory, "render.png")
             faults.at("stage")
             try {
@@ -183,6 +186,18 @@ class EngineWorker(
         else -> request.edits.firstNotNullOfOrNull(::invalidEdit)
     }
 
+    /**
+     * darktable writes xmpMM:DerivedFrom from the RAW's file name, so the staged copy keeps the real name
+     * when it is safe to use as a single path component; otherwise (and for old clients) `image.<ext>`.
+     */
+    private fun stagedName(request: WorkRequest): String {
+        val name = request.rawName
+        val safe = name.isNotEmpty() && name.length <= MAX_NAME_LENGTH && name != "." && name != ".." &&
+            name.none { it == '/' || it == '\\' || it.isISOControl() } &&
+            name.substringAfterLast('.', "").equals(request.rawExtension, ignoreCase = true)
+        return if (safe) name else "image.${request.rawExtension}"
+    }
+
     private fun invalidEdit(edit: WorkEdit): String? = when {
         edit.operation !in EngineProtocol.EDITABLE_OPERATIONS -> "Unsupported edit operation: ${edit.operation}"
         edit.priority < 0 -> "Negative instance priority"
@@ -192,5 +207,10 @@ class EngineWorker(
 
     private fun copy(source: InputStream, destination: File) {
         source.use { input -> destination.outputStream().use { input.copyTo(it) } }
+    }
+
+    private companion object {
+        /** Leaves room for the `.xmp` suffix within the usual 255-byte file name limit. */
+        const val MAX_NAME_LENGTH = 200
     }
 }

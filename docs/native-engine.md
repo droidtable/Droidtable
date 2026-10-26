@@ -1187,14 +1187,36 @@ Protocol version 2 (client and engine ship in one APK, no negotiation):
   rejects anything else as `invalid-request` before touching the engine.
 - JNI additions in `darkdroid_jni.c`: `setModuleParams(handle, operation, priority, byte[])` and
   `writeSidecar(handle, path)`. `tools\Build-AndroidEngine.ps1` compiles them (ninja exit 0) and the
-  rebuilt `libdarkdroid_jni.so` contains the registered names and signatures. Not run on a device yet.
+  rebuilt `libdarkdroid_jni.so` contains the registered names and signatures. Verified on the device (see below).
 
 Why the engine keeps no edit state: `dd_host_open` imports into an in-memory library and every request
 re-opens, so each request is `open -> edit -> render|write -> close`. The UI process owns the
 replayable edit list (`EditSession`), which makes engine death, timeout and cancellation harmless:
 nothing is lost, nothing half-written exists in the user's folder.
 
-The package: the darktable fork is unchanged by Step 4d, so there is no new fork commit or tag.
-`New-EnginePackage.ps1` pins a fork tag, so a package carrying the new JNI/adapter needs a naming
-decision (`dd.3` versus an adapter revision) and a release, which need the owner's approval. Until
-then an APK built with the published `dd.2` package renders as before but fails edit and save calls.
+The package: the darktable queue is unchanged by Step 4d, but the Darkdroid host adapter in the package
+changed, so it is engine revision `5.6.2-dd.3`: annotated tag `darkdroid-5.6.2-dd.3` on the same fork
+commit as `dd.2` (`904efd61f2`), pushed to the fork; `compatibility/darktable-target.json` pins it;
+`tools\New-EnginePackage.ps1` built `darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip` (949 files, 14 MB, 137 ELF
+files checked); `local.properties` points the APK build at it. The GitHub pre-release
+(`Publish-EnginePackage.ps1`) is not created yet and needs the owner's approval. The published `dd.2`
+asset cannot be used with the current app anyway (it predates the Step 3 class rename).
+
+### Device verification of edit and save (2026-10-26)
+
+`tools\Test-AndroidEdit.ps1` drives `EngineDebugActivity` jobs (`exposure=DELTA`, `save`) through the real
+Binder path on the Fairphone 6: plain render, edit preview, save, repeated no-op save, reload of the saved
+XMP, in one engine process on a private copy of the fixture XMP. 13 checks per fixture passed for
+sample1, IMG_7894 (masks) and IMG_8136 (110 masks, 1 thread): edit changes pixels; save publishes; the
+Python oracle (`compare_xmp_semantics.py --edit-operation exposure`) accepts the pulled XMP as the original
+plus one edit; no backup file remains; RAW and fixtures unchanged; no-op save writes nothing; the saved
+XMP renders pixel-identically to the edit preview (0 changed samples on sample1).
+
+Finding: the first on-device save was refused with "Native candidate changes unapproved XMP state".
+Locating the difference (the native check now logs the offset and sizes) showed `xmpMM:DerivedFrom` =
+`image.cr2` instead of `sample1.cr2`: the worker had staged the RAW as `image.<ext>`. Fix: the worker stages
+under the real name (`rawName`; unsafe or inconsistent names fall back to `image.<ext>`), and
+`DerivedFrom` is the single value that follows the RAW's name in the expected model (desktop darktable
+rewrites it the same way after a rename). The fail-closed behavior worked as designed: the sidecar was never
+touched. Before the fix, with the old libraries, the same run also showed that a missing JNI method is
+reported as `FAILED_UNTOUCHED` without harming the engine process.

@@ -22,6 +22,10 @@ object TestXmp {
     const val HASH_A = "00112233445566778899aabbccddeeff"
     const val HASH_B = "ffeeddccbbaa99887766554433221100"
 
+    /** Extra Description attributes carrying xmpMM:DerivedFrom, as darktable writes it. */
+    fun derivedFrom(name: String) =
+        "xmlns:xmpMM=\"http://ns.adobe.com/xap/1.0/mm/\" xmpMM:DerivedFrom=\"$name\""
+
     fun items(): List<Item> = listOf(
         Item("exposure", 0, exposureParams),
         Item("bilat", 0, "0000803f0000803f0000803f0000803f0000803f", blend = "01"),

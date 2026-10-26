@@ -101,11 +101,11 @@ class EngineService : Service() {
         val fields = when (request) {
             is RenderRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, request.maxDimension, request.edits,
+                request.output, request.maxDimension, request.edits, request.rawName,
             )
             is SidecarRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, 0, request.edits,
+                request.output, 0, request.edits, request.rawName,
             )
             else -> null
         }
@@ -130,6 +130,7 @@ class EngineService : Service() {
             output = ParcelFileDescriptor.AutoCloseOutputStream(fields.output),
             maxDimension = fields.maxDimension,
             outputWritable = { isWritable(fields.output) },
+            rawName = fields.rawName ?: "",
             edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0)) }.orEmpty(),
         )
         return if (writesSidecar) engine.handleSidecar(work) else engine.handle(work)
@@ -144,6 +145,7 @@ class EngineService : Service() {
         val output: ParcelFileDescriptor?,
         val maxDimension: Int,
         val edits: Array<EngineEdit>?,
+        val rawName: String?,
     )
 
     /** A read-only descriptor can never receive the image, so say so before rendering for 20 seconds. */

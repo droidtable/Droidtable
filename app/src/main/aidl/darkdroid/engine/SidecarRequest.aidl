@@ -14,6 +14,8 @@ parcelable SidecarRequest {
     /** 1 to 64 characters of A-Z a-z 0-9 - _; unique per request. */
     String requestId;
     String rawExtension;
+    /** Display name of the RAW; the candidate's xmpMM:DerivedFrom is this name (see RenderRequest). */
+    String rawName;
     /** Readable. */
     ParcelFileDescriptor raw;
     /** Readable. The opened XMP sidecar, exactly as read by the UI process. */

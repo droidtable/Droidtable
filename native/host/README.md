@@ -359,3 +359,9 @@ Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266
 `writeSidecar(long, String)` -> `dd_host_write_sidecar`. They only convert arguments; all checks stay
 in the C ABI (documented above and exercised by the Windows host suite). The Windows host build does
 not compile the JNI file; the Android build (`tools\Build-AndroidEngine.ps1`) does.
+
+## Step 4d: DerivedFrom (2026-10-26)
+
+`dd_host_write_sidecar` aligns the expected model's `xmpMM:DerivedFrom` with the base name of the opened RAW
+before comparing (`align_derived_from`): darktable writes the property from the RAW's file name. The property is
+never added; on a mismatch only the offset and sizes of the first model difference are logged.

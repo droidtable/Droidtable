@@ -51,6 +51,7 @@ class SafRequestsProviderTest {
             assertEquals(EngineProtocol.VERSION, request.protocolVersion)
             assertTrue(EngineProtocol.REQUEST_ID.matches(request.requestId))
             assertEquals("CR2", request.rawExtension)
+            assertEquals("IMG_1.CR2", request.rawName)
             assertEquals(2048, request.maxDimension)
             assertEquals(1, request.edits.size)
             assertEquals("exposure", request.edits[0].operation)
@@ -81,6 +82,7 @@ class SafRequestsProviderTest {
         try {
             assertEquals(EngineProtocol.VERSION, request.protocolVersion)
             assertEquals("CR2", request.rawExtension)
+            assertEquals("IMG_1.CR2", request.rawName)
             assertArrayEquals(byteArrayOf(7, 7, 7), read(request.sidecar.dup()))
             assertEquals(0, staging.length())
             ParcelFileDescriptor.AutoCloseOutputStream(request.output.dup()).use { it.write(byteArrayOf(3, 3)) }

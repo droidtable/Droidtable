@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a-4c complete; 4d done except the engine package; 4e phone verification remains). Steps 2 and 3 are complete.
+**Current step: 4** (4a-4d complete; 4e verification and exit gate remain). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a-4c complete; 4d done except engine package; 4e (phone) open | this file |
+| 4 Sidecar round-tripping | 4a-4d complete (phone-verified edit/save of three fixtures, engine `5.6.2-dd.3` built locally); 4e open | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -645,10 +645,10 @@ private fixtures). Decision: no companion files are needed beyond the `.xmp` for
   publishes). Done as protocol version 2 (`RenderRequest.edits`, `writeSidecar`).
 - [x] Decide edit-session durability: engine death loses in-process history, so keep a
   replayable edit list in the UI process (recommended).
-- [ ] Rebuild and publish the engine package. The native libraries are rebuilt and export the
-  new JNI methods (2026-10-26). Still open: `New-EnginePackage.ps1` pins a fork tag and the fork
-  did not change, so decide the version name (`dd.3` or an adapter revision) and get approval
-  before creating a release.
+- [x] Rebuild the engine package as `5.6.2-dd.3` (2026-10-26): annotated tag `darkdroid-5.6.2-dd.3`
+  on the same fork commit as `dd.2` (the darktable queue is unchanged, the Darkdroid host adapter
+  changed; pushed to the fork), pin updated, package built locally and used by the APK. Not yet
+  published: `Publish-EnginePackage.ps1` (a GitHub pre-release) waits for the owner's approval.
 - [x] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
 
 **4d completion without the phone (2026-10-26):** everything that can be proven on the PC is done;
@@ -674,14 +674,27 @@ the package and the phone checks remain.
   `FilePrivateBackups`. `OpenEditableDocument` asks for a persistable write grant on the XMP.
 - **Debug action.** `PreviewScreen` shows the exposure of instance 0 with Exposure -0.5 / +0.5,
   Reset and Save XMP; Render uses the pending edit.
-- **Tests.** 132 JVM tests (9 skipped on this machine, 123 run) incl. Robolectric tests of the SAF location,
+- **Tests.** 141 JVM tests (9 skipped on this machine, 132 run) incl. Robolectric tests of the SAF location,
   request builders and the view model's edit state against a fake document provider, and
   parity tests that reproduce the native probes of all six 4b edit cases from the real sidecars.
   Details and gaps: `docs/test-coverage.md` ("Unit-test audit").
-- **Open in 4d:** the engine package for the new JNI. The fork is unchanged, so it is not a
-  darktable `dd.3`; the version/tag naming and publishing a release need the owner's approval.
-  An APK built with the published `dd.2` package fails at the first edit/save call
-  (`UnsatisfiedLinkError`) but still renders as before.
+- **On the Fairphone 6 (2026-10-26, `tools\Test-AndroidEdit.ps1`).**
+  - With the old `dd.2` libraries the edit call failed as designed: `UnsatisfiedLinkError` became a
+    `FAILED_UNTOUCHED` report, the XMP stayed intact, the engine survived and later renders worked.
+  - With `dd.3`, three fixtures pass 13 checks each (sample1, IMG_7894, IMG_8136; exposure +0.5 EV on
+    instance 0): the edit changes the preview; Save XMP publishes a verified sidecar that the
+    independent Python oracle accepts as original + one exposure edit; no backup remains; the RAW and
+    the fixtures are unchanged; saving again writes nothing (`NO_CHANGES`); rendering the saved XMP is
+    pixel-identical to the edit preview. Sample1: save took 0.7 s, previews 25-30 s.
+  - **Bug found and fixed by this run:** the engine staged the RAW as `image.<ext>`, darktable wrote
+    `xmpMM:DerivedFrom` from that name, and the native semantic check refused the candidate
+    (fail-closed; the sidecar was untouched). The engine now stages the RAW under its real display name
+    (`RenderRequest.rawName`, `SidecarRequest.rawName`, sanitized; fallback `image.<ext>`), and
+    `DerivedFrom` is the one value expected to follow the RAW's name, in the native check
+    (`align_derived_from`) and in the Kotlin validator (`rawName`). Windows runs never saw it because
+    the staged name equalled the fixture name.
+  - Evidence: `compatibility\local\android-edit\20261026T171205760Z` (sample1),
+    `...T172154205Z` (IMG_7894), `...T172632607Z` (IMG_8136).
 
 ### 4e. Verification and exit gate
 

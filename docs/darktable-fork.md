@@ -234,3 +234,11 @@ one newer darktable release:
 
 Opening the issue and PRs happens under the owner's GitHub account; the agent
 may do it once the trigger is met, and reports it afterwards.
+
+## Engine revisions that change only the Darkdroid adapter (2026-10-26)
+
+`darkdroid-5.6.2-dd.3` points at the same fork commit as `dd.2` (`904efd61f2`): the darktable patch queue
+did not change, but the engine package ships the Darkdroid host adapter (`native/host`) and its JNI shim, and
+that changed for Step 4d (edit and sidecar-write calls). The tag is the package identity, so `N` also increases
+when only the adapter changes; the Darkdroid commit that built the package is recorded in its manifest and
+source archive.

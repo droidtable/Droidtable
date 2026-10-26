@@ -58,6 +58,8 @@ $jobs = @(
     "reload|$raw|$work|$MaxDimension"
 ) -join ';'
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
+# Heavy fixtures log a lot; keep the first job lines from rotating out of the ring buffer.
+Invoke-Adb @('logcat', '-G', '16M') | Out-Null
 Invoke-Adb @('logcat', '-c') | Out-Null
 Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
 $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
@@ -72,6 +74,10 @@ if ($log -notmatch 'still alive, done') { throw 'The device jobs did not finish 
 function Get-Line([int]$N) { @($log -split "`n" | Where-Object { $_ -match "#$N case=" })[0] }
 $checks = [ordered]@{}
 foreach ($n in 1, 2, 5) { $checks["job$n"] = (Get-Line $n) -match 'outcome=success' }
+if (-not ($checks.job1 -and $checks.job2 -and $checks.job5)) {
+    1..5 | ForEach-Object { Write-Host (Get-Line $_) }
+    throw 'A render job failed; see logcat.txt in the run directory'
+}
 $saveLine = Get-Line 3; $noopLine = Get-Line 4
 $checks.savePublished = $saveLine -match 'save=PUBLISHED published=true'
 $checks.saveChangedXmp = $saveLine -match 'xmpChanged=true'
@@ -87,7 +93,7 @@ $checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
 
 # Independent oracle: the saved XMP must be the original plus exactly one exposure edit.
 $probe = Join-Path $run 'edit-params.bin'
-& $python -B (Join-Path $PSScriptRoot 'prepare_host_edit_params.py') $xmpLocal exposure $probe | Out-Null
+& $python -B (Join-Path $PSScriptRoot 'prepare_host_edit_params.py') $xmpLocal exposure $probe --priority 0 | Out-Null
 & $python -B (Join-Path $PSScriptRoot 'compare_xmp_semantics.py') $xmpLocal $pulled --edit-operation exposure --edit-params $probe --instance-priority 0 | Out-Null
 $checks.oracleAcceptsSavedXmp = ($LASTEXITCODE -eq 0)
 

@@ -16,6 +16,8 @@ parcelable RenderRequest {
     String requestId;
     /** File name extension of the RAW (1 to 8 letters or digits); decoders select by it. */
     String rawExtension;
+    /** Display name of the RAW; the engine stages the RAW under it so that darktable writes the real xmpMM:DerivedFrom. */
+    String rawName;
     /** Readable. */
     ParcelFileDescriptor raw;
     /** Readable. The XMP sidecar to apply. */

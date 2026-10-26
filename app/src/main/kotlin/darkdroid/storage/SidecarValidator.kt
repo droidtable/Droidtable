@@ -47,11 +47,15 @@ sealed class SidecarValidation {
  * In-app save validator (Step 4c): decides whether a staged sidecar may be published. The
  * staged file must equal the opened snapshot semantically, plus exactly the approved edit.
  * Pure JVM logic; the Python comparator is only the test oracle for this behavior.
+ *
+ * `xmpMM:DerivedFrom` is the one value darktable derives from the environment: it is the file name of the
+ * RAW it was handed. When [validate] is given the real RAW name, that property is expected to carry it
+ * (desktop darktable rewrites it the same way after a rename); without a name it must stay unchanged.
  */
 object SidecarValidator {
     private const val MAX_REPORTED_PATHS = 50
 
-    fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?): SidecarValidation {
+    fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?, rawName: String? = null): SidecarValidation {
         val openedDocument = try {
             XmpCanonical.parse(opened)
         } catch (e: XmpFormatException) {
@@ -64,6 +68,7 @@ object SidecarValidator {
         }
         try {
             val expected = if (edit == null) openedDocument else applyEdit(openedDocument, stagedDocument, edit)
+            if (rawName != null) alignDerivedFrom(expected, rawName)
             val paths = XmpCanonical.differences(
                 XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument),
             )
@@ -85,6 +90,16 @@ object SidecarValidator {
     }
 
     private class EditException(message: String) : Exception(message)
+
+    private const val XMP_MM_NS = "http://ns.adobe.com/xap/1.0/mm/"
+
+    /** Sets xmpMM:DerivedFrom of the expected document to [rawName]; never adds the property. */
+    private fun alignDerivedFrom(document: org.w3c.dom.Document, rawName: String) {
+        val description = XmpCanonical.versionedDescription(document)
+        description.getAttributeNodeNS(XMP_MM_NS, "DerivedFrom")?.value = rawName
+        elements(description).filter { it.namespaceURI == XMP_MM_NS && it.localName == "DerivedFrom" }
+            .forEach { it.textContent = rawName }
+    }
 
     /**
      * Builds the independent expected document: the opened history plus one appended copy of the

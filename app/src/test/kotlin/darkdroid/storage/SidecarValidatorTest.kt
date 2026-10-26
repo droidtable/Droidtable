@@ -161,6 +161,40 @@ class SidecarValidatorTest {
         assertTrue(r.paths.none { it.contains("secret-value") } && !r.detail.contains("secret-value"))
     }
 
+    private fun withDerived(name: String?, edited: Boolean) = TestXmp.build(
+        items = TestXmp.items() + if (edited) listOf(TestXmp.Item("exposure", 0, TestXmp.editedParams)) else emptyList(),
+        currentHash = if (edited) HASH_B else HASH_A,
+        extraDescriptionAttributes = name?.let { TestXmp.derivedFrom(it) } ?: "",
+    )
+
+    @Test
+    fun derivedFromFollowsTheRawNameTheEngineWasGiven() {
+        val desktop = withDerived("sample1.cr2", edited = false)
+        val staged = withDerived("IMG_0001.CR2", edited = true)
+        assertEquals(
+            SidecarValidation.Accepted,
+            SidecarValidator.validate(desktop, staged, TestXmp.editOf(), rawName = "IMG_0001.CR2"),
+        )
+        // Without the raw name the difference is unapproved, and so is a name the engine did not use.
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(desktop, staged, TestXmp.editOf())).reason)
+        assertEquals(
+            RejectReason.UNAPPROVED_CHANGE,
+            rejected(SidecarValidator.validate(desktop, staged, TestXmp.editOf(), rawName = "other.CR2")).reason,
+        )
+    }
+
+    @Test
+    fun derivedFromIsAcceptedUnchangedWhenTheNamesAgreeAndNeverAdded() {
+        val same = withDerived("a.cr2", edited = false)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(same, withDerived("a.cr2", edited = true), TestXmp.editOf(), "a.cr2"))
+        val none = withDerived(null, edited = false)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(none, withDerived(null, edited = true), TestXmp.editOf(), "a.cr2"))
+        assertEquals(
+            RejectReason.UNAPPROVED_CHANGE,
+            rejected(SidecarValidator.validate(none, withDerived("a.cr2", edited = true), TestXmp.editOf(), "a.cr2")).reason,
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun editRejectsUnsupportedOperation() {
         SidecarEdit("sharpen", byteArrayOf(1), 0)

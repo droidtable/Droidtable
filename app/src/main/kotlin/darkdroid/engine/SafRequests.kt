@@ -36,7 +36,9 @@ object SafRequests {
             return RenderRequest().apply {
                 protocolVersion = EngineProtocol.VERSION
                 requestId = UUID.randomUUID().toString().replace("-", "").take(32)
-                rawExtension = extensionOf(displayName(resolver, raw))
+                val rawDisplayName = displayName(resolver, raw)
+                rawExtension = extensionOf(rawDisplayName)
+                rawName = rawDisplayName
                 this.raw = open(raw, "r")
                 this.sidecar = open(sidecar, "r")
                 // "wt" truncates a document that already has content.
@@ -72,7 +74,9 @@ object SafRequests {
             return SidecarRequest().apply {
                 protocolVersion = EngineProtocol.VERSION
                 requestId = UUID.randomUUID().toString().replace("-", "").take(32)
-                rawExtension = extensionOf(displayName(resolver, raw))
+                val rawDisplayName = displayName(resolver, raw)
+                rawExtension = extensionOf(rawDisplayName)
+                rawName = rawDisplayName
                 this.raw = hold(resolver.openFileDescriptor(raw, "r") ?: throw FileNotFoundException("Cannot open $raw"))
                 sidecar = hold(ParcelFileDescriptor.open(openedSidecar, ParcelFileDescriptor.MODE_READ_ONLY))
                 output = hold(
