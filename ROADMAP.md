@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a-4d complete; 4e verification and exit gate remain). Steps 2 and 3 are complete.
+**Current step: 5** (not started; Step 4 is complete, exit gate met). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a-4d complete (phone-verified edit/save of three fixtures, engine `5.6.2-dd.3` built locally); 4e open | this file |
+| 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` built locally, release not published | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -698,15 +698,41 @@ the package and the phone checks remain.
 
 ### 4e. Verification and exit gate
 
-- [ ] Host matrix from 4b passes on all fixtures.
-- [ ] Phone: desktop XMP -> Android no-op -> pulled -> desktop render equals the reference.
-- [ ] Phone: exposure change -> saved XMP -> desktop reload -> render matches the Android
+- [x] Host matrix from 4b passes on all fixtures.
+- [x] Phone: desktop XMP -> Android no-op -> pulled -> desktop render equals the reference.
+- [x] Phone: exposure change -> saved XMP -> desktop reload -> render matches the Android
   preview within tolerance.
-- [ ] Failure injection: external change (conflict), provider write failure, engine killed
+- [x] Failure injection: external change (conflict), provider write failure, engine killed
   mid-save, unsupported history. The original XMP stays intact and a recoverable backup
   exists in each case.
-- [ ] Update `docs/native-engine.md`, `docs/test-coverage.md`, `docs/compatibility.md` and
+- [x] Update `docs/native-engine.md`, `docs/test-coverage.md`, `docs/compatibility.md` and
   the status table with the evidence.
+
+**4e completion (2026-10-26, Fairphone 6, engine `5.6.2-dd.3`):**
+
+- Host matrix: passed after the last native change (`host-adapter\20261026T171632070Z-a2d2d41f9dea4e4eb5c4f9fa10d7335d`).
+- Android no-op: a save of an untouched desktop XMP reports `NO_CHANGES`; the pulled file is byte-identical
+  to the desktop original, so its desktop render equals the reference by construction.
+- Edit round trip (`tools\Test-AndroidEdit.ps1`, exposure +0.5 EV): desktop darktable reloads the XMP saved
+  on the phone and renders it within the Android tolerance policy of the phone's edit preview: sample1 mean
+  error 36.7 / 65535 (85 samples above 256, max 340), IMG_7894 0.096, IMG_8136 0.70 (12 samples above 256);
+  none above 1024. All other checks passed for the three fixtures (sample1 re-run clean; the other two
+  fixtures' only failed check was a backup file left by the failure test in the shared device folder, an
+  artifact fixed in the script).
+- Failure injection (`tools\Test-AndroidEditFailures.ps1`, 13 checks): engine killed at the write stage (UI
+  survives, report `worker-died`, XMP untouched, retry publishes an oracle-accepted XMP); external change after
+  open (`CONFLICT`, the external edit stays byte for byte); provider failure half way through the publish
+  (original restored and verified, backup kept and equal to the original); unsupported history
+  (future module version: native refusal, XMP untouched). A backup exists whenever a write was attempted; the
+  failures before any write (kill, conflict, unsupported) leave the original untouched and need none.
+- Not covered, for Step 5: the Compose buttons and the system document picker with a real provider (the
+  harness uses file paths), a granted-folder backup beside the sidecar, low-memory kills during a save, edits of
+  other modules or more than one instance, first-sidecar creation.
+- Fixed on the way: a locked phone makes Android destroy the test activity (`am start` on a secure keyguard); the
+  scripts need an unlocked device.
+
+**Step 4 exit gate met:** a desktop edit survives the Android round trip untouched, and a supported Android edit
+reloads on desktop with a matching render.
 
 Main risks: lossy native write or reordering (the 4a comparator catches this early),
 process-global DB/cache writes, and hidden state added on open.

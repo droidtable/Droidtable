@@ -49,6 +49,17 @@ $sizes = (Invoke-Adb @('shell', "stat -c '%n %s' $remote/$raw 2>/dev/null; true"
 if ($sizes -notmatch [regex]::Escape("$raw $((Get-Item $rawLocal).Length)")) { Invoke-Adb @('push', $rawLocal, "$remote/$raw") | Out-Null }
 Invoke-Adb @('push', $xmpLocal, "$remote/$work") | Out-Null
 
+# Step 4e: an Android no-op save of an untouched desktop XMP must not write anything.
+$noopJob = "noop|$raw|$work|$MaxDimension|exposure=0,save"
+Invoke-Adb @('shell', "am force-stop $package") | Out-Null
+Invoke-Adb @('logcat', '-G', '16M') | Out-Null
+Invoke-Adb @('logcat', '-c') | Out-Null
+Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$noopJob'") | Out-Null
+$noopLog = ''
+for ($i = 0; $i -lt 100 -and $noopLog -notmatch 'still alive, done'; $i++) { Start-Sleep -Seconds 3; $noopLog = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n" }
+$noopPulled = Join-Path $run 'noop.xmp'
+Invoke-Adb @('pull', "$remote/$work", $noopPulled) | Out-Null
+
 $delta = $ExposureDelta.ToString([Globalization.CultureInfo]::InvariantCulture)
 $jobs = @(
     "plain|$raw|$work|$MaxDimension",
@@ -88,7 +99,7 @@ $checks.noopWroteNothing = ($noopLine -match 'save=NO_CHANGES') -and ($noopLine 
 $pulled = Join-Path $run 'saved.xmp'
 Invoke-Adb @('pull', "$remote/$work", $pulled) | Out-Null
 foreach ($n in 1, 2, 5) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Path $run "render-$n.png")) | Out-Null }
-$remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep darkdroid-bak; true")) -join ''
+$remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.darkdroid-bak; true")) -join ''
 $checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
 
 # Independent oracle: the saved XMP must be the original plus exactly one exposure edit.
@@ -102,11 +113,35 @@ $editVsPlain = & $compare -First (Join-Path $run 'render-1.png') -Second (Join-P
 $reloadVsPreview = & $compare -First (Join-Path $run 'render-2.png') -Second (Join-Path $run 'render-5.png')
 $checks.editChangesPixels = $editVsPlain.changedSamples -gt 0
 $checks.reloadEqualsEditPreview = ($reloadVsPreview.changedSamples -eq 0) -or ($reloadVsPreview.maxAbsoluteError16Bit -le 256)
+$checks.noopSaveLeavesDesktopXmpByteIdentical = ($noopLog -match 'save=NO_CHANGES') -and ((Get-Sha256 $noopPulled) -eq $case.xmpSha256)
+
+# Step 4e: desktop darktable reloads the XMP saved on the phone; its render must match the phone's edit preview
+# within the Android tolerance policy (desktop CPU vs ARM differ by libm rounding).
+$tolerance = (Get-Content (Join-Path $root 'compatibility\comparison-policy.json') -Raw | ConvertFrom-Json).androidComparison.acceptance
+$editedFixture = $case | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$editedFixture.xmpPath = $pulled.Substring($local.Length + 1)
+$editedFixture.xmpSha256 = Get-Sha256 $pulled
+$editedInventory = Join-Path $run 'edited-fixture.json'
+@{ cases = @($editedFixture) } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $editedInventory -Encoding UTF8
+$oldThreads = $env:OMP_NUM_THREADS; $oldPath = $env:PATH
+try {
+    if (@('canon-cr2-masks-7894', 'canon-cr2-masks-8136') -contains $FixtureId) { $env:OMP_NUM_THREADS = '1' } else { Remove-Item env:OMP_NUM_THREADS -ErrorAction SilentlyContinue }
+    $env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$env:PATH"
+    $desktop = @(& (Join-Path $PSScriptRoot 'Render-DesktopReference.ps1') -DarktableCli (Join-Path $HostRoot 'install\bin\darktable-cli.exe') `
+        -InventoryPath $editedInventory -FixtureId $FixtureId -MaxDimension $MaxDimension)[-1]
+} finally { if ($null -eq $oldThreads) { Remove-Item env:OMP_NUM_THREADS -ErrorAction SilentlyContinue } else { $env:OMP_NUM_THREADS = $oldThreads }; $env:PATH = $oldPath }
+$desktopMetrics = & $compare -First (Join-Path $desktop 'render-1\reference.png') -Second (Join-Path $run 'render-2.png')
+$violations = @()
+if ($desktopMetrics.meanAbsoluteError16Bit -gt $tolerance.meanAbsoluteError16Bit) { $violations += 'mean' }
+if ($desktopMetrics.rootMeanSquareError16Bit -gt $tolerance.rootMeanSquareError16Bit) { $violations += 'rmse' }
+if ($desktopMetrics.samplesAbove256 / $desktopMetrics.sampleCount -gt $tolerance.maxSamplesAbove256Fraction) { $violations += '>256' }
+if ($desktopMetrics.samplesAbove1024 / $desktopMetrics.sampleCount -gt $tolerance.maxSamplesAbove1024Fraction) { $violations += '>1024' }
+$checks.desktopReloadMatchesPhonePreview = $violations.Count -eq 0
 $checks.originalFixtureUnchanged = ((Get-Sha256 $rawLocal) -eq $case.rawSha256) -and ((Get-Sha256 $xmpLocal) -eq $case.xmpSha256)
 
 [ordered]@{
     fixture = $FixtureId; exposureDelta = $ExposureDelta; checks = $checks
-    editVsPlain = $editVsPlain; reloadVsEditPreview = $reloadVsPreview
+    editVsPlain = $editVsPlain; reloadVsEditPreview = $reloadVsPreview; desktopReloadVsPhonePreview = $desktopMetrics; desktopReload = $desktop
     jobLines = @(1..5 | ForEach-Object { Get-Line $_ })
 } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8
 $checks.GetEnumerator() | ForEach-Object { Write-Host ("{0,-26} {1}" -f $_.Key, $(if ($_.Value) { 'PASS' } else { 'FAIL' })) }

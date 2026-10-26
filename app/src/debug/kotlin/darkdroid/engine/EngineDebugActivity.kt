@@ -11,9 +11,11 @@ import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
 import darkdroid.storage.FileSidecarLocation
 import darkdroid.storage.OpenResult
+import darkdroid.storage.SidecarLocation
 import darkdroid.storage.SidecarSaveFlow
 import darkdroid.storage.SidecarStore
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -40,6 +42,8 @@ class EngineDebugActivity : Activity() {
         val label: String, val raw: String, val xmp: String, val max: Int,
         val readOnlyOutput: Boolean, val timeoutMillis: Long,
         val exposureDelta: Float? = null, val save: Boolean = false,
+        /** Step 4e fault injection: `conflict` changes the XMP after it was opened, `failwrite` fails the publish half way. */
+        val conflict: Boolean = false, val failWrite: Boolean = false,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +68,7 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("timeout=") }?.substringAfter('=')?.toLong()
                         ?: EngineClient.DEFAULT_TIMEOUT_MILLIS,
                     options.firstOrNull { it.startsWith("exposure=") }?.substringAfter('=')?.toFloat(),
-                    "save" in options,
+                    "save" in options, "conflict" in options, "failwrite" in options,
                 )
             }
         }
@@ -120,18 +124,33 @@ class EngineDebugActivity : Activity() {
     private fun saveEdit(job: Job, n: Int, raw: File, xmp: File, rawHash: String, session: EditSession?, started: Long) {
         val xmpBefore = hash(xmp)
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
+        if (job.conflict) xmp.appendBytes(byteArrayOf('\n'.code.toByte()))
         val report = if (session == null) null else {
             val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
-            SidecarSaveFlow(store, EngineSidecarStager(engine)).save(FileSidecarLocation(xmp), session, raw.name)
+            val file = FileSidecarLocation(xmp)
+            SidecarSaveFlow(store, EngineSidecarStager(engine)).save(if (job.failWrite) FailingFirstWrite(file) else file, session, raw.name)
         }
         val ms = (System.nanoTime() - started) / 1_000_000
         val siblings = xmp.parentFile!!.list { _, name -> name.startsWith(xmp.name + ".darkdroid-bak-") }?.size
         Log.i(
             TAG,
             "#$n case=${job.label} save=${report?.kind} published=${report?.published} ms=$ms xmpBytes=${xmp.length()} " +
-                "xmpChanged=${hash(xmp) != xmpBefore} backupsLeft=$siblings rawUnchanged=${hash(raw) == rawHash} " +
+                "xmpChanged=${hash(xmp) != xmpBefore} restored=${report?.restored} backupsLeft=$siblings rawUnchanged=${hash(raw) == rawHash} " +
                 "message=${report?.message ?: "could not open the sidecar"}",
         )
+    }
+
+    /** Simulates a provider whose publish fails after truncating the document; later writes work (the restore). */
+    private class FailingFirstWrite(private val delegate: SidecarLocation) : SidecarLocation by delegate {
+        private var writes = 0
+
+        override fun overwrite(data: ByteArray) {
+            if (writes++ == 0) {
+                delegate.overwrite(ByteArray(0))
+                throw IOException("injected provider write failure")
+            }
+            delegate.overwrite(data)
+        }
     }
 
     private fun hash(file: File): String =

@@ -1220,3 +1220,11 @@ under the real name (`rawName`; unsafe or inconsistent names fall back to `image
 rewrites it the same way after a rename). The fail-closed behavior worked as designed: the sidecar was never
 touched. Before the fix, with the old libraries, the same run also showed that a missing JNI method is
 reported as `FAILED_UNTOUCHED` without harming the engine process.
+
+### Step 4e: verification (2026-10-26)
+
+Phone results are in `ROADMAP.md` (4e completion) and `docs/test-coverage.md`. In short: no-op saves write nothing,
+the desktop reload of a phone-saved XMP matches the phone preview within the Android tolerance on all three
+fixtures, and the four failure injections (engine killed mid-save, conflict, provider write failure, unsupported
+history) leave the original intact with a backup whenever a write was attempted. Operational note: the device must
+be unlocked; a secure keyguard makes Android destroy the harness activity, which the client reports as `unavailable`.

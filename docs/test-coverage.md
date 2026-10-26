@@ -374,3 +374,12 @@ renders pixel-identically to the edit preview). Still open for 4e: desktop reloa
 the phone preview, conflict and provider-failure injection on the device, engine killed mid-save, and the real
 Storage Access Framework picker path (the harness uses `file://` URIs and `FileSidecarLocation`).
 The Windows host matrix passed unchanged after the `DerivedFrom` and logging changes (29 cases, `compatibility\local\host-adapter\20261026T171632070Z-a2d2d41f9dea4e4eb5c4f9fa10d7335d`).
+
+### Step 4e: desktop reload and failure injection on the device (2026-10-26)
+
+`Test-AndroidEdit.ps1` now also checks the no-op save (pulled XMP byte-identical) and the desktop reload:
+darktable-cli on the XMP saved by the phone vs the phone's edit preview, within the Android tolerance:
+sample1 mean 36.7 (max 340), IMG_7894 0.096 (max 37), IMG_8136 0.70 (max 579), none above 1024.
+`Test-AndroidEditFailures.ps1` (13 checks, sample1, debug build): engine killed mid-save then retry, external
+change (conflict), provider write failure with restore and kept backup, unsupported history. Gaps for Step 5: Compose
+UI and the real picker/provider path, granted-folder backups, low-memory kills during a save, other modules.
