@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a-4c complete; 4d-4e Android integration remain). Steps 2 and 3 are complete.
+**Current step: 4** (4a-4c complete; 4d done except the engine package; 4e phone verification remains). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a-4c complete (host proof and JVM save logic); 4d-4e open | this file |
+| 4 Sidecar round-tripping | 4a-4c complete; 4d done except engine package; 4e (phone) open | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -68,6 +68,10 @@ Standing facts:
 - The Kotlin package and namespace are `darkdroid`; the application ID is `darkdroid.app`
   (Android requires at least two segments, so a bare `darkdroid` is impossible; chosen
   with the owner on 2026-10-24).
+
+- **Kotlin testing rule:** every piece of Kotlin app code needs a unit test in the same
+  change (`.\gradlew.bat testDebugUnitTest`); see `docs/development.md`. This applies to
+  all steps from Step 4 on, including the 4c `SidecarStore` and the 4d client code.
 
 Treat checklist items as complete only when their stated evidence exists.
 
@@ -636,13 +640,48 @@ private fixtures). Decision: no companion files are needed beyond the `.xmp` for
 
 ### 4d. Android integration
 
-- [ ] Extend the Binder contract (`EngineProtocol`, `EngineWorker`, `NativeEngine`) with
+- [x] Extend the Binder contract (`EngineProtocol`, `EngineWorker`, `NativeEngine`) with
   `ApplyEdit` and `WriteSidecar` (the engine writes to a staging descriptor; the UI process
-  publishes).
-- [ ] Decide edit-session durability: engine death loses in-process history, so keep a
+  publishes). Done as protocol version 2 (`RenderRequest.edits`, `writeSidecar`).
+- [x] Decide edit-session durability: engine death loses in-process history, so keep a
   replayable edit list in the UI process (recommended).
-- [ ] Rebuild and publish the engine package (`dd.3`, fork tag and package update).
-- [ ] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
+- [ ] Rebuild and publish the engine package. The native libraries are rebuilt and export the
+  new JNI methods (2026-10-26). Still open: `New-EnginePackage.ps1` pins a fork tag and the fork
+  did not change, so decide the version name (`dd.3` or an adapter revision) and get approval
+  before creating a release.
+- [x] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
+
+**4d completion without the phone (2026-10-26):** everything that can be proven on the PC is done;
+the package and the phone checks remain.
+
+- **Protocol version 2.** `EngineEdit` (operation, priority, complete native params) is added to
+  `RenderRequest.edits`; the new `SidecarRequest` and `IEngineService.writeSidecar` apply one edit
+  and deliver the candidate sidecar into a UI-process staging file. New outcome `no-changes`;
+  fault stages `edit` and `write`. `EngineProtocol.MAX_EDITS = 1`: one edit per request is what 4b
+  proved; raising it needs a host proof of multi-instance history and a generalized validator.
+  `EngineWorker.handleSidecar`, `NativeBridge.setModuleParams/writeSidecar` and the JNI entry
+  points (`darkdroid_jni.c`) are in; the Android cross-build compiles and the library exports them.
+- **Durability decision (replayable edit list in the UI process).** The engine keeps no history
+  between requests. `EditSession` (UI process) holds the opened `OpenedSidecar` and the pending
+  edit; every preview and save replays it on the opened bytes, so an engine that dies mid-edit loses
+  nothing. Edits come from the sidecar itself (`SidecarModules`, `ModuleLayouts`: exposure v7 and
+  bilat v3 at the pinned layouts) and coalesce per instance; the session is rebased onto the
+  published bytes only after a verified save.
+- **Save path.** `SidecarSaveFlow` = engine stages candidate (`EngineSidecarStager`,
+  `AndroidSidecarEngine` copies the opened bytes to a private file so a concurrent change cannot leak
+  in) -> `SidecarStore` validates, rechecks, backs up, publishes, verifies. `SafSidecarLocation`
+  implements the provider side; siblings need a granted folder, otherwise the backup falls back to
+  `FilePrivateBackups`. `OpenEditableDocument` asks for a persistable write grant on the XMP.
+- **Debug action.** `PreviewScreen` shows the exposure of instance 0 with Exposure -0.5 / +0.5,
+  Reset and Save XMP; Render uses the pending edit.
+- **Tests.** 132 JVM tests (9 skipped on this machine, 123 run) incl. Robolectric tests of the SAF location,
+  request builders and the view model's edit state against a fake document provider, and
+  parity tests that reproduce the native probes of all six 4b edit cases from the real sidecars.
+  Details and gaps: `docs/test-coverage.md` ("Unit-test audit").
+- **Open in 4d:** the engine package for the new JNI. The fork is unchanged, so it is not a
+  darktable `dd.3`; the version/tag naming and publishing a release need the owner's approval.
+  An APK built with the published `dd.2` package fails at the first edit/save call
+  (`UnsatisfiedLinkError`) but still renders as before.
 
 ### 4e. Verification and exit gate
 

@@ -5,6 +5,8 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import darkdroid.storage.SidecarEdit
+import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
 
@@ -24,6 +26,7 @@ object SafRequests {
         sidecar: Uri,
         output: Uri,
         maxDimension: Int,
+        edits: List<SidecarEdit> = emptyList(),
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -39,6 +42,7 @@ object SafRequests {
                 // "wt" truncates a document that already has content.
                 this.output = open(output, "wt")
                 this.maxDimension = maxDimension
+                this.edits = edits.map(::toEngineEdit).toTypedArray()
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -48,6 +52,52 @@ object SafRequests {
 
     fun close(request: RenderRequest) {
         listOf(request.raw, request.sidecar, request.output).forEach { it?.close() }
+    }
+
+    /**
+     * Builds a sidecar write. The engine reads [openedSidecar], a private copy of exactly the bytes
+     * the store opened (so a concurrent change of the original cannot leak in), and writes the
+     * candidate into the empty private [staging] file. Close with [close].
+     */
+    fun createSidecarWrite(
+        resolver: ContentResolver,
+        raw: Uri,
+        openedSidecar: File,
+        staging: File,
+        edit: SidecarEdit,
+    ): SidecarRequest {
+        val opened = mutableListOf<ParcelFileDescriptor>()
+        try {
+            fun hold(descriptor: ParcelFileDescriptor) = descriptor.also { opened += it }
+            return SidecarRequest().apply {
+                protocolVersion = EngineProtocol.VERSION
+                requestId = UUID.randomUUID().toString().replace("-", "").take(32)
+                rawExtension = extensionOf(displayName(resolver, raw))
+                this.raw = hold(resolver.openFileDescriptor(raw, "r") ?: throw FileNotFoundException("Cannot open $raw"))
+                sidecar = hold(ParcelFileDescriptor.open(openedSidecar, ParcelFileDescriptor.MODE_READ_ONLY))
+                output = hold(
+                    ParcelFileDescriptor.open(
+                        staging,
+                        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or
+                            ParcelFileDescriptor.MODE_TRUNCATE,
+                    ),
+                )
+                edits = arrayOf(toEngineEdit(edit))
+            }
+        } catch (t: Throwable) {
+            opened.forEach { it.close() }
+            throw t
+        }
+    }
+
+    fun close(request: SidecarRequest) {
+        listOf(request.raw, request.sidecar, request.output).forEach { it?.close() }
+    }
+
+    internal fun toEngineEdit(edit: SidecarEdit) = EngineEdit().apply {
+        operation = edit.operation
+        priority = edit.priority
+        params = edit.params
     }
 
     /** The decoder is chosen by file name extension, so the engine needs it; invalid names become "raw". */

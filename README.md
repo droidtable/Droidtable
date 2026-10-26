@@ -30,7 +30,7 @@ The UI is written in Kotlin under the package root `darkdroid` (application ID `
 | darktable fork and engine packages | Done (Step 2g) |
 | Engine inside the APK, separate engine process, IPC | Done (Steps 2h, 2i) |
 | Kotlin UI shell: pick RAW and XMP, render preview or full size, cancel | Done (Step 3) |
-| Writing XMPs back in the desktop format | Step 4 |
+| Writing XMPs back in the desktop format | Step 4: host proof, safe save logic and Binder/SAF wiring done (4a-4d); phone verification (4e) and the new engine package open |
 | Small editor | Step 5 |
 
 The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).
@@ -55,8 +55,8 @@ The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).
   plus making curl optional.
 
 Image processing itself is never changed: the same algorithms must give the
-same result as desktop darktable. For darktable 5.6.2 the changes are 9
-commits touching 157 files (+3,796 / −57 lines).
+same result as desktop darktable. For darktable 5.6.2 the changes are 10
+commits touching 158 files (+3,816 / −59 lines).
 
 ## Adopting a new darktable release
 

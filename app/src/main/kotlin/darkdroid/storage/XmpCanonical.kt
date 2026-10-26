@@ -95,6 +95,8 @@ internal object XmpCanonical {
 
     fun payloadSize(value: String): Int = decodePayload(value).size
 
+    fun decodeBlob(value: String): ByteArray = decodePayload(value)
+
     /** Semantic paths that differ; values are never included. */
     fun differences(left: Any?, right: Any?, path: String = ""): List<String> {
         val out = mutableListOf<String>()

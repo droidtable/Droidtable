@@ -553,3 +553,14 @@ edits to user-selected originals.
   by read-back hash and restores from the in-memory original on failure.
 - Conflict detection uses size, `lastModified` and SHA-256 recorded at open. A mismatch aborts the
   save before anything is written; the user must reopen the changed sidecar.
+
+## Step 4d: what the app edits (2026-10-26)
+
+The app edits only values it can read back and verify: `exposure` (v7, 28 bytes, float EV at offset 8)
+and `bilat` local contrast (v3, 20 bytes, detail at offset 12), at the layouts pinned for 5.6.2. The
+parameters are read from the opened sidecar (final enabled history item per instance within
+`history_end`), changed in Kotlin, and handed to the engine as a complete blob; the Kotlin reader and
+layouts reproduce the native probe parameters of all six 4b edit cases (named and masked instances,
+custom order) byte for byte (float within 1e-6 for the local contrast delta). Modules at another
+version or size are reported as not editable. One edited instance per save until multi-instance
+history is proven natively.

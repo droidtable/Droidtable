@@ -2,9 +2,10 @@
 package darkdroid.engine;
 
 import android.os.ParcelFileDescriptor;
+import darkdroid.engine.EngineEdit;
 
 /**
- * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 1).
+ * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 2).
  * The caller opens the files (for example from Storage Access Framework URIs) and passes the
  * descriptors; the engine process never needs the caller's URI permissions and never writes
  * to the original files.
@@ -23,4 +24,6 @@ parcelable RenderRequest {
     ParcelFileDescriptor output;
     /** Longest edge in pixels; 0 renders at full resolution. */
     int maxDimension;
+    /** Edits applied to the opened history before rendering; empty renders the sidecar as is. */
+    EngineEdit[] edits;
 }

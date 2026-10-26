@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine;
 
-/** Result of a request (protocol version 1). See EngineOutcome for the outcome values. */
+/** Result of a request (protocol version 2). See EngineOutcome for the outcome values. */
 parcelable EngineResult {
     int protocolVersion;
     String requestId;

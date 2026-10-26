@@ -341,3 +341,26 @@ Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266
   with their edit, rejected without it or with a wrong one, and no-op snapshots are accepted;
   skipped when `compatibility/local` is absent.
 Untested by design: a SAF `SidecarLocation` (needs `ContentResolver`), deferred to 4d/4e.
+
+## Step 4d and unit-test audit (2026-10-26)
+
+Run with `.\gradlew.bat testDebugUnitTest` (JUnit 4 and Robolectric 4.14.1): **132 tests, 0 failures, 9 skipped**
+(`EngineResourcesTest` needs symbolic links, unavailable on this Windows machine; they run on Linux/CI or
+with Developer Mode). Python: 15 tests (`python -B -m unittest discover -s tools -p "test_*.py"`).
+Native: `darkdroid_xmp_test`, the host smoke and `tools\Test-HostAdapter.ps1` (29 cases).
+
+| Area | Evidence | Gap |
+| --- | --- | --- |
+| XMP semantics: Kotlin validator, native model, Python oracle | `SidecarValidatorTest` (19), `SidecarValidatorFixtureParityTest` (3, real native-saved sidecars), `darkdroid_xmp_test`, 15 Python tests, host matrix | Third-party-writer sidecars and other modules are not in the corpus |
+| Safe save: `SidecarStore`, `SidecarSaveFlow`, `FilePrivateBackups` | `SidecarStoreTest` (19), `SidecarSaveFlowTest` (11), `FilePrivateBackupsTest` (4) with a fault-injecting fake | Real provider quirks (renames, delayed `lastModified`) are only checked on the phone (4e) |
+| SAF provider: `SafSidecarLocation`, `SafRequests` | `SafSidecarLocationTest` (9), `SafRequestsProviderTest` (3), `SafRequestsTest` (3) on a fake `ContentProvider` | The system picker and real providers (4e) |
+| Edits: `SidecarModules`, `ModuleLayouts`, `EditSession` | `SidecarModulesTest` (9), `EditSessionTest` (14), `EditSessionFixtureParityTest` (1: six native probes) | Only exposure and local contrast |
+| Engine worker and protocol | `EngineWorkerTest` (17: render, edit, sidecar write, no-changes, invalid edits, fault stages, init failure) | Real native calls only on device |
+| Engine resources and layout | `EngineResourcesTest` (9) | Skipped here (symlinks) |
+| View model edit state | `PreviewViewModelEditTest` (6) | Render, cancel and save paths of the view model need the engine process |
+| Not unit-testable by design | `EngineClient`, `EngineService`, `AndroidSidecarEngine`, `AndroidEngineResources`, `FileFaultInjector`, `NativeEngine`/JNI (Binder, process and native code), Compose `PreviewScreen`, `MainActivity` | Covered by device scripts (`Test-AndroidApp.ps1`, `-Resilience`, `-Death`) for render paths; the new edit/save Binder path and UI are verified in Step 4e. Compose UI tests: Step 5 |
+
+Sufficiency per step: Steps 1-2 are covered by the reference/engine/host suites above (no JVM code);
+Step 3 by `EngineWorkerTest`, `SafRequests*` and the device scripts; Step 4a-4c by the validator, store and
+parity tests plus the Windows host matrix; Step 4d by the rows above. Open before the exit gate: the on-device
+edit, save, conflict and failure-injection runs (4e), and a green run of `EngineResourcesTest` on a machine that allows symlinks.

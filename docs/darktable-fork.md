@@ -208,7 +208,7 @@ of our maintenance cost.
 **Decision (Step 2g): not yet; propose in stages once the engine is proven in
 the app.** Reasons:
 
-- The queue (157 files) was only proven for headless rendering through the
+- The queue (158 files) was only proven for headless rendering through the
   smoke tool when this decision was made; Step 2h/2i have since proven it in an app
   service (one further `android:` commit, `dd.2`). The embedding API will still change in
   Step 4 (XMP writing). A proposal now would describe a

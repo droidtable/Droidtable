@@ -55,6 +55,7 @@ Run from the repository root in Windows PowerShell.
 | Purpose | Command |
 | --- | --- |
 | Engine package into the APK (`darkdroid.enginePackage` in `local.properties`) | `.\gradlew.bat assembleDebug` |
+| Kotlin unit tests (required for all new Kotlin code, see below) | `.\gradlew.bat testDebugUnitTest` |
 | Engine vs desktop, x86, all fixtures | `.\tools\Test-EngineHostAdapter.ps1` |
 | Host adapter suite on the desktop build | `.\tools\Test-HostAdapter.ps1` |
 | Module parameter layouts vs desktop | `.\tools\Compare-ModuleSignatures.ps1` |
@@ -64,6 +65,17 @@ Run from the repository root in Windows PowerShell.
 | Render on the phone (preview; `-MaxDimension 0` for full size) | `.\tools\Test-AndroidEngine.ps1 -Package <zip>` |
 | Publish the package on the fork | `.\tools\Publish-EnginePackage.ps1` |
 | Desktop reference render | `.\tools\Render-DesktopReference.ps1 -DarktableCli <cli> -FixtureId <id>` |
+
+**Kotlin testing rule:** all Kotlin code in the app needs a unit test in the same
+change (JUnit 4, `app/src/test`; `org.json` is available). Put logic behind
+interfaces so it runs on the JVM with fakes. UI, Binder and SAF glue stays thin, with
+its logic in testable classes. Failing or missing tests mean the work is not done.
+Test libraries: JUnit 4, `kotlin-test-junit` (assertions such as `assertFailsWith`) and
+`kotlinx-coroutines-test` (`runTest`, test dispatchers). Robolectric 4.14.1 (`@RunWith(RobolectricTestRunner::class)`,
+`@Config(sdk = [35])`) is used since Step 4d with the fake document provider
+`app/src/test/kotlin/darkdroid/storage/FakeDocumentProvider.kt` for SAF and view model tests; the first run
+downloads Robolectric's Android jar. Compose UI tests come in Step 5. `EngineResourcesTest` is skipped
+where symbolic links are not permitted (this Windows machine without Developer Mode).
 
 The fixtures (`sample1.cr2`, `IMG_7894.CR2`, `IMG_8136.CR2` and their XMPs)
 are private: they live in `docs\` and `compatibility\local\` and are git-ignored.

@@ -19,4 +19,13 @@ class SafRequestsTest {
         assertEquals("raw", SafRequests.extensionOf("photo.toolongextension"))
         assertEquals("raw", SafRequests.extensionOf("photo.c/r2"))
     }
+
+    @Test
+    fun convertsAnEditToTheBinderParcelable() {
+        val edit = darkdroid.storage.SidecarEdit("bilat", byteArrayOf(1, 2, 3), 2)
+        val converted = SafRequests.toEngineEdit(edit)
+        assertEquals("bilat", converted.operation)
+        assertEquals(2, converted.priority)
+        assertEquals(listOf<Byte>(1, 2, 3), converted.params.toList())
+    }
 }

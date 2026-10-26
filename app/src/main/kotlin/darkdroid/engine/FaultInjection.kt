@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * Debug-only: a file `<engine root>/fault.txt` containing `<stage>:<kind>` makes the engine process
- * misbehave once at that stage. Stages: initialize, stage, open, render, deliver. Kinds: `kill`
+ * misbehave once at that stage. Stages: initialize, stage, open, edit, render (or write for a sidecar request), deliver. Kinds: `kill`
  * (SIGKILL, like the low-memory killer or a native crash), `exit` (exit status 1, like darktable's
  * fatal exits) and `hang` (never returns, to exercise the client timeout). The file is deleted before the
  * fault fires, so the restarted engine process works normally. Only used when the app is debuggable.

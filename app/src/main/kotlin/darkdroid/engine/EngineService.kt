@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.IBinder
+import android.os.Parcelable
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.Os
@@ -38,19 +39,38 @@ class EngineService : Service() {
         override fun render(request: RenderRequest?, callback: IEngineCallback?) {
             if (callback == null) return
             val received = request
-            executor.execute { serve(received, callback) }
+            executor.execute {
+                serve(received?.requestId, listOf(received?.raw, received?.sidecar, received?.output), callback) {
+                    handle(received, writesSidecar = false)
+                }
+            }
+        }
+
+        override fun writeSidecar(request: SidecarRequest?, callback: IEngineCallback?) {
+            if (callback == null) return
+            val received = request
+            executor.execute {
+                serve(received?.requestId, listOf(received?.raw, received?.sidecar, received?.output), callback) {
+                    handle(received, writesSidecar = true)
+                }
+            }
         }
     }
 
-    private fun serve(request: RenderRequest?, callback: IEngineCallback) {
-        val id = request?.requestId ?: ""
+    private fun serve(
+        incomingId: String?,
+        descriptors: List<ParcelFileDescriptor?>,
+        callback: IEngineCallback,
+        work: () -> WorkResult,
+    ) {
+        val id = incomingId ?: ""
         val result = try {
-            handle(request)
+            work()
         } catch (t: Throwable) {
             Log.e(TAG, "Request $id failed unexpectedly", t)
             WorkResult(id, EngineOutcome.IO_ERROR, message = "Unexpected engine error: $t")
         } finally {
-            listOf(request?.raw, request?.sidecar, request?.output).forEach { closeQuietly(it) }
+            descriptors.forEach { closeQuietly(it) }
         }
         Log.i(TAG, "Request $id: ${result.outcome} status=${result.status} stage=${result.stage} ${result.message} [${processStats()}]")
         try {
@@ -76,9 +96,21 @@ class EngineService : Service() {
         }
     }
 
-    private fun handle(request: RenderRequest?): WorkResult {
-        val id = request?.requestId ?: ""
-        if (request == null || request.raw == null || request.sidecar == null || request.output == null) {
+    /** Both request kinds carry the same inputs; only the edits' use and the output's content differ. */
+    private fun handle(request: Parcelable?, writesSidecar: Boolean): WorkResult {
+        val fields = when (request) {
+            is RenderRequest -> RequestFields(
+                request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
+                request.output, request.maxDimension, request.edits,
+            )
+            is SidecarRequest -> RequestFields(
+                request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
+                request.output, 0, request.edits,
+            )
+            else -> null
+        }
+        val id = fields?.requestId ?: ""
+        if (fields == null || fields.raw == null || fields.sidecar == null || fields.output == null) {
             return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request, raw, sidecar and output are required")
         }
         val engine = try {
@@ -89,19 +121,30 @@ class EngineService : Service() {
                 message = "The native engine library cannot be loaded: $t. Reinstall the app built with the engine package.",
             )
         }
-        return engine.handle(
-            WorkRequest(
-                protocolVersion = request.protocolVersion,
-                requestId = request.requestId ?: "",
-                rawExtension = request.rawExtension ?: "",
-                raw = ParcelFileDescriptor.AutoCloseInputStream(request.raw),
-                sidecar = ParcelFileDescriptor.AutoCloseInputStream(request.sidecar),
-                output = ParcelFileDescriptor.AutoCloseOutputStream(request.output),
-                maxDimension = request.maxDimension,
-                outputWritable = { isWritable(request.output) },
-            ),
+        val work = WorkRequest(
+            protocolVersion = fields.protocolVersion,
+            requestId = fields.requestId ?: "",
+            rawExtension = fields.rawExtension ?: "",
+            raw = ParcelFileDescriptor.AutoCloseInputStream(fields.raw),
+            sidecar = ParcelFileDescriptor.AutoCloseInputStream(fields.sidecar),
+            output = ParcelFileDescriptor.AutoCloseOutputStream(fields.output),
+            maxDimension = fields.maxDimension,
+            outputWritable = { isWritable(fields.output) },
+            edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0)) }.orEmpty(),
         )
+        return if (writesSidecar) engine.handleSidecar(work) else engine.handle(work)
     }
+
+    private class RequestFields(
+        val protocolVersion: Int,
+        val requestId: String?,
+        val rawExtension: String?,
+        val raw: ParcelFileDescriptor?,
+        val sidecar: ParcelFileDescriptor?,
+        val output: ParcelFileDescriptor?,
+        val maxDimension: Int,
+        val edits: Array<EngineEdit>?,
+    )
 
     /** A read-only descriptor can never receive the image, so say so before rendering for 20 seconds. */
     private fun isWritable(descriptor: ParcelFileDescriptor): Boolean = try {

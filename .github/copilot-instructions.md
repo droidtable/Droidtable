@@ -56,4 +56,10 @@ do the work and report it afterwards.
   `compatibility/local/`).
 - Keep `ROADMAP.md`, `docs/native-engine.md`, and `docs/test-coverage.md`
   current when results change.
+- Every piece of Kotlin app code needs a unit test, written in the same change
+  (JUnit 4 under `app/src/test`; run with `.\gradlew.bat testDebugUnitTest`). Keep
+  logic testable on the JVM (interfaces/fakes instead of Android classes where
+  possible). Code that cannot run as a JVM test (Compose UI, Binder, SAF) must keep
+  its logic in a testable class and state in the change why the rest is untested.
+  Do not call Kotlin work done while its tests are missing or failing.
 - Keep the existing line endings of each file.

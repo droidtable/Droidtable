@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.engine;
+
+/**
+ * One module edit (protocol version 2): the complete native parameter blob of one module
+ * instance at the module version of the pinned engine. Opaque to the contract; the UI process
+ * builds it from the sidecar it opened and the engine appends it as an undoable history item.
+ */
+parcelable EngineEdit {
+    /** `exposure` or `bilat` (local contrast); see EngineProtocol.EDITABLE_OPERATIONS. */
+    String operation;
+    /** multi_priority of the edited instance; the instance must exist in the active history. */
+    int priority;
+    byte[] params;
+}

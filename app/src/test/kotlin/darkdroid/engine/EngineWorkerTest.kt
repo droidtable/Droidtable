@@ -39,6 +39,8 @@ class EngineWorkerTest {
         var initializeStatus = 0
         var openStatus = 0
         var renderStatus = 0
+        var setParamsStatus = 0
+        var writeStatus = 0
         val calls = mutableListOf<String>()
         var stagedRaw: String? = null
         var stagedSidecar: String? = null
@@ -65,6 +67,18 @@ class EngineWorkerTest {
             return result(renderStatus, 7)
         }
 
+        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult {
+            calls += "edit:$handle:$operation:$priority:${params.size}"
+            return result(setParamsStatus, 5)
+        }
+
+        override fun writeSidecar(handle: Long, stagingPath: String): NativeResult {
+            calls += "write:$handle"
+            assertFalse(File(stagingPath).exists())
+            if (writeStatus == 0) File(stagingPath).writeText("CANDIDATE-XMP")
+            return result(writeStatus, 8)
+        }
+
         override fun close(handle: Long): NativeResult {
             calls += "close:$handle"
             return result(0)
@@ -88,10 +102,14 @@ class EngineWorkerTest {
         version: Int = EngineProtocol.VERSION,
         max: Int = 2048,
         output: ByteArrayOutputStream = ByteArrayOutputStream(),
+        edits: List<WorkEdit> = emptyList(),
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
-        ByteArrayInputStream("XMP".toByteArray()), output, max,
+        ByteArrayInputStream("XMP".toByteArray()), output, max, edits = edits,
     )
+
+    private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
+        WorkEdit(operation, priority, ByteArray(size) { 1 })
 
     @Test
     fun rendersAndDeliversTheImageThenCleansUp() {
@@ -116,7 +134,7 @@ class EngineWorkerTest {
     fun rejectsInvalidRequestsWithoutTouchingTheEngine() {
         val invalid = listOf(
             request(id = "../evil"), request(id = ""), request(extension = "c/r2"), request(extension = ""),
-            request(version = 2), request(max = -1), request(max = 40000),
+            request(version = 1), request(max = -1), request(max = 40000),
         )
         invalid.forEach { assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(it).outcome) }
         assertTrue(bridge.calls.isEmpty())
@@ -181,5 +199,87 @@ class EngineWorkerTest {
         assertTrue(first.message.contains("cameras.xml"))
         assertFalse(unusable)
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request("b")).outcome)
+    }
+
+    @Test
+    fun appliesTheEditBeforeRendering() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(listOf("initialize", "open", "edit:7:exposure:0:28", "render:7:2048", "close:7"), bridge.calls)
+        assertEquals("PNG-DATA", output.toString())
+    }
+
+    @Test
+    fun anUnchangedEditStillRendersTheOpenedHistory() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val result = worker.handle(request(edits = listOf(edit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.contains("render:7:2048"))
+    }
+
+    @Test
+    fun anUnsupportedEditIsANativeErrorAndNeverRenders() {
+        bridge.setParamsStatus = NativeStatus.UNSUPPORTED_EDIT
+        val result = worker.handle(request(edits = listOf(edit())))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(NativeStatus.UNSUPPORTED_EDIT, result.status)
+        assertFalse(bridge.calls.any { it.startsWith("render") })
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun deliversTheCandidateSidecarAndCleansUp() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit("bilat", 0, 20))))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("CANDIDATE-XMP", output.toString())
+        assertEquals(listOf("initialize", "open", "edit:7:bilat:0:20", "write:7", "close:7"), bridge.calls)
+        assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun aSidecarWriteOfAnUnchangedEditReportsNoChangesAndDeliversNothing() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.NO_CHANGES, result.outcome)
+        assertEquals(0, output.size())
+        assertFalse(bridge.calls.any { it.startsWith("write") })
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun aFailedSidecarWriteDeliversNothing() {
+        bridge.writeStatus = 15
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(15, result.status)
+        assertEquals(0, output.size())
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun rejectsInvalidEditsWithoutTouchingTheEngine() {
+        val invalid = listOf(
+            worker.handleSidecar(request()), // a sidecar write needs an edit
+            worker.handleSidecar(request(edits = listOf(edit(), edit(priority = 1)))), // one edit per request
+            worker.handle(request(edits = listOf(edit(), edit(priority = 1)))),
+            worker.handle(request(edits = listOf(edit("sharpen")))),
+            worker.handle(request(edits = listOf(edit(priority = -1)))),
+            worker.handle(request(edits = listOf(edit(size = 0)))),
+            worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),
+        )
+        invalid.forEach { assertEquals(EngineOutcome.INVALID_REQUEST, it.outcome) }
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun reportsEditAndWriteStagesToTheFaultHook() {
+        val stages = mutableListOf<String>()
+        val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
+        hooked.handleSidecar(request(edits = listOf(edit())))
+        assertEquals(listOf("initialize", "stage", "open", "edit", "write", "deliver"), stages)
     }
 }

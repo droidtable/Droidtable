@@ -13,6 +13,8 @@ object TestXmp {
         val params: String,
         val name: String = "",
         val blend: String = "00",
+        val modversion: Int = 1,
+        val enabled: Boolean = true,
     )
 
     val exposureParams = "0000000000000000000000000000000000000000000000000000803f"
@@ -37,7 +39,7 @@ object TestXmp {
         val lis = items.mapIndexed { index, item ->
             val a = listOf(
                 "darktable:num=\"$index\"", "darktable:operation=\"${item.operation}\"",
-                "darktable:enabled=\"1\"", "darktable:modversion=\"1\"",
+                "darktable:enabled=\"${if (item.enabled) 1 else 0}\"", "darktable:modversion=\"${item.modversion}\"",
                 "darktable:params=\"${item.params}\"", "darktable:multi_name=\"${item.name}\"",
                 "darktable:multi_priority=\"${item.priority}\"", "darktable:blendop_version=\"14\"",
                 "darktable:blendop_params=\"${item.blend}\"",
@@ -78,6 +80,20 @@ $indent</rdf:Description>
 
     fun editOf(params: String = editedParams, operation: String = "exposure", priority: Int = 0) =
         SidecarEdit(operation, hex(params), priority)
+
+    /** Little-endian float32 at [offset] of an otherwise zero blob, as lowercase hex. */
+    fun floatBlob(size: Int, offset: Int, value: Float): String {
+        val bytes = ByteArray(size)
+        java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(offset, value)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Pinned 5.6.2 layouts: exposure v7 (28 bytes, EV at 8), bilat v3 (20 bytes, detail at 12). */
+    fun exposureItem(ev: Float, priority: Int = 0, enabled: Boolean = true) =
+        Item("exposure", priority, floatBlob(28, 8, ev), modversion = 7, enabled = enabled)
+
+    fun localContrastItem(detail: Float, priority: Int = 0) =
+        Item("bilat", priority, floatBlob(20, 12, detail), modversion = 3)
 
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 

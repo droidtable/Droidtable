@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun PreviewScreen(model: PreviewViewModel) {
     val pickRaw = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::pickRaw) }
-    val pickSidecar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::pickSidecar) }
+    val pickSidecar = rememberLauncherForActivityResult(OpenEditableDocument()) { it?.let(model::pickSidecar) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -42,6 +42,21 @@ fun PreviewScreen(model: PreviewViewModel) {
             }
             Text("RAW: ${model.raw?.name ?: "none"}", style = MaterialTheme.typography.bodyMedium)
             Text("XMP: ${model.sidecar?.name ?: "none"}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Exposure: ${model.exposureEv?.let { "%+.2f EV".format(it) } ?: "not editable"}" +
+                    if (model.hasPendingEdit) " (unsaved)" else "",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // Debug action of Step 4d: one exposure edit, replayed by Render and written by Save XMP.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ model.adjustExposure(-0.5f) }, Modifier.weight(1f), enabled = model.canEdit) { Text("Exposure -0.5") }
+                OutlinedButton({ model.adjustExposure(0.5f) }, Modifier.weight(1f), enabled = model.canEdit) { Text("Exposure +0.5") }
+                OutlinedButton(model::resetEdits, Modifier.weight(1f), enabled = model.canEdit) { Text("Reset") }
+            }
+            Button(model::save, Modifier.fillMaxWidth(), enabled = model.canEdit) {
+                Text(if (model.saving) "Saving..." else "Save XMP")
+            }
+            model.saveMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (model.state is PreviewState.Rendering) {
                 Button(model::cancel, Modifier.fillMaxWidth()) { Text("Cancel") }
             } else {

@@ -12,11 +12,24 @@ class NativeResult(
     val ok: Boolean get() = status == 0
 }
 
+/** dd_status values the worker interprets; keep in sync with darkdroid_host.h. */
+object NativeStatus {
+    const val UNSUPPORTED_EDIT = 16
+    /** The submitted params equal the opened ones; nothing was appended. */
+    const val NO_CHANGES = 17
+}
+
 /** The native engine as the worker uses it; replaceable in tests. */
 interface NativeBridge {
     fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String): NativeResult
     fun open(raw: String, sidecar: String): NativeResult
     fun render(handle: Long, output: String, maxDimension: Int): NativeResult
+
+    /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
+    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult
+
+    /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
+    fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     fun close(handle: Long): NativeResult
     fun shutdown(): NativeResult
 }
@@ -36,6 +49,8 @@ object NativeLibrary {
 
     @JvmStatic external fun open(raw: String, sidecar: String): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult
+    @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun close(handle: Long): NativeResult
     @JvmStatic external fun shutdown(): NativeResult
 }
@@ -46,6 +61,10 @@ object NativeEngine : NativeBridge {
 
     override fun open(raw: String, sidecar: String) = NativeLibrary.open(raw, sidecar)
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
+    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray) =
+        NativeLibrary.setModuleParams(handle, operation, priority, params)
+
+    override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun close(handle: Long) = NativeLibrary.close(handle)
     override fun shutdown() = NativeLibrary.shutdown()
 }

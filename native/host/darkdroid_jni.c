@@ -192,6 +192,52 @@ static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring out
   return result;
 }
 
+static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
+                                        jbyteArray params)
+{
+  (void)type;
+  char *name = copy_string(env, operation);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    jsize size = params ? (*env)->GetArrayLength(env, params) : 0;
+    if(!name || size <= 0) result = invalid_argument(env);
+    else
+    {
+      jbyte *bytes = (*env)->GetByteArrayElements(env, params, NULL);
+      if(bytes)
+      {
+        dd_error error = { 0 };
+        dd_status status = dd_host_set_module_params((dd_image_handle)handle, name, (int32_t)priority,
+                                                     (const uint8_t *)bytes, (uint32_t)size, &error);
+        (*env)->ReleaseByteArrayElements(env, params, bytes, JNI_ABORT);
+        result = make_result(env, status, &error, 0);
+      }
+    }
+  }
+  free(name);
+  return result;
+}
+
+static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstring staging_path)
+{
+  (void)type;
+  char *path = copy_string(env, staging_path);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!path) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_status status = dd_host_write_sidecar((dd_image_handle)handle, path, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(path);
+  return result;
+}
+
 static jobject native_close(JNIEnv *env, jclass type, jlong handle)
 {
   (void)type;
@@ -223,17 +269,21 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
-      shutdown_signature[160];
+      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(render_signature, sizeof(render_signature), "(JLjava/lang/String;I)%s", result);
   snprintf(close_signature, sizeof(close_signature), "(J)%s", result);
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
+  snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[B)%s", result);
+  snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
     { "render", render_signature, (void *)native_render },
+    { "setModuleParams", set_params_signature, (void *)native_set_module_params },
+    { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
   };

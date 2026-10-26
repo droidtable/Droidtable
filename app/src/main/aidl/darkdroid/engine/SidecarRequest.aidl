@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.engine;
+
+import android.os.ParcelFileDescriptor;
+import darkdroid.engine.EngineEdit;
+
+/**
+ * Applies edits to the opened history and serializes the verified XMP sidecar (protocol version 2).
+ * The engine writes the sidecar bytes to [output], a UI-process staging file. It never writes the
+ * original sidecar: validating, backing up and publishing are the UI process' job (SidecarStore).
+ */
+parcelable SidecarRequest {
+    int protocolVersion;
+    /** 1 to 64 characters of A-Z a-z 0-9 - _; unique per request. */
+    String requestId;
+    String rawExtension;
+    /** Readable. */
+    ParcelFileDescriptor raw;
+    /** Readable. The opened XMP sidecar, exactly as read by the UI process. */
+    ParcelFileDescriptor sidecar;
+    /** Writable, empty staging file. Receives the candidate sidecar. */
+    ParcelFileDescriptor output;
+    /** Exactly one edit in version 2 (EngineProtocol.MAX_EDITS). */
+    EngineEdit[] edits;
+}

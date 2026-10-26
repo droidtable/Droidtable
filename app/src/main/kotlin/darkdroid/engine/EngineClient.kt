@@ -28,7 +28,7 @@ class EngineClient(context: Context) {
     private var bound = false
     @Volatile private var enginePid = 0
     private val pending = LinkedHashMap<String, CompletableFuture<EngineResult>>()
-    private val waitingForConnection = ArrayList<RenderRequest>()
+    private val waitingForConnection = ArrayList<(IEngineService) -> Unit>()
     private val timers = Executors.newSingleThreadScheduledExecutor { Thread(it, "engine-timeout").apply { isDaemon = true } }
     private val exitInfoLookups = Executors.newSingleThreadExecutor { Thread(it, "engine-exit-info").apply { isDaemon = true } }
 
@@ -45,7 +45,7 @@ class EngineClient(context: Context) {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val connected = IEngineService.Stub.asInterface(binder)
-            val queued: List<RenderRequest>
+            val queued: List<(IEngineService) -> Unit>
             synchronized(lock) {
                 try {
                     binder.linkToDeath(deathRecipient, 0)
@@ -61,7 +61,7 @@ class EngineClient(context: Context) {
                 queued = ArrayList(waitingForConnection)
                 waitingForConnection.clear()
             }
-            queued.forEach { send(connected, it) }
+            queued.forEach { it(connected) }
         }
 
         override fun onServiceDisconnected(name: ComponentName) = onEngineGone("The engine process stopped")
@@ -77,18 +77,40 @@ class EngineClient(context: Context) {
      * A request that takes longer than [timeoutMillis] completes with `timeout` and the engine
      * process is ended, so a hung engine cannot block later requests.
      */
-    fun render(request: RenderRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> {
+    fun render(request: RenderRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
+        submit(request.requestId, timeoutMillis) { it.render(request, callback) }
+
+    /**
+     * Applies the request's edit in the engine and delivers the candidate sidecar into the request's
+     * output descriptor. Same descriptor, timeout and death rules as [render]; the engine never touches
+     * the original sidecar.
+     */
+    fun writeSidecar(request: SidecarRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
+        submit(request.requestId, timeoutMillis) { it.writeSidecar(request, callback) }
+
+    private fun submit(
+        requestId: String,
+        timeoutMillis: Long,
+        call: (IEngineService) -> Unit,
+    ): CompletableFuture<EngineResult> {
         val future = CompletableFuture<EngineResult>()
         val connected: IEngineService?
+        val send: (IEngineService) -> Unit = { target ->
+            try {
+                call(target)
+            } catch (e: RemoteException) {
+                onEngineGone("The engine process is not reachable")
+            }
+        }
         synchronized(lock) {
-            if (pending.containsKey(request.requestId)) {
-                future.complete(failure(request.requestId, EngineOutcome.INVALID_REQUEST, "Request id is already active"))
+            if (pending.containsKey(requestId)) {
+                future.complete(failure(requestId, EngineOutcome.INVALID_REQUEST, "Request id is already active"))
                 return future
             }
-            pending[request.requestId] = future
+            pending[requestId] = future
             connected = service
             if (connected == null) {
-                waitingForConnection += request
+                waitingForConnection += send
                 if (!bound) {
                     bound = app.bindService(
                         Intent(app, EngineService::class.java), connection, Context.BIND_AUTO_CREATE,
@@ -99,10 +121,9 @@ class EngineClient(context: Context) {
                 }
             }
         }
-        val id = request.requestId
-        val timer: ScheduledFuture<*> = timers.schedule({ onTimeout(id, timeoutMillis) }, timeoutMillis, TimeUnit.MILLISECONDS)
+        val timer: ScheduledFuture<*> = timers.schedule({ onTimeout(requestId, timeoutMillis) }, timeoutMillis, TimeUnit.MILLISECONDS)
         future.whenComplete { _, _ -> timer.cancel(false) }
-        connected?.let { send(it, request) }
+        connected?.let { send(it) }
         return future
     }
 
@@ -117,14 +138,6 @@ class EngineClient(context: Context) {
         }
         timers.shutdownNow()
         exitInfoLookups.shutdown()
-    }
-
-    private fun send(target: IEngineService, request: RenderRequest) {
-        try {
-            target.render(request, callback)
-        } catch (e: RemoteException) {
-            onEngineGone("The engine process is not reachable")
-        }
     }
 
     /**

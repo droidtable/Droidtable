@@ -951,7 +951,7 @@ service), stripping native libraries (AGP finds no NDK to strip with).
 
 ### Engine service and JNI boundary (2026-10-24, Step 2h)
 
-Contract (`app/src/main/aidl`, protocol version 1): `IEngineService.render(RenderRequest,
+Contract (`app/src/main/aidl`, protocol version 1 here; version 2 since Step 4d, see the end of this file): `IEngineService.render(RenderRequest,
 IEngineCallback)` is oneway; every request gets exactly one `EngineResult`
 (`outcome`: success, native-error, startup-error, invalid-request, io-error,
 engine-unusable; the client adds worker-died and unavailable). Requests carry
@@ -1170,3 +1170,31 @@ file and a new sibling file. `result.json` records `writeIsolation`. The gate
 can false-fail if desktop darktable runs concurrently; close it first.
 Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266b426eb5962865881`
 (16 protected files, 0 changes).
+
+## Step 4d: edits and sidecar writes over Binder (2026-10-26)
+
+Protocol version 2 (client and engine ship in one APK, no negotiation):
+
+- `EngineEdit { operation, priority, params }` is the complete native parameter blob of one existing
+  module instance (`exposure` v7 or `bilat` v3). `RenderRequest.edits` applies it before rendering.
+- `SidecarRequest` + `IEngineService.writeSidecar` (oneway, same callback and death semantics as
+  `render`): the engine stages the RAW and the opened sidecar privately, calls
+  `dd_host_set_module_params` and `dd_host_write_sidecar`, and streams the candidate into the output
+  descriptor, a private staging file of the UI process. The original sidecar is never opened for
+  writing by the engine. Outcome `no-changes` = the edit equals the opened params
+  (`DD_NO_CHANGES`); a render with an unchanged edit simply renders the opened history.
+- `EngineProtocol.MAX_EDITS = 1`, `MAX_PARAMS_BYTES = 4096`, operations `exposure` and `bilat`; the worker
+  rejects anything else as `invalid-request` before touching the engine.
+- JNI additions in `darkdroid_jni.c`: `setModuleParams(handle, operation, priority, byte[])` and
+  `writeSidecar(handle, path)`. `tools\Build-AndroidEngine.ps1` compiles them (ninja exit 0) and the
+  rebuilt `libdarkdroid_jni.so` contains the registered names and signatures. Not run on a device yet.
+
+Why the engine keeps no edit state: `dd_host_open` imports into an in-memory library and every request
+re-opens, so each request is `open -> edit -> render|write -> close`. The UI process owns the
+replayable edit list (`EditSession`), which makes engine death, timeout and cancellation harmless:
+nothing is lost, nothing half-written exists in the user's folder.
+
+The package: the darktable fork is unchanged by Step 4d, so there is no new fork commit or tag.
+`New-EnginePackage.ps1` pins a fork tag, so a package carrying the new JNI/adapter needs a naming
+decision (`dd.3` versus an adapter revision) and a release, which need the owner's approval. Until
+then an APK built with the published `dd.2` package renders as before but fails edit and save calls.

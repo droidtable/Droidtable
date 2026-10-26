@@ -2,8 +2,20 @@
 package darkdroid.engine
 
 object EngineProtocol {
-    const val VERSION = 1
+    /**
+     * 2 adds module edits to renders (RenderRequest.edits) and the sidecar write
+     * (IEngineService.writeSidecar). Client and engine ship in one APK, so no negotiation is needed.
+     */
+    const val VERSION = 2
     const val MAX_DIMENSION = 32768
+
+    /**
+     * Edits per request. One edit is what the native writer has been proven for (Step 4b);
+     * raising it needs a host proof of multi-instance history and a generalized SidecarValidator.
+     */
+    const val MAX_EDITS = 1
+    const val MAX_PARAMS_BYTES = 4096
+    val EDITABLE_OPERATIONS = setOf("exposure", "bilat")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 }
@@ -11,6 +23,8 @@ object EngineProtocol {
 /** Values of EngineResult.outcome. */
 object EngineOutcome {
     const val SUCCESS = "success"
+    /** A sidecar write was requested but the edit equals the opened params; nothing was written. */
+    const val NO_CHANGES = "no-changes"
     /** The engine rejected or failed the request (unsupported history, decoder error, ...). */
     const val NATIVE_ERROR = "native-error"
     /** The engine files are missing or damaged; the message says how to fix it. */

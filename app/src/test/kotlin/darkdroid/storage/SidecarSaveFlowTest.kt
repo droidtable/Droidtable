@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+import darkdroid.engine.EngineOutcome
+import darkdroid.storage.TestXmp.HASH_B
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SidecarSaveFlowTest {
+    private val baseline = listOf(TestXmp.exposureItem(0f), TestXmp.localContrastItem(0.5f))
+    private val original = TestXmp.build(items = baseline)
+    private val privateBackups = FakePrivateBackups()
+    private val store = SidecarStore(privateBackups, clock = { 0L })
+    private var stagerCalls = 0
+    /** The history a published candidate would contain; grows with every staged edit. */
+    private var history = baseline
+    private var stagerBehavior: (OpenedSidecar, SidecarEdit) -> StageResult = { _, edit -> StageResult.Staged(stagedFor(edit)) }
+    private val flow = SidecarSaveFlow(store) { opened, edit -> stagerCalls++; stagerBehavior(opened, edit) }
+
+    private fun stagedFor(edit: SidecarEdit): ByteArray {
+        val item = TestXmp.Item(edit.operation, edit.priority, edit.params.joinToString("") { "%02x".format(it) }, modversion = 7)
+        history = history + item
+        return TestXmp.build(items = history, currentHash = HASH_B)
+    }
+
+    private fun session(location: FakeLocation): EditSession =
+        EditSession((store.open(location) as OpenResult.Opened).sidecar)
+
+    @Test
+    fun noEditSavesNothingAndDoesNotAskTheEngine() {
+        val location = FakeLocation(original)
+        val report = flow.save(location, session(location))
+        assertEquals(SaveKind.NO_CHANGES, report.kind)
+        assertEquals("No changes to save", report.message)
+        assertEquals(0, stagerCalls)
+        assertEquals(0, location.overwriteCalls)
+    }
+
+    @Test
+    fun publishesAndRebasesTheSession() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        val report = flow.save(location, s)
+        assertEquals(report.message, SaveKind.PUBLISHED, report.kind)
+        assertTrue(report.published)
+        assertNull(s.edit)
+        assertArrayEquals(location.content, s.opened.bytes)
+        assertEquals(0.5f, s.exposure()!!, 0f)
+        assertTrue(location.siblings.isEmpty())
+    }
+
+    @Test
+    fun theEngineReceivesTheOpenedSnapshotAndTheEdit() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        var seen: Pair<OpenedSidecar, SidecarEdit>? = null
+        stagerBehavior = { o, e -> seen = o to e; StageResult.Staged(stagedFor(e)) }
+        flow.save(location, s)
+        assertArrayEquals(original, seen!!.first.bytes)
+        assertEquals("exposure", seen!!.second.operation)
+    }
+
+    @Test
+    fun anEngineNoChangesAnswerWritesNothing() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        stagerBehavior = { _, _ -> StageResult.NoChanges }
+        assertEquals(SaveKind.NO_CHANGES, flow.save(location, s).kind)
+        assertEquals(0, location.overwriteCalls)
+    }
+
+    @Test
+    fun anEngineFailureLeavesTheSidecarAndTheEditUntouched() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        stagerBehavior = { _, _ -> StageResult.Failed(EngineOutcome.WORKER_DIED, "killed") }
+        val report = flow.save(location, s)
+        assertEquals(SaveKind.FAILED_UNTOUCHED, report.kind)
+        assertTrue(report.message.contains("worker-died") && report.message.contains("not changed"))
+        assertEquals(0, location.overwriteCalls)
+        assertEquals(0.5f, s.exposure()!!, 0f) // the edit survives for a retry
+        assertFalse(s.edit == null)
+    }
+
+    @Test
+    fun aCandidateThatChangesMoreThanTheEditIsNotSaved() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        stagerBehavior = { _, _ -> StageResult.Staged(TestXmp.build(items = baseline + TestXmp.Item("exposure", 0, "00"), currentHash = HASH_B, rights = listOf("other"))) }
+        val report = flow.save(location, s)
+        assertEquals(SaveKind.FAILED_UNTOUCHED, report.kind)
+        assertEquals(0, location.overwriteCalls)
+    }
+
+    @Test
+    fun aChangedSidecarIsAConflictAndTheSessionIsKept() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        location.modified += 1
+        val report = flow.save(location, s)
+        assertEquals(SaveKind.CONFLICT, report.kind)
+        assertEquals(0, location.overwriteCalls)
+        assertFalse(s.edit == null)
+    }
+
+    @Test
+    fun noBackupMeansNoWrite() {
+        val location = FakeLocation(original).apply { failSiblings = true }
+        privateBackups.fail = true
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        assertEquals(SaveKind.FAILED_UNTOUCHED, flow.save(location, s).kind)
+        assertEquals(0, location.overwriteCalls)
+    }
+
+    @Test
+    fun aFailedWriteTellsWhereTheBackupIsAndWhetherTheOriginalCameBack() {
+        val restored = FakeLocation(original).apply { truncateThenFail = true }
+        val s1 = session(restored)
+        s1.adjustExposure(0.5f)
+        val r1 = flow.save(restored, s1)
+        assertEquals(SaveKind.FAILED_AFTER_WRITE, r1.kind)
+        assertEquals(true, r1.restored)
+        assertTrue(r1.message.contains(r1.backup!!.reference))
+        assertFalse(s1.edit == null)
+
+        history = baseline
+        val lost = FakeLocation(original).apply { truncateThenFail = true; failRestore = true }
+        val s2 = session(lost)
+        s2.adjustExposure(0.5f)
+        val r2 = flow.save(lost, s2)
+        assertEquals(false, r2.restored)
+        assertTrue(r2.message.contains("NOT"))
+    }
+
+    @Test
+    fun aCorruptWriteIsReportedAsFailedVerification() {
+        val location = FakeLocation(original).apply { corruptWrites = true }
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        val report = flow.save(location, s)
+        assertEquals(SaveKind.FAILED_AFTER_WRITE, report.kind)
+        assertTrue(report.message.contains("did not verify"))
+        assertArrayEquals(original, location.content)
+    }
+
+    @Test
+    fun consecutiveSavesBuildOnEachOther() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        assertTrue(flow.save(location, s).published)
+        s.adjustExposure(0.5f)
+        assertTrue(flow.save(location, s).published)
+        assertEquals(1f, s.exposure()!!, 0f)
+    }
+}

@@ -17,7 +17,11 @@ class WorkRequest(
     val maxDimension: Int,
     /** Says whether [output] can be written; checked before any work is done. */
     val outputWritable: () -> Boolean = { true },
+    val edits: List<WorkEdit> = emptyList(),
 )
+
+/** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
+class WorkEdit(val operation: String, val priority: Int, val params: ByteArray)
 
 class WorkResult(
     val requestId: String,
@@ -30,7 +34,7 @@ class WorkResult(
 
 /**
  * Test hook (debug builds only): lets a test end or stall the engine process at a named stage
- * (`initialize`, `stage`, `open`, `render`, `deliver`) to exercise death and timeout handling.
+ * (`initialize`, `stage`, `open`, `edit`, `render`, `write`, `deliver`) to exercise death and timeout handling.
  */
 fun interface FaultInjector {
     fun at(stage: String)
@@ -42,7 +46,10 @@ fun interface FaultInjector {
 
 /**
  * Runs in the `:engine` process. Initializes darktable once, then serves one request at a time:
- * stage the inputs privately, open, render, close, deliver the PNG. The originals are only read.
+ * stage the inputs privately, open, apply the request's edits, then either render ([handle], delivers
+ * the PNG) or serialize the candidate sidecar ([handleSidecar], delivers the XMP bytes), close.
+ * The originals are only read, and no state survives a request: the UI process keeps the edit list
+ * and replays it, so an engine that dies loses nothing.
  *
  * darktable cannot be initialized twice in a process and a failed initialization leaves it
  * unusable, so [onUnusable] must end the process; the client then starts a fresh one.
@@ -57,12 +64,17 @@ class EngineWorker(
     private var initialized = false
     private var unusable = false
 
+    fun handle(request: WorkRequest): WorkResult = serve(request, writesSidecar = false)
+
+    /** Applies exactly one edit and delivers the verified candidate sidecar to [WorkRequest.output]. */
+    fun handleSidecar(request: WorkRequest): WorkResult = serve(request, writesSidecar = true)
+
     @Synchronized
-    fun handle(request: WorkRequest): WorkResult {
+    private fun serve(request: WorkRequest, writesSidecar: Boolean): WorkResult {
         val id = request.requestId
-        validate(request)?.let { return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = it) }
+        validate(request, writesSidecar)?.let { return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = it) }
         if (!request.outputWritable()) {
-            return WorkResult(id, EngineOutcome.IO_ERROR, message = "The output is not writable; nothing was rendered")
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "The output is not writable; nothing was produced")
         }
         if (unusable) {
             return WorkResult(id, EngineOutcome.ENGINE_UNUSABLE, message = "The engine is restarting; retry.")
@@ -84,31 +96,50 @@ class EngineWorker(
             } catch (e: IOException) {
                 return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
             }
-            return renderStaged(request, raw, sidecar, png)
+            val candidate = File(directory, "candidate.xmp")
+            return processStaged(request, writesSidecar, raw, sidecar, if (writesSidecar) candidate else png)
         } finally {
             directory.deleteRecursively()
         }
     }
 
-    private fun renderStaged(request: WorkRequest, raw: File, sidecar: File, png: File): WorkResult {
+    private fun processStaged(
+        request: WorkRequest,
+        writesSidecar: Boolean,
+        raw: File,
+        sidecar: File,
+        product: File,
+    ): WorkResult {
         val id = request.requestId
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar.path)
         if (!opened.ok) return nativeError(id, opened)
         try {
-            faults.at("render")
-            val rendered = bridge.render(opened.handle, png.path, request.maxDimension)
-            if (!rendered.ok) return nativeError(id, rendered)
+            if (request.edits.isNotEmpty()) faults.at("edit")
+            for (edit in request.edits) {
+                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params)
+                when {
+                    applied.status == NativeStatus.NO_CHANGES && writesSidecar ->
+                        return WorkResult(id, EngineOutcome.NO_CHANGES, message = "The edit equals the opened parameters")
+                    // An unchanged edit renders the opened history as is.
+                    applied.status == NativeStatus.NO_CHANGES -> Unit
+                    !applied.ok -> return nativeError(id, applied)
+                }
+            }
+            faults.at(if (writesSidecar) "write" else "render")
+            val produced = if (writesSidecar) bridge.writeSidecar(opened.handle, product.path)
+            else bridge.render(opened.handle, product.path, request.maxDimension)
+            if (!produced.ok) return nativeError(id, produced)
         } finally {
             bridge.close(opened.handle)
         }
         faults.at("deliver")
         return try {
-            png.inputStream().use { it.copyTo(request.output) }
+            product.inputStream().use { it.copyTo(request.output) }
             request.output.flush()
             WorkResult(id, EngineOutcome.SUCCESS)
         } catch (e: IOException) {
-            WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot deliver the rendered image: ${e.message}")
+            WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot deliver the result: ${e.message}")
         }
     }
 
@@ -141,12 +172,21 @@ class EngineWorker(
         id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, result.message,
     )
 
-    private fun validate(request: WorkRequest): String? = when {
+    private fun validate(request: WorkRequest, writesSidecar: Boolean): String? = when {
         request.protocolVersion != EngineProtocol.VERSION ->
             "Protocol version ${request.protocolVersion} is not supported; this engine speaks ${EngineProtocol.VERSION}"
         !EngineProtocol.REQUEST_ID.matches(request.requestId) -> "Invalid request id"
         !EngineProtocol.EXTENSION.matches(request.rawExtension) -> "Invalid RAW file extension"
         request.maxDimension !in 0..EngineProtocol.MAX_DIMENSION -> "maxDimension must be 0 to ${EngineProtocol.MAX_DIMENSION}"
+        request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edit per request"
+        writesSidecar && request.edits.isEmpty() -> "A sidecar write needs an edit"
+        else -> request.edits.firstNotNullOfOrNull(::invalidEdit)
+    }
+
+    private fun invalidEdit(edit: WorkEdit): String? = when {
+        edit.operation !in EngineProtocol.EDITABLE_OPERATIONS -> "Unsupported edit operation: ${edit.operation}"
+        edit.priority < 0 -> "Negative instance priority"
+        edit.params.isEmpty() || edit.params.size > EngineProtocol.MAX_PARAMS_BYTES -> "Invalid edit parameter size"
         else -> null
     }
 

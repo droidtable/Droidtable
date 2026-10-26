@@ -14,7 +14,7 @@ class SidecarEdit(val operation: String, params: ByteArray, val priority: Int) {
     }
 
     companion object {
-        val EDITABLE_OPERATIONS = setOf("exposure", "bilat")
+        val EDITABLE_OPERATIONS = darkdroid.engine.EngineProtocol.EDITABLE_OPERATIONS
     }
 }
 
