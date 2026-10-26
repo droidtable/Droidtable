@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` built locally, release not published | this file |
+| 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -647,8 +647,9 @@ private fixtures). Decision: no companion files are needed beyond the `.xmp` for
   replayable edit list in the UI process (recommended).
 - [x] Rebuild the engine package as `5.6.2-dd.3` (2026-10-26): annotated tag `darkdroid-5.6.2-dd.3`
   on the same fork commit as `dd.2` (the darktable queue is unchanged, the Darkdroid host adapter
-  changed; pushed to the fork), pin updated, package built locally and used by the APK. Not yet
-  published: `Publish-EnginePackage.ps1` (a GitHub pre-release) waits for the owner's approval.
+  changed; pushed to the fork), pin updated, package built and used by the APK. Published on
+  2026-10-26 as a pre-release (zip, checksum, source archive, manifest):
+  https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.3
 - [x] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
 
 **4d completion without the phone (2026-10-26):** everything that can be proven on the PC is done;

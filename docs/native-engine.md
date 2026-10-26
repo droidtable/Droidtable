@@ -1199,7 +1199,7 @@ changed, so it is engine revision `5.6.2-dd.3`: annotated tag `darkdroid-5.6.2-d
 commit as `dd.2` (`904efd61f2`), pushed to the fork; `compatibility/darktable-target.json` pins it;
 `tools\New-EnginePackage.ps1` built `darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip` (949 files, 14 MB, 137 ELF
 files checked); `local.properties` points the APK build at it. The GitHub pre-release
-(`Publish-EnginePackage.ps1`) is not created yet and needs the owner's approval. The published `dd.2`
+(`Publish-EnginePackage.ps1`) was published on 2026-10-26 after a clean rebuild from the final commit. The published `dd.2`
 asset cannot be used with the current app anyway (it predates the Step 3 class rename).
 
 ### Device verification of edit and save (2026-10-26)
