@@ -19,9 +19,9 @@
     "repository": "https://github.com/MichaelJakubec/darktable",
     "status": "published",
     "process": "docs/darktable-fork.md",
-    "engineVersion": "5.6.2-dd.2",
+    "engineVersion": "5.6.2-dd.3",
     "branch": "darkdroid/5.6.2",
-    "tag": "darkdroid-5.6.2-dd.2",
+    "tag": "darkdroid-5.6.2-dd.3",
     "commit": "904efd61f2bcbf12b9b68359d782c93372ac34a9",
     "upstreamBaseTag": "release-5.6.2",
     "upstreamBaseCommit": "20891f6c6fa7be995e5bf9dff9d1ee5062051773"

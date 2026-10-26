@@ -6,6 +6,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import darkdroid.storage.EditSession
+import darkdroid.storage.EngineSidecarStager
+import darkdroid.storage.FilePrivateBackups
+import darkdroid.storage.FileSidecarLocation
+import darkdroid.storage.OpenResult
+import darkdroid.storage.SidecarSaveFlow
+import darkdroid.storage.SidecarStore
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -21,6 +28,9 @@ import java.util.concurrent.TimeUnit
  * Several jobs, `;`-separated, each `label|raw|xmp|max[|options]`; options are comma-separated:
  * `ro` (the output descriptor is read-only), `timeout=MILLIS` (request time limit):
  *   --es jobs "good|a.CR2|a.xmp|1024;bad|a.CR2|broken.xmp|1024;readonly|a.CR2|a.xmp|1024|ro"
+ * Step 4d options: `exposure=DELTA` renders with the exposure of instance 0 changed by DELTA EV;
+ * adding `save` writes that edit into the XMP through the safe save flow (engine stages, SidecarStore
+ * validates, backs up, publishes, verifies) and logs the SaveReport instead of rendering.
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -29,6 +39,7 @@ class EngineDebugActivity : Activity() {
     private class Job(
         val label: String, val raw: String, val xmp: String, val max: Int,
         val readOnlyOutput: Boolean, val timeoutMillis: Long,
+        val exposureDelta: Float? = null, val save: Boolean = false,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +63,8 @@ class EngineDebugActivity : Activity() {
                     part[0], part[1], part[2], part[3].toInt(), "ro" in options,
                     options.firstOrNull { it.startsWith("timeout=") }?.substringAfter('=')?.toLong()
                         ?: EngineClient.DEFAULT_TIMEOUT_MILLIS,
+                    options.firstOrNull { it.startsWith("exposure=") }?.substringAfter('=')?.toFloat(),
+                    "save" in options,
                 )
             }
         }
@@ -68,9 +81,15 @@ class EngineDebugActivity : Activity() {
         val output = File(directory, "render-$n.png").also { it.delete() }
         val rawHash = hash(raw)
         val started = System.nanoTime()
+        val session = job.exposureDelta?.let { openSession(xmp, it) }
+        if (job.save) {
+            saveEdit(job, n, raw, xmp, rawHash, session, started)
+            return
+        }
         // file:// URIs go through the same ContentResolver path as Storage Access Framework URIs.
         val request = SafRequests.create(
             contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), Uri.fromFile(output), job.max,
+            session?.edits.orEmpty(),
         )
         if (job.readOnlyOutput) {
             request.output.close()
@@ -89,6 +108,29 @@ class EngineDebugActivity : Activity() {
             "#$n case=${job.label} outcome=${result?.outcome} status=${result?.status} stage=${result?.stage} " +
                 "native=${result?.nativeCode} ms=$ms outputBytes=${output.length()} " +
                 "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+        )
+    }
+
+    private fun openSession(xmp: File, delta: Float): EditSession? {
+        val opened = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups"))).open(FileSidecarLocation(xmp))
+        val session = (opened as? OpenResult.Opened)?.let { EditSession(it.sidecar) } ?: return null
+        return session.also { it.adjustExposure(delta) }
+    }
+
+    private fun saveEdit(job: Job, n: Int, raw: File, xmp: File, rawHash: String, session: EditSession?, started: Long) {
+        val xmpBefore = hash(xmp)
+        val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
+        val report = if (session == null) null else {
+            val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
+            SidecarSaveFlow(store, EngineSidecarStager(engine)).save(FileSidecarLocation(xmp), session)
+        }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        val siblings = xmp.parentFile!!.list { _, name -> name.startsWith(xmp.name + ".darkdroid-bak-") }?.size
+        Log.i(
+            TAG,
+            "#$n case=${job.label} save=${report?.kind} published=${report?.published} ms=$ms xmpBytes=${xmp.length()} " +
+                "xmpChanged=${hash(xmp) != xmpBefore} backupsLeft=$siblings rawUnchanged=${hash(raw) == rawHash} " +
+                "message=${report?.message ?: "could not open the sidecar"}",
         )
     }
 
