@@ -750,6 +750,12 @@ Decided: like darktable, the app has separate **views** for separate jobs:
 - **Lighttable:** organize and browse photos (folders, thumbnails, selection, later ratings and labels).
 - **Darkroom:** develop one image (preview, zoom/pan, histogram, before/after, controls, undo/redo, save, export).
 
+Decided: **smartphone first**, with a **tablet/large-screen mode** designed in from the start: the UI is
+built on window size classes (Compose adaptive layouts), not on device checks. On a phone the Lighttable and
+Darkroom are separate full-screen views; on a large screen they can show more at once (for example a filmstrip or
+grid beside the image and a persistent control panel). Rotation, foldables and split-screen follow from the same
+mechanism. Phone portrait and landscape are both supported; the tablet layout is not postponed to a later step.
+
 Consequences to plan (not decided yet):
 
 - Lighttable needs a thumbnail source. A full engine render takes 25 to 80 s, so thumbnails need the embedded
@@ -757,7 +763,7 @@ Consequences to plan (not decided yet):
 - darktable keeps its library in a database; Darkdroid has none (the engine runs on an in-memory library per
   request), so the folder listing and any cache live in the app. Ratings, labels and tags would be read from
   and written to the XMP sidecar, which also keeps them desktop-compatible.
-- Open design questions for the owner: phone portrait/landscape (and tablets), control panel style in the
+- Open design questions for the owner: control panel style in the
   darkroom (side panel, bottom sheet or tool strip), progress and low-quality preview while a render runs, dark
   only or also light, how an unsupported edit is shown, and what lighttable operations ship first.
 
