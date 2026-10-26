@@ -325,3 +325,19 @@ file and a new sibling file. `result.json` records `writeIsolation`. The gate
 can false-fail if desktop darktable runs concurrently; close it first.
 Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266b426eb5962865881`
 (16 protected files, 0 changes).
+
+## Step 4c: sidecar validator and store (2026-10-26)
+
+`app/src/test/kotlin/darkdroid/storage` (JUnit 4, `.\gradlew.bat testDebugUnitTest`):
+- `SidecarValidatorTest` (19): no-op equality across reserialization/attribute order/hex vs gz
+  blob encoding, allowed edits (`exposure`, `bilat`), wrong or doubled edits, metadata and history
+  loss, missing/short/undecodable native hash, malformed staged files (empty, non-XML, truncated,
+  DOCTYPE, wrong version, bad hex/base64/gz, oversize), paths-only reporting.
+- `SidecarStoreTest` (19): open results, no-op writes nothing, publish + backup removal, backup
+  naming, backup fallback and total backup failure, conflicts (mtime, size, same-size content,
+  removed, unreadable), write failure with and without successful restore, corrupt and unreadable
+  read-back, chained saves.
+- `SidecarValidatorFixtureParityTest` (3): native-saved sidecars of the six 4b edit cases are accepted
+  with their edit, rejected without it or with a wrong one, and no-op snapshots are accepted;
+  skipped when `compatibility/local` is absent.
+Untested by design: a SAF `SidecarLocation` (needs `ContentResolver`), deferred to 4d/4e.

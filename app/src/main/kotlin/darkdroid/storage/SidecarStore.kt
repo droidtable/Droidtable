@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+data class SidecarStat(val size: Long, val lastModified: Long)
+
+/**
+ * The sidecar as the document provider exposes it. Implementations must not assume atomic
+ * replace or rename: [overwrite] is a truncating write and may fail half way.
+ */
+interface SidecarLocation {
+    /** File name of the sidecar, for example `IMG_0001.CR2.xmp`. */
+    val name: String
+
+    /** `null` when the sidecar does not exist. */
+    @Throws(IOException::class)
+    fun stat(): SidecarStat?
+
+    @Throws(IOException::class)
+    fun read(): ByteArray
+
+    @Throws(IOException::class)
+    fun overwrite(data: ByteArray)
+
+    /** Creates [siblingName] next to the sidecar; throws when the provider refuses. */
+    @Throws(IOException::class)
+    fun createSibling(siblingName: String, data: ByteArray)
+
+    fun deleteSibling(siblingName: String): Boolean
+}
+
+/** App-private fallback when no backup can be created beside the sidecar. */
+interface PrivateBackups {
+    /** Stores a backup and returns a reference the user can be pointed at. */
+    @Throws(IOException::class)
+    fun write(backupName: String, data: ByteArray): String
+
+    fun delete(reference: String): Boolean
+}
+
+/** Content identity recorded when a sidecar is opened, rechecked before publishing. */
+class OpenedSidecar internal constructor(bytes: ByteArray, val stat: SidecarStat, val sha256: String) {
+    val bytes: ByteArray = bytes.copyOf()
+}
+
+enum class BackupPlace { BESIDE_SIDECAR, APP_PRIVATE }
+
+data class BackupInfo(val place: BackupPlace, val reference: String)
+
+sealed class OpenResult {
+    class Opened(val sidecar: OpenedSidecar) : OpenResult()
+
+    /** No sidecar exists; creating a first sidecar is not part of Step 4c. */
+    object Missing : OpenResult()
+    data class Malformed(val detail: String) : OpenResult()
+    data class Failed(val detail: String) : OpenResult()
+}
+
+sealed class SaveResult {
+    /** No edit was requested; nothing was written (owner decision, 4a.3). */
+    object NoChanges : SaveResult()
+
+    class Published(val sidecar: OpenedSidecar, val backupKept: BackupInfo?) : SaveResult()
+
+    /** The staged sidecar failed validation. The sidecar was not touched. */
+    data class Rejected(val validation: SidecarValidation.Rejected) : SaveResult()
+
+    /** The sidecar changed since it was opened. Reopen and redo the edit; nothing was written. */
+    data class Conflict(val detail: String) : SaveResult()
+
+    /** No backup could be made anywhere, so nothing was written. */
+    data class BackupFailed(val detail: String) : SaveResult()
+
+    /** The write failed. [restored] tells whether the original content is verified back in place. */
+    data class PublishFailed(val detail: String, val restored: Boolean, val backup: BackupInfo) : SaveResult()
+
+    /** The write succeeded but read-back differs from the staged file. */
+    data class VerificationFailed(val detail: String, val restored: Boolean, val backup: BackupInfo) : SaveResult()
+}
+
+/**
+ * Safe sidecar saves on document providers (Step 4c):
+ * validate staged file -> recheck conflict -> backup -> truncating publish -> read-back verify
+ * -> drop backup. The backup is kept whenever anything after it goes wrong.
+ */
+class SidecarStore(
+    private val privateBackups: PrivateBackups,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val keepBackupAfterSuccess: Boolean = false,
+) {
+    fun open(location: SidecarLocation): OpenResult {
+        try {
+            val before = location.stat() ?: return OpenResult.Missing
+            val bytes = location.read()
+            val after = location.stat()
+            if (after != before) return OpenResult.Failed("sidecar changed while it was being read")
+            try {
+                XmpCanonical.parse(bytes)
+            } catch (e: XmpFormatException) {
+                return OpenResult.Malformed(e.message ?: "invalid sidecar")
+            }
+            return OpenResult.Opened(OpenedSidecar(bytes, before, sha256(bytes)))
+        } catch (e: IOException) {
+            return OpenResult.Failed(e.message ?: "I/O error")
+        }
+    }
+
+    fun save(location: SidecarLocation, opened: OpenedSidecar, staged: ByteArray, edit: SidecarEdit?): SaveResult {
+        if (edit == null) return SaveResult.NoChanges
+
+        val validation = SidecarValidator.validate(opened.bytes, staged, edit)
+        if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
+
+        conflict(location, opened)?.let { return SaveResult.Conflict(it) }
+
+        val backup = makeBackup(location, opened) ?: return SaveResult.BackupFailed("no backup location accepted the original sidecar")
+
+        try {
+            location.overwrite(staged)
+        } catch (e: IOException) {
+            return SaveResult.PublishFailed(e.message ?: "write failed", restore(location, opened), backup)
+        }
+
+        val stagedHash = sha256(staged)
+        val verified = try {
+            sha256(location.read()) == stagedHash
+        } catch (e: IOException) {
+            false
+        }
+        if (!verified) {
+            return SaveResult.VerificationFailed("read-back differs from the staged sidecar", restore(location, opened), backup)
+        }
+
+        val published = try {
+            val stat = location.stat() ?: throw IOException("sidecar vanished after publish")
+            OpenedSidecar(staged, stat, stagedHash)
+        } catch (e: IOException) {
+            return SaveResult.VerificationFailed(e.message ?: "stat failed", restore(location, opened), backup)
+        }
+        if (keepBackupAfterSuccess) return SaveResult.Published(published, backup)
+        return SaveResult.Published(published, if (deleteBackup(location, backup)) null else backup)
+    }
+
+    /** Null when the sidecar is exactly as opened; otherwise why not. */
+    private fun conflict(location: SidecarLocation, opened: OpenedSidecar): String? = try {
+        val stat = location.stat()
+        when {
+            stat == null -> "sidecar was removed since it was opened"
+            stat.size != opened.stat.size -> "sidecar size changed since it was opened"
+            stat.lastModified != opened.stat.lastModified -> "sidecar modification time changed since it was opened"
+            sha256(location.read()) != opened.sha256 -> "sidecar content changed since it was opened"
+            else -> null
+        }
+    } catch (e: IOException) {
+        "sidecar could not be rechecked: ${e.message}"
+    }
+
+    private fun makeBackup(location: SidecarLocation, opened: OpenedSidecar): BackupInfo? {
+        val stamp = TIMESTAMP.format(Instant.ofEpochMilli(clock()))
+        val backupName = "${location.name}.darkdroid-bak-$stamp"
+        try {
+            location.createSibling(backupName, opened.bytes)
+            return BackupInfo(BackupPlace.BESIDE_SIDECAR, backupName)
+        } catch (e: IOException) {
+            // Provider refused a sibling; fall back to app-private storage.
+        }
+        return try {
+            BackupInfo(BackupPlace.APP_PRIVATE, privateBackups.write(backupName, opened.bytes))
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    private fun deleteBackup(location: SidecarLocation, backup: BackupInfo): Boolean = when (backup.place) {
+        BackupPlace.BESIDE_SIDECAR -> location.deleteSibling(backup.reference)
+        BackupPlace.APP_PRIVATE -> privateBackups.delete(backup.reference)
+    }
+
+    /** Writes the opened content back and verifies it; the backup stays regardless. */
+    private fun restore(location: SidecarLocation, opened: OpenedSidecar): Boolean = try {
+        location.overwrite(opened.bytes)
+        sha256(location.read()) == opened.sha256
+    } catch (e: IOException) {
+        false
+    }
+
+    private fun sha256(bytes: ByteArray): String = XmpCanonical.hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    private companion object {
+        val TIMESTAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC)
+    }
+}

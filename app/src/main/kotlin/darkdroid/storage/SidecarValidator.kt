@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+import org.w3c.dom.Element
+
+/** The one edit the owner approved for a save (Step 4a.3): `exposure` or `bilat` params. */
+class SidecarEdit(val operation: String, params: ByteArray, val priority: Int) {
+    val params: ByteArray = params.copyOf()
+
+    init {
+        require(operation in EDITABLE_OPERATIONS) { "unsupported edit operation: $operation" }
+        require(params.isNotEmpty() && params.size <= XmpCanonical.MAX_PARAMETER_BYTES) { "invalid parameter size" }
+        require(priority >= 0) { "negative instance priority" }
+    }
+
+    companion object {
+        val EDITABLE_OPERATIONS = setOf("exposure", "bilat")
+    }
+}
+
+enum class RejectReason {
+    /** The staged sidecar is not a parseable darktable v5 sidecar. */
+    MALFORMED_STAGED,
+
+    /** The sidecar that was opened cannot serve as a baseline. */
+    MALFORMED_OPENED,
+
+    /** The edit cannot be expressed against the opened history. */
+    INVALID_EDIT,
+
+    /** The staged sidecar differs from the opened one beyond the approved edit. */
+    UNAPPROVED_CHANGE,
+}
+
+sealed class SidecarValidation {
+    object Accepted : SidecarValidation()
+
+    /** [paths] are semantic locations only; no sidecar values are exposed. */
+    data class Rejected(
+        val reason: RejectReason,
+        val detail: String,
+        val paths: List<String> = emptyList(),
+    ) : SidecarValidation()
+}
+
+/**
+ * In-app save validator (Step 4c): decides whether a staged sidecar may be published. The
+ * staged file must equal the opened snapshot semantically, plus exactly the approved edit.
+ * Pure JVM logic; the Python comparator is only the test oracle for this behavior.
+ */
+object SidecarValidator {
+    private const val MAX_REPORTED_PATHS = 50
+
+    fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?): SidecarValidation {
+        val openedDocument = try {
+            XmpCanonical.parse(opened)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_OPENED, e.message ?: "invalid sidecar")
+        }
+        val stagedDocument = try {
+            XmpCanonical.parse(staged)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
+        }
+        try {
+            val expected = if (edit == null) openedDocument else applyEdit(openedDocument, stagedDocument, edit)
+            val paths = XmpCanonical.differences(
+                XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument),
+            )
+            return if (paths.isEmpty()) {
+                SidecarValidation.Accepted
+            } else {
+                SidecarValidation.Rejected(
+                    RejectReason.UNAPPROVED_CHANGE,
+                    "${paths.size} unapproved semantic difference(s)",
+                    paths.take(MAX_REPORTED_PATHS),
+                )
+            }
+        } catch (e: EditException) {
+            return SidecarValidation.Rejected(RejectReason.INVALID_EDIT, e.message ?: "invalid edit")
+        } catch (e: XmpFormatException) {
+            // Only the staged file's native hash is read while building the expectation.
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
+        }
+    }
+
+    private class EditException(message: String) : Exception(message)
+
+    /**
+     * Builds the independent expected document: the opened history plus one appended copy of the
+     * edited instance carrying the requested params. The new current-history hash is native
+     * output, so only its shape (16 bytes) is checked and then adopted from the staged file.
+     */
+    private fun applyEdit(
+        opened: org.w3c.dom.Document,
+        staged: org.w3c.dom.Document,
+        edit: SidecarEdit,
+    ): org.w3c.dom.Document {
+        val dt = XmpCanonical.DT_NS
+        val description = XmpCanonical.versionedDescription(opened)
+        val stagedDescription = XmpCanonical.versionedDescription(staged)
+        val history = childElement(description, dt, "history")
+            ?.let { childElement(it, XmpCanonical.RDF_NS, "Seq") }
+            ?: throw EditException("edit requires a history")
+        val items = elements(history)
+        val historyEnd = description.getAttributeNS(dt, "history_end").toIntOrNull()
+        if (historyEnd != items.size) throw EditException("edit requires a complete active history")
+        val template = items.lastOrNull {
+            it.getAttributeNS(dt, "operation") == edit.operation &&
+                it.getAttributeNS(dt, "multi_priority").toIntOrNull() == edit.priority
+        } ?: throw EditException("edited instance is not present")
+        val appended = template.cloneNode(true) as Element
+        appended.setAttributeNS(dt, "darktable:num", items.size.toString())
+        appended.setAttributeNS(dt, "darktable:params", XmpCanonical.hex(edit.params))
+        history.appendChild(appended)
+        description.setAttributeNS(dt, "darktable:history_end", (items.size + 1).toString())
+        val currentHash = stagedDescription.getAttributeNS(dt, "history_current_hash")
+        if (currentHash.isEmpty() || XmpCanonical.payloadSize(currentHash) != 16) {
+            throw EditException("edited sidecar must contain a native 16-byte current history hash")
+        }
+        description.setAttributeNS(dt, "darktable:history_current_hash", currentHash)
+        return opened
+    }
+
+    private fun elements(parent: Element): List<Element> {
+        val out = mutableListOf<Element>()
+        var node = parent.firstChild
+        while (node != null) {
+            if (node is Element) out += node
+            node = node.nextSibling
+        }
+        return out
+    }
+
+    private fun childElement(parent: Element, namespace: String, local: String): Element? =
+        elements(parent).firstOrNull { it.namespaceURI == namespace && it.localName == local }
+}

@@ -540,3 +540,16 @@ Check both no-op preservation and a deliberate exposure edit. Compare native
 history semantics as well as rendered pixels. Add tests for missing resources,
 save conflicts, document-provider failures, and interrupted writes before enabling
 edits to user-selected originals.
+
+## Step 4c: companion files and provider-safe saves (2026-10-26)
+
+- darktable 5.6.2 writes only the `<raw-name>.<ext>.xmp` sidecar for an image. The 4b host runs
+  with `write_sidecar_files=never` and an in-memory library produced no other file, and the
+  reloaded sidecars fully reproduced the render, so no companion file (library DB, thumbnail,
+  lock, `.dt` file) is required for round-tripping. Duplicate versions use separate
+  `<name>_NN.<ext>.xmp` sidecars; they are out of scope until Step 5 exposes versions.
+- Document providers give no atomic replace, so the app never renames over the sidecar. It writes
+  a backup first (beside the sidecar, else app-private), publishes with a truncating write, verifies
+  by read-back hash and restores from the in-memory original on failure.
+- Conflict detection uses size, `lastModified` and SHA-256 recorded at open. A mismatch aborts the
+  save before anything is written; the user must reopen the changed sidecar.

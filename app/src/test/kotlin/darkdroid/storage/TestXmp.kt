@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.Deflater
+
+/** Builds darktable-v5-shaped sidecars for the storage tests (synthetic, no private fixtures). */
+object TestXmp {
+    class Item(
+        val operation: String,
+        val priority: Int,
+        val params: String,
+        val name: String = "",
+        val blend: String = "00",
+    )
+
+    val exposureParams = "0000000000000000000000000000000000000000000000000000803f"
+    val editedParams = "00000000000000000000003f0000000000000000000000000000803f"
+    const val HASH_A = "00112233445566778899aabbccddeeff"
+    const val HASH_B = "ffeeddccbbaa99887766554433221100"
+
+    fun items(): List<Item> = listOf(
+        Item("exposure", 0, exposureParams),
+        Item("bilat", 0, "0000803f0000803f0000803f0000803f0000803f", blend = "01"),
+    )
+
+    fun build(
+        items: List<Item> = items(),
+        historyEnd: Int = items.size,
+        currentHash: String? = HASH_A,
+        rights: List<String> = listOf("owner"),
+        attributeOrderReversed: Boolean = false,
+        indent: String = "  ",
+        extraDescriptionAttributes: String = "",
+    ): ByteArray {
+        val lis = items.mapIndexed { index, item ->
+            val a = listOf(
+                "darktable:num=\"$index\"", "darktable:operation=\"${item.operation}\"",
+                "darktable:enabled=\"1\"", "darktable:modversion=\"1\"",
+                "darktable:params=\"${item.params}\"", "darktable:multi_name=\"${item.name}\"",
+                "darktable:multi_priority=\"${item.priority}\"", "darktable:blendop_version=\"14\"",
+                "darktable:blendop_params=\"${item.blend}\"",
+            )
+            "$indent$indent$indent<rdf:li ${(if (attributeOrderReversed) a.reversed() else a).joinToString(" ")}/>"
+        }.joinToString("\n")
+        val rightsXml = rights.joinToString("\n") { "$indent$indent$indent<rdf:li xml:lang=\"x-default\">$it</rdf:li>" }
+        val hash = currentHash?.let { "darktable:history_current_hash=\"$it\"" } ?: ""
+        val text = """<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+$indent<rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+$indent$indent darktable:xmp_version="5" darktable:history_end="$historyEnd" $hash $extraDescriptionAttributes>
+$indent$indent<dc:rights><rdf:Alt>
+$rightsXml
+$indent$indent</rdf:Alt></dc:rights>
+$indent$indent<darktable:history><rdf:Seq>
+$lis
+$indent$indent</rdf:Seq></darktable:history>
+$indent</rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"""
+        return text.toByteArray(Charsets.UTF_8)
+    }
+
+    fun withEdit(
+        params: String = editedParams,
+        operation: String = "exposure",
+        priority: Int = 0,
+        hash: String = HASH_B,
+        base: List<Item> = items(),
+    ): ByteArray = build(
+        items = base + Item(operation, priority, params),
+        currentHash = hash,
+    )
+
+    fun editOf(params: String = editedParams, operation: String = "exposure", priority: Int = 0) =
+        SidecarEdit(operation, hex(params), priority)
+
+    fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+
+    /** darktable's "gzNN" + base64 deflate encoding of a blob. */
+    fun gz(bytes: ByteArray): String {
+        val deflater = Deflater()
+        deflater.setInput(bytes)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (!deflater.finished()) out.write(buf, 0, deflater.deflate(buf))
+        deflater.end()
+        return "gz12" + Base64.getEncoder().encodeToString(out.toByteArray())
+    }
+}

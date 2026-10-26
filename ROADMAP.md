@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a and 4b complete on the host; 4c-4e Android integration remain). Steps 2 and 3 are complete.
+**Current step: 4** (4a-4c complete; 4d-4e Android integration remain). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a and 4b complete on the Windows host; 4c-4e open | this file |
+| 4 Sidecar round-tripping | 4a-4c complete (host proof and JVM save logic); 4d-4e open | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -599,23 +599,40 @@ Step 4b is complete on the host.
 
 ### 4c. Safe save semantics
 
-- [ ] Write to a staging file, validate (re-parse, semantic compare with the in-memory
+- [x] Write to a staging file, validate (re-parse, semantic compare with the in-memory
   history, reopen), and only then publish. Never modify the RAW; treat the original XMP as
   read-only until the staged file validates.
-- [ ] Add an **in-app save validator** before publish: compare the staged sidecar against
+- [x] Add an **in-app save validator** before publish: compare the staged sidecar against
   the opened semantic snapshot and the explicit edit list, reject any unapproved change,
   and surface a recoverable save error. The Python comparator from 4a.2 is a test oracle
   only; it is not shipped or invoked by the app. Keep the validation logic testable on the
   JVM and cover it with unit tests, including no-op, allowed-edit, lossy-change, and malformed
   staged-sidecar cases.
-- [ ] Document providers (no atomic-replace assumption): backup beside the sidecar
+- [x] Document providers (no atomic-replace assumption): backup beside the sidecar
   (`<name>.xmp.darkdroid-bak-<timestamp>`) with app-private fallback; conflict detection
   via size, `lastModified` and content hash recorded at open and rechecked before publish;
   publish with a truncating descriptor and keep the backup until read-back verifies.
-- [ ] Implement as a testable `SidecarStore` in `darkdroid.storage` with JVM unit tests and
+- [x] Implement as a testable `SidecarStore` in `darkdroid.storage` with JVM unit tests and
   a fault-injecting fake provider.
-- [ ] Decide whether companion files are needed for the 5.6 target (likely none beyond
+- [x] Decide whether companion files are needed for the 5.6 target (likely none beyond
   `.xmp`) and record it in `docs/compatibility.md`.
+
+**4c completion (2026-10-26):** `darkdroid.storage` (pure JVM, no Android classes) holds
+`SidecarValidator` (Kotlin port of the 4a.2 oracle: canonical RDF/XMP model, blobs compared by
+decoded bytes, DTD/size/blob limits, exactly one approved appended `exposure`/`bilat` history item
+with a native 16-byte hash, paths-only rejection reports) and `SidecarStore` (open records size,
+`lastModified` and SHA-256; save = validate -> conflict recheck -> backup beside the sidecar
+`<name>.xmp.darkdroid-bak-<UTC timestamp>` or app-private fallback -> truncating overwrite ->
+read-back hash verify -> drop backup; on write or verify failure the original is written back
+and verified, and the backup is kept; no edit returns `NoChanges` without writing). The
+provider is the `SidecarLocation` interface; a SAF implementation is part of 4d because it needs
+`ContentResolver` and cannot be a JVM test. 41 JVM tests pass, including a fault-injecting fake
+(truncate-then-fail, corrupt write, failed restore, refused siblings, unreadable read-back,
+conflicts by time/size/content) and a parity test that feeds the validator the six real
+native-saved sidecars and no-op snapshots from the latest 4b host run (skipped without the
+private fixtures). Decision: no companion files are needed beyond the `.xmp` for the 5.6.2 target
+(see `docs/compatibility.md`). Not covered: first-sidecar creation when no XMP exists
+(`OpenResult.Missing`) and a conflict override; both are product decisions for Step 5.
 
 ### 4d. Android integration
 
