@@ -1157,3 +1157,16 @@ All links below use the exact audited revision, not a moving branch:
 - [Processing-module GTK header dependency](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/develop/imageop.h)
 - [Module loading and parameter migrations](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/develop/imageop.c#L305)
 - [Exposure processing and GUI implementation](https://github.com/darktable-org/darktable/blob/20891f6c6fa7be995e5bf9dff9d1ee5062051773/src/iop/exposure.c)
+
+## Step 4b.5: write isolation (2026-10-26)
+
+Step 4b.5 (2026-10-26) adds a write-isolation gate to `tools\Test-HostAdapter.ps1`:
+before/after SHA-256, size and mtime snapshots of `compatibility\local\inputs`
+and the desktop darktable state (`%LOCALAPPDATA%\darktable`, `%APPDATA%\darktable`,
+`~\.config\darktable`) must be identical after the whole suite, including
+rejection and failure cases; work directories must hold no `.db`/lock files and
+no leaked `tmp`/`cache` files. A self-test proves the guard detects a rewritten
+file and a new sibling file. `result.json` records `writeIsolation`. The gate
+can false-fail if desktop darktable runs concurrently; close it first.
+Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266b426eb5962865881`
+(16 protected files, 0 changes).

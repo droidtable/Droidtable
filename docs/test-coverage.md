@@ -312,3 +312,16 @@ Ordered by value for the Android port:
 6. Frequently used modules not yet covered: color balance rgb, filmic rgb,
    diffuse or sharpen, rgb curve, rgb levels, color equalizer, haze removal,
    rotate and perspective, vignetting, watermark/framing.
+
+## Step 4b.5: write isolation (2026-10-26)
+
+Step 4b.5 (2026-10-26) adds a write-isolation gate to `tools\Test-HostAdapter.ps1`:
+before/after SHA-256, size and mtime snapshots of `compatibility\local\inputs`
+and the desktop darktable state (`%LOCALAPPDATA%\darktable`, `%APPDATA%\darktable`,
+`~\.config\darktable`) must be identical after the whole suite, including
+rejection and failure cases; work directories must hold no `.db`/lock files and
+no leaked `tmp`/`cache` files. A self-test proves the guard detects a rewritten
+file and a new sibling file. `result.json` records `writeIsolation`. The gate
+can false-fail if desktop darktable runs concurrently; close it first.
+Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266b426eb5962865881`
+(16 protected files, 0 changes).

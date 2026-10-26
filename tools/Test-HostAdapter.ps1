@@ -25,6 +25,45 @@ function Get-Sha256([string]$Path) {
 }
 if ((Get-Sha256 $raw) -ne $fixture[0].rawSha256 -or
     (Get-Sha256 $xmp) -ne $fixture[0].xmpSha256) { throw 'Fixture hashes do not match' }
+function Get-TreeSnapshot([string[]]$Roots) {
+    $entries = @{}
+    foreach ($treeRoot in $Roots) {
+        if (-not (Test-Path -LiteralPath $treeRoot)) { $entries["$treeRoot|absent"] = 'absent'; continue }
+        foreach ($item in Get-ChildItem -LiteralPath $treeRoot -Recurse -Force -File -ErrorAction SilentlyContinue) {
+            $hash = try { Get-Sha256 $item.FullName } catch { 'unreadable' }
+            $entries[$item.FullName] = "$($item.Length)|$($item.LastWriteTimeUtc.Ticks)|$hash"
+        }
+    }
+    $entries
+}
+function Compare-TreeSnapshot($Before, $After) {
+    $changes = @()
+    foreach ($key in $Before.Keys) {
+        if (-not $After.ContainsKey($key)) { $changes += "removed: $key" }
+        elseif ($After[$key] -ne $Before[$key]) { $changes += "modified: $key" }
+    }
+    foreach ($key in $After.Keys) { if (-not $Before.ContainsKey($key)) { $changes += "added: $key" } }
+    $changes
+}
+# Real darktable state of the desktop user; the isolated host must never touch it.
+$protectedRoots = @(
+    (Join-Path $local 'inputs'),
+    (Join-Path $env:LOCALAPPDATA 'darktable'),
+    (Join-Path $env:APPDATA 'darktable'),
+    (Join-Path $HOME '.config\darktable')
+)
+# Self-test: the guard must notice a rewritten file and a new sibling file.
+$guardProbe = Join-Path ([IO.Path]::GetTempPath()) ('dd-guard-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $guardProbe)
+try {
+    Set-Content -LiteralPath (Join-Path $guardProbe 'a.xmp') -Value 'one'
+    $guardBefore = Get-TreeSnapshot @($guardProbe)
+    if ((Compare-TreeSnapshot $guardBefore (Get-TreeSnapshot @($guardProbe))).Count -ne 0) { throw 'Guard self-test: false positive' }
+    Set-Content -LiteralPath (Join-Path $guardProbe 'a.xmp') -Value 'two'
+    Set-Content -LiteralPath (Join-Path $guardProbe 'b.xmp') -Value 'new'
+    if ((Compare-TreeSnapshot $guardBefore (Get-TreeSnapshot @($guardProbe))).Count -ne 2) { throw 'Guard self-test: change not detected' }
+} finally { Remove-Item -LiteralPath $guardProbe -Recurse -Force }
+$protectedBefore = Get-TreeSnapshot $protectedRoots
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $HostRoot 'build' }
 if (-not $ModuleDirectory) { $ModuleDirectory = Join-Path $HostRoot 'install\lib\darktable' }
 if (-not $RuntimeBinDirectory) { $RuntimeBinDirectory = Join-Path $HostRoot 'install\bin' }
@@ -508,7 +547,24 @@ try {
             throw "Original fixture changed: $($complexFixture.id)"
         }
     }
+    $isolationChanges = @(Compare-TreeSnapshot $protectedBefore (Get-TreeSnapshot $protectedRoots))
+    if ($isolationChanges.Count -ne 0) {
+        throw "Write isolation violated (close desktop darktable if it changed its own files): $($isolationChanges -join '; ')"
+    }
+    $libraryFiles = @(Get-ChildItem -LiteralPath $run -Recurse -Force -File |
+        Where-Object { $_.Name -match '\.(db|db-wal|db-shm|db-journal|lock)$|^(library|data)\.db' })
+    if ($libraryFiles.Count -ne 0) { throw "Persistent library files leaked: $($libraryFiles.FullName -join '; ')" }
+    $leakedCandidates = @(Get-ChildItem -LiteralPath $run -Recurse -Force -File |
+        Where-Object { $_.FullName -match '\\(tmp|cache)\\' })
+    if ($leakedCandidates.Count -ne 0) { throw "Engine temporary files leaked: $($leakedCandidates.FullName -join '; ')" }
     [ordered]@{
+        writeIsolation = [ordered]@{
+            protectedRoots = $protectedRoots
+            protectedFilesChecked = $protectedBefore.Count
+            changes = 0
+            libraryFilesInWorkDirs = 0
+            leakedTemporaryFiles = 0
+        }
         sourceCommit = $target.commit
         buildDirectory = $BuildDirectory
         moduleDirectory = $ModuleDirectory

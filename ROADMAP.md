@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 4** (4a and 4b.1-4b.4 complete on the host; 4b.5 write-isolation gate and Android integration remain). Steps 2 and 3 are complete.
+**Current step: 4** (4a and 4b complete on the host; 4c-4e Android integration remain). Steps 2 and 3 are complete.
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -54,7 +54,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
-| 4 Sidecar round-tripping | 4a and 4b.1-4b.4 complete on the Windows host; 4b.5 and 4c-4e open | this file |
+| 4 Sidecar round-tripping | 4a and 4b complete on the Windows host; 4c-4e open | this file |
 | 5 | Not started | this file |
 
 Standing facts:
@@ -535,7 +535,7 @@ in parallel with 4b) -> 4d -> 4e.
   `darktable-cli` reload -> render matches the host render.
 - [x] Cover all three fixtures plus the masks, instances and custom-order cases (likeliest
   to lose data). Prove no hidden state is added on open (auto-applied presets/history).
-- [ ] Prove writes stay in the isolated in-memory library and never touch the user's sidecar.
+- [x] Prove writes stay in the isolated in-memory library and never touch the user's sidecar.
 
 **4b.3 resolution (2026-10-25):** empty import flags with automatic XMP writing
 disabled caused creator/copyright loss. Mask-point differences were compression
@@ -583,7 +583,19 @@ Evidence: `compatibility\local\host-adapter\20261025T204910034Z-ae386b000b9d40c8
 All original fixture hashes are unchanged and no private XMP candidates leaked.
 Fifteen Python comparator/probe tests pass; targeted GTK-free masked edits also
 preserve initialization and edited semantics. New-instance creation, broader
-fixtures, Android saves, and the dedicated 4b.5 write-isolation gate remain open.
+fixtures and Android saves remain open.
+
+**4b.5 completion (2026-10-26):** before/after SHA-256, size and mtime snapshots of `compatibility\local\inputs`
+and the desktop darktable state (`%LOCALAPPDATA%\darktable`, `%APPDATA%\darktable`,
+`~\.config\darktable`) must be identical after the whole suite, including
+rejection and failure cases; work directories must hold no `.db`/lock files and
+no leaked `tmp`/`cache` files. A self-test proves the guard detects a rewritten
+file and a new sibling file. `result.json` records `writeIsolation`. The gate
+can false-fail if desktop darktable runs concurrently; close it first.
+Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266b426eb5962865881`
+(16 protected files, 0 changes).
+
+Step 4b is complete on the host.
 
 ### 4c. Safe save semantics
 
