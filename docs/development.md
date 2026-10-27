@@ -124,3 +124,21 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
 built (currently `darkdroid-build\packages\darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip`). After changing host adapter
 code run `New-EnginePackage.ps1`, then `.\gradlew.bat assembleDebug`, then `tools\Test-AndroidEdit.ps1 -Install`
 (edit and save on the phone) or `tools\Test-AndroidApp.ps1 -Install` (renders).
+
+## Tablet emulator (Step 5.0, 2026-10-26)
+
+For checking the large-screen layout there is an Android 35 "Google APIs Tablet" x86_64 emulator (Pixel Tablet,
+2560x1600, 4 GB RAM) under `darkdroid-build`: `android-sdk\emulator`, `android-sdk\system-images`,
+`android-sdk\platform-tools` (a copy of the user SDK's adb) and the AVD in `avd\Darkdroid_Tablet`.
+`avdmanager` only sees the user SDK, so the AVD files were written by hand; recreate them from the existing
+`config.ini` if they are lost.
+
+- Start it and install the debug APK: `.\tools\Start-TabletEmulator.ps1 -Install`. The first boot takes several
+  minutes and the System UI may report "not responding" once; tap Wait. It uses software rendering
+  (`swiftshader_indirect`) because `-gpu auto` hung the emulator on this machine (WHPX works; this is an i7-8665U
+  laptop, so the emulator is slow).
+- The image runs arm64 apps through translation (`ro.product.cpu.abilist=x86_64,arm64-v8a`), so the UI and even the
+  engine start, but performance numbers from the emulator mean nothing. Measure on the Fairphone.
+- With the phone and the emulator both attached, the device test scripts (`Test-Android*.ps1`) stop with "Expected
+  exactly one authorized adb device"; close the emulator first or unplug the phone.
+- Screenshots: `adb -s emulator-5554 exec-out screencap -p` into a file (not through the PowerShell `>` operator).
