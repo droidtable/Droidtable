@@ -756,6 +756,22 @@ Darkroom are separate full-screen views; on a large screen they can show more at
 grid beside the image and a persistent control panel). Rotation, foldables and split-screen follow from the same
 mechanism. Phone portrait and landscape are both supported; the tablet layout is not postponed to a later step.
 
+Decided: **the sidecar is never picked by hand.** Opening a RAW opens its XMP automatically when one with the
+darktable name exists in the same folder (`<raw file name>.xmp`, for example `IMG_0001.CR2.xmp`). The Step 3/4 "Choose
+XMP" button goes away.
+
+Consequences:
+
+- The app needs access to the **folder**, not just the file: a single file from the system picker gives no way to find
+  its neighbors. So the app asks the user once for a photo folder (Storage Access Framework tree access with a
+  persisted grant). That is the same access Lighttable needs for browsing, and it also provides the parent folder for
+  backups beside the sidecar (`SafSidecarLocation` already supports it) and for creating a sidecar.
+- When no sidecar exists: not decided. Reading the RAW without one (darktable defaults) and creating the first sidecar
+  on save is a product decision and has not been proven by Step 4 (`OpenResult.Missing` is reported today).
+- Duplicate versions (`<name>_01.<ext>.xmp`) are out of scope until versions are designed; the first version only
+  opens the plain `<raw>.xmp`.
+- Reading the XMP must keep the Step 4 safety rules (opened snapshot, conflict check, backup, verified publish).
+
 Consequences to plan (not decided yet):
 
 - Lighttable needs a thumbnail source. A full engine render takes 25 to 80 s, so thumbnails need the embedded
