@@ -766,8 +766,9 @@ Consequences:
   its neighbors. So the app asks the user once for a photo folder (Storage Access Framework tree access with a
   persisted grant). That is the same access Lighttable needs for browsing, and it also provides the parent folder for
   backups beside the sidecar (`SafSidecarLocation` already supports it) and for creating a sidecar.
-- When no sidecar exists: not decided. Reading the RAW without one (darktable defaults) and creating the first sidecar
-  on save is a product decision and has not been proven by Step 4 (`OpenResult.Missing` is reported today).
+- When no sidecar exists (owner decision 2026-10-26): the RAW opens with darktable's defaults, like desktop darktable,
+  and the **first sidecar is created on the first save**. This is not proven yet (Step 4 only covered existing
+  sidecars; `OpenResult.Missing` is reported today), so it needs the proof item below before the UI relies on it.
 - Duplicate versions (`<name>_01.<ext>.xmp`) are out of scope until versions are designed; the first version only
   opens the plain `<raw>.xmp`.
 - Reading the XMP must keep the Step 4 safety rules (opened snapshot, conflict check, backup, verified publish).
@@ -783,6 +784,12 @@ Consequences to plan (not decided yet):
   darkroom (side panel, bottom sheet or tool strip), progress and low-quality preview while a render runs, dark
   only or also light, how an unsupported edit is shown, and what lighttable operations ship first.
 
+- [ ] **Prove RAW without sidecar (precondition for the UI).** On the Windows host first, then on the phone: open a
+  RAW with no XMP (default history from darktable's auto-applied presets and workflow), preview, apply one edit, write
+  the first sidecar through the safe path, and check that desktop darktable reloads it and renders like the phone.
+  Needs: engine open without a sidecar, the semantic validator and `SidecarStore` for "no opened sidecar" (create only
+  if still absent, no backup to make, a conflict if one appeared meanwhile), comparison against a desktop-created
+  sidecar for the same RAW, and the fixtures' desktop defaults (auto-applied modules differ per darktable version).
 - [ ] Folder browsing, RAW opening, and existing-edit preview.
 - [ ] Zoom/pan, histogram, and before/after.
 - [ ] Exposure and white balance controls.
