@@ -803,17 +803,18 @@ Consequences to plan (not decided yet):
     first exposure edit writes a sidecar that the independent oracle accepts as default + one edit, desktop darktable
     renders that first sidecar pixel-identically to the engine, and nothing is written beside the RAW
     (`tools\Test-HostNoSidecar.ps1`; evidence `host-no-sidecar\20261028T175525553Z`, `...T175711563Z`).
-  - [ ] JNI/worker/Binder: pass a missing sidecar (`NativeBridge.open(raw, null)`, `WorkRequest.sidecar` optional,
+  - [x] JNI/worker/Binder: pass a missing sidecar (`NativeBridge.open(raw, null)`, `WorkRequest.sidecar` optional,
     `SidecarRequest` without opened sidecar).
-  - [ ] `SidecarStore` / `SidecarValidator` for "no opened sidecar": the engine's default sidecar is the baseline,
+  - [x] `SidecarStore` / `SidecarValidator` for "no opened sidecar": the engine's default sidecar is the baseline,
     publish only if the sidecar is still absent (a conflict if one appeared), no backup to make, first-sidecar creation
     through the provider (create the document next to the RAW in the granted folder).
-  - [ ] Phone: the same four checks on the Fairphone, then update `docs/test-coverage.md`.
-- [ ] Folder browsing, RAW opening, and existing-edit preview.
+  - [x] **Phone (2026-10-29, Fairphone 6, through the Compose UI):** `nosidecar.cr2` opens with the default history ("No XMP next to this photo yet"), exposure edit, "Create XMP" creates `nosidecar.cr2.xmp` in the granted folder; the sidecar equals desktop's default plus one exposure edit except two floats of `channelmixerrgb` that differ by 1 to 2 ulp (libm, ARM vs x86), and desktop darktable renders it within the Android tolerance of the phone preview (mean 39.4, max 367, none above 1024). Details in `docs/test-coverage.md`.
+- [x] Folder browsing, RAW opening, and existing-edit preview (prototype; the chosen folder is not remembered after an app restart yet, see below).
+- [ ] Remember the photo folder across restarts (persisted SAF grant is taken, the folder is not restored).
 - [ ] Zoom/pan, histogram, and before/after.
-- [ ] Exposure and white balance controls.
+- [x] Exposure controls (all desktop parameters). [ ] White balance.
 - [ ] Undo/redo backed by native history.
-- [ ] Sidecar saving and JPEG export.
+- [x] Sidecar saving (on the phone through the UI, verified). [ ] JPEG export.
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
 
 Limit the control surface before limiting rendering support. A module without

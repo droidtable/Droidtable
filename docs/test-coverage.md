@@ -384,6 +384,22 @@ sample1 mean 36.7 (max 340), IMG_7894 0.096 (max 37), IMG_8136 0.70 (max 579), n
 change (conflict), provider write failure with restore and kept backup, unsupported history. Gaps for Step 5: Compose
 UI and the real picker/provider path, granted-folder backups, low-memory kills during a save, other modules.
 
+## Darkroom exit gate on the phone, through the UI (2026-10-29)
+
+Fairphone 6, debug build `96e7d05`+, photo folder `Documents/Darkdroid` granted through the system picker, driven with
+adb taps (evidence under `compatibility\local\phone-exit-gate`, private):
+
+- **RAW with desktop XMP (sample1.cr2):** open from the Lighttable, preview in 6 s, exposure moved to +1.492 EV, Update
+  preview, Save XMP ("Sidecar saved and verified"). The saved XMP equals the original plus exactly one exposure
+  history item (`compare_xmp_semantics.py --edit-operation exposure`, exit 0). darktable-cli on RAW + saved XMP at 1024 px
+  vs the phone preview: mean 39.4, max 367 of 65535, none above 1024 (the Android tolerance; Step 4e had 36.7 / 340).
+- **RAW without XMP (nosidecar.cr2 = sample1 under another name):** opens with the default history (0.7 EV exposure),
+  edit to +1.492 EV, "Create XMP" creates `nosidecar.cr2.xmp` next to the RAW. Against the XMP desktop darktable creates for
+  the same RAW plus one exposure edit, the only differences are two floats in `channelmixerrgb` (relative 1.6e-7 and 3.0e-7,
+  libm on ARM) and the `history_auto_hash` derived from them. Desktop reload vs the phone preview: mean 39.4, max 367.
+- Not covered: IMG_7894 / IMG_8136 through the UI, local contrast and sharpen on the device, the tablet layout, the
+  thumbnail load time with many photos, and a low-memory kill during the UI save.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the
