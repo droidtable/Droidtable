@@ -116,6 +116,16 @@ DD_API dd_status dd_host_set_module_params(dd_image_handle image,
                                            const uint8_t *params,
                                            uint32_t params_size,
                                            dd_error *error);
+/* Like dd_host_set_module_params, and also switches the instance on (non-zero) or off (0) with the same history
+ * item. Switching on a module that is disabled in the history is supported; a module that is not in the
+ * history can only be switched on. */
+DD_API dd_status dd_host_set_module_state(dd_image_handle image,
+                                          const char *operation,
+                                          int32_t instance_priority,
+                                          const uint8_t *params,
+                                          uint32_t params_size,
+                                          int32_t enabled,
+                                          dd_error *error);
 /* Serialize an engine-private candidate seeded from the opened XMP snapshot.
  * Verify native history and all semantic state against the snapshot plus explicit
  * edits before delivering to a new staging path. Lossy candidates are deleted.

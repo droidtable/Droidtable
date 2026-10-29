@@ -63,6 +63,39 @@ class DarkroomModelTest {
     }
 
     @Test
+    fun modulesCanBeSwitchedOnAndOff() {
+        val m = model()
+        assertEquals(listOf(true, false, false), m.panels().map { it.on })
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
+        assertEquals(listOf(true, false, true), m.panels().map { it.on })
+        assertTrue(m.panels()[2].edited)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
+        assertFalse(m.panels()[0].on)
+        assertEquals(listOf("sharpen", "exposure"), m.session.edits.map { it.operation })
+        assertFalse(m.session.edits[1].enabled)
+        m.resetModule("exposure")
+        assertTrue(m.panels()[0].on)
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, m.setModuleOn("nope", true))
+    }
+
+    @Test
+    fun aModuleThatIsOffInTheHistoryShowsAsOffAndIsAvailable() {
+        val m = model(
+            listOf(
+                TestXmp.exposureItem(0.5f),
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3, enabled = false),
+            ),
+        )
+        val panel = m.panels()[1]
+        assertFalse(panel.on)
+        assertTrue(panel.available)
+        assertEquals(0.5f, panel.sliders[0].value, 0f)
+        m.setModuleOn("localContrast", true)
+        assertTrue(m.panels()[1].on)
+        assertTrue(m.session.edits.single().enabled)
+    }
+
+    @Test
     fun valuesAreKeptInsideTheSliderRange() {
         val m = model()
         m.set("exposure", 99f)

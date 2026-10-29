@@ -154,7 +154,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(panel.title + if (panel.edited) " *" else "", style = MaterialTheme.typography.titleMedium)
-                if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
+                    Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
+                }
             }
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.sliders.forEach { s ->

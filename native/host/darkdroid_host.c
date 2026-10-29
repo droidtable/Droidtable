@@ -647,9 +647,10 @@ static dd_status expect_new_instance(xmlNode *sequence, xmlNode *description, in
   return DD_OK;
 }
 
-static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_instance, dd_error *error)
+static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_instance, gboolean merged,
+                                    gboolean enabled, dd_error *error)
 {
-  xmlNode *description = expected_description(), *sequence = NULL, *previous = NULL;
+  xmlNode *description = expected_description(), *sequence = NULL, *previous = NULL, *last_item = NULL;
   for(xmlNode *node = description->children; node; node = node->next)
     if(node->type == XML_ELEMENT_NODE && xmlStrEqual(node->name, BAD_CAST "history")
        && node->ns && xmlStrEqual(node->ns->href, DT_NS))
@@ -667,11 +668,20 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
     if(op && !strcmp((const char *)op, module->op)
        && integer_property(node, "multi_priority", &priority) && priority == module->multi_priority)
       previous = node;
+    last_item = node;
     xmlFree(op);
   }
   xmlNs *dt = xmlSearchNsByHref(expected_sidecar, description, DT_NS);
   char *number;
-  if(new_instance)
+  if(merged)
+  {
+    /* darktable folds an edit of the instance on top of the history into its last item when the params are
+     * equal (switching a module on or off right after its last change): that item changes, none is appended. */
+    if(!previous || previous != last_item) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected module instance");
+    xmlSetNsProp(previous, dt, BAD_CAST "enabled", BAD_CAST(enabled ? "1" : "0"));
+    --count;
+  }
+  else if(new_instance)
   {
     dd_status added = expect_new_instance(sequence, description, count, error);
     if(added != DD_OK) return added;
@@ -687,6 +697,7 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
     char *params = dt_exif_xmp_encode(module->params, module->params_size, NULL);
     xmlSetNsProp(next, dt, BAD_CAST "params", BAD_CAST params);
     free(params);
+    xmlSetNsProp(next, dt, BAD_CAST "enabled", BAD_CAST(enabled ? "1" : "0"));
   }
   number = g_strdup_printf("%d", count + 1);
   xmlSetNsProp(description, dt, BAD_CAST "history_end", BAD_CAST number);
@@ -1010,16 +1021,16 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
   return status;
 }
 
-dd_status dd_host_set_module_params(dd_image_handle image, const char *operation,
-                                    int32_t instance_priority, const uint8_t *params,
-                                    uint32_t params_size, dd_error *error)
+/* enabled_request: -1 keeps the instance's enabled state, 0 and 1 switch it off or on with the edit. */
+static dd_status set_module_state(dd_image_handle image, const char *operation, int32_t instance_priority,
+                                  const uint8_t *params, uint32_t params_size, int enabled_request, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status;
   if(lifecycle != READY || !active_id || !image || image != active_handle)
     status = result(error, DD_INVALID_STATE, "Open image handle required for module edits");
   else if(!supported_edit_operation(operation) || instance_priority < 0 || !params || !params_size)
-    status = result(error, DD_INVALID_ARGUMENT, "Only exposure/local-contrast native params are accepted");
+    status = result(error, DD_INVALID_ARGUMENT, "Only exposure/local-contrast/sharpen native params are accepted");
   else
   {
     dd_history_report report;
@@ -1067,8 +1078,13 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
       }
     }
 
-    if(status == DD_OK && !memcmp(module->params, params, params_size) && (!new_instance || module->enabled))
-      status = result(error, DD_NO_CHANGES, "Module parameters are unchanged");
+    if(status == DD_OK && new_instance && enabled_request == 0)
+      status = result(error, DD_INVALID_ARGUMENT, "A module that is not in the history cannot be switched off");
+    const gboolean previous_enabled = module ? module->enabled : FALSE;
+    const gboolean want_enabled = enabled_request < 0 ? previous_enabled : enabled_request != 0;
+    if(status == DD_OK && !memcmp(module->params, params, params_size)
+       && (new_instance ? module->enabled : want_enabled == previous_enabled))
+      status = result(error, DD_NO_CHANGES, "Module parameters and state are unchanged");
 
     if(status == DD_OK)
     {
@@ -1076,15 +1092,22 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
       const gboolean previous_focus_hash = active_develop.focus_hash;
       const dt_dev_history_item_t *last_item = g_list_last(active_develop.history)
                                                 ? g_list_last(active_develop.history)->data : NULL;
+      /* The params equal to the last history item of the same instance: darktable changes that item in place. */
+      const gboolean merged = !new_instance && last_item && last_item->module == module
+                              && last_item->multi_priority == instance_priority && last_item->params
+                              && !memcmp(last_item->params, params, params_size);
       memcpy(module->params, params, params_size);
+      if(!new_instance) module->enabled = want_enabled;
       if(last_item) active_develop.focus_hash = !last_item->focus_hash;
-      dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : module->enabled, TRUE);
+      dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : want_enabled, TRUE);
       active_develop.focus_hash = previous_focus_hash;
 
-      if(active_develop.history_end != report.history_end + 1
-         || g_list_length(active_develop.history) != report.history_count + 1)
+      const uint32_t grows = merged ? 0 : 1;
+      if(active_develop.history_end != report.history_end + grows
+         || g_list_length(active_develop.history) != report.history_count + grows)
       {
         memcpy(module->params, previous_params, params_size);
+        module->enabled = previous_enabled;
         status = result(error, DD_UNSUPPORTED_EDIT, "Native engine did not append a history item");
       }
       else
@@ -1092,7 +1115,7 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
         dt_database_start_transaction(darktable.db);
         dt_dev_write_history_ext(&active_develop, active_id);
         dt_database_release_transaction(darktable.db);
-        status = expect_module_edit(module, new_instance, error);
+        status = expect_module_edit(module, new_instance, merged, new_instance ? TRUE : want_enabled, error);
         if(status == DD_OK) status = result(error, DD_OK, "Appended native module history");
       }
       g_free(previous_params);
@@ -1100,6 +1123,20 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
   }
   G_UNLOCK(engine);
   return status;
+}
+
+dd_status dd_host_set_module_params(dd_image_handle image, const char *operation,
+                                    int32_t instance_priority, const uint8_t *params,
+                                    uint32_t params_size, dd_error *error)
+{
+  return set_module_state(image, operation, instance_priority, params, params_size, -1, error);
+}
+
+dd_status dd_host_set_module_state(dd_image_handle image, const char *operation,
+                                   int32_t instance_priority, const uint8_t *params,
+                                   uint32_t params_size, int32_t enabled, dd_error *error)
+{
+  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, error);
 }
 
 /* Locates a difference of two semantic models in the log (tag DarkdroidNative on Android). The models

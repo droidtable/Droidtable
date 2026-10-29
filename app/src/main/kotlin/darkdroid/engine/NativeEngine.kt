@@ -27,7 +27,7 @@ interface NativeBridge {
     fun render(handle: Long, output: String, maxDimension: Int): NativeResult
 
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
-    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult
+    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -50,7 +50,7 @@ object NativeLibrary {
 
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
-    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult
+    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun close(handle: Long): NativeResult
     @JvmStatic external fun shutdown(): NativeResult
@@ -62,8 +62,8 @@ object NativeEngine : NativeBridge {
 
     override fun open(raw: String, sidecar: String?) = NativeLibrary.open(raw, sidecar)
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
-    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray) =
-        NativeLibrary.setModuleParams(handle, operation, priority, params)
+    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean) =
+        NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun close(handle: Long) = NativeLibrary.close(handle)

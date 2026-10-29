@@ -12,4 +12,6 @@ parcelable EngineEdit {
     /** multi_priority of the edited instance; the instance must exist in the active history. */
     int priority;
     byte[] params;
+    /** The enabled state of the instance after the edit; switching a module on or off is an edit. */
+    boolean enabled = true;
 }

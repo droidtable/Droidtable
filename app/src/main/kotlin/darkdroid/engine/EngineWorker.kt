@@ -24,7 +24,7 @@ class WorkRequest(
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
-class WorkEdit(val operation: String, val priority: Int, val params: ByteArray)
+class WorkEdit(val operation: String, val priority: Int, val params: ByteArray, val enabled: Boolean = true)
 
 class WorkResult(
     val requestId: String,
@@ -123,7 +123,7 @@ class EngineWorker(
             if (request.edits.isNotEmpty()) faults.at("edit")
             var appliedEdits = 0
             for (edit in request.edits) {
-                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params)
+                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params, edit.enabled)
                 when {
                     // An edit equal to the opened params adds nothing; the others are still applied.
                     applied.status == NativeStatus.NO_CHANGES -> Unit

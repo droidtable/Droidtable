@@ -104,6 +104,7 @@ object SafRequests {
         operation = edit.operation
         priority = edit.priority
         params = edit.params
+        enabled = edit.enabled
     }
 
     /** The decoder is chosen by file name extension, so the engine needs it; invalid names become "raw". */

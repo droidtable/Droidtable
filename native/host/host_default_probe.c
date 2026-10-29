@@ -4,7 +4,9 @@
  *
  *   host-default-probe RESOURCES MODULES WORKSPACE RAW DIMENSION [EDIT_OPERATION PARAMS_FILE PRIORITY]...
  *
- * The edit group may be repeated: one native history item per group, in order.
+ * The edit group may be repeated: one native history item per group, in order. PRIORITY may carry a switch,
+ * `0:on` or `0:off`, which also switches the module on or off with the edit (dd_host_set_module_state).
+ * With the environment variable DD_PROBE_SIDECAR the RAW is opened with that sidecar instead of none.
  *
  * Outputs in WORKSPACE: sidecar.xmp (the first sidecar), render.png, and default-params.bin / default-params.bin.original
  * are not written here; derive edit params from sidecar.xmp with tools/prepare_host_edit_params.py. */
@@ -62,7 +64,9 @@ static int run(int argc, char **argv)
   dd_image_handle image = 0;
   int failed = 1;
   if(!report("initialize", dd_host_initialize(&options, &error), &error)) return 1;
-  if(!report("open", dd_host_open(argv[4], NULL, &image, &error), &error)) goto shutdown;
+  const char *sidecar_path = getenv("DD_PROBE_SIDECAR");
+  if(!report("open", dd_host_open(argv[4], sidecar_path && *sidecar_path ? sidecar_path : NULL, &image, &error), &error))
+    goto shutdown;
   dd_history_report history;
   if(!report("report", dd_host_get_history_report(image, &history, &error), &error)) goto close;
   printf("history count=%u end=%u masks=%u order=%u editable=%u\n", history.history_count, history.history_end,
@@ -72,7 +76,13 @@ static int run(int argc, char **argv)
     uint8_t *params = NULL;
     uint32_t size = 0;
     if(!read_file(argv[i + 1], &params, &size)) { fprintf(stderr, "cannot read params\n"); goto close; }
-    dd_status status = dd_host_set_module_params(image, argv[i], (int32_t)strtol(argv[i + 2], NULL, 10), params, size, &error);
+    char *end = NULL;
+    const int32_t priority = (int32_t)strtol(argv[i + 2], &end, 10);
+    dd_status status;
+    if(end && (!strcmp(end, ":on") || !strcmp(end, ":off")))
+      status = dd_host_set_module_state(image, argv[i], priority, params, size, !strcmp(end, ":on"), &error);
+    else
+      status = dd_host_set_module_params(image, argv[i], priority, params, size, &error);
     free(params);
     if(!report("edit", status, &error)) goto close;
   }

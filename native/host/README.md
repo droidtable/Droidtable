@@ -355,7 +355,7 @@ Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266
 ## Step 4d: JNI exposure (2026-10-26)
 
 `darkdroid_jni.c` registers two more natives for the Android `:engine` process:
-`setModuleParams(long, String, int, byte[])` -> `dd_host_set_module_params` and
+`setModuleParams(long, String, int, byte[], boolean)` -> `dd_host_set_module_state` (the boolean is the enabled state after the edit; `dd_host_set_module_params` keeps it). An edit whose params equal the last history item of the same instance changes that item in place, like darktable's darkroom, and appends none; the sidecar checks model this. Proof: `tools\Test-HostModuleSwitch.ps1`. Earlier text: `setModuleParams(long, String, int, byte[])` -> `dd_host_set_module_params` and
 `writeSidecar(long, String)` -> `dd_host_write_sidecar`. They only convert arguments; all checks stay
 in the C ABI (documented above and exercised by the Windows host suite). The Windows host build does
 not compile the JNI file; the Android build (`tools\Build-AndroidEngine.ps1`) does.

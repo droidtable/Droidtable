@@ -89,9 +89,6 @@ class EditSessionTest {
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, session.adjustExposure(1f, priority = 3))
         assertNull(session.exposure(priority = 3))
 
-        val disabled = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f, enabled = false)))))
-        assertEquals(EditOutcome.NO_SUCH_INSTANCE, disabled.adjustExposure(1f))
-
         val oldVersion = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.Item("exposure", 0, TestXmp.exposureParams)))))
         assertEquals(EditOutcome.UNSUPPORTED_MODULE_VERSION, oldVersion.adjustExposure(1f))
         assertNull(oldVersion.exposure())
@@ -171,6 +168,90 @@ class EditSessionTest {
         assertArrayEquals(TestXmp.sharpenParams(3f, 0.8f, 0.5f), s.edit!!.params)
     }
 
+    private fun withDisabledLocalContrast() = EditSession(
+        openedOf(
+            TestXmp.build(
+                items = listOf(
+                    TestXmp.exposureItem(0f),
+                    TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3, enabled = false),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun aModuleSwitchedOffInTheHistoryCanBeSwitchedOnAndEdited() {
+        val s = withDisabledLocalContrast()
+        assertTrue(s.canEdit(ModuleLayouts.LOCAL_CONTRAST_DETAIL))
+        assertEquals(false, s.enabled("bilat"))
+        assertEquals(0.5f, s.value(ModuleLayouts.LOCAL_CONTRAST_DETAIL)!!, 0f)
+        assertNull(s.edit)
+
+        assertEquals(EditOutcome.APPLIED, s.setEnabled("bilat", true))
+        val on = s.edit!!
+        assertEquals("bilat", on.operation)
+        assertTrue(on.enabled)
+        assertEquals(0.5f, ModuleLayouts.read(ModuleLayouts.LOCAL_CONTRAST_DETAIL, on.params), 0f)
+
+        // switching it off again is the opened state
+        s.setEnabled("bilat", false)
+        assertNull(s.edit)
+    }
+
+    @Test
+    fun movingASliderSwitchesADisabledModuleOnLikeDarktable() {
+        val s = withDisabledLocalContrast()
+        s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f)
+        assertEquals(true, s.enabled("bilat"))
+        assertTrue(s.edit!!.enabled)
+        // moving the slider back to the opened value restores the opened (off) state: no edit
+        s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 0.5f)
+        assertEquals(false, s.enabled("bilat"))
+        assertNull(s.edit)
+    }
+
+    @Test
+    fun anEnabledModuleCanBeSwitchedOffAndOnAgain() {
+        val s = session
+        assertEquals(true, s.enabled("exposure"))
+        assertEquals(EditOutcome.APPLIED, s.setEnabled("exposure", false))
+        val off = s.edit!!
+        assertFalse(off.enabled)
+        assertEquals(s.opened.bytes.let { ModuleLayouts.read(ModuleLayouts.EXPOSURE, SidecarModules.activeInstance(it, "exposure", 0)!!.params) }, ModuleLayouts.read(ModuleLayouts.EXPOSURE, off.params), 0f)
+        // a slider move switches it on again, with the new value
+        s.set(ModuleLayouts.EXPOSURE, 1f)
+        assertTrue(s.edit!!.enabled)
+        s.setEnabled("exposure", false)
+        s.setEnabled("exposure", true)
+        assertEquals(true, s.enabled("exposure"))
+    }
+
+    @Test
+    fun aModuleThatIsNotInTheHistoryCanOnlyBeSwitchedOn() {
+        val s = absent()
+        assertEquals(false, s.enabled("sharpen"))
+        assertEquals(EditOutcome.APPLIED, s.setEnabled("sharpen", true))
+        val on = s.edit!!
+        assertTrue(on.enabled)
+        assertEquals(0.5f, ModuleLayouts.read(ModuleLayouts.SHARPEN_AMOUNT, on.params), 0f)
+        s.setEnabled("sharpen", false)
+        assertNull(s.edit)
+        s.set(ModuleLayouts.SHARPEN_AMOUNT, 1f)
+        s.setEnabled("sharpen", false)
+        assertNull(s.edit)
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f)), orderVersion = "0"))).setEnabled("sharpen", true))
+    }
+
+    @Test
+    fun switchingCountsAgainstTheEditLimit() {
+        val s = absent()
+        s.setEnabled("sharpen", true)
+        s.setEnabled("bilat", true)
+        s.set(ModuleLayouts.EXPOSURE, 1f)
+        assertEquals(3, s.edits.size)
+        assertEquals(EditOutcome.APPLIED, s.setEnabled("exposure", false))
+    }
+
     @Test
     fun modulesThatCannotBeAddedAreRefused() {
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, absent().set(ModuleLayouts.SHARPEN_AMOUNT, 1f, priority = 1))
@@ -179,9 +260,6 @@ class EditSessionTest {
         assertNull(custom.value(ModuleLayouts.SHARPEN_AMOUNT))
         val noOrder = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f)), orderVersion = null)))
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, noOrder.set(ModuleLayouts.SHARPEN_AMOUNT, 1f))
-        val disabled = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f), TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3, enabled = false)))))
-        assertEquals(EditOutcome.NO_SUCH_INSTANCE, disabled.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f))
-        assertFalse(disabled.canEdit(ModuleLayouts.LOCAL_CONTRAST_DETAIL))
         assertTrue(absent().canEdit(ModuleLayouts.SHARPEN_AMOUNT))
         assertFalse(absent().canEdit(ModuleLayouts.EXPOSURE, priority = 2))
     }

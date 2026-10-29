@@ -277,3 +277,33 @@ class CompareEditsTest(unittest.TestCase):
         after_items = base + [self.item("sharpen", params.read_bytes().hex(), 1, modversion="1")]
         with self.assertRaises(XmpError):
             compare_edits(before, self.write("short.xmp", self.document(after_items, 2, "0011")), [existing])
+
+    def test_switching_a_module_off_or_on_is_an_edit_of_the_enabled_state(self):
+        # another module is last, so the switch is appended as a new item
+        base = [self.item("sharpen", "0000803f", 0, modversion="1"), self.item("exposure", "0000803f", 1, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 2))
+        params = self.root / "p.bin"; params.write_bytes(bytes.fromhex("0000803f"))
+        off_item = self.item("sharpen", "0000803f", 2, modversion="1").replace('dt:enabled="1"', 'dt:enabled="0"')
+        after = self.write("off.xmp", self.document(base + [off_item], 3, "ffeeddccbbaa99887766554433221100"))
+        off = {"operation": "sharpen", "params": str(params), "priority": 0, "enabled": False}
+        self.assertTrue(compare_edits(before, after, [off])["equal"])
+        # the same file is not the result of an edit that keeps the module on
+        self.assertFalse(compare_edits(before, after, [{**off, "enabled": True}])["equal"])
+        # and back on from a history that has it off
+        # (the last item is the module's own, so it changes in place)
+        again = self.write("on.xmp", self.document(base + [self.item("sharpen", "0000803f", 2, modversion="1")],
+                                                    3, "ffeeddccbbaa99887766554433221100"))
+        self.assertTrue(compare_edits(after, again, [{**off, "enabled": True}])["equal"])
+
+    def test_equal_params_on_the_last_item_of_the_instance_change_it_in_place(self):
+        base = [self.item("sharpen", "0000803f", 0, modversion="1")]
+        before = self.write("before.xmp", self.document(base, 1))
+        params = self.root / "p.bin"; params.write_bytes(bytes.fromhex("0000803f"))
+        off_item = self.item("sharpen", "0000803f", 0, modversion="1").replace('dt:enabled="1"', 'dt:enabled="0"')
+        after = self.write("off.xmp", self.document([off_item], 1, "ffeeddccbbaa99887766554433221100"))
+        off = {"operation": "sharpen", "params": str(params), "priority": 0, "enabled": False}
+        self.assertTrue(compare_edits(before, after, [off])["equal"])
+        # an appended item is not what darktable writes in this case
+        appended = self.write("appended.xmp", self.document(base + [off_item.replace('dt:num="0"', 'dt:num="1"')], 2,
+                                                            "ffeeddccbbaa99887766554433221100"))
+        self.assertFalse(compare_edits(before, appended, [off])["equal"])

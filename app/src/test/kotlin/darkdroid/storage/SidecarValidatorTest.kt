@@ -242,6 +242,54 @@ class SidecarValidatorTest {
     }
 
     @Test
+    fun switchingAModuleOffOrOnIsAnEditOfItsEnabledState() {
+        val params = TestXmp.floatBlob(20, 12, 0.5f)
+        fun bilat(enabled: Boolean) = TestXmp.Item("bilat", 0, params, modversion = 3, enabled = enabled)
+        val other = TestXmp.exposureItem(0.1f, priority = 1) // a later item of another instance
+        val on = TestXmp.build(items = baseItems + bilat(true) + other)
+        val off = TestXmp.build(items = baseItems + bilat(true) + other + bilat(false), currentHash = HASH_B)
+        val bytes = TestXmp.hex(params)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(on, off, SidecarEdit("bilat", bytes, 0, enabled = false)))
+        // the same staged file is not what an edit that keeps the module on would produce
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(on, off, SidecarEdit("bilat", bytes, 0, enabled = true))).reason)
+        // and back on from a history that has it off
+        val offOpened = TestXmp.build(items = baseItems + bilat(false) + other)
+        val backOn = TestXmp.build(items = baseItems + bilat(false) + other + bilat(true), currentHash = HASH_B)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(offOpened, backOn, SidecarEdit("bilat", bytes, 0, enabled = true)))
+    }
+
+    @Test
+    fun equalParamsOnTheLastItemOfTheInstanceChangeThatItemInPlace() {
+        val params = TestXmp.floatBlob(20, 12, 0.5f)
+        val bytes = TestXmp.hex(params)
+        val opened = TestXmp.build(items = baseItems + TestXmp.Item("bilat", 0, params, modversion = 3, enabled = true))
+        val inPlace = TestXmp.build(items = baseItems + TestXmp.Item("bilat", 0, params, modversion = 3, enabled = false), currentHash = HASH_B)
+        val appended = TestXmp.build(
+            items = baseItems + TestXmp.Item("bilat", 0, params, modversion = 3, enabled = true) +
+                TestXmp.Item("bilat", 0, params, modversion = 3, enabled = false),
+            currentHash = HASH_B,
+        )
+        val off = SidecarEdit("bilat", bytes, 0, enabled = false)
+        // this is what darktable writes: it folds the edit into the last item (no new item)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened, inPlace, off))
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(opened, appended, off)).reason)
+        // different params are a new item again
+        val moved = SidecarEdit("bilat", TestXmp.hex(TestXmp.floatBlob(20, 12, 0.9f)), 0, enabled = true)
+        val movedStaged = TestXmp.build(
+            items = baseItems + TestXmp.Item("bilat", 0, params, modversion = 3, enabled = true) +
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.9f), modversion = 3, enabled = true),
+            currentHash = HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened, movedStaged, moved))
+    }
+
+    @Test
+    fun aModuleThatIsNotInTheHistoryCannotBeSwitchedOff() {
+        val off = SidecarEdit("sharpen", sharpenParams, 0, enabled = false)
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(defaultOpened, withSharpen(), off)).reason)
+    }
+
+    @Test
     fun severalEditsAreCheckedInOrderAndMustBeDistinct() {
         val exposure = TestXmp.editOf(TestXmp.floatBlob(28, 8, 0.5f), "exposure")
         val staged = TestXmp.build(

@@ -40,6 +40,7 @@ class EngineWorkerTest {
         var openStatus = 0
         var renderStatus = 0
         var setParamsStatus = 0
+        val enabledStates = mutableListOf<Boolean>()
         var writeStatus = 0
         val calls = mutableListOf<String>()
         var stagedRaw: String? = null
@@ -72,8 +73,9 @@ class EngineWorkerTest {
             return result(renderStatus, 7)
         }
 
-        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult {
+        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}"
+            enabledStates += enabled
             return result(setParamsStatus, 5)
         }
 
@@ -117,6 +119,15 @@ class EngineWorkerTest {
 
     private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
         WorkEdit(operation, priority, ByteArray(size) { 1 })
+
+    @Test
+    fun forwardsTheRequestedEnabledStateOfEachEdit() {
+        val result = worker.handle(
+            request(edits = listOf(edit("exposure"), WorkEdit("bilat", 0, ByteArray(20) { 1 }, enabled = false))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(listOf(true, false), bridge.enabledStates)
+    }
 
     @Test
     fun rendersAndDeliversTheImageThenCleansUp() {

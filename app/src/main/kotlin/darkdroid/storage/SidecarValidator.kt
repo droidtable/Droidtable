@@ -3,8 +3,11 @@ package darkdroid.storage
 
 import org.w3c.dom.Element
 
-/** The one edit the owner approved for a save (Step 4a.3): `exposure` or `bilat` params. */
-class SidecarEdit(val operation: String, params: ByteArray, val priority: Int) {
+/**
+ * One edit the owner approved for a save: the complete params of a module instance and whether it is switched on
+ * afterwards. A module that is not in the history yet can only be switched on.
+ */
+class SidecarEdit(val operation: String, params: ByteArray, val priority: Int, val enabled: Boolean = true) {
     val params: ByteArray = params.copyOf()
 
     init {
@@ -137,6 +140,14 @@ object SidecarValidator {
             }
             val appended: Element
             if (template != null) {
+                if (template === items.last() &&
+                    XmpCanonical.decodeBlob(template.getAttributeNS(dt, "params")).contentEquals(edit.params)
+                ) {
+                    // darktable folds an edit with equal params into the last item of the instance: it changes in
+                    // place (switching a module on or off right after its last change) and nothing is appended.
+                    template.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
+                    continue
+                }
                 appended = template.cloneNode(true) as Element
             } else {
                 // Only the base instance of a module with known defaults can be switched on, and not in a custom order.
@@ -145,6 +156,7 @@ object SidecarValidator {
                 ) {
                     throw EditException("edited instance is not present")
                 }
+                if (!edit.enabled) throw EditException("a module that is not in the history cannot be switched off")
                 appended = (items.lastOrNull() ?: throw EditException("edit requires a history")).cloneNode(true) as Element
                 appended.setAttributeNS(dt, "darktable:operation", edit.operation)
                 appended.setAttributeNS(dt, "darktable:enabled", "1")
@@ -156,6 +168,7 @@ object SidecarValidator {
                 appended.setAttributeNS(dt, "darktable:blendop_params", ModuleLayouts.DEFAULT_BLEND_HEX)
             }
             appended.setAttributeNS(dt, "darktable:num", items.size.toString())
+            appended.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
             appended.setAttributeNS(dt, "darktable:params", XmpCanonical.hex(edit.params))
             history.appendChild(appended)
         }

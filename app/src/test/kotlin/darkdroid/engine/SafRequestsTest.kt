@@ -2,6 +2,8 @@
 package darkdroid.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafRequestsTest {
@@ -26,6 +28,8 @@ class SafRequestsTest {
         val converted = SafRequests.toEngineEdit(edit)
         assertEquals("bilat", converted.operation)
         assertEquals(2, converted.priority)
+        assertTrue(converted.enabled)
+        assertFalse(SafRequests.toEngineEdit(darkdroid.storage.SidecarEdit("bilat", byteArrayOf(1), 0, enabled = false)).enabled)
         assertEquals(listOf<Byte>(1, 2, 3), converted.params.toList())
     }
 }

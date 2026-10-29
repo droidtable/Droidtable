@@ -150,6 +150,14 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         previewStale = true
     }
 
+    fun setModuleOn(moduleId: String, on: Boolean) {
+        val m = model ?: return
+        val outcome = m.setModuleOn(moduleId, on)
+        message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
+        panels = m.panels()
+        previewStale = true
+    }
+
     fun resetModule(moduleId: String) {
         val m = model ?: return
         m.resetModule(moduleId)

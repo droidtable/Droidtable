@@ -194,7 +194,7 @@ static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring out
 }
 
 static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
-                                        jbyteArray params)
+                                        jbyteArray params, jboolean enabled)
 {
   (void)type;
   char *name = copy_string(env, operation);
@@ -209,8 +209,9 @@ static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, 
       if(bytes)
       {
         dd_error error = { 0 };
-        dd_status status = dd_host_set_module_params((dd_image_handle)handle, name, (int32_t)priority,
-                                                     (const uint8_t *)bytes, (uint32_t)size, &error);
+        dd_status status = dd_host_set_module_state((dd_image_handle)handle, name, (int32_t)priority,
+                                                    (const uint8_t *)bytes, (uint32_t)size,
+                                                    enabled ? 1 : 0, &error);
         (*env)->ReleaseByteArrayElements(env, params, bytes, JNI_ABORT);
         result = make_result(env, status, &error, 0);
       }
@@ -277,7 +278,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(render_signature, sizeof(render_signature), "(JLjava/lang/String;I)%s", result);
   snprintf(close_signature, sizeof(close_signature), "(J)%s", result);
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
-  snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[B)%s", result);
+  snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZ)%s", result);
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },

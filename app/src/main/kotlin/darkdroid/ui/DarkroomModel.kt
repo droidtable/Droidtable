@@ -8,7 +8,14 @@ import darkdroid.storage.ModuleLayouts
 class SliderModel(val field: ModuleLayouts.Field, val value: Float, val enabled: Boolean)
 
 /** One module of the darkroom: its sliders and whether it has a pending edit. */
-class ModulePanel(val id: String, val title: String, val sliders: List<SliderModel>, val edited: Boolean) {
+class ModulePanel(
+    val id: String,
+    val title: String,
+    val sliders: List<SliderModel>,
+    val edited: Boolean,
+    /** Whether the module is switched on in the pending state. */
+    val on: Boolean = true,
+) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = sliders.any { it.enabled }
 }
@@ -27,6 +34,7 @@ class DarkroomModel(val session: EditSession) {
                 m.id, m.title,
                 m.fields.map { f -> SliderModel(f, session.value(f) ?: f.neutral, session.canEdit(f)) },
                 m.operation in pending,
+                session.enabled(m.operation) ?: false,
             )
         }
     }
@@ -35,6 +43,12 @@ class DarkroomModel(val session: EditSession) {
     fun set(fieldId: String, value: Float): EditOutcome {
         val field = ModuleLayouts.ALL.firstOrNull { it.id == fieldId } ?: return EditOutcome.NO_SUCH_INSTANCE
         return session.set(field, value.coerceIn(field.min, field.max))
+    }
+
+    /** Switches a module on or off (the on/off button of a darktable module). */
+    fun setModuleOn(moduleId: String, on: Boolean): EditOutcome {
+        val module = MODULES.firstOrNull { it.id == moduleId } ?: return EditOutcome.NO_SUCH_INSTANCE
+        return session.setEnabled(module.operation, on)
     }
 
     fun resetModule(moduleId: String) {

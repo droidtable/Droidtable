@@ -14,8 +14,8 @@ class ModuleInstance(val operation: String, val priority: Int, val modversion: I
 sealed class InstanceState {
     class Active(val instance: ModuleInstance) : InstanceState()
 
-    /** In the history but switched off; editing it would have no visible effect, so it is not offered. */
-    object Disabled : InstanceState()
+    /** In the history but switched off; [instance] is its last item (`null` if that item cannot be read). */
+    class Disabled(val instance: ModuleInstance?) : InstanceState()
 
     /** Not in the history at all (for example sharpen on an image with the default history). */
     object Absent : InstanceState()
@@ -45,11 +45,12 @@ object SidecarModules {
         val last = items.take(end).lastOrNull {
             it.getAttributeNS(dt, "operation") == operation && it.getAttributeNS(dt, "multi_priority").toIntOrNull() == priority
         } ?: return InstanceState.Absent
-        if (last.getAttributeNS(dt, "enabled") != "1") return InstanceState.Disabled
-        val modversion = last.getAttributeNS(dt, "modversion").toIntOrNull() ?: return InstanceState.Disabled
-        return InstanceState.Active(
-            ModuleInstance(operation, priority, modversion, XmpCanonical.decodeBlob(last.getAttributeNS(dt, "params"))),
-        )
+        val enabled = last.getAttributeNS(dt, "enabled") == "1"
+        val modversion = last.getAttributeNS(dt, "modversion").toIntOrNull()
+            ?: return if (enabled) InstanceState.Absent else InstanceState.Disabled(null)
+        val instance =
+            ModuleInstance(operation, priority, modversion, XmpCanonical.decodeBlob(last.getAttributeNS(dt, "params")))
+        return if (enabled) InstanceState.Active(instance) else InstanceState.Disabled(instance)
     }
 
     fun activeInstance(sidecar: ByteArray, operation: String, priority: Int): ModuleInstance? =

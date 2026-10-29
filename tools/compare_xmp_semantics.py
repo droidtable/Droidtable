@@ -41,7 +41,7 @@ class XmpError(ValueError):
     """The sidecar cannot be safely parsed or its native payload is invalid."""
 
 
-def _parameter_payload(value):
+def _decode_payload(value):
     try:
         if value.startswith("gz"):
             if len(value) < 5 or not value[2:4].isdigit() or value[2:4] == "00":
@@ -56,6 +56,11 @@ def _parameter_payload(value):
             payload = binascii.unhexlify(value)
     except (ValueError, binascii.Error, zlib.error) as error:
         raise XmpError("invalid native parameter payload") from error
+    return payload
+
+
+def _parameter_payload(value):
+    payload = _decode_payload(value)
     return {
         "$bytes": len(payload),
         "sha256": hashlib.sha256(payload).hexdigest(),
@@ -248,7 +253,8 @@ DEFAULT_BLEND_VERSION = "14"
 def compare_edits(before, after, edits):
     """Allow exactly the listed edits, in order, one appended history item each.
 
-    Each edit is {"operation", "params" (path), "priority", "new" (bool), "modversion" (new only)}. An edit of an
+    Each edit is {"operation", "params" (path), "priority", "enabled" (bool, default true; not for new), "new" (bool),
+    "modversion" (new only)}. An edit of an
     instance already in the history copies its last item; a new instance (a module the history did not contain,
     switched on by its first edit) is a copy of the last history item with the documented defaults."""
     canonical_xmp(before)
@@ -284,7 +290,16 @@ def compare_edits(before, after, edits):
                        and int(item.get(dt + "multi_priority")) == priority]
             if not matches:
                 raise XmpError("edited instance is not present")
+            enabled = "1" if edit.get("enabled", True) else "0"
+            last = list(history)[-1]
+            if matches[-1] is last and _decode_payload(last.get(dt + "params")) == bytes.fromhex(params):
+                # darktable folds an edit with equal params into the last history item of the instance: it changes
+                # in place (switching a module on or off right after its last change); nothing is appended
+                last.set(dt + "enabled", enabled)
+                continue
             appended = copy.deepcopy(matches[-1])
+            # "enabled" (default true) is the instance's state after the edit; switching a module off or on is an edit
+            appended.set(dt + "enabled", enabled)
         appended.set(dt + "num", str(len(history)))
         appended.set(dt + "params", params)
         history.append(appended)

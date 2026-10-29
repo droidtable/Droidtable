@@ -131,7 +131,7 @@ class EngineService : Service() {
             maxDimension = fields.maxDimension,
             outputWritable = { isWritable(fields.output) },
             rawName = fields.rawName ?: "",
-            edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0)) }.orEmpty(),
+            edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled) }.orEmpty(),
         )
         return if (writesSidecar) engine.handleSidecar(work) else engine.handle(work)
     }

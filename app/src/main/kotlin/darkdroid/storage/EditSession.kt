@@ -40,10 +40,18 @@ class EditSession(opened: OpenedSidecar) {
         val operation: String,
         val priority: Int,
         val baseline: ByteArray,
+        val baselineEnabled: Boolean,
         var params: ByteArray,
+        /** The switch the user set; `null` follows the parameters: changed params switch a module on, like in darktable. */
+        var explicit: Boolean? = null,
+        /** `false` for a module the opened history lacks: it can only be switched on, so "off" is no edit. */
+        val inHistory: Boolean = true,
     ) {
+        val enabled: Boolean get() = explicit ?: (!params.contentEquals(baseline) || baselineEnabled)
+
         fun toEdit(): SidecarEdit? =
-            if (params.contentEquals(baseline)) null else SidecarEdit(operation, params, priority)
+            if ((params.contentEquals(baseline) && enabled == baselineEnabled) || (!inHistory && !enabled)) null
+            else SidecarEdit(operation, params, priority, enabled)
     }
 
     private val targets = LinkedHashMap<Pair<String, Int>, Target>()
@@ -69,16 +77,45 @@ class EditSession(opened: OpenedSidecar) {
             is Resolved.Found -> r.target
             is Resolved.Failed -> return r.outcome
         }
-        if (existing == null && edits.size >= EngineProtocol.MAX_EDITS && !target.baseline.contentEquals(target.params)) {
-            return EditOutcome.TOO_MANY_EDITS
+        val changed = ModuleLayouts.write(field, target.params, value)
+        val explicit = if (changed.contentEquals(target.params) || target.explicit == true) target.explicit else null
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, changed, explicit, target.inHistory)
+        if (!exceedsLimit(target, probe)) {
+            target.params = changed
+            target.explicit = explicit
+            targets[key] = target
+            return EditOutcome.APPLIED
         }
-        val changed = target.params.copyOf().also { ModuleLayouts.write(field, it, value).copyInto(it) }
-        val probe = Target(target.operation, target.priority, target.baseline, changed)
-        if (existing == null && probe.toEdit() != null && edits.size >= EngineProtocol.MAX_EDITS) return EditOutcome.TOO_MANY_EDITS
-        target.params = changed
+        return EditOutcome.TOO_MANY_EDITS
+    }
+
+    /** Whether replacing [current] by [next] would make one more module an edit than a save can carry. */
+    private fun exceedsLimit(current: Target, next: Target) =
+        current.toEdit() == null && next.toEdit() != null && edits.size >= EngineProtocol.MAX_EDITS
+
+    /** Whether the instance is switched on in the pending state, or `null` if the module cannot be edited. */
+    fun enabled(operation: String, priority: Int = 0): Boolean? {
+        targets[operation to priority]?.let { return it.enabled }
+        return (resolve(representative(operation), priority) as? Resolved.Found)?.target?.enabled
+    }
+
+    /** Switches a module instance on or off. A module that is not in the history can only be switched on. */
+    fun setEnabled(operation: String, on: Boolean, priority: Int = 0): EditOutcome {
+        val key = operation to priority
+        val existing = targets[key]
+        val target = existing ?: when (val r = resolve(representative(operation), priority)) {
+            is Resolved.Found -> r.target
+            is Resolved.Failed -> return r.outcome
+        }
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params, on, target.inHistory)
+        if (exceedsLimit(target, probe)) return EditOutcome.TOO_MANY_EDITS
+        target.explicit = on
         targets[key] = target
         return EditOutcome.APPLIED
     }
+
+    private fun representative(operation: String) =
+        ModuleLayouts.ALL.firstOrNull { it.operation == operation } ?: throw IllegalArgumentException("unknown module $operation")
 
     fun adjust(field: ModuleLayouts.Field, delta: Float, priority: Int = 0): EditOutcome {
         require(delta.isFinite()) { "delta must be finite" }
@@ -132,25 +169,27 @@ class EditSession(opened: OpenedSidecar) {
             return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
         return when (state) {
-            is InstanceState.Active -> {
-                if (!ModuleLayouts.supports(field, state.instance)) {
-                    Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
-                } else {
-                    Resolved.Found(Target(field.operation, priority, state.instance.params, state.instance.params.copyOf()))
-                }
-            }
-            InstanceState.Disabled -> Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
+            is InstanceState.Active -> found(field, priority, state.instance, true)
+            is InstanceState.Disabled ->
+                state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = ModuleLayouts.defaultParams(field.operation)
                 val order = try { SidecarModules.orderVersion(opened.bytes) } catch (e: XmpFormatException) { null }
                 if (defaults == null || priority != 0 || order == null || order == CUSTOM_ORDER || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
                 } else {
-                    Resolved.Found(Target(field.operation, priority, defaults, defaults.copyOf()))
+                    Resolved.Found(Target(field.operation, priority, defaults, false, defaults.copyOf(), inHistory = false))
                 }
             }
         }
     }
+
+    private fun found(field: ModuleLayouts.Field, priority: Int, instance: ModuleInstance, enabled: Boolean): Resolved =
+        if (!ModuleLayouts.supports(field, instance)) {
+            Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
+        } else {
+            Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf()))
+        }
 
     private companion object {
         /** iop_order_version 0: a custom module order, which cannot take new instances. */
