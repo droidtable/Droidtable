@@ -29,6 +29,8 @@ set_target_properties(darkdroid_host PROPERTIES
 
 add_executable(darkdroid_host_smoke "${CMAKE_CURRENT_LIST_DIR}/host_smoke.c")
 target_link_libraries(darkdroid_host_smoke PRIVATE darkdroid_host)
+add_executable(darkdroid_host_default_probe "${CMAKE_CURRENT_LIST_DIR}/host_default_probe.c")
+target_link_libraries(darkdroid_host_default_probe PRIVATE darkdroid_host)
 add_executable(darkdroid_xmp_test "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics_test.c"
                                  "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics.c")
 get_target_property(host_includes darkdroid_host INCLUDE_DIRECTORIES)
@@ -41,8 +43,9 @@ target_link_libraries(darkdroid_host_worker PRIVATE darkdroid_host PkgConfig::JS
 if(WIN32)
   target_link_options(darkdroid_host_smoke PRIVATE -municode)
   target_link_options(darkdroid_host_worker PRIVATE -municode)
+  target_link_options(darkdroid_host_default_probe PRIVATE -municode)
 endif()
-set_target_properties(darkdroid_host_smoke darkdroid_host_worker PROPERTIES
+set_target_properties(darkdroid_host_smoke darkdroid_host_worker darkdroid_host_default_probe PROPERTIES
   C_STANDARD 11 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/darkdroid-host")
 
 if(ANDROID)

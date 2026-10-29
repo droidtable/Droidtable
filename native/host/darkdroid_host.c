@@ -36,6 +36,7 @@ static dt_imgid_t active_id = NO_IMGID;
 static dd_image_handle active_handle, next_handle = 1;
 static char **initialization_arguments;
 static char *active_raw_path, *active_sidecar_path;
+static gboolean active_sidecar_generated;
 static dt_develop_t active_develop;
 static gboolean active_develop_ready;
 static xmlDoc *expected_sidecar;
@@ -803,6 +804,44 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
   return status;
 }
 
+/* A RAW without a sidecar opens with the history darktable itself creates for a fresh import: default modules
+ * and auto-applied presets, merged into the in-memory library by dt_dev_load_image (the same call the export
+ * pipeline makes). That history is serialized once to an engine-private file, which then plays the role of the
+ * opened sidecar: every later check (history report, semantic comparison, provenance) works on it unchanged. */
+static dd_status generate_default_sidecar(dt_imgid_t id, char **path, dd_error *error)
+{
+  /* Desktop darktable labels auto-applied preset instances with the preset name (`_builtin_scene-referred default`)
+   * while this setting is on. The engine keeps it off so that edits never rename instances, so it is switched on
+   * only while the default history of a fresh import is created, to get the same sidecar as the desktop. */
+  const gboolean previous_naming = dt_conf_get_bool("darkroom/ui/auto_module_name_update");
+  dt_conf_set_bool("darkroom/ui/auto_module_name_update", TRUE);
+  dt_develop_t develop;
+  dt_dev_init(&develop, FALSE);
+  dt_dev_load_image(&develop, id);
+  dt_conf_set_bool("darkroom/ui/auto_module_name_update", previous_naming);
+  const gboolean loaded = develop.iop != NULL && g_list_length(develop.history) > 0;
+  dt_dev_cleanup(&develop);
+  if(!loaded) return result(error, DD_IMPORT_FAILED, "Native engine created no default history for the RAW");
+
+  char *file = g_build_filename(candidate_directory, "default-XXXXXX", NULL);
+  int fd = g_mkstemp(file);
+  GError *io_error = NULL;
+  dd_status status = DD_OK;
+  if(fd < 0 || !g_close(fd, &io_error))
+    status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Cannot create the engine-private default sidecar");
+  else if(dt_exif_xmp_write(id, file, FALSE))
+    status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Native darktable XMP writer failed for the default history");
+  g_clear_error(&io_error);
+  if(status != DD_OK)
+  {
+    if(fd >= 0) g_unlink(file);
+    g_free(file);
+    return status;
+  }
+  *path = file;
+  return DD_OK;
+}
+
 dd_status dd_host_open(const char *raw, const char *sidecar, dd_image_handle *image, dd_error *error)
 {
   if(image) *image = 0;
@@ -810,48 +849,65 @@ dd_status dd_host_open(const char *raw, const char *sidecar, dd_image_handle *im
   dd_status status;
   if(lifecycle != READY || active_handle)
     status = result(error, DD_INVALID_STATE, "Engine must be ready with no open image");
-  else if(!image || !absolute_path(raw) || !absolute_path(sidecar))
-    status = result(error, DD_INVALID_ARGUMENT, "Image, sidecar and result handle are required");
+  else if(!image || !absolute_path(raw) || (sidecar && !absolute_path(sidecar)))
+    status = result(error, DD_INVALID_ARGUMENT, "Image and result handle are required; a sidecar must be an absolute path or NULL");
   else if(!g_file_test(raw, G_FILE_TEST_IS_REGULAR))
     status = result_at(error, DD_IO_ERROR, DD_STAGE_INPUT, 0, "RAW image is not a readable regular file: %s", raw);
-  else if(!g_file_test(sidecar, G_FILE_TEST_IS_REGULAR))
+  else if(sidecar && !g_file_test(sidecar, G_FILE_TEST_IS_REGULAR))
     status = result_at(error, DD_IO_ERROR, DD_STAGE_SIDECAR, 0, "Sidecar is not a readable regular file: %s", sidecar);
-  else if((status = validate_history(sidecar, NO_IMGID, error)) == DD_OK)
+  else if(sidecar && (status = validate_history(sidecar, NO_IMGID, error)) != DD_OK)
+  {
+    /* status already set */
+  }
+  else
   {
     char *directory = g_path_get_dirname(raw);
     dt_film_t film;
     dt_filmid_t film_id = dt_film_new(&film, directory);
     g_free(directory);
     dt_imgid_t id = dt_is_valid_filmid(film_id) ? dt_image_import(film_id, raw, TRUE, FALSE) : NO_IMGID;
+    char *generated = NULL;
     if(!dt_is_valid_imgid(id))
       status = result(error, DD_IMPORT_FAILED, "Native RAW import failed");
+    else if(!sidecar && (status = generate_default_sidecar(id, &generated, error)) != DD_OK)
+    {
+      /* status already set */
+    }
     else
     {
-      dt_image_t *native_image = dt_image_cache_get(id, 'w');
-      if(!native_image)
+      const char *source = sidecar ? sidecar : generated;
+      gboolean failed = FALSE;
+      dt_image_t *native_image = sidecar ? dt_image_cache_get(id, 'w') : NULL;
+      if(sidecar && !native_image)
         status = result(error, DD_IMPORT_FAILED, "Native image cache lookup failed");
       else
       {
-        gboolean failed = dt_exif_xmp_read(native_image, sidecar, FALSE);
-        dt_image_cache_write_release(native_image, DT_IMAGE_CACHE_RELAXED);
+        if(sidecar)
+        {
+          failed = dt_exif_xmp_read(native_image, sidecar, FALSE);
+          dt_image_cache_write_release(native_image, DT_IMAGE_CACHE_RELAXED);
+        }
         if(failed)
           status = result(error, DD_INVALID_SIDECAR, "Native XMP import failed");
-        else if((status = validate_history(sidecar, id, error)) == DD_OK)
+        else if((status = validate_history(source, id, error)) == DD_OK)
         {
           active_id = id;
-          expected_sidecar = xmlReadFile(sidecar, NULL, XML_PARSE_NONET);
+          expected_sidecar = xmlReadFile(source, NULL, XML_PARSE_NONET);
           GError *io_error = NULL;
           if(!expected_sidecar || !expected_description()
-             || !g_file_get_contents(sidecar, &opened_sidecar_bytes, &opened_sidecar_size, &io_error))
+             || !g_file_get_contents(source, &opened_sidecar_bytes, &opened_sidecar_size, &io_error))
             status = result(error, DD_INVALID_SIDECAR, "Cannot snapshot the opened sidecar");
           else status = restore_sidecar_provenance(error);
           g_clear_error(&io_error);
           if(status == DD_OK)
           {
             active_raw_path = g_strdup(raw);
-            active_sidecar_path = g_strdup(sidecar);
+            active_sidecar_path = g_strdup(source);
+            active_sidecar_generated = !sidecar;
+            generated = NULL; /* now owned by the active image, removed on close */
             *image = active_handle = next_handle++;
-            status = result(error, DD_OK, "Opened image with current-version history");
+            status = result(error, DD_OK, sidecar ? "Opened image with current-version history"
+                                                  : "Opened image with the default history of a fresh import");
           }
           else
           {
@@ -863,6 +919,11 @@ dd_status dd_host_open(const char *raw, const char *sidecar, dd_image_handle *im
         }
       }
       if(status != DD_OK) dt_image_remove(id);
+    }
+    if(generated)
+    {
+      g_unlink(generated);
+      g_free(generated);
     }
   }
   G_UNLOCK(engine);
@@ -1225,6 +1286,8 @@ dd_status dd_host_close(dd_image_handle image, dd_error *error)
       active_develop_ready = FALSE;
     }
     g_clear_pointer(&active_raw_path, g_free);
+    if(active_sidecar_generated && active_sidecar_path) g_unlink(active_sidecar_path);
+    active_sidecar_generated = FALSE;
     g_clear_pointer(&active_sidecar_path, g_free);
     g_clear_pointer(&opened_sidecar_bytes, g_free);
     xmlFreeDoc(expected_sidecar);

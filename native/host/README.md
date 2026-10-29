@@ -365,3 +365,11 @@ not compile the JNI file; the Android build (`tools\Build-AndroidEngine.ps1`) do
 `dd_host_write_sidecar` aligns the expected model's `xmpMM:DerivedFrom` with the base name of the opened RAW
 before comparing (`align_derived_from`): darktable writes the property from the RAW's file name. The property is
 never added; on a mismatch only the offset and sizes of the first model difference are logged.
+
+## Step 5 precondition: open without sidecar (2026-10-28)
+
+`dd_host_open(raw, NULL, ...)` opens a RAW that has no sidecar. The engine creates the default history of a fresh import
+(`generate_default_sidecar`), serializes it to a private file in the engine temp directory and uses that file as the
+opened sidecar for the history report, the semantic comparison and the provenance restore; it is removed on close.
+`host_default_probe.c` (`darkdroid_host_default_probe`) drives open(NULL) -> optional edit -> write -> render;
+`tools\Test-HostNoSidecar.ps1` proves the result against desktop darktable for the three fixture RAWs.

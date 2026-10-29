@@ -383,3 +383,12 @@ sample1 mean 36.7 (max 340), IMG_7894 0.096 (max 37), IMG_8136 0.70 (max 579), n
 `Test-AndroidEditFailures.ps1` (13 checks, sample1, debug build): engine killed mid-save then retry, external
 change (conflict), provider write failure with restore and kept backup, unsupported history. Gaps for Step 5: Compose
 UI and the real picker/provider path, granted-folder backups, low-memory kills during a save, other modules.
+
+## RAW without sidecar, Windows host (2026-10-28)
+
+`tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the
+desktop-created one except `import_timestamp`; default render pixel-identical to darktable-cli; a first exposure edit
+gives default + one edit (independent oracle) and a desktop-reloaded render pixel-identical to the engine's; nothing is
+written beside the RAW. All three fixtures pass (`compatibility\local\host-no-sidecar\20261028T175525553Z` for sample1,
+`...T175711563Z` for IMG_7894 and IMG_8136). Not yet: JNI/Binder/store paths and the phone.
+The existing Windows host matrix passed unchanged after the open-without-sidecar change (`host-adapter\20261028T183003448Z-ca233a08998c4740b72d031e4ef8a4a5`). It timed out once while the tablet emulator was running on the same CPU; close the emulator before running it.

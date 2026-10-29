@@ -94,7 +94,10 @@ typedef struct dd_history_report
  * Private directories must not exist. Calls are serialized internally.
  * An initialization failure requires a new process; reinitialization is unproven. */
 DD_API dd_status dd_host_initialize(const dd_host_options *options, dd_error *error);
-/* One image at a time. The selected RAW and sidecar are imported into the isolated in-memory library. */
+/* One image at a time. The selected RAW and sidecar are imported into the isolated in-memory library.
+ * `sidecar` may be NULL: the RAW then opens with the default history darktable creates for a fresh import
+ * (default modules and auto-applied presets). That history is serialized to an engine-private file that plays the
+ * role of the opened sidecar for every later check, and is removed on close. */
 DD_API dd_status dd_host_open(const char *raw, const char *sidecar,
                               dd_image_handle *image, dd_error *error);
 /* Report parsed history counts and the narrow edit capabilities supported by this engine build. */

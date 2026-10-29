@@ -573,3 +573,19 @@ desktop) and everything else unchanged. The engine stages the RAW under its real
 check (`align_derived_from`) and the Kotlin `SidecarValidator` (`rawName`) apply the same rule, and neither
 adds the property when the opened sidecar has none. The Python oracle compares it strictly (use it with the
 original RAW name, as `Test-AndroidEdit.ps1` does).
+
+## RAW without sidecar (2026-10-28, Step 5 precondition)
+
+When no sidecar exists, desktop darktable creates the history itself on first import: default modules and auto-applied
+presets (for the pinned 5.6.2 and the scene-referred workflow: rawprepare, demosaic, colorin, colorout, gamma,
+temperature, highlights, channelmixerrgb, exposure, flip, sigmoid) with `auto_presets_applied=1`. The engine reproduces
+this by loading the image into a develop context (`dt_dev_load_image`, the call the export pipeline makes) and writing
+that history to an engine-private default sidecar, which is the baseline for all later checks.
+
+- The preset instance labels (`multi_name`, for example `_builtin_scene-referred default`) are only written while
+  `darkroom/ui/auto_module_name_update` is on, so the engine switches it on for exactly this step and off again.
+- The only semantic difference to the sidecar desktop creates for the same RAW is `import_timestamp`.
+- Defaults depend on the darktable version, the workflow setting and user presets; the engine uses the pinned version
+  with its default workflow and no user presets, which matches a desktop with default settings. A desktop with a
+  different workflow would create another default history for the same RAW.
+- Nothing is written beside the RAW; the first sidecar is created only by an explicit save.

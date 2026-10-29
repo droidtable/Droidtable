@@ -790,6 +790,18 @@ Consequences to plan (not decided yet):
   Needs: engine open without a sidecar, the semantic validator and `SidecarStore` for "no opened sidecar" (create only
   if still absent, no backup to make, a conflict if one appeared meanwhile), comparison against a desktop-created
   sidecar for the same RAW, and the fixtures' desktop defaults (auto-applied modules differ per darktable version).
+  - [x] **Windows host (2026-10-28):** `dd_host_open(raw, NULL)` opens with the default history of a fresh import.
+    For all three fixture RAWs, copied alone into a folder: the engine's default sidecar equals the one desktop
+    darktable-cli creates (only `import_timestamp` differs), the default render is pixel-identical to the desktop's, a
+    first exposure edit writes a sidecar that the independent oracle accepts as default + one edit, desktop darktable
+    renders that first sidecar pixel-identically to the engine, and nothing is written beside the RAW
+    (`tools\Test-HostNoSidecar.ps1`; evidence `host-no-sidecar\20261028T175525553Z`, `...T175711563Z`).
+  - [ ] JNI/worker/Binder: pass a missing sidecar (`NativeBridge.open(raw, null)`, `WorkRequest.sidecar` optional,
+    `SidecarRequest` without opened sidecar).
+  - [ ] `SidecarStore` / `SidecarValidator` for "no opened sidecar": the engine's default sidecar is the baseline,
+    publish only if the sidecar is still absent (a conflict if one appeared), no backup to make, first-sidecar creation
+    through the provider (create the document next to the RAW in the granted folder).
+  - [ ] Phone: the same four checks on the Fairphone, then update `docs/test-coverage.md`.
 - [ ] Folder browsing, RAW opening, and existing-edit preview.
 - [ ] Zoom/pan, histogram, and before/after.
 - [ ] Exposure and white balance controls.
