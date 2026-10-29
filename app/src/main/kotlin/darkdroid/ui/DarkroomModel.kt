@@ -47,7 +47,11 @@ class DarkroomModel(val session: EditSession) {
 
     companion object {
         private val MODULES = listOf(
-            Module("exposure", "Exposure", "exposure", listOf(ModuleLayouts.EXPOSURE)),
+            Module("exposure", "Exposure", "exposure", listOf(
+                    ModuleLayouts.EXPOSURE, ModuleLayouts.EXPOSURE_BLACK,
+                    ModuleLayouts.EXPOSURE_COMPENSATE_BIAS, ModuleLayouts.EXPOSURE_COMPENSATE_HILITE,
+                ),
+            ),
             Module("localContrast", "Local contrast", "bilat", listOf(ModuleLayouts.LOCAL_CONTRAST_DETAIL)),
             Module(
                 "sharpen", "Sharpen", "sharpen",

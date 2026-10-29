@@ -80,9 +80,21 @@ object ModuleLayouts {
         val min: Float = -1f,
         val max: Float = 1f,
         val neutral: Float = 0f,
+        /** A 32-bit integer on/off switch (0 or 1) instead of a float; [min]/[max]/[neutral] are 0/1/default. */
+        val toggle: Boolean = false,
     )
 
-    val EXPOSURE = Field("exposure", 7, 28, 8, id = "exposure", label = "Exposure (EV)", min = -3f, max = 3f, neutral = 0f)
+    val EXPOSURE = Field("exposure", 7, 28, 8, id = "exposure", label = "Exposure (EV)", min = -3f, max = 4f, neutral = 0f)
+    val EXPOSURE_BLACK =
+        Field("exposure", 7, 28, 4, id = "exposureBlack", label = "Black level correction", min = -0.1f, max = 0.1f, neutral = 0f)
+    val EXPOSURE_COMPENSATE_BIAS = Field(
+        "exposure", 7, 28, 20, id = "exposureCompensateBias", label = "Compensate camera exposure",
+        min = 0f, max = 1f, neutral = 0f, toggle = true,
+    )
+    val EXPOSURE_COMPENSATE_HILITE = Field(
+        "exposure", 7, 28, 24, id = "exposureCompensateHilite", label = "Compensate highlight preservation",
+        min = 0f, max = 1f, neutral = 1f, toggle = true,
+    )
 
     /** Local contrast detail. */
     val LOCAL_CONTRAST_DETAIL =
@@ -92,7 +104,8 @@ object ModuleLayouts {
     val SHARPEN_THRESHOLD =
         Field("sharpen", 1, 12, 8, id = "sharpenThreshold", label = "Threshold", min = 0f, max = 20f, neutral = 0.5f)
 
-    val ALL = listOf(EXPOSURE, LOCAL_CONTRAST_DETAIL, SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
+    val ALL = listOf(
+        EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE, LOCAL_CONTRAST_DETAIL, SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -125,12 +138,16 @@ ull for others.
         instance.operation == field.operation && instance.modversion == field.modversion && instance.params.size == field.size
 
     fun read(field: Field, params: ByteArray): Float =
-        ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).getFloat(field.offset)
+        ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
+            if (field.toggle) (if (it.getInt(field.offset) != 0) 1f else 0f) else it.getFloat(field.offset)
+        }
 
     fun write(field: Field, params: ByteArray, value: Float): ByteArray {
         require(params.size == field.size) { "unexpected parameter size" }
         val copy = params.copyOf()
-        ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).putFloat(field.offset, value)
+        ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
+            if (field.toggle) it.putInt(field.offset, if (value >= 0.5f) 1 else 0) else it.putFloat(field.offset, value)
+        }
         return copy
     }
 }

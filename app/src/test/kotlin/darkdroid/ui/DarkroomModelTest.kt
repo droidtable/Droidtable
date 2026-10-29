@@ -19,7 +19,11 @@ class DarkroomModelTest {
     fun offersExposureLocalContrastAndSharpenWithTheirSliders() {
         val panels = model().panels()
         assertEquals(listOf("Exposure", "Local contrast", "Sharpen"), panels.map { it.title })
-        assertEquals(listOf(1, 1, 3), panels.map { it.sliders.size })
+        assertEquals(listOf(4, 1, 3), panels.map { it.sliders.size })
+        assertEquals(
+            listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
+            panels[0].sliders.map { it.field.id },
+        )
         assertTrue(panels.none { it.edited })
         assertEquals(0.5f, panels[0].sliders[0].value, 0f)
         // modules the history lacks show their defaults and can be switched on
@@ -37,6 +41,25 @@ class DarkroomModelTest {
         assertEquals(1.2f, panels[2].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
+    }
+
+    @Test
+    fun exposureTogglesAndBlackLevelAreEditedInPlace() {
+        val m = model()
+        assertEquals(EditOutcome.APPLIED, m.set("exposureCompensateBias", 1f))
+        assertEquals(EditOutcome.APPLIED, m.set("exposureBlack", 0.05f))
+        val exposure = m.panels()[0].sliders
+        assertEquals(1f, exposure[2].value, 0f)
+        assertEquals(0.05f, exposure[1].value, 0f)
+        assertEquals(0.5f, exposure[0].value, 0f) // the exposure value is untouched
+        val params = java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1, params.getInt(20))
+        assertEquals(0.05f, params.getFloat(4), 0f)
+        assertEquals(0, params.getInt(24)) // the fixture's highlight compensation is off
+        m.set("exposureCompensateHilite", 1f)
+        assertEquals(1, java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24))
+        m.set("exposureCompensateBias", 0.4f)
+        assertEquals(0f, m.panels()[0].sliders[2].value, 0f)
     }
 
     @Test

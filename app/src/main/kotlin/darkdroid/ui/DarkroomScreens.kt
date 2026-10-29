@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -157,11 +158,18 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             }
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.sliders.forEach { s ->
-                Text("${s.field.label}: ${"%.2f".format(s.value)}", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
-                    valueRange = s.field.min..s.field.max, enabled = s.enabled,
-                )
+                if (s.field.toggle) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.field.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f) }, enabled = s.enabled)
+                    }
+                } else {
+                    Text("${s.field.label}: ${"%.3f".format(s.value)}", style = MaterialTheme.typography.bodyMedium)
+                    Slider(
+                        value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
+                        valueRange = s.field.min..s.field.max, enabled = s.enabled,
+                    )
+                }
             }
         }
     }
