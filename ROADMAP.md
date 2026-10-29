@@ -811,7 +811,7 @@ Consequences to plan (not decided yet):
   - [x] **Phone (2026-10-29, Fairphone 6, through the Compose UI):** `nosidecar.cr2` opens with the default history ("No XMP next to this photo yet"), exposure edit, "Create XMP" creates `nosidecar.cr2.xmp` in the granted folder; the sidecar equals desktop's default plus one exposure edit except two floats of `channelmixerrgb` that differ by 1 to 2 ulp (libm, ARM vs x86), and desktop darktable renders it within the Android tolerance of the phone preview (mean 39.4, max 367, none above 1024). Details in `docs/test-coverage.md`.
 - [x] Folder browsing, RAW opening, and existing-edit preview (prototype).
 - [x] Remember the photo folder across restarts (2026-10-29): `FolderMemory`/`PrefsFolderStore` keep the tree URI and restore it while the system still holds the grant; checked on the phone with a force-stop and restart.
-- [ ] Zoom/pan, histogram, and before/after.
+- [x] Zoom/pan of the preview (2026-10-29): pinch, drag, double-tap (`ViewTransform`, JVM-tested; checked on the phone with double-tap and drag). The preview is still the 1024 px render, so zoomed views are soft; sharp zoom needs a render of the visible region, which belongs with the preview-speed work in Step 6. [ ] Histogram, before/after.
 - [x] Exposure controls (all desktop parameters). [ ] White balance.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified). [ ] JPEG export.

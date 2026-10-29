@@ -34,7 +34,18 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -138,15 +149,58 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                 CircularProgressIndicator()
                 Text("Rendering preview...", Modifier.padding(top = 8.dp))
             }
-            is DarkroomPreview.Ready -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(p.bitmap.asImageBitmap(), "Preview", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
-                Text(
-                    (if (model.previewStale) "Preview is outdated - tap Update preview. " else "") + "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s",
-                    style = MaterialTheme.typography.labelMedium,
-                )
+            is DarkroomPreview.Ready -> {
+                // zoom and pan belong to the open photo; a new preview of the same photo keeps them
+                var transform by remember(model.current?.raw?.uri) { mutableStateOf(ViewTransform()) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
+                    Text(
+                        (if (model.previewStale) "Preview is outdated - tap Update preview. " else "") +
+                            "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
+                            (if (transform.zoomed) ", %.1fx (double-tap to fit)".format(transform.scale) else ", pinch or double-tap to zoom"),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
             is DarkroomPreview.Failed -> Text(p.message, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+/** The preview with pinch zoom, drag pan and double-tap; the math is in [ViewTransform]. */
+@Composable
+private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit, modifier: Modifier) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val current by rememberUpdatedState(transform)
+    fun fit() = ViewTransform.fit(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
+    Box(
+        modifier
+            .clipToBounds()
+            .onSizeChanged { size = it }
+            .pointerInput(bitmap.width, bitmap.height) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    onTransform(current.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                }
+            }
+            .pointerInput(bitmap.width, bitmap.height) {
+                detectTapGestures(onDoubleTap = { at ->
+                    onTransform(current.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), fit()))
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap.asImageBitmap(), "Preview",
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = transform.scale
+                scaleY = transform.scale
+                translationX = transform.offsetX
+                translationY = transform.offsetY
+            },
+            contentScale = ContentScale.Fit,
+        )
     }
 }
 
