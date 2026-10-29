@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "darkdroid_host.h"
+#include <limits.h>
 #include "xmp_semantics.h"
 
 #include "common/darktable.h"
@@ -1070,8 +1071,9 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
       {
         /* The base instance of a module that is not in the history yet (for example local contrast or sharpen
          * on an image with the default history) is switched on by its first edit, like in the darkroom. Further
-         * instances and custom module orders are not supported. */
-        if(module->multi_priority == 0 && dt_ioppr_get_iop_order_version(active_id) != DT_IOP_ORDER_CUSTOM)
+         * instances are not supported. In a custom module order the sidecar's order list must already hold the
+         * module's base entry (darktable lists every module there), which gives it its place. */
+        if(module->multi_priority == 0 && module->iop_order > 0 && module->iop_order < INT_MAX)
           new_instance = TRUE;
         else
           status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is not in active history");

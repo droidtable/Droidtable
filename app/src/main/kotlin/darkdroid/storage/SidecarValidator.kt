@@ -150,9 +150,10 @@ object SidecarValidator {
                 }
                 appended = template.cloneNode(true) as Element
             } else {
-                // Only the base instance of a module with known defaults can be switched on, and not in a custom order.
+                // Only the base instance of a module with known defaults can be switched on, and in a custom order
+                // only when the order list already holds its entry.
                 if (edit.priority != 0 || ModuleLayouts.defaultParams(edit.operation) == null ||
-                    description.getAttributeNS(dt, "iop_order_version") == "0"
+                    !SidecarModules.hasOrderSlot(description, edit.operation, edit.priority)
                 ) {
                     throw EditException("edited instance is not present")
                 }

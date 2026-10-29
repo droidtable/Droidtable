@@ -174,8 +174,8 @@ class EditSession(opened: OpenedSidecar) {
                 state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = ModuleLayouts.defaultParams(field.operation)
-                val order = try { SidecarModules.orderVersion(opened.bytes) } catch (e: XmpFormatException) { null }
-                if (defaults == null || priority != 0 || order == null || order == CUSTOM_ORDER || defaults.size != field.size) {
+                val placeable = try { SidecarModules.hasOrderSlot(opened.bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
+                if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
                 } else {
                     Resolved.Found(Target(field.operation, priority, defaults, false, defaults.copyOf(), inHistory = false))
@@ -190,9 +190,4 @@ class EditSession(opened: OpenedSidecar) {
         } else {
             Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf()))
         }
-
-    private companion object {
-        /** iop_order_version 0: a custom module order, which cannot take new instances. */
-        const val CUSTOM_ORDER = 0
-    }
 }

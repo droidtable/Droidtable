@@ -139,6 +139,15 @@ try {
             $entry.realSwitchOnChangesPixels = ((& $pixels -First (Join-Path $r0 'render.png') -Second (Join-Path $r1 'render.png')).changedSamples -gt 0)
             $entry.desktopReloadRealOn = Test-DesktopReload $dir 'reload-real-on' $raw (Join-Path $r1 'sidecar.xmp') (Join-Path $r1 'render.png')
         }
+        # a module the custom order list already holds, switched on by its first edit (sharpen in IMG_7894's order)
+        if ($xmpText -match 'iop_order_version="0"' -and $xmpText -notmatch 'darktable:operation="sharpen"') {
+            $r2 = Invoke-Step $dir 'real-new-on' $raw $xmpLocal @('sharpen', $sharpFile, '0')
+            $newSpec = @(@{ operation = 'sharpen'; params = $sharpFile; priority = 0; new = $true; modversion = 1 })
+            ConvertTo-Json -InputObject $newSpec -Depth 4 | Set-Content -LiteralPath $spec -Encoding UTF8
+            $entry.customOrderNewModuleIsOneEdit = Test-Oracle $xmpLocal (Join-Path $r2 'sidecar.xmp') $spec
+            $entry.customOrderNewModuleChangesPixels = ((& $pixels -First (Join-Path $r0 'render.png') -Second (Join-Path $r2 'render.png')).changedSamples -gt 0)
+            $entry.desktopReloadCustomOrderNew = Test-DesktopReload $dir 'reload-real-new' $raw (Join-Path $r2 'sidecar.xmp') (Join-Path $r2 'render.png')
+        }
         $entry.fixtureUnchanged = ((Get-Sha256 $rawLocal) -eq $case.rawSha256)
         $results += $entry
         $flags = $entry.GetEnumerator() | Where-Object { $_.Value -is [bool] }

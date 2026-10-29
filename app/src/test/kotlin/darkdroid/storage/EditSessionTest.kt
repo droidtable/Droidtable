@@ -253,6 +253,26 @@ class EditSessionTest {
     }
 
     @Test
+    fun aCustomOrderTakesAModuleItsOrderListAlreadyHolds() {
+        fun custom(list: String) = EditSession(
+            openedOf(
+                TestXmp.build(
+                    items = listOf(TestXmp.exposureItem(0f)), orderVersion = "0",
+                    extraDescriptionAttributes = "darktable:iop_order_list=\"$list\"",
+                ),
+            ),
+        )
+        val withSlot = custom("exposure,0,exposure,1,sharpen,0,bilat,0")
+        assertTrue(withSlot.canEdit(ModuleLayouts.SHARPEN_AMOUNT))
+        assertEquals(EditOutcome.APPLIED, withSlot.setEnabled("sharpen", true))
+        assertTrue(withSlot.edit!!.enabled)
+        // the list has no entry for this module or only for another instance: it stays refused
+        assertFalse(custom("exposure,0,bilat,0").canEdit(ModuleLayouts.SHARPEN_AMOUNT))
+        assertFalse(custom("exposure,0,sharpen,1").canEdit(ModuleLayouts.SHARPEN_AMOUNT))
+        assertFalse(custom("sharpen").canEdit(ModuleLayouts.SHARPEN_AMOUNT))
+    }
+
+    @Test
     fun modulesThatCannotBeAddedAreRefused() {
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, absent().set(ModuleLayouts.SHARPEN_AMOUNT, 1f, priority = 1))
         val custom = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f)), orderVersion = "0")))

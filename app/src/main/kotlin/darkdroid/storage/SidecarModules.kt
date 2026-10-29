@@ -56,10 +56,20 @@ object SidecarModules {
     fun activeInstance(sidecar: ByteArray, operation: String, priority: Int): ModuleInstance? =
         (instanceState(sidecar, operation, priority) as? InstanceState.Active)?.instance
 
-    /** iop_order_version of the sidecar; 0 is a custom module order, which cannot take new instances. */
-    fun orderVersion(sidecar: ByteArray): Int? =
-        XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar))
-            .getAttributeNS(XmpCanonical.DT_NS, "iop_order_version").toIntOrNull()
+    /**
+     * Whether the sidecar's module order has a place for instance [priority] of [operation], so that the module can be
+     * switched on without changing the order: always in a standard order (iop_order_version 1 to 5), and in a custom
+     * one (0) when its `iop_order_list` already holds the entry (darktable lists every module there).
+     */
+    fun hasOrderSlot(sidecar: ByteArray, operation: String, priority: Int): Boolean =
+        hasOrderSlot(XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar)), operation, priority)
+
+    fun hasOrderSlot(description: Element, operation: String, priority: Int): Boolean {
+        val version = description.getAttributeNS(XmpCanonical.DT_NS, "iop_order_version").toIntOrNull() ?: return false
+        if (version != 0) return true
+        return description.getAttributeNS(XmpCanonical.DT_NS, "iop_order_list").split(',').chunked(2)
+            .any { it.size == 2 && it[0] == operation && it[1].toIntOrNull() == priority }
+    }
 }
 
 /**

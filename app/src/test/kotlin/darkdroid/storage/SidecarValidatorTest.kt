@@ -290,6 +290,19 @@ class SidecarValidatorTest {
     }
 
     @Test
+    fun aCustomOrderAcceptsAModuleItsListAlreadyHoldsAndNothingElse() {
+        val list = "darktable:iop_order_list=\"exposure,0,sharpen,0\""
+        val customOpened = TestXmp.build(items = baseItems, orderVersion = "0", extraDescriptionAttributes = list)
+        val staged = TestXmp.build(
+            items = baseItems + TestXmp.Item("sharpen", 0, sharpenParams.joinToString("") { "%02x".format(it) }, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 1),
+            currentHash = HASH_B, orderVersion = "0", extraDescriptionAttributes = list,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(customOpened, staged, sharpenEdit))
+        val noSlot = TestXmp.build(items = baseItems, orderVersion = "0", extraDescriptionAttributes = "darktable:iop_order_list=\"exposure,0\"")
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(noSlot, staged, sharpenEdit)).reason)
+    }
+
+    @Test
     fun severalEditsAreCheckedInOrderAndMustBeDistinct() {
         val exposure = TestXmp.editOf(TestXmp.floatBlob(28, 8, 0.5f), "exposure")
         val staged = TestXmp.build(
