@@ -19,8 +19,11 @@ import darkdroid.engine.SafRequests
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
+import darkdroid.storage.FolderMemory
+import darkdroid.storage.FolderStore
 import darkdroid.storage.PhotoFolder
 import darkdroid.storage.PhotoItem
+import darkdroid.storage.PrefsFolderStore
 import darkdroid.storage.SafPhotoFolder
 import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
@@ -56,6 +59,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private var folder: SafPhotoFolder? = null
     private var renderJob: Job? = null
     private val thumbnails = ThumbnailLoader(application.contentResolver)
+    private val folderStore: FolderStore = PrefsFolderStore(application)
 
     var folderName by mutableStateOf<String?>(null)
         private set
@@ -80,6 +84,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     var createsSidecar by mutableStateOf(false)
         private set
 
+    init {
+        restoreFolder()
+    }
+
     fun chooseFolder(tree: Uri) {
         try {
             getApplication<Application>().contentResolver.takePersistableUriPermission(
@@ -88,11 +96,24 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         } catch (_: SecurityException) {
             // Usable for this session only.
         }
+        folderStore.tree = tree.toString()
+        useFolder(tree)
+    }
+
+    private fun useFolder(tree: Uri) {
         val chosen = SafPhotoFolder(getApplication<Application>().contentResolver, tree)
         folder = chosen
         folderName = tree.lastPathSegment?.substringAfterLast(':') ?: "folder"
         closePhoto()
         refresh()
+    }
+
+    /** Opens the folder of the last run again when the system still grants access to it. */
+    private fun restoreFolder() {
+        val resolver = getApplication<Application>().contentResolver
+        val saved = folderStore.tree
+        val restorable = FolderMemory.restorable(saved, FolderMemory.grantedTrees(resolver))
+        if (restorable != null) useFolder(Uri.parse(restorable)) else if (saved != null) folderStore.tree = null
     }
 
     /** The Lighttable thumbnail of [photo], read from the RAW's embedded preview; `null` if it has none. */
