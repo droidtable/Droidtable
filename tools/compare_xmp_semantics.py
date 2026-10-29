@@ -226,6 +226,76 @@ def compare_edit(before, after, operation, params_path, priority):
     return compare_xmp(ET.tostring(source), ET.tostring(candidate))
 
 
+# Native default blend state of a module enabled by its first edit (bilat, sharpen), as written by desktop
+# darktable 5.6.2 in the fixtures; blendop_version 14.
+DEFAULT_BLEND_PARAMS = (
+    "000000000200000018000000000000000000c84200000000000000000000000000000000"
+    "050000000000000000000000000000000000000001000000000000000000000000000000"
+    "000000000000803f0000803f00000000000000000000803f0000803f0000000000000000"
+    "0000803f0000803f00000000000000000000803f0000803f00000000000000000000803f"
+    "0000803f00000000000000000000803f0000803f00000000000000000000803f0000803f"
+    "00000000000000000000803f0000803f00000000000000000000803f0000803f00000000"
+    "000000000000803f0000803f00000000000000000000803f0000803f0000000000000000"
+    "0000803f0000803f00000000000000000000803f0000803f00000000000000000000803f"
+    "0000803f00000000000000000000803f0000803f00000000000000000000803f0000803f"
+    "000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000"
+    "00000000000000000000000000000000ffffffff00000000"
+)
+DEFAULT_BLEND_VERSION = "14"
+
+
+def compare_edits(before, after, edits):
+    """Allow exactly the listed edits, in order, one appended history item each.
+
+    Each edit is {"operation", "params" (path), "priority", "new" (bool), "modversion" (new only)}. An edit of an
+    instance already in the history copies its last item; a new instance (a module the history did not contain,
+    switched on by its first edit) is a copy of the last history item with the documented defaults."""
+    canonical_xmp(before)
+    canonical_xmp(after)
+    source = ET.parse(before).getroot()
+    candidate = ET.parse(after).getroot()
+    dt, rdf = f"{{{DT_NS}}}", f"{{{RDF_NS}}}"
+    description = source.find(f".//{rdf}Description[@{dt}xmp_version]")
+    actual = candidate.find(f".//{rdf}Description[@{dt}xmp_version]")
+    history = description.find(f"./{dt}history/{rdf}Seq")
+    if history is None or int(description.get(dt + "history_end")) != len(history):
+        raise XmpError("edit requires a complete active history")
+    for edit in edits:
+        operation, priority = edit["operation"], int(edit["priority"])
+        if operation not in {"exposure", "bilat", "sharpen"}:
+            raise XmpError("unsupported edit operation")
+        params = Path(edit["params"]).read_bytes().hex()
+        if edit.get("new"):
+            if any(item.get(dt + "operation") == operation and int(item.get(dt + "multi_priority")) == priority
+                   for item in history):
+                raise XmpError("instance is already in the history")
+            appended = copy.deepcopy(list(history)[-1])
+            appended.set(dt + "operation", operation)
+            appended.set(dt + "enabled", "1")
+            appended.set(dt + "modversion", str(edit["modversion"]))
+            appended.set(dt + "multi_name", "")
+            appended.set(dt + "multi_name_hand_edited", "0")
+            appended.set(dt + "multi_priority", str(priority))
+            appended.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
+            appended.set(dt + "blendop_params", DEFAULT_BLEND_PARAMS)
+        else:
+            matches = [item for item in history if item.get(dt + "operation") == operation
+                       and int(item.get(dt + "multi_priority")) == priority]
+            if not matches:
+                raise XmpError("edited instance is not present")
+            appended = copy.deepcopy(matches[-1])
+        appended.set(dt + "num", str(len(history)))
+        appended.set(dt + "params", params)
+        history.append(appended)
+    description.set(dt + "history_end", str(len(history)))
+    current_hash = actual.get(dt + "history_current_hash")
+    if current_hash is None or _parameter_payload(current_hash)["$bytes"] != 16:
+        raise XmpError("edited sidecar must contain a native 16-byte current history hash")
+    description.set(dt + "history_current_hash", current_hash)
+    return compare_xmp(ET.tostring(source), ET.tostring(candidate))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="original XMP sidecar")
@@ -234,12 +304,18 @@ def main(argv=None):
     parser.add_argument("--edit-operation", choices=["exposure", "bilat"])
     parser.add_argument("--edit-params", type=Path)
     parser.add_argument("--instance-priority", type=int, default=0)
+    parser.add_argument("--edits-json", type=Path,
+                        help="JSON list of edits (operation, params, priority, new, modversion) for several edits")
     arguments = parser.parse_args(argv)
+    if arguments.edits_json and arguments.edit_operation:
+        parser.error("--edits-json replaces --edit-operation")
     if bool(arguments.edit_operation) != bool(arguments.edit_params):
         parser.error("--edit-operation and --edit-params must be supplied together")
 
     try:
-        if arguments.edit_operation:
+        if arguments.edits_json:
+            report = compare_edits(arguments.before, arguments.after, json.loads(arguments.edits_json.read_text(encoding="utf-8-sig")))
+        elif arguments.edit_operation:
             report = compare_edit(arguments.before, arguments.after, arguments.edit_operation,
                                   arguments.edit_params, arguments.instance_priority)
         else:

@@ -11,7 +11,7 @@ class EngineSidecarStagerTest {
     private val opened = openedOf(TestXmp.build())
     private val edit = TestXmp.editOf()
 
-    private fun stage(reply: () -> EngineReply) = EngineSidecarStager { _, _ -> reply() }.stage(opened, edit)
+    private fun stage(reply: () -> EngineReply) = EngineSidecarStager { _, _ -> reply() }.stage(opened, listOf(edit))
 
     @Test
     fun passesTheStagedBytesOnSuccess() {
@@ -22,10 +22,10 @@ class EngineSidecarStagerTest {
 
     @Test
     fun handsTheOpenedBytesAndTheEditToTheEngine() {
-        var seen: Pair<ByteArray, SidecarEdit>? = null
-        EngineSidecarStager { o, e -> seen = o to e; EngineReply(EngineOutcome.NO_CHANGES, "", null) }.stage(opened, edit)
+        var seen: Pair<ByteArray, List<SidecarEdit>>? = null
+        EngineSidecarStager { o, e -> seen = o to e; EngineReply(EngineOutcome.NO_CHANGES, "", null) }.stage(opened, listOf(edit))
         assertArrayEquals(opened.bytes, seen!!.first)
-        assertEquals(edit, seen!!.second)
+        assertEquals(listOf(edit), seen!!.second)
     }
 
     @Test

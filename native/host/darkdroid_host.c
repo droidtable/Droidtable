@@ -480,7 +480,7 @@ done:
 
 static gboolean supported_edit_operation(const char *operation)
 {
-  return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat"));
+  return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat") || !strcmp(operation, "sharpen"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -563,6 +563,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_EXPOSURE;
     else if(!strcmp(module->op, "bilat"))
       report->editable_modules |= DD_EDIT_CAPABILITY_LOCAL_CONTRAST;
+    else if(!strcmp(module->op, "sharpen"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_SHARPEN;
   }
   return result(error, DD_OK, "Reported validated darktable history");
 }
@@ -591,7 +593,61 @@ static dd_status initialize_edit_develop(const dd_history_report *imported, dd_e
   return DD_OK;
 }
 
-static dd_status expect_module_edit(const dt_iop_module_t *module, dd_error *error)
+static void set_dt_property(xmlNode *node, xmlNs *dt, const char *name, const char *value)
+{
+  xmlSetNsProp(node, dt, BAD_CAST name, BAD_CAST value);
+}
+
+/* The history row the native engine just wrote for the first edit of a module that was not in the history yet. */
+static dd_status expect_new_instance(xmlNode *sequence, xmlNode *description, int count, dd_error *error)
+{
+  xmlNode *template_item = NULL;
+  for(xmlNode *node = sequence->children; node; node = node->next)
+    if(node->type == XML_ELEMENT_NODE) template_item = node;
+  if(!template_item) return result(error, DD_UNSUPPORTED_EDIT, "Cannot add a module to an empty history");
+  sqlite3_stmt *row = NULL;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+      "SELECT module, operation, op_params, enabled, blendop_params, blendop_version, multi_priority, multi_name,"
+      " multi_name_hand_edited FROM main.history WHERE imgid=?1 AND num=?2", -1, &row, NULL) != SQLITE_OK
+     || sqlite3_bind_int(row, 1, active_id) != SQLITE_OK || sqlite3_bind_int(row, 2, count) != SQLITE_OK
+     || sqlite3_step(row) != SQLITE_ROW)
+  {
+    sqlite3_finalize(row);
+    return result(error, DD_UNSUPPORTED_EDIT, "Cannot read the history item the native engine added");
+  }
+  xmlNode *next = xmlCopyNode(template_item, 1);
+  xmlAddChild(sequence, next);
+  xmlNs *dt = xmlSearchNsByHref(expected_sidecar, description, DT_NS);
+  char *text = g_strdup_printf("%d", count);
+  set_dt_property(next, dt, "num", text);
+  g_free(text);
+  set_dt_property(next, dt, "operation", (const char *)sqlite3_column_text(row, 1));
+  text = g_strdup_printf("%d", sqlite3_column_int(row, 0));
+  set_dt_property(next, dt, "modversion", text);
+  g_free(text);
+  set_dt_property(next, dt, "enabled", sqlite3_column_int(row, 3) ? "1" : "0");
+  char *encoded = dt_exif_xmp_encode(sqlite3_column_blob(row, 2), sqlite3_column_bytes(row, 2), NULL);
+  set_dt_property(next, dt, "params", encoded);
+  free(encoded);
+  encoded = dt_exif_xmp_encode(sqlite3_column_blob(row, 4), sqlite3_column_bytes(row, 4), NULL);
+  set_dt_property(next, dt, "blendop_params", encoded);
+  free(encoded);
+  text = g_strdup_printf("%d", sqlite3_column_int(row, 5));
+  set_dt_property(next, dt, "blendop_version", text);
+  g_free(text);
+  text = g_strdup_printf("%d", sqlite3_column_int(row, 6));
+  set_dt_property(next, dt, "multi_priority", text);
+  g_free(text);
+  const char *name = (const char *)sqlite3_column_text(row, 7);
+  set_dt_property(next, dt, "multi_name", name ? name : "");
+  text = g_strdup_printf("%d", sqlite3_column_int(row, 8));
+  set_dt_property(next, dt, "multi_name_hand_edited", text);
+  g_free(text);
+  sqlite3_finalize(row);
+  return DD_OK;
+}
+
+static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_instance, dd_error *error)
 {
   xmlNode *description = expected_description(), *sequence = NULL, *previous = NULL;
   for(xmlNode *node = description->children; node; node = node->next)
@@ -613,19 +669,29 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, dd_error *err
       previous = node;
     xmlFree(op);
   }
-  if(!previous) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected module instance");
-  xmlNode *next = xmlCopyNode(previous, 1);
-  xmlAddChild(sequence, next);
   xmlNs *dt = xmlSearchNsByHref(expected_sidecar, description, DT_NS);
-  char *number = g_strdup_printf("%d", count);
-  xmlSetNsProp(next, dt, BAD_CAST "num", BAD_CAST number);
-  g_free(number);
+  char *number;
+  if(new_instance)
+  {
+    dd_status added = expect_new_instance(sequence, description, count, error);
+    if(added != DD_OK) return added;
+  }
+  else
+  {
+    if(!previous) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected module instance");
+    xmlNode *next = xmlCopyNode(previous, 1);
+    xmlAddChild(sequence, next);
+    number = g_strdup_printf("%d", count);
+    xmlSetNsProp(next, dt, BAD_CAST "num", BAD_CAST number);
+    g_free(number);
+    char *params = dt_exif_xmp_encode(module->params, module->params_size, NULL);
+    xmlSetNsProp(next, dt, BAD_CAST "params", BAD_CAST params);
+    free(params);
+  }
   number = g_strdup_printf("%d", count + 1);
   xmlSetNsProp(description, dt, BAD_CAST "history_end", BAD_CAST number);
   g_free(number);
-  char *encoded = dt_exif_xmp_encode(module->params, module->params_size, NULL);
-  xmlSetNsProp(next, dt, BAD_CAST "params", BAD_CAST encoded);
-  free(encoded);
+  char *encoded;
 
   sqlite3_stmt *row = NULL;
   if(sqlite3_prepare_v2(dt_database_get(darktable.db),
@@ -978,7 +1044,7 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
     if(status == DD_OK && params_size != module->params_size)
       status = result(error, DD_INVALID_ARGUMENT, "Native parameter size does not match the current module version");
 
-    gboolean active_instance = FALSE;
+    gboolean active_instance = FALSE, new_instance = FALSE;
     if(status == DD_OK)
     {
       int index = 0;
@@ -990,10 +1056,18 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
           active_instance = TRUE;
       }
       if(!active_instance)
-        status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is not in active history");
+      {
+        /* The base instance of a module that is not in the history yet (for example local contrast or sharpen
+         * on an image with the default history) is switched on by its first edit, like in the darkroom. Further
+         * instances and custom module orders are not supported. */
+        if(module->multi_priority == 0 && dt_ioppr_get_iop_order_version(active_id) != DT_IOP_ORDER_CUSTOM)
+          new_instance = TRUE;
+        else
+          status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is not in active history");
+      }
     }
 
-    if(status == DD_OK && !memcmp(module->params, params, params_size))
+    if(status == DD_OK && !memcmp(module->params, params, params_size) && (!new_instance || module->enabled))
       status = result(error, DD_NO_CHANGES, "Module parameters are unchanged");
 
     if(status == DD_OK)
@@ -1004,7 +1078,7 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
                                                 ? g_list_last(active_develop.history)->data : NULL;
       memcpy(module->params, params, params_size);
       if(last_item) active_develop.focus_hash = !last_item->focus_hash;
-      dt_dev_add_history_item_ext(&active_develop, module, module->enabled, TRUE);
+      dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : module->enabled, TRUE);
       active_develop.focus_hash = previous_focus_hash;
 
       if(active_develop.history_end != report.history_end + 1
@@ -1018,7 +1092,7 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
         dt_database_start_transaction(darktable.db);
         dt_dev_write_history_ext(&active_develop, active_id);
         dt_database_release_transaction(darktable.db);
-        status = expect_module_edit(module, error);
+        status = expect_module_edit(module, new_instance, error);
         if(status == DD_OK) status = result(error, DD_OK, "Appended native module history");
       }
       g_free(previous_params);

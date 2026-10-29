@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import darkdroid.storage.PhotoItem
+
+/**
+ * Lighttable and Darkroom (Step 5.0). One composition adapts to the window width ([LayoutMode]): on a phone the two are
+ * separate screens, on a tablet the Lighttable stays beside the Darkroom.
+ */
+@Composable
+fun DarkdroidApp(model: DarkroomViewModel) {
+    val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::chooseFolder) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.safeDrawingPadding()) {
+            when {
+                mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
+                    Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
+                    Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
+                }
+                model.current != null -> {
+                    BackHandler { model.closePhoto() }
+                    Darkroom(model, mode)
+                }
+                else -> Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun DarkroomOrHint(model: DarkroomViewModel, mode: LayoutMode) {
+    if (model.current != null) Darkroom(model, mode)
+    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Choose a photo in the folder list.") }
+}
+
+@Composable
+fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Lighttable", style = MaterialTheme.typography.titleLarge)
+        OutlinedButton(onChooseFolder, Modifier.fillMaxWidth()) { Text(model.folderName?.let { "Folder: $it" } ?: "Choose photo folder") }
+        model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(model.photos, key = { it.raw.uri }) { photo -> PhotoRow(photo, selected = model.current?.raw?.uri == photo.raw.uri) { model.open(photo) } }
+        }
+    }
+}
+
+@Composable
+private fun PhotoRow(photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(photo.raw.name, style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+            Text(if (photo.sidecar != null) "XMP" else "no XMP", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
+    val sideBySide = mode != LayoutMode.COMPACT || LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    val image: @Composable (Modifier) -> Unit = { modifier -> PreviewArea(model, modifier) }
+    val controls: @Composable (Modifier) -> Unit = { modifier -> ControlPanel(model, modifier) }
+    if (sideBySide) {
+        Row(Modifier.fillMaxSize()) {
+            image(Modifier.weight(1f).fillMaxHeight())
+            controls(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            image(Modifier.weight(1f).fillMaxWidth())
+            HorizontalDivider()
+            controls(Modifier.weight(1.3f).fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
+    Box(modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+        when (val p = model.preview) {
+            DarkroomPreview.None -> Text(if (model.busy) "Opening ${model.current?.raw?.name}..." else "No preview yet.")
+            DarkroomPreview.Rendering -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Text("Rendering preview...", Modifier.padding(top = 8.dp))
+            }
+            is DarkroomPreview.Ready -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(p.bitmap.asImageBitmap(), "Preview", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
+                Text(
+                    (if (model.previewStale) "Preview is outdated - tap Update preview. " else "") + "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            is DarkroomPreview.Failed -> Text(p.message, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ model.renderPreview() }, Modifier.weight(1f), enabled = model.preview !is DarkroomPreview.Rendering) { Text("Update preview") }
+            Button({ model.save() }, Modifier.weight(1f), enabled = !model.busy && model.panels.any { it.edited }) {
+                Text(if (model.createsSidecar) "Create XMP" else "Save XMP")
+            }
+        }
+        if (model.createsSidecar) Text("No XMP next to this photo yet; the first save creates it.", style = MaterialTheme.typography.labelMedium)
+        model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        model.panels.forEach { panel -> ModuleCard(panel, model) }
+        OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
+    }
+}
+
+@Composable
+private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(panel.title + if (panel.edited) " *" else "", style = MaterialTheme.typography.titleMedium)
+                if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
+            }
+            if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
+            panel.sliders.forEach { s ->
+                Text("${s.field.label}: ${"%.2f".format(s.value)}", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
+                    valueRange = s.field.min..s.field.max, enabled = s.enabled,
+                )
+            }
+        }
+    }
+}

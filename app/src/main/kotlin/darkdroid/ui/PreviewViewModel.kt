@@ -109,7 +109,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
             EditOutcome.APPLIED -> null
             EditOutcome.NO_SUCH_INSTANCE -> "This sidecar has no active exposure instance to edit."
             EditOutcome.UNSUPPORTED_MODULE_VERSION -> "This exposure instance uses a module version that cannot be edited."
-            EditOutcome.ANOTHER_EDIT_PENDING -> "Save or reset the other edit first."
+            EditOutcome.TOO_MANY_EDITS -> "Too many modules changed for one save."
             EditOutcome.OUT_OF_RANGE -> "That value is out of range."
             EditOutcome.MALFORMED_SIDECAR -> "The sidecar cannot be edited."
         }

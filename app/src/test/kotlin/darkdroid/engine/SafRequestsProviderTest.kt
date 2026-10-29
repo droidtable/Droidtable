@@ -78,7 +78,7 @@ class SafRequestsProviderTest {
         val opened = File(temp.root, "opened.xmp").apply { writeBytes(byteArrayOf(7, 7, 7)) }
         val staging = File(temp.root, "staged.xmp").apply { writeBytes(byteArrayOf(1)) }
         val edit = SidecarEdit("bilat", byteArrayOf(5), 0)
-        val request = SafRequests.createSidecarWrite(resolver, provider.uri("IMG_1.CR2"), opened, staging, edit)
+        val request = SafRequests.createSidecarWrite(resolver, provider.uri("IMG_1.CR2"), opened, staging, listOf(edit))
         try {
             assertEquals(EngineProtocol.VERSION, request.protocolVersion)
             assertEquals("CR2", request.rawExtension)
@@ -109,7 +109,7 @@ class SafRequestsProviderTest {
     @Test
     fun theDefaultSidecarRequestHasNeitherOpenedSidecarNorEdit() {
         val staging = File(temp.root, "staged.xmp")
-        val request = SafRequests.createSidecarWrite(resolver, provider.uri("IMG_1.CR2"), null, staging, null)
+        val request = SafRequests.createSidecarWrite(resolver, provider.uri("IMG_1.CR2"), null, staging, emptyList())
         try {
             assertEquals(null, request.sidecar)
             assertEquals(0, request.edits.size)

@@ -8,14 +8,14 @@ class EngineReply(val outcome: String, val message: String, val staged: ByteArra
 
 /** Runs one sidecar write in the engine process; the Android implementation owns descriptors and files. */
 fun interface SidecarEngine {
-    fun writeSidecar(opened: ByteArray, edit: SidecarEdit): EngineReply
+    fun writeSidecar(opened: ByteArray, edits: List<SidecarEdit>): EngineReply
 }
 
 /** Maps engine replies to [StageResult]; an empty "success" is never trusted. */
 class EngineSidecarStager(private val engine: SidecarEngine) : SidecarStager {
-    override fun stage(opened: OpenedSidecar, edit: SidecarEdit): StageResult {
+    override fun stage(opened: OpenedSidecar, edits: List<SidecarEdit>): StageResult {
         val reply = try {
-            engine.writeSidecar(opened.bytes, edit)
+            engine.writeSidecar(opened.bytes, edits)
         } catch (e: Exception) {
             return StageResult.Failed(EngineOutcome.IO_ERROR, e.message ?: e.javaClass.simpleName)
         }

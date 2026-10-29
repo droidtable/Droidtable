@@ -24,16 +24,16 @@ class AndroidSidecarEngine(
     private val raw: Uri,
     private val workDirectory: File,
 ) : SidecarEngine, DefaultSidecarSource {
-    override fun writeSidecar(opened: ByteArray, edit: SidecarEdit): EngineReply = run(opened, edit)
+    override fun writeSidecar(opened: ByteArray, edits: List<SidecarEdit>): EngineReply = run(opened, edits)
 
-    override fun create(): EngineReply = run(null, null)
+    override fun create(): EngineReply = run(null, emptyList())
 
-    private fun run(opened: ByteArray?, edit: SidecarEdit?): EngineReply {
+    private fun run(opened: ByteArray?, edits: List<SidecarEdit>): EngineReply {
         workDirectory.mkdirs()
         val openedCopy = opened?.let { File.createTempFile("opened-", ".xmp", workDirectory).also { f -> f.writeBytes(it) } }
         val staging = File.createTempFile("staged-", ".xmp", workDirectory)
         try {
-            val request = SafRequests.createSidecarWrite(resolver, raw, openedCopy, staging, edit)
+            val request = SafRequests.createSidecarWrite(resolver, raw, openedCopy, staging, edits)
             try {
                 val result = try {
                     client.writeSidecar(request).get(WAIT_MINUTES, TimeUnit.MINUTES)

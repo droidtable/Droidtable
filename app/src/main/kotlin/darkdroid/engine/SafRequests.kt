@@ -61,14 +61,14 @@ object SafRequests {
      * the store opened (so a concurrent change of the original cannot leak in), and writes the
      * candidate into the empty private [staging] file. Close with [close].
      *
-     * With `openedSidecar = null` and `edit = null` the engine creates the default sidecar of a RAW that has none.
+     * With `openedSidecar = null` and no edits the engine creates the default sidecar of a RAW that has none.
      */
     fun createSidecarWrite(
         resolver: ContentResolver,
         raw: Uri,
         openedSidecar: File?,
         staging: File,
-        edit: SidecarEdit?,
+        edits: List<SidecarEdit>,
     ): SidecarRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -88,7 +88,7 @@ object SafRequests {
                             ParcelFileDescriptor.MODE_TRUNCATE,
                     ),
                 )
-                edits = listOfNotNull(edit).map(::toEngineEdit).toTypedArray()
+                this.edits = edits.map(::toEngineEdit).toTypedArray()
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

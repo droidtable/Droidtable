@@ -39,24 +39,27 @@ object TestXmp {
         attributeOrderReversed: Boolean = false,
         indent: String = "  ",
         extraDescriptionAttributes: String = "",
+        orderVersion: String? = "4",
     ): ByteArray {
         val lis = items.mapIndexed { index, item ->
             val a = listOf(
                 "darktable:num=\"$index\"", "darktable:operation=\"${item.operation}\"",
                 "darktable:enabled=\"${if (item.enabled) 1 else 0}\"", "darktable:modversion=\"${item.modversion}\"",
                 "darktable:params=\"${item.params}\"", "darktable:multi_name=\"${item.name}\"",
-                "darktable:multi_priority=\"${item.priority}\"", "darktable:blendop_version=\"14\"",
+                "darktable:multi_name_hand_edited=\"0\"", "darktable:multi_priority=\"${item.priority}\"",
+                "darktable:blendop_version=\"14\"",
                 "darktable:blendop_params=\"${item.blend}\"",
             )
             "$indent$indent$indent<rdf:li ${(if (attributeOrderReversed) a.reversed() else a).joinToString(" ")}/>"
         }.joinToString("\n")
         val rightsXml = rights.joinToString("\n") { "$indent$indent$indent<rdf:li xml:lang=\"x-default\">$it</rdf:li>" }
         val hash = currentHash?.let { "darktable:history_current_hash=\"$it\"" } ?: ""
+        val order = orderVersion?.let { "darktable:iop_order_version=\"$it\"" } ?: ""
         val text = """<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 $indent<rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" xmlns:dc="http://purl.org/dc/elements/1.1/"
-$indent$indent darktable:xmp_version="5" darktable:history_end="$historyEnd" $hash $extraDescriptionAttributes>
+$indent$indent darktable:xmp_version="5" darktable:history_end="$historyEnd" $hash $order $extraDescriptionAttributes>
 $indent$indent<dc:rights><rdf:Alt>
 $rightsXml
 $indent$indent</rdf:Alt></dc:rights>
@@ -95,6 +98,16 @@ $indent</rdf:Description>
     /** Pinned 5.6.2 layouts: exposure v7 (28 bytes, EV at 8), bilat v3 (20 bytes, detail at 12). */
     fun exposureItem(ev: Float, priority: Int = 0, enabled: Boolean = true) =
         Item("exposure", priority, floatBlob(28, 8, ev), modversion = 7, enabled = enabled)
+
+    /** A module switched on by its first edit: the item the engine appends for an instance the history lacked. */
+    fun newInstanceItem(operation: String, params: ByteArray, modversion: Int) = Item(
+        operation, 0, params.joinToString("") { "%02x".format(it) },
+        blend = darkdroid.storage.ModuleLayouts.DEFAULT_BLEND_HEX, modversion = modversion,
+    )
+
+    fun sharpenParams(radius: Float, amount: Float, threshold: Float): ByteArray =
+        java.nio.ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(radius).putFloat(amount).putFloat(threshold).array()
 
     fun localContrastItem(detail: Float, priority: Int = 0) =
         Item("bilat", priority, floatBlob(20, 12, detail), modversion = 3)

@@ -197,7 +197,7 @@ class SidecarValidatorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun editRejectsUnsupportedOperation() {
-        SidecarEdit("sharpen", byteArrayOf(1), 0)
+        SidecarEdit("crop", byteArrayOf(1), 0)
     }
 
     @Test
@@ -206,5 +206,53 @@ class SidecarValidatorTest {
         val staged = TestXmp.build(currentHash = HASH_B)
         assertEquals(HASH_A.length, HASH_B.length)
         assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(opened, staged, null)).reason)
+    }
+
+    private val baseItems = listOf(TestXmp.exposureItem(0f))
+    private val defaultOpened = TestXmp.build(items = baseItems)
+    private val sharpenParams = TestXmp.sharpenParams(2f, 0.8f, 0.5f)
+    private val sharpenEdit = SidecarEdit("sharpen", sharpenParams, 0)
+
+    private fun withSharpen(blend: String = ModuleLayouts.DEFAULT_BLEND_HEX, order: String = "4", modversion: Int = 1) = TestXmp.build(
+        items = baseItems + TestXmp.Item("sharpen", 0, sharpenParams.joinToString("") { "%02x".format(it) }, blend = blend, modversion = modversion),
+        currentHash = HASH_B, orderVersion = order,
+    )
+
+    @Test
+    fun aModuleSwitchedOnByItsFirstEditIsAccepted() {
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(defaultOpened, withSharpen(), sharpenEdit))
+    }
+
+    @Test
+    fun aSwitchedOnModuleMustCarryTheNativeDefaultsAndTheRequestedParams() {
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, withSharpen(blend = "01"), sharpenEdit)).reason)
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, withSharpen(modversion = 2), sharpenEdit)).reason)
+        val other = SidecarEdit("sharpen", TestXmp.sharpenParams(2f, 1.5f, 0.5f), 0)
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, withSharpen(), other)).reason)
+    }
+
+    @Test
+    fun onlyTheBaseInstanceOfAStandardOrderCanBeSwitchedOn() {
+        val customOpened = TestXmp.build(items = baseItems, orderVersion = "0")
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(customOpened, withSharpen(order = "0"), sharpenEdit)).reason)
+        val second = SidecarEdit("sharpen", sharpenParams, 1)
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(defaultOpened, withSharpen(), second)).reason)
+        // exposure has no known defaults: it cannot be added
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(TestXmp.build(items = listOf(TestXmp.localContrastItem(0.5f))), withSharpen(), TestXmp.editOf(priority = 0))).reason)
+    }
+
+    @Test
+    fun severalEditsAreCheckedInOrderAndMustBeDistinct() {
+        val exposure = TestXmp.editOf(TestXmp.floatBlob(28, 8, 0.5f), "exposure")
+        val staged = TestXmp.build(
+            items = baseItems + TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0.5f), modversion = 7) +
+                TestXmp.Item("sharpen", 0, sharpenParams.joinToString("") { "%02x".format(it) }, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 1),
+            currentHash = HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(defaultOpened, staged, listOf(exposure, sharpenEdit)))
+        // the engine appends in the given order, so a different order is a different history
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(sharpenEdit, exposure))).reason)
+        assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(exposure, exposure))).reason)
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(exposure))).reason)
     }
 }

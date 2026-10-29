@@ -8,8 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.lifecycle.viewmodel.compose.viewModel
-import darkdroid.ui.PreviewScreen
-import darkdroid.ui.PreviewViewModel
+import darkdroid.ui.DarkdroidApp
+import darkdroid.ui.DarkroomViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                PreviewScreen(viewModel<PreviewViewModel>())
+                DarkdroidApp(viewModel<DarkroomViewModel>())
             }
         }
     }

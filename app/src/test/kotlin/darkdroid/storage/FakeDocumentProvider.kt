@@ -31,6 +31,22 @@ class FakeDocumentProvider : ContentProvider() {
     fun bytes(id: String): ByteArray? = File(root, id).takeIf { it.isFile }?.readBytes()
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
+        if (uri.pathSegments.lastOrNull() == "children") {
+            // listing of the tree root: every file of [root], the document id is the file name
+            val listing = MatrixCursor(projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID))
+            for (file in root.listFiles().orEmpty().sortedBy { it.name }) {
+                listing.addRow((projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)).map {
+                    when (it) {
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME -> file.name
+                        DocumentsContract.Document.COLUMN_MIME_TYPE ->
+                            if (file.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
+                        DocumentsContract.Document.COLUMN_SIZE -> file.length()
+                        else -> null
+                    }
+                })
+            }
+            return listing
+        }
         val id = DocumentsContract.getDocumentId(uri)
         val file = File(root, id)
         val columns = projection ?: arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)

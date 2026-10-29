@@ -2,7 +2,9 @@
 /* Proof tool for a RAW without a sidecar (Step 5 precondition): initializes the engine, opens the RAW with
  * sidecar = NULL, optionally applies one native module edit, writes the verified first sidecar and renders.
  *
- *   host-default-probe RESOURCES MODULES WORKSPACE RAW DIMENSION [EDIT_OPERATION PARAMS_FILE PRIORITY]
+ *   host-default-probe RESOURCES MODULES WORKSPACE RAW DIMENSION [EDIT_OPERATION PARAMS_FILE PRIORITY]...
+ *
+ * The edit group may be repeated: one native history item per group, in order.
  *
  * Outputs in WORKSPACE: sidecar.xmp (the first sidecar), render.png, and default-params.bin / default-params.bin.original
  * are not written here; derive edit params from sidecar.xmp with tools/prepare_host_edit_params.py. */
@@ -40,10 +42,10 @@ static int report(const char *step, dd_status status, const dd_error *error)
 
 static int run(int argc, char **argv)
 {
-  if(argc != 6 && argc != 9)
+  if(argc < 6 || (argc - 6) % 3 != 0)
   {
     fprintf(stderr, "usage: host-default-probe RESOURCES MODULES WORKSPACE RAW DIMENSION "
-                    "[EDIT_OPERATION PARAMS_FILE PRIORITY]\n");
+                    "[EDIT_OPERATION PARAMS_FILE PRIORITY]...\n");
     return 2;
   }
   char config[4096], cache[4096], temporary[4096], sidecar[4096], png[4096];
@@ -65,12 +67,12 @@ static int run(int argc, char **argv)
   if(!report("report", dd_host_get_history_report(image, &history, &error), &error)) goto close;
   printf("history count=%u end=%u masks=%u order=%u editable=%u\n", history.history_count, history.history_end,
          history.mask_history_count, history.iop_order_version, history.editable_modules);
-  if(argc == 9)
+  for(int i = 6; i < argc; i += 3)
   {
     uint8_t *params = NULL;
     uint32_t size = 0;
-    if(!read_file(argv[7], &params, &size)) { fprintf(stderr, "cannot read params\n"); goto close; }
-    dd_status status = dd_host_set_module_params(image, argv[6], (int32_t)strtol(argv[8], NULL, 10), params, size, &error);
+    if(!read_file(argv[i + 1], &params, &size)) { fprintf(stderr, "cannot read params\n"); goto close; }
+    dd_status status = dd_host_set_module_params(image, argv[i], (int32_t)strtol(argv[i + 2], NULL, 10), params, size, &error);
     free(params);
     if(!report("edit", status, &error)) goto close;
   }

@@ -146,10 +146,18 @@ class SidecarStore(
         staged: ByteArray,
         edit: SidecarEdit?,
         rawName: String? = null,
-    ): SaveResult {
-        if (edit == null) return SaveResult.NoChanges
+    ): SaveResult = save(location, opened, staged, listOfNotNull(edit), rawName)
 
-        val validation = SidecarValidator.validate(opened.bytes, staged, edit, rawName)
+    fun save(
+        location: SidecarLocation,
+        opened: OpenedSidecar,
+        staged: ByteArray,
+        edits: List<SidecarEdit>,
+        rawName: String? = null,
+    ): SaveResult {
+        if (edits.isEmpty()) return SaveResult.NoChanges
+
+        val validation = SidecarValidator.validate(opened.bytes, staged, edits, rawName)
         if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
 
         conflict(location, opened)?.let { return SaveResult.Conflict(it) }

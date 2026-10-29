@@ -111,6 +111,28 @@ try {
         Invoke-DesktopRender $reload $name 'first.xmp'
         $reloadVsEngine = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') -First (Join-Path $b 'render.png') -Second (Join-Path $reload 'render.png')
 
+        # 5. the darkroom prototype's edits in one save: exposure (existing instance), local contrast and sharpen (modules
+        #    the default history does not contain: switched on by their first edit)
+        $lcFile = Join-Path $dir 'bilat.bin'; $sharpFile = Join-Path $dir 'sharpen.bin'
+        & $python -B -c "import struct,sys; open(sys.argv[1],'wb').write(struct.pack('<Ifffff',1,0.5,0.5,0.75,0.5,0)[:20]); open(sys.argv[2],'wb').write(struct.pack('<fff',2.0,0.8,0.5))" $lcFile $sharpFile
+        $c = Join-Path $dir 'engine-darkroom'; [void](New-Item -ItemType Directory -Path $c)
+        Invoke-Probe $c (Join-Path $inputs $name) @('exposure', $paramsFile, '0', 'bilat', $lcFile, '0', 'sharpen', $sharpFile, '0')
+        Set-ImportTimestamp (Join-Path $c 'sidecar.xmp') (Join-Path $dir 'darkroom-normalized.xmp')
+        $specs = @(
+            @{ operation = 'exposure'; params = $paramsFile; priority = 0 },
+            @{ operation = 'bilat'; params = $lcFile; priority = 0; new = $true; modversion = 3 },
+            @{ operation = 'sharpen'; params = $sharpFile; priority = 0; new = $true; modversion = 1 })
+        $specFile = Join-Path $dir 'edits.json'
+        ConvertTo-Json -InputObject $specs -Depth 4 | Set-Content -LiteralPath $specFile -Encoding UTF8
+        & $python -B (Join-Path $PSScriptRoot 'compare_xmp_semantics.py') (Join-Path $dir 'default-normalized.xmp') (Join-Path $dir 'darkroom-normalized.xmp') --edits-json $specFile | Out-Null
+        $darkroomIsDefaultPlusThree = ($LASTEXITCODE -eq 0)
+        $darkroomEffect = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') -First (Join-Path $b 'render.png') -Second (Join-Path $c 'render.png')
+        $reload2 = Join-Path $dir 'desktop-reload-darkroom'; [void](New-Item -ItemType Directory -Path $reload2)
+        Copy-Item -LiteralPath $rawLocal -Destination (Join-Path $reload2 $name)
+        Copy-Item -LiteralPath (Join-Path $c 'sidecar.xmp') -Destination (Join-Path $reload2 'first.xmp')
+        Invoke-DesktopRender $reload2 $name 'first.xmp'
+        $darkroomReload = & (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') -First (Join-Path $c 'render.png') -Second (Join-Path $reload2 'render.png')
+
         $after = @(Get-ChildItem $inputs | ForEach-Object { "$($_.Name) $($_.Length)" })
         $entry = [ordered]@{
             id = $id
@@ -119,9 +141,12 @@ try {
             firstSidecarIsDefaultPlusOneEdit = $editIsDefaultPlusOne
             editChangesPixels = ($editEffect.changedSamples -gt 0)
             desktopReloadIdenticalToEngine = ($reloadVsEngine.changedSamples -eq 0)
+            darkroomSidecarIsDefaultPlusThreeEdits = $darkroomIsDefaultPlusThree
+            darkroomEditsChangePixels = ($darkroomEffect.changedSamples -gt 0)
+            darkroomDesktopReloadIdenticalToEngine = ($darkroomReload.changedSamples -eq 0)
             nothingWrittenBesideRaw = (($before -join '|') -eq ($after -join '|')) -and ((Get-Sha256 (Join-Path $inputs $name)) -eq $rawHash)
             fixtureUnchanged = ((Get-Sha256 $rawLocal) -eq $case.rawSha256)
-            metrics = [ordered]@{ defaultRender = $defaultRender; editEffect = $editEffect; reload = $reloadVsEngine }
+            metrics = [ordered]@{ defaultRender = $defaultRender; editEffect = $editEffect; reload = $reloadVsEngine; darkroomEffect = $darkroomEffect; darkroomReload = $darkroomReload }
         }
         $results += $entry
         $flags = $entry.GetEnumerator() | Where-Object { $_.Value -is [bool] }

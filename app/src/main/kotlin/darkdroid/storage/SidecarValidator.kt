@@ -55,7 +55,11 @@ sealed class SidecarValidation {
 object SidecarValidator {
     private const val MAX_REPORTED_PATHS = 50
 
-    fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?, rawName: String? = null): SidecarValidation {
+    fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?, rawName: String? = null): SidecarValidation =
+        validate(opened, staged, listOfNotNull(edit), rawName)
+
+    /** [edits] in the order the engine applies them; empty means the staged file must equal the opened one. */
+    fun validate(opened: ByteArray, staged: ByteArray, edits: List<SidecarEdit>, rawName: String? = null): SidecarValidation {
         val openedDocument = try {
             XmpCanonical.parse(opened)
         } catch (e: XmpFormatException) {
@@ -67,7 +71,7 @@ object SidecarValidator {
             return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
         }
         try {
-            val expected = if (edit == null) openedDocument else applyEdit(openedDocument, stagedDocument, edit)
+            val expected = if (edits.isEmpty()) openedDocument else applyEdits(openedDocument, stagedDocument, edits)
             if (rawName != null) alignDerivedFrom(expected, rawName)
             val paths = XmpCanonical.differences(
                 XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument),
@@ -102,14 +106,17 @@ object SidecarValidator {
     }
 
     /**
-     * Builds the independent expected document: the opened history plus one appended copy of the
-     * edited instance carrying the requested params. The new current-history hash is native
-     * output, so only its shape (16 bytes) is checked and then adopted from the staged file.
+     * Builds the independent expected document: the opened history plus, per edit and in order, one appended
+     * item. An edit of an instance in the history appends a copy of its last item with the requested params; an edit
+     * of a module the history does not contain (switched on by its first edit) appends a copy of the last history
+     * item with that module's pinned defaults: enabled, no label, base instance, native default blend state. The new
+     * current-history hash is native output, so only its shape (16 bytes) is checked and then adopted from the
+     * staged file.
      */
-    private fun applyEdit(
+    private fun applyEdits(
         opened: org.w3c.dom.Document,
         staged: org.w3c.dom.Document,
-        edit: SidecarEdit,
+        edits: List<SidecarEdit>,
     ): org.w3c.dom.Document {
         val dt = XmpCanonical.DT_NS
         val description = XmpCanonical.versionedDescription(opened)
@@ -117,18 +124,42 @@ object SidecarValidator {
         val history = childElement(description, dt, "history")
             ?.let { childElement(it, XmpCanonical.RDF_NS, "Seq") }
             ?: throw EditException("edit requires a history")
-        val items = elements(history)
         val historyEnd = description.getAttributeNS(dt, "history_end").toIntOrNull()
-        if (historyEnd != items.size) throw EditException("edit requires a complete active history")
-        val template = items.lastOrNull {
-            it.getAttributeNS(dt, "operation") == edit.operation &&
-                it.getAttributeNS(dt, "multi_priority").toIntOrNull() == edit.priority
-        } ?: throw EditException("edited instance is not present")
-        val appended = template.cloneNode(true) as Element
-        appended.setAttributeNS(dt, "darktable:num", items.size.toString())
-        appended.setAttributeNS(dt, "darktable:params", XmpCanonical.hex(edit.params))
-        history.appendChild(appended)
-        description.setAttributeNS(dt, "darktable:history_end", (items.size + 1).toString())
+        if (historyEnd != elements(history).size) throw EditException("edit requires a complete active history")
+        if (edits.map { it.operation to it.priority }.toSet().size != edits.size) {
+            throw EditException("two edits of the same instance cannot be saved together")
+        }
+        for (edit in edits) {
+            val items = elements(history)
+            val template = items.lastOrNull {
+                it.getAttributeNS(dt, "operation") == edit.operation &&
+                    it.getAttributeNS(dt, "multi_priority").toIntOrNull() == edit.priority
+            }
+            val appended: Element
+            if (template != null) {
+                appended = template.cloneNode(true) as Element
+            } else {
+                // Only the base instance of a module with known defaults can be switched on, and not in a custom order.
+                if (edit.priority != 0 || ModuleLayouts.defaultParams(edit.operation) == null ||
+                    description.getAttributeNS(dt, "iop_order_version") == "0"
+                ) {
+                    throw EditException("edited instance is not present")
+                }
+                appended = (items.lastOrNull() ?: throw EditException("edit requires a history")).cloneNode(true) as Element
+                appended.setAttributeNS(dt, "darktable:operation", edit.operation)
+                appended.setAttributeNS(dt, "darktable:enabled", "1")
+                appended.setAttributeNS(dt, "darktable:modversion", newModuleVersion(edit.operation).toString())
+                appended.setAttributeNS(dt, "darktable:multi_name", "")
+                appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", "0")
+                appended.setAttributeNS(dt, "darktable:multi_priority", "0")
+                appended.setAttributeNS(dt, "darktable:blendop_version", ModuleLayouts.DEFAULT_BLEND_VERSION)
+                appended.setAttributeNS(dt, "darktable:blendop_params", ModuleLayouts.DEFAULT_BLEND_HEX)
+            }
+            appended.setAttributeNS(dt, "darktable:num", items.size.toString())
+            appended.setAttributeNS(dt, "darktable:params", XmpCanonical.hex(edit.params))
+            history.appendChild(appended)
+        }
+        description.setAttributeNS(dt, "darktable:history_end", elements(history).size.toString())
         val currentHash = stagedDescription.getAttributeNS(dt, "history_current_hash")
         if (currentHash.isEmpty() || XmpCanonical.payloadSize(currentHash) != 16) {
             throw EditException("edited sidecar must contain a native 16-byte current history hash")
@@ -136,6 +167,9 @@ object SidecarValidator {
         description.setAttributeNS(dt, "darktable:history_current_hash", currentHash)
         return opened
     }
+
+    private fun newModuleVersion(operation: String): Int =
+        ModuleLayouts.ALL.first { it.operation == operation }.modversion
 
     private fun elements(parent: Element): List<Element> {
         val out = mutableListOf<Element>()

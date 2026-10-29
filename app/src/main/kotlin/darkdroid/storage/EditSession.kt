@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.storage
 
+import darkdroid.engine.EngineProtocol
+
 enum class EditOutcome {
     APPLIED,
 
-    /** The sidecar has no active, enabled instance with that priority. */
+    /** The module has no enabled instance with that priority and cannot be added (see [EditSession]). */
     NO_SUCH_INSTANCE,
 
     /** The instance's parameter version or size differs from the verified layout. */
     UNSUPPORTED_MODULE_VERSION,
 
-    /** Protocol version 2 saves one edited instance at a time (EngineProtocol.MAX_EDITS). */
-    ANOTHER_EDIT_PENDING,
+    /** More modules would be changed than one save can carry (EngineProtocol.MAX_EDITS). */
+    TOO_MANY_EDITS,
 
     /** The result would not be a finite value. */
     OUT_OF_RANGE,
@@ -22,83 +24,136 @@ enum class EditOutcome {
 
 /**
  * The replayable edit list of the UI process (Step 4d decision). The engine keeps no history
- * between requests; every preview or save replays [edit] on top of [opened], so an engine
+ * between requests; every preview and save replays [edits] on top of [opened], so an engine
  * process that dies loses nothing. Edits are relative to the opened sidecar and coalesce per
- * module instance: the latest value wins, and a value equal to the opened one is no edit.
+ * module instance: the latest value wins, and params equal to the opened ones are no edit.
+ *
+ * A module that the opened history does not contain (sharpen or local contrast on a default history) is edited
+ * from its documented default params; its first edit switches it on, and returning to the defaults removes the edit.
+ * Only the base instance (priority 0) of a standard module order can be added, like in the engine.
  */
 class EditSession(opened: OpenedSidecar) {
     var opened: OpenedSidecar = opened
         private set
 
-    private var target: Target? = null
+    private class Target(
+        val operation: String,
+        val priority: Int,
+        val baseline: ByteArray,
+        var params: ByteArray,
+    ) {
+        fun toEdit(): SidecarEdit? =
+            if (params.contentEquals(baseline)) null else SidecarEdit(operation, params, priority)
+    }
 
-    private class Target(val field: ModuleLayouts.Field, val priority: Int, val baseline: ModuleInstance, var params: ByteArray)
+    private val targets = LinkedHashMap<Pair<String, Int>, Target>()
 
-    /** The edit to apply, or `null` when nothing differs from the opened sidecar (no-op save). */
-    val edit: SidecarEdit?
-        get() {
-            val current = target ?: return null
-            if (current.params.contentEquals(current.baseline.params)) return null
-            return SidecarEdit(current.field.operation, current.params, current.priority)
+    /** The edits to replay, in the order the modules were first changed. At most [EngineProtocol.MAX_EDITS]. */
+    val edits: List<SidecarEdit> get() = targets.values.mapNotNull { it.toEdit() }
+
+    /** The single edit, for callers that save one module at a time; `null` when there is none or several. */
+    val edit: SidecarEdit? get() = edits.singleOrNull()
+
+    /** Current value of [field] in instance [priority], or `null` if the module cannot be edited. */
+    fun value(field: ModuleLayouts.Field, priority: Int = 0): Float? {
+        targets[field.operation to priority]?.let { return ModuleLayouts.read(field, it.params) }
+        return resolve(field, priority).let { (it as? Resolved.Found)?.target?.let { t -> ModuleLayouts.read(field, t.params) } }
+    }
+
+    /** Sets [field] to [value] (absolute). */
+    fun set(field: ModuleLayouts.Field, value: Float, priority: Int = 0): EditOutcome {
+        require(value.isFinite()) { "value must be finite" }
+        val key = field.operation to priority
+        val existing = targets[key]
+        val target = existing ?: when (val r = resolve(field, priority)) {
+            is Resolved.Found -> r.target
+            is Resolved.Failed -> return r.outcome
         }
+        if (existing == null && edits.size >= EngineProtocol.MAX_EDITS && !target.baseline.contentEquals(target.params)) {
+            return EditOutcome.TOO_MANY_EDITS
+        }
+        val changed = target.params.copyOf().also { ModuleLayouts.write(field, it, value).copyInto(it) }
+        val probe = Target(target.operation, target.priority, target.baseline, changed)
+        if (existing == null && probe.toEdit() != null && edits.size >= EngineProtocol.MAX_EDITS) return EditOutcome.TOO_MANY_EDITS
+        target.params = changed
+        targets[key] = target
+        return EditOutcome.APPLIED
+    }
 
-    /** The edits to replay: zero or one in protocol version 2. */
-    val edits: List<SidecarEdit> get() = listOfNotNull(edit)
+    fun adjust(field: ModuleLayouts.Field, delta: Float, priority: Int = 0): EditOutcome {
+        require(delta.isFinite()) { "delta must be finite" }
+        val current = value(field, priority) ?: return resolveFailure(field, priority)
+        val next = current + delta
+        if (!next.isFinite()) return EditOutcome.OUT_OF_RANGE
+        return set(field, next, priority)
+    }
 
-    /** Current exposure compensation in EV of instance [priority], or `null` if it cannot be edited. */
     fun exposure(priority: Int = 0): Float? = value(ModuleLayouts.EXPOSURE, priority)
 
     fun localContrastDetail(priority: Int = 0): Float? = value(ModuleLayouts.LOCAL_CONTRAST_DETAIL, priority)
 
-    fun adjustExposure(deltaEv: Float, priority: Int = 0): EditOutcome =
-        adjust(ModuleLayouts.EXPOSURE, priority, deltaEv)
+    fun adjustExposure(deltaEv: Float, priority: Int = 0): EditOutcome = adjust(ModuleLayouts.EXPOSURE, deltaEv, priority)
 
     fun adjustLocalContrastDetail(delta: Float, priority: Int = 0): EditOutcome =
-        adjust(ModuleLayouts.LOCAL_CONTRAST_DETAIL, priority, delta)
+        adjust(ModuleLayouts.LOCAL_CONTRAST_DETAIL, delta, priority)
 
-    /** Drops the pending edit. */
-    fun reset() {
-        target = null
+    /** Whether [field] can be edited in this sidecar at all (the darkroom disables controls that cannot). */
+    fun canEdit(field: ModuleLayouts.Field, priority: Int = 0): Boolean =
+        targets.containsKey(field.operation to priority) || resolve(field, priority) is Resolved.Found
+
+    /** Drops the pending edit of one module instance (its sliders return to the opened values). */
+    fun discard(operation: String, priority: Int = 0) {
+        targets.remove(operation to priority)
     }
 
-    /** Continues from the sidecar that a verified save just published; the pending edit is now part of it. */
+    /** Drops all pending edits. */
+    fun reset() {
+        targets.clear()
+    }
+
+    /** Continues from the sidecar that a verified save just published; the pending edits are now part of it. */
     fun rebase(published: OpenedSidecar) {
         opened = published
-        target = null
+        targets.clear()
     }
 
-    private fun value(field: ModuleLayouts.Field, priority: Int): Float? {
-        target?.takeIf { it.field === field && it.priority == priority }?.let { return ModuleLayouts.read(field, it.params) }
-        val instance = baseline(field, priority) ?: return null
-        return ModuleLayouts.read(field, instance.params)
+    private sealed class Resolved {
+        class Found(val target: Target) : Resolved()
+        class Failed(val outcome: EditOutcome) : Resolved()
     }
 
-    private fun baseline(field: ModuleLayouts.Field, priority: Int): ModuleInstance? {
-        val instance = try {
-            SidecarModules.activeInstance(opened.bytes, field.operation, priority)
+    private fun resolveFailure(field: ModuleLayouts.Field, priority: Int): EditOutcome =
+        (resolve(field, priority) as? Resolved.Failed)?.outcome ?: EditOutcome.NO_SUCH_INSTANCE
+
+    private fun resolve(field: ModuleLayouts.Field, priority: Int): Resolved {
+        val state = try {
+            SidecarModules.instanceState(opened.bytes, field.operation, priority)
         } catch (e: XmpFormatException) {
-            null
-        } ?: return null
-        return instance.takeIf { ModuleLayouts.supports(field, it) }
-    }
-
-    private fun adjust(field: ModuleLayouts.Field, priority: Int, delta: Float): EditOutcome {
-        require(delta.isFinite()) { "delta must be finite" }
-        val pending = target
-        if (pending != null && (pending.field !== field || pending.priority != priority) && edit != null) {
-            return EditOutcome.ANOTHER_EDIT_PENDING
+            return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
-        val instance = try {
-            SidecarModules.activeInstance(opened.bytes, field.operation, priority)
-        } catch (e: XmpFormatException) {
-            return EditOutcome.MALFORMED_SIDECAR
-        } ?: return EditOutcome.NO_SUCH_INSTANCE
-        if (!ModuleLayouts.supports(field, instance)) return EditOutcome.UNSUPPORTED_MODULE_VERSION
-        val current = pending?.takeIf { it.field === field && it.priority == priority } ?: Target(field, priority, instance, instance.params)
-        val next = ModuleLayouts.read(field, current.params) + delta
-        if (!next.isFinite()) return EditOutcome.OUT_OF_RANGE
-        current.params = ModuleLayouts.write(field, current.params, next)
-        target = current
-        return EditOutcome.APPLIED
+        return when (state) {
+            is InstanceState.Active -> {
+                if (!ModuleLayouts.supports(field, state.instance)) {
+                    Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
+                } else {
+                    Resolved.Found(Target(field.operation, priority, state.instance.params, state.instance.params.copyOf()))
+                }
+            }
+            InstanceState.Disabled -> Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
+            InstanceState.Absent -> {
+                val defaults = ModuleLayouts.defaultParams(field.operation)
+                val order = try { SidecarModules.orderVersion(opened.bytes) } catch (e: XmpFormatException) { null }
+                if (defaults == null || priority != 0 || order == null || order == CUSTOM_ORDER || defaults.size != field.size) {
+                    Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
+                } else {
+                    Resolved.Found(Target(field.operation, priority, defaults, defaults.copyOf()))
+                }
+            }
+        }
+    }
+
+    private companion object {
+        /** iop_order_version 0: a custom module order, which cannot take new instances. */
+        const val CUSTOM_ORDER = 0
     }
 }

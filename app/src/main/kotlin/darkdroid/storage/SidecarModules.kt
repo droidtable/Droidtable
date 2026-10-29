@@ -10,21 +10,32 @@ class ModuleInstance(val operation: String, val priority: Int, val modversion: I
     val params: ByteArray = params.copyOf()
 }
 
+/** Where a module instance stands in the opened history. */
+sealed class InstanceState {
+    class Active(val instance: ModuleInstance) : InstanceState()
+
+    /** In the history but switched off; editing it would have no visible effect, so it is not offered. */
+    object Disabled : InstanceState()
+
+    /** Not in the history at all (for example sharpen on an image with the default history). */
+    object Absent : InstanceState()
+}
+
 /**
  * Reads module instances out of a sidecar the same way darktable resolves the active history:
- * the last item per (operation, multi_priority) within `history_end` wins, and it must be enabled.
- * Port of `tools/prepare_host_edit_params.py`.
+ * the last item per (operation, multi_priority) within history_end wins, and it must be enabled.
+ * Port of 	ools/prepare_host_edit_params.py.
  */
 object SidecarModules {
-    fun activeInstance(sidecar: ByteArray, operation: String, priority: Int): ModuleInstance? {
+    fun instanceState(sidecar: ByteArray, operation: String, priority: Int): InstanceState {
         val document = XmpCanonical.parse(sidecar)
         val dt = XmpCanonical.DT_NS
         val description = XmpCanonical.versionedDescription(document)
         val history = description.getElementsByTagNameNS(XmpCanonical.RDF_NS, "Seq").let { seqs ->
             (0 until seqs.length).map { seqs.item(it) as Element }
                 .firstOrNull { (it.parentNode as? Element)?.let { p -> p.namespaceURI == dt && p.localName == "history" } == true }
-        } ?: return null
-        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: return null
+        } ?: return InstanceState.Absent
+        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: return InstanceState.Absent
         val items = mutableListOf<Element>()
         var node = history.firstChild
         while (node != null) {
@@ -33,24 +44,82 @@ object SidecarModules {
         }
         val last = items.take(end).lastOrNull {
             it.getAttributeNS(dt, "operation") == operation && it.getAttributeNS(dt, "multi_priority").toIntOrNull() == priority
-        } ?: return null
-        if (last.getAttributeNS(dt, "enabled") != "1") return null
-        val modversion = last.getAttributeNS(dt, "modversion").toIntOrNull() ?: return null
-        return ModuleInstance(operation, priority, modversion, XmpCanonical.decodeBlob(last.getAttributeNS(dt, "params")))
+        } ?: return InstanceState.Absent
+        if (last.getAttributeNS(dt, "enabled") != "1") return InstanceState.Disabled
+        val modversion = last.getAttributeNS(dt, "modversion").toIntOrNull() ?: return InstanceState.Disabled
+        return InstanceState.Active(
+            ModuleInstance(operation, priority, modversion, XmpCanonical.decodeBlob(last.getAttributeNS(dt, "params"))),
+        )
     }
+
+    fun activeInstance(sidecar: ByteArray, operation: String, priority: Int): ModuleInstance? =
+        (instanceState(sidecar, operation, priority) as? InstanceState.Active)?.instance
+
+    /** iop_order_version of the sidecar; 0 is a custom module order, which cannot take new instances. */
+    fun orderVersion(sidecar: ByteArray): Int? =
+        XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar))
+            .getAttributeNS(XmpCanonical.DT_NS, "iop_order_version").toIntOrNull()
 }
 
 /**
- * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected:
- * exposure v7 is 28 bytes, bilat v3 is 20 bytes; little-endian). Anything else is not editable.
+ * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
+ * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
-    class Field(val operation: String, val modversion: Int, val size: Int, val offset: Int)
+    /**
+     * One float of a module's params. [min], [max] and [neutral] are the range and default the darkroom offers;
+     * the engine accepts any finite value.
+     */
+    class Field(
+        val operation: String,
+        val modversion: Int,
+        val size: Int,
+        val offset: Int,
+        val id: String = operation,
+        val label: String = operation,
+        val min: Float = -1f,
+        val max: Float = 1f,
+        val neutral: Float = 0f,
+    )
 
-    val EXPOSURE = Field("exposure", modversion = 7, size = 28, offset = 8)
+    val EXPOSURE = Field("exposure", 7, 28, 8, id = "exposure", label = "Exposure (EV)", min = -3f, max = 3f, neutral = 0f)
 
-    /** Local contrast `detail`. */
-    val LOCAL_CONTRAST_DETAIL = Field("bilat", modversion = 3, size = 20, offset = 12)
+    /** Local contrast detail. */
+    val LOCAL_CONTRAST_DETAIL =
+        Field("bilat", 3, 20, 12, id = "localContrastDetail", label = "Detail", min = 0f, max = 2f, neutral = 0.25f)
+    val SHARPEN_RADIUS = Field("sharpen", 1, 12, 0, id = "sharpenRadius", label = "Radius", min = 0f, max = 8f, neutral = 2f)
+    val SHARPEN_AMOUNT = Field("sharpen", 1, 12, 4, id = "sharpenAmount", label = "Amount", min = 0f, max = 2f, neutral = 0.5f)
+    val SHARPEN_THRESHOLD =
+        Field("sharpen", 1, 12, 8, id = "sharpenThreshold", label = "Threshold", min = 0f, max = 20f, neutral = 0.5f)
+
+    val ALL = listOf(EXPOSURE, LOCAL_CONTRAST_DETAIL, SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
+
+    /**
+     * Default params of modules the default history does not contain (the engine switches them on with their first
+     * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5. 
+ull for others.
+     */
+    fun defaultParams(operation: String): ByteArray? = when (operation) {
+        "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(1).putFloat(0.5f).putFloat(0.5f).putFloat(0.25f).putFloat(0.5f).array()
+        "sharpen" -> ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putFloat(2f).putFloat(0.5f).putFloat(0.5f).array()
+        else -> null
+    }
+
+    /** Native blend state (blendop_version 14, no mask) of a module switched on by its first edit. */
+    const val DEFAULT_BLEND_VERSION = "14"
+    val DEFAULT_BLEND_HEX: String = "000000000200000018000000000000000000c84200000000000000000000000000000000" +
+        "050000000000000000000000000000000000000001000000000000000000000000000000" +
+        "000000000000803f0000803f00000000000000000000803f0000803f0000000000000000" +
+        "0000803f0000803f00000000000000000000803f0000803f00000000000000000000803f" +
+        "0000803f00000000000000000000803f0000803f00000000000000000000803f0000803f" +
+        "00000000000000000000803f0000803f00000000000000000000803f0000803f00000000" +
+        "000000000000803f0000803f00000000000000000000803f0000803f0000000000000000" +
+        "0000803f0000803f00000000000000000000803f0000803f00000000000000000000803f" +
+        "0000803f00000000000000000000803f0000803f00000000000000000000803f0000803f" +
+        "000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000ffffffff00000000"
 
     fun supports(field: Field, instance: ModuleInstance) =
         instance.operation == field.operation && instance.modversion == field.modversion && instance.params.size == field.size

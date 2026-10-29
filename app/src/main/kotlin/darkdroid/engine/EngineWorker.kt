@@ -121,15 +121,18 @@ class EngineWorker(
         if (!opened.ok) return nativeError(id, opened)
         try {
             if (request.edits.isNotEmpty()) faults.at("edit")
+            var appliedEdits = 0
             for (edit in request.edits) {
                 val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params)
                 when {
-                    applied.status == NativeStatus.NO_CHANGES && writesSidecar ->
-                        return WorkResult(id, EngineOutcome.NO_CHANGES, message = "The edit equals the opened parameters")
-                    // An unchanged edit renders the opened history as is.
+                    // An edit equal to the opened params adds nothing; the others are still applied.
                     applied.status == NativeStatus.NO_CHANGES -> Unit
                     !applied.ok -> return nativeError(id, applied)
+                    else -> appliedEdits++
                 }
+            }
+            if (writesSidecar && request.edits.isNotEmpty() && appliedEdits == 0) {
+                return WorkResult(id, EngineOutcome.NO_CHANGES, message = "The edits equal the opened parameters")
             }
             faults.at(if (writesSidecar) "write" else "render")
             val produced = if (writesSidecar) bridge.writeSidecar(opened.handle, product.path)
@@ -183,7 +186,9 @@ class EngineWorker(
         !EngineProtocol.REQUEST_ID.matches(request.requestId) -> "Invalid request id"
         !EngineProtocol.EXTENSION.matches(request.rawExtension) -> "Invalid RAW file extension"
         request.maxDimension !in 0..EngineProtocol.MAX_DIMENSION -> "maxDimension must be 0 to ${EngineProtocol.MAX_DIMENSION}"
-        request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edit per request"
+        request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edits per request"
+        request.edits.map { it.operation to it.priority }.toSet().size != request.edits.size ->
+            "Two edits of the same module instance in one request"
         writesSidecar && request.sidecar != null && request.edits.isEmpty() -> "A sidecar write needs an edit"
         writesSidecar && request.sidecar == null && request.edits.isNotEmpty() ->
             "Edits need the opened sidecar; create the default sidecar first and pass it back"

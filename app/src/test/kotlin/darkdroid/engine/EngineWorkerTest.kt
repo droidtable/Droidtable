@@ -289,9 +289,9 @@ class EngineWorkerTest {
     fun rejectsInvalidEditsWithoutTouchingTheEngine() {
         val invalid = listOf(
             worker.handleSidecar(request()), // a sidecar write needs an edit
-            worker.handleSidecar(request(edits = listOf(edit(), edit(priority = 1)))), // one edit per request
-            worker.handle(request(edits = listOf(edit(), edit(priority = 1)))),
-            worker.handle(request(edits = listOf(edit("sharpen")))),
+            worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
+            worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
+            worker.handle(request(edits = listOf(edit("crop")))),
             worker.handle(request(edits = listOf(edit(priority = -1)))),
             worker.handle(request(edits = listOf(edit(size = 0)))),
             worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),
@@ -342,5 +342,29 @@ class EngineWorkerTest {
         val result = worker.handleSidecar(request(output = output, withSidecar = false))
         assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
         assertEquals(0, output.size())
+    }
+
+    @Test
+    fun appliesSeveralEditsInOrderAndWritesOnce() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(
+            request(output = output, edits = listOf(edit("exposure"), edit("bilat", 0, 20), edit("sharpen", 0, 12))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(
+            listOf("initialize", "open", "edit:7:exposure:0:28", "edit:7:bilat:0:20", "edit:7:sharpen:0:12", "write:7", "close:7"),
+            bridge.calls,
+        )
+    }
+
+    @Test
+    fun anEditEqualToTheOpenedParamsIsSkippedButTheOthersStillCount() {
+        // the fake reports NO_CHANGES for every edit: nothing to write
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit("exposure"), edit("sharpen", 0, 12))))
+        assertEquals(EngineOutcome.NO_CHANGES, result.outcome)
+        assertEquals(0, output.size())
+        assertFalse(bridge.calls.any { it.startsWith("write") })
     }
 }

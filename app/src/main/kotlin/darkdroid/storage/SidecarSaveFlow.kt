@@ -3,7 +3,7 @@ package darkdroid.storage
 
 /** Produces the candidate sidecar for an edit; the real implementation asks the engine process. */
 fun interface SidecarStager {
-    fun stage(opened: OpenedSidecar, edit: SidecarEdit): StageResult
+    fun stage(opened: OpenedSidecar, edits: List<SidecarEdit>): StageResult
 }
 
 sealed class StageResult {
@@ -51,9 +51,10 @@ class SaveReport(
 class SidecarSaveFlow(private val store: SidecarStore, private val stager: SidecarStager) {
     /** [rawName] is the display name of the RAW the engine was given (expected as xmpMM:DerivedFrom). */
     fun save(location: SidecarLocation, session: EditSession, rawName: String? = null): SaveReport {
-        val edit = session.edit ?: return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
+        val edits = session.edits
+        if (edits.isEmpty()) return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
         val opened = session.opened
-        val staged = when (val result = stager.stage(opened, edit)) {
+        val staged = when (val result = stager.stage(opened, edits)) {
             is StageResult.Staged -> result.bytes
             StageResult.NoChanges -> return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
             is StageResult.Failed -> return SaveReport(
@@ -61,7 +62,7 @@ class SidecarSaveFlow(private val store: SidecarStore, private val stager: Sidec
                 "The engine could not prepare the sidecar (${result.outcome}): ${result.message}. The sidecar was not changed.",
             )
         }
-        return when (val result = store.save(location, opened, staged, edit, rawName)) {
+        return when (val result = store.save(location, opened, staged, edits, rawName)) {
             SaveResult.NoChanges -> SaveReport(SaveKind.NO_CHANGES, "No changes to save")
             is SaveResult.Published -> {
                 session.rebase(result.sidecar)

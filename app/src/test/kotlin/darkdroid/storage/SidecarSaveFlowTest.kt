@@ -18,7 +18,7 @@ class SidecarSaveFlowTest {
     private var stagerCalls = 0
     /** The history a published candidate would contain; grows with every staged edit. */
     private var history = baseline
-    private var stagerBehavior: (OpenedSidecar, SidecarEdit) -> StageResult = { _, edit -> StageResult.Staged(stagedFor(edit)) }
+    private var stagerBehavior: (OpenedSidecar, List<SidecarEdit>) -> StageResult = { _, edits -> StageResult.Staged(stagedFor(edits.single())) }
     private val flow = SidecarSaveFlow(store) { opened, edit -> stagerCalls++; stagerBehavior(opened, edit) }
 
     private fun stagedFor(edit: SidecarEdit): ByteArray {
@@ -59,11 +59,11 @@ class SidecarSaveFlowTest {
         val location = FakeLocation(original)
         val s = session(location)
         s.adjustExposure(0.5f)
-        var seen: Pair<OpenedSidecar, SidecarEdit>? = null
-        stagerBehavior = { o, e -> seen = o to e; StageResult.Staged(stagedFor(e)) }
+        var seen: Pair<OpenedSidecar, List<SidecarEdit>>? = null
+        stagerBehavior = { o, e -> seen = o to e; StageResult.Staged(stagedFor(e.single())) }
         flow.save(location, s)
         assertArrayEquals(original, seen!!.first.bytes)
-        assertEquals("exposure", seen!!.second.operation)
+        assertEquals("exposure", seen!!.second.single().operation)
     }
 
     @Test
@@ -194,5 +194,25 @@ class SidecarSaveFlowTest {
         val s2 = EditSession((store.adoptDefault(original) as OpenResult.Opened).sidecar)
         s2.adjustExposure(0.5f)
         assertTrue(flow.save(stuck, s2).message.contains("NOT be removed"))
+    }
+
+    @Test
+    fun severalModulesAreSavedInOneVerifiedPublish() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        s.adjustExposure(0.5f)
+        s.adjustLocalContrastDetail(0.2f)
+        var seen: List<SidecarEdit> = emptyList()
+        stagerBehavior = { _, edits ->
+            seen = edits
+            var items = baseline
+            for (e in edits) items = items + TestXmp.Item(e.operation, e.priority, e.params.joinToString("") { "%02x".format(it) }, modversion = if (e.operation == "exposure") 7 else 3)
+            StageResult.Staged(TestXmp.build(items = items, currentHash = HASH_B))
+        }
+        val report = flow.save(location, s)
+        assertEquals(report.message, SaveKind.PUBLISHED, report.kind)
+        assertEquals(listOf("exposure", "bilat"), seen.map { it.operation })
+        assertNull(s.edit)
+        assertTrue(s.edits.isEmpty())
     }
 }

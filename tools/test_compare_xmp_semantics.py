@@ -6,7 +6,8 @@ import unittest
 import zlib
 from pathlib import Path
 
-from compare_xmp_semantics import XmpError, canonical_xmp, compare_xmp, compare_edit
+from compare_xmp_semantics import (DEFAULT_BLEND_PARAMS, XmpError, canonical_xmp, compare_edit, compare_edits,
+                                   compare_xmp)
 from prepare_host_edit_params import prepare
 
 
@@ -218,3 +219,61 @@ class CompareXmpSemanticsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompareEditsTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+
+    def write(self, name, data):
+        path = self.root / name
+        path.write_bytes(data)
+        return path
+
+    def document(self, items, end, current_hash="00112233445566778899aabbccddeeff"):
+        return sidecar("".join(items), "").replace(
+            b'dt:history_end="1"', f'dt:history_end="{end}" dt:history_current_hash="{current_hash}"'.encode())
+
+    def item(self, operation, params, number, priority="0", blend=DEFAULT_BLEND_PARAMS, modversion="3", extra=""):
+        return (f'<rdf:li dt:num="{number}" dt:operation="{operation}" dt:enabled="1" dt:modversion="{modversion}" '
+                f'dt:params="{params}" dt:multi_name="" dt:multi_name_hand_edited="0" dt:multi_priority="{priority}" '
+                f'dt:blendop_version="14" dt:blendop_params="{blend}"{extra}/>')
+
+    def test_new_instance_and_existing_instance_edits_in_order(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        sharpen = self.root / "sharpen.bin"; sharpen.write_bytes(struct.pack("<fff", 2.0, 0.8, 0.5))
+        exposure = self.root / "exposure.bin"; exposure.write_bytes(struct.pack("<f", 2.0))
+        after_items = base + [
+            self.item("exposure", struct.pack("<f", 2.0).hex(), 1, modversion="7"),
+            self.item("sharpen", sharpen.read_bytes().hex(), 2, modversion="1"),
+        ]
+        after = self.write("after.xmp", self.document(after_items, 3, "ffeeddccbbaa99887766554433221100"))
+        edits = [{"operation": "exposure", "params": str(exposure), "priority": 0},
+                 {"operation": "sharpen", "params": str(sharpen), "priority": 0, "new": True, "modversion": 1}]
+        self.assertTrue(compare_edits(before, after, edits)["equal"])
+
+    def test_rejects_wrong_blend_state_wrong_order_and_missing_edits(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        sharpen = self.root / "sharpen.bin"; sharpen.write_bytes(b"\x01" * 12)
+        edit = {"operation": "sharpen", "params": str(sharpen), "priority": 0, "new": True, "modversion": 1}
+        good = base + [self.item("sharpen", sharpen.read_bytes().hex(), 1, modversion="1")]
+        wrong_blend = base + [self.item("sharpen", sharpen.read_bytes().hex(), 1, modversion="1", blend="00")]
+        self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
+        self.assertFalse(compare_edits(before, self.write("blend.xmp", self.document(wrong_blend, 2)), [edit])["equal"])
+        self.assertFalse(compare_edits(before, self.write("none.xmp", self.document(base, 1)), [edit])["equal"])
+
+    def test_new_instance_must_not_exist_and_hash_must_be_native(self):
+        base = [self.item("sharpen", "0000803f", 0, modversion="1")]
+        before = self.write("before.xmp", self.document(base, 1))
+        params = self.root / "p.bin"; params.write_bytes(b"\x01" * 12)
+        edit = {"operation": "sharpen", "params": str(params), "priority": 0, "new": True, "modversion": 1}
+        with self.assertRaises(XmpError):
+            compare_edits(before, before, [edit])
+        existing = {**edit, "new": False}
+        after_items = base + [self.item("sharpen", params.read_bytes().hex(), 1, modversion="1")]
+        with self.assertRaises(XmpError):
+            compare_edits(before, self.write("short.xmp", self.document(after_items, 2, "0011")), [existing])

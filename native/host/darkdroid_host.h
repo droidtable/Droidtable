@@ -76,7 +76,8 @@ typedef uint64_t dd_image_handle;
 typedef enum dd_edit_capability
 {
   DD_EDIT_CAPABILITY_EXPOSURE = 1u << 0,
-  DD_EDIT_CAPABILITY_LOCAL_CONTRAST = 1u << 1
+  DD_EDIT_CAPABILITY_LOCAL_CONTRAST = 1u << 1,
+  DD_EDIT_CAPABILITY_SHARPEN = 1u << 2
 } dd_edit_capability;
 
 typedef struct dd_history_report
@@ -105,8 +106,10 @@ DD_API dd_status dd_host_get_history_report(dd_image_handle image,
                                             dd_history_report *report,
                                             dd_error *error);
 /* Set current native module params and append an undoable native history item.
- * Only exposure and local contrast are accepted; params are opaque native bytes
- * at the current module version, and blend/mask state is preserved. */
+ * Only exposure, local contrast and sharpen are accepted; params are opaque native bytes
+ * at the current module version, and blend/mask state is preserved. A module that is not in the
+ * history yet (base instance, standard module order) is switched on by its first edit with default
+ * blend state. Several calls for different instances add one history item each. */
 DD_API dd_status dd_host_set_module_params(dd_image_handle image,
                                            const char *operation,
                                            int32_t instance_priority,
