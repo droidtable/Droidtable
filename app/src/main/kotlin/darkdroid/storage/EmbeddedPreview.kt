@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+/** Random access to the bytes of a file; [read] returns exactly [size] bytes or `null` when that range is not readable. */
+interface ByteSource {
+    val length: Long
+
+    fun read(offset: Long, size: Int): ByteArray?
+}
+
+class BytesSource(private val bytes: ByteArray) : ByteSource {
+    override val length: Long get() = bytes.size.toLong()
+
+    override fun read(offset: Long, size: Int): ByteArray? =
+        if (offset < 0 || size < 0 || offset + size > bytes.size) null else bytes.copyOfRange(offset.toInt(), offset.toInt() + size)
+}
+
+/** A baseline or progressive JPEG stored inside a RAW file. [orientation] is the EXIF value (1 to 8) that applies to it. */
+class EmbeddedJpeg(val offset: Long, val length: Int, val width: Int, val height: Int, val orientation: Int) {
+    val longSide: Int get() = maxOf(width, height)
+}
+
+/**
+ * Finds the preview JPEGs that RAW files carry (Step 5 Lighttable: thumbnails come from the image itself, no engine
+ * render). TIFF-based RAWs (CR2, NEF, ARW, DNG, ORF, RW2, PEF, SRW and others) are walked through their IFDs; Fujifilm RAF
+ * has the JPEG offset in its header. Other containers (for example CR3) yield no candidate and the caller shows a
+ * placeholder. Pure JVM logic; every offset is bounds-checked because the file is untrusted input.
+ */
+object EmbeddedPreview {
+    private const val MAX_JPEG_BYTES = 32 shl 20
+    private const val MAX_IFDS = 16
+    private const val MAX_ENTRIES = 512
+    private const val MAX_VALUES = 64
+    private const val MAX_SEGMENTS = 256
+
+    fun candidates(source: ByteSource): List<EmbeddedJpeg> {
+        val head = source.read(0, minOf(source.length, 100L).toInt()) ?: return emptyList()
+        return when {
+            head.size >= 92 && String(head, 0, 15, Charsets.ISO_8859_1) == "FUJIFILMCCD-RAW" -> raf(source, head)
+            else -> tiff(source)
+        }
+    }
+
+    /** The smallest candidate whose long side reaches [targetPx], else the largest one. */
+    fun choose(candidates: List<EmbeddedJpeg>, targetPx: Int): EmbeddedJpeg? =
+        candidates.filter { it.longSide >= targetPx }.minByOrNull { it.longSide } ?: candidates.maxByOrNull { it.longSide }
+
+    /** The largest power-of-two sample size that keeps the long side at or above [targetPx]. */
+    fun sampleSize(longSide: Int, targetPx: Int): Int {
+        var size = 1
+        while (targetPx > 0 && longSide / (size * 2) >= targetPx) size *= 2
+        return size
+    }
+
+    private fun raf(source: ByteSource, head: ByteArray): List<EmbeddedJpeg> {
+        val offset = u32(head, 84, bigEndian = true)
+        val length = u32(head, 88, bigEndian = true)
+        return listOfNotNull(jpegAt(source, offset, length, null))
+    }
+
+    private fun tiff(source: ByteSource): List<EmbeddedJpeg> {
+        val tiff = Tiff.open(source, 0) ?: return emptyList()
+        val orientation = tiff.orientation()
+        val found = mutableListOf<EmbeddedJpeg>()
+        val queue = ArrayDeque<Long>().apply { add(tiff.firstIfd) }
+        val seen = mutableSetOf<Long>()
+        while (queue.isNotEmpty() && seen.size < MAX_IFDS) {
+            val offset = queue.removeFirst()
+            if (!seen.add(offset)) continue
+            val ifd = tiff.ifd(offset) ?: continue
+            tiff.values(ifd[TAG_SUB_IFDS]).forEach(queue::add)
+            ifd.next.takeIf { it > 0 }?.let(queue::add)
+            val compression = tiff.values(ifd[TAG_COMPRESSION]).firstOrNull()
+            val strips = tiff.values(ifd[TAG_STRIP_OFFSETS])
+            val counts = tiff.values(ifd[TAG_STRIP_COUNTS])
+            val pairs = buildList {
+                val start = tiff.values(ifd[TAG_JPEG_OFFSET]).firstOrNull()
+                val size = tiff.values(ifd[TAG_JPEG_LENGTH]).firstOrNull()
+                if (start != null && size != null) add(start to size)
+                if ((compression == 6L || compression == 7L) && strips.size == 1 && counts.size == 1) add(strips[0] to counts[0])
+            }
+            for ((start, size) in pairs) jpegAt(source, start, size, orientation)?.let(found::add)
+        }
+        return found
+    }
+
+    /** Reads the JPEG header at [offset]; `null` unless it is a decodable (not lossless) JPEG inside the file. */
+    private fun jpegAt(source: ByteSource, offset: Long, length: Long, orientation: Int?): EmbeddedJpeg? {
+        if (offset <= 0 || length < 4 || length > MAX_JPEG_BYTES || offset + length > source.length) return null
+        if (source.read(offset, 2)?.let { it[0] == 0xFF.toByte() && it[1] == 0xD8.toByte() } != true) return null
+        var position = offset + 2
+        var exifOrientation: Int? = null
+        repeat(MAX_SEGMENTS) {
+            if (position + 4 > offset + length) return null
+            val marker = source.read(position, 4) ?: return null
+            if (marker[0] != 0xFF.toByte()) return null
+            val code = marker[1].toInt() and 0xFF
+            when {
+                code == 0xFF -> position += 1
+                code == 0x01 || code in 0xD0..0xD7 -> position += 2
+                code == 0xD9 || code == 0xDA -> return null
+                else -> {
+                    val segment = u16(marker, 2, bigEndian = true)
+                    if (segment < 2) return null
+                    if (code in SOF_DECODABLE) {
+                        val frame = source.read(position + 4, 5) ?: return null
+                        val height = u16(frame, 1, bigEndian = true)
+                        val width = u16(frame, 3, bigEndian = true)
+                        if (width <= 0 || height <= 0) return null
+                        return EmbeddedJpeg(offset, length.toInt(), width, height, orientation ?: exifOrientation ?: 1)
+                    }
+                    if (code in SOF_OTHER) return null
+                    if (code == 0xE1 && segment >= 14) {
+                        val exif = source.read(position + 4, 6)
+                        if (exif != null && String(exif, Charsets.ISO_8859_1) == "Exif\u0000\u0000") {
+                            exifOrientation = Tiff.open(source, position + 10)?.orientation()
+                        }
+                    }
+                    position += 2 + segment
+                }
+            }
+        }
+        return null
+    }
+
+    private val SOF_DECODABLE = setOf(0xC0, 0xC1, 0xC2)
+    private val SOF_OTHER = (0xC3..0xCF).toSet() - setOf(0xC4, 0xC8, 0xCC)
+
+    private const val TAG_COMPRESSION = 0x103
+    private const val TAG_ORIENTATION = 0x112
+    private const val TAG_STRIP_OFFSETS = 0x111
+    private const val TAG_STRIP_COUNTS = 0x117
+    private const val TAG_SUB_IFDS = 0x14A
+    private const val TAG_JPEG_OFFSET = 0x201
+    private const val TAG_JPEG_LENGTH = 0x202
+
+    private class Entry(val type: Int, val count: Long, val valueField: Long)
+
+    private class Ifd(val entries: Map<Int, Entry>, val next: Long) {
+        operator fun get(tag: Int): Entry? = entries[tag]
+    }
+
+    /** A TIFF structure starting at [base] (the file start, or the TIFF block inside a JPEG's Exif segment). */
+    private class Tiff private constructor(
+        private val source: ByteSource,
+        private val base: Long,
+        private val big: Boolean,
+        val firstIfd: Long,
+    ) {
+        fun orientation(): Int? =
+            ifd(firstIfd)?.get(TAG_ORIENTATION)?.let { values(it).firstOrNull() }?.toInt()?.takeIf { it in 1..8 }
+
+        fun ifd(offset: Long): Ifd? {
+            if (offset < 8 || base + offset + 2 > source.length) return null
+            val count = source.read(base + offset, 2)?.let { u16(it, 0, big) } ?: return null
+            if (count > MAX_ENTRIES) return null
+            val raw = source.read(base + offset + 2, count * 12 + 4) ?: return null
+            val entries = HashMap<Int, Entry>()
+            for (i in 0 until count) {
+                val at = i * 12
+                entries[u16(raw, at, big)] =
+                    Entry(u16(raw, at + 2, big), u32(raw, at + 4, big), base + offset + 2 + at + 8)
+            }
+            return Ifd(entries, u32(raw, count * 12, big))
+        }
+
+        /** The SHORT or LONG values of an entry (at most [MAX_VALUES]); empty for other types or unreadable ranges. */
+        fun values(entry: Entry?): List<Long> {
+            if (entry == null || (entry.type != 3 && entry.type != 4) || entry.count <= 0 || entry.count > MAX_VALUES) return emptyList()
+            val width = if (entry.type == 3) 2 else 4
+            val total = entry.count.toInt() * width
+            val raw = if (total <= 4) {
+                source.read(entry.valueField, total)
+            } else {
+                val pointer = source.read(entry.valueField, 4)?.let { u32(it, 0, big) } ?: return emptyList()
+                source.read(base + pointer, total)
+            } ?: return emptyList()
+            return List(entry.count.toInt()) { if (width == 2) u16(raw, it * 2, big).toLong() else u32(raw, it * 4, big) }
+        }
+
+        companion object {
+            fun open(source: ByteSource, base: Long): Tiff? {
+                val head = source.read(base, 8) ?: return null
+                val big = when {
+                    head[0] == 'M'.code.toByte() && head[1] == 'M'.code.toByte() -> true
+                    head[0] == 'I'.code.toByte() && head[1] == 'I'.code.toByte() -> false
+                    else -> return null
+                }
+                // 42 is TIFF; Olympus (ORF) and Panasonic (RW2) use their own magic with the same IFD layout
+                if (u16(head, 2, big) !in setOf(42, 0x4F52, 0x5352, 0x55)) return null
+                return Tiff(source, base, big, u32(head, 4, big))
+            }
+        }
+    }
+}
+
+private fun u16(bytes: ByteArray, at: Int, bigEndian: Boolean): Int {
+    val a = bytes[at].toInt() and 0xFF
+    val b = bytes[at + 1].toInt() and 0xFF
+    return if (bigEndian) (a shl 8) or b else (b shl 8) or a
+}
+
+private fun u32(bytes: ByteArray, at: Int, bigEndian: Boolean): Long {
+    var value = 0L
+    for (i in 0 until 4) {
+        val b = bytes[at + if (bigEndian) i else 3 - i].toLong() and 0xFF
+        value = (value shl 8) or b
+    }
+    return value
+}
+
+/** How to turn an EXIF orientation (1 to 8) into a rotation, then an optional horizontal mirror. */
+object ExifOrientation {
+    fun degrees(orientation: Int): Int = when (orientation) {
+        3, 4 -> 180
+        6, 7 -> 90
+        5, 8 -> 270
+        else -> 0
+    }
+
+    fun mirrored(orientation: Int): Boolean = orientation == 2 || orientation == 4 || orientation == 5 || orientation == 7
+}

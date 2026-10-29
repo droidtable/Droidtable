@@ -4,20 +4,24 @@ package darkdroid.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,11 +35,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import darkdroid.storage.PhotoItem
 
@@ -76,18 +83,29 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         Text("Lighttable", style = MaterialTheme.typography.titleLarge)
         OutlinedButton(onChooseFolder, Modifier.fillMaxWidth()) { Text(model.folderName?.let { "Folder: $it" } ?: "Choose photo folder") }
         model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(model.photos, key = { it.raw.uri }) { photo -> PhotoRow(photo, selected = model.current?.raw?.uri == photo.raw.uri) { model.open(photo) } }
+        LazyVerticalGrid(
+            GridCells.Adaptive(112.dp), Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(model.photos, key = { it.raw.uri }) { photo ->
+                PhotoTile(model, photo, selected = model.current?.raw?.uri == photo.raw.uri) { model.open(photo) }
+            }
         }
     }
 }
 
 @Composable
-private fun PhotoRow(photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(photo.raw.name, style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
-            Text(if (photo.sidecar != null) "XMP" else "no XMP", style = MaterialTheme.typography.labelMedium)
+private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
+    val thumbnail by produceState<Bitmap?>(null, photo.raw.uri) { value = model.thumbnail(photo) }
+    val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), border = border) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+            thumbnail?.let { Image(it.asImageBitmap(), photo.raw.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                ?: Text("RAW", style = MaterialTheme.typography.labelMedium)
+        }
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(photo.raw.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            Text(if (photo.sidecar != null) "XMP" else "", style = MaterialTheme.typography.labelSmall)
         }
     }
 }

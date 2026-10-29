@@ -26,6 +26,7 @@ import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
 import darkdroid.storage.SidecarSaveFlow
 import darkdroid.storage.SidecarStore
+import darkdroid.storage.ThumbnailLoader
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
@@ -54,6 +55,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private val previewFile = File(application.cacheDir, "darkroom-preview.png")
     private var folder: SafPhotoFolder? = null
     private var renderJob: Job? = null
+    private val thumbnails = ThumbnailLoader(application.contentResolver)
 
     var folderName by mutableStateOf<String?>(null)
         private set
@@ -92,6 +94,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         closePhoto()
         refresh()
     }
+
+    /** The Lighttable thumbnail of [photo], read from the RAW's embedded preview; `null` if it has none. */
+    suspend fun thumbnail(photo: PhotoItem): Bitmap? = thumbnails.load(photo.raw.uri)
 
     fun refresh() {
         viewModelScope.launch { reloadListing() }
