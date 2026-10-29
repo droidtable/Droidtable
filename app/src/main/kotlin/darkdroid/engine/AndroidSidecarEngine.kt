@@ -3,6 +3,7 @@ package darkdroid.engine
 
 import android.content.ContentResolver
 import android.net.Uri
+import darkdroid.storage.DefaultSidecarSource
 import darkdroid.storage.EngineReply
 import darkdroid.storage.SidecarEdit
 import darkdroid.storage.SidecarEngine
@@ -11,23 +12,27 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /**
- * Runs a sidecar write through the Binder client. The engine reads a private copy of the opened
- * bytes and writes the candidate into a private staging file; both are deleted afterwards, as are
- * the descriptors. Blocks: call it off the main thread. Not JVM-testable (Binder); the mapping of
- * its replies is covered by EngineSidecarStager tests and the Binder path by Step 4e.
+ * Runs sidecar writes through the Binder client. The engine reads a private copy of the opened bytes and writes the
+ * candidate into a private staging file; both are deleted afterwards, as are the descriptors. Also creates the
+ * default sidecar of a RAW that has none ([create]). Blocks: call it off the main thread. Not JVM-testable (Binder);
+ * the mapping of its replies is covered by EngineSidecarStager and SessionOpener tests and the Binder path by the
+ * device checks.
  */
 class AndroidSidecarEngine(
     private val client: EngineClient,
     private val resolver: ContentResolver,
     private val raw: Uri,
     private val workDirectory: File,
-) : SidecarEngine {
-    override fun writeSidecar(opened: ByteArray, edit: SidecarEdit): EngineReply {
+) : SidecarEngine, DefaultSidecarSource {
+    override fun writeSidecar(opened: ByteArray, edit: SidecarEdit): EngineReply = run(opened, edit)
+
+    override fun create(): EngineReply = run(null, null)
+
+    private fun run(opened: ByteArray?, edit: SidecarEdit?): EngineReply {
         workDirectory.mkdirs()
-        val openedCopy = File.createTempFile("opened-", ".xmp", workDirectory)
+        val openedCopy = opened?.let { File.createTempFile("opened-", ".xmp", workDirectory).also { f -> f.writeBytes(it) } }
         val staging = File.createTempFile("staged-", ".xmp", workDirectory)
         try {
-            openedCopy.writeBytes(opened)
             val request = SafRequests.createSidecarWrite(resolver, raw, openedCopy, staging, edit)
             try {
                 val result = try {
@@ -42,7 +47,7 @@ class AndroidSidecarEngine(
                 SafRequests.close(request)
             }
         } finally {
-            openedCopy.delete()
+            openedCopy?.delete()
             staging.delete()
         }
     }

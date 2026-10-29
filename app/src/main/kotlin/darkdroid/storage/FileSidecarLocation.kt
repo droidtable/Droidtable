@@ -24,6 +24,16 @@ class FileSidecarLocation(private val file: File) : SidecarLocation {
         }
     }
 
+    override fun create(data: ByteArray) {
+        if (!file.createNewFile()) throw IOException("${file.name} already exists")
+        FileOutputStream(file).use {
+            it.write(data)
+            it.fd.sync()
+        }
+    }
+
+    override fun delete(): Boolean = file.delete()
+
     override fun createSibling(siblingName: String, data: ByteArray) {
         val sibling = File(file.parentFile, siblingName)
         if (sibling.exists()) throw IOException("$siblingName already exists")

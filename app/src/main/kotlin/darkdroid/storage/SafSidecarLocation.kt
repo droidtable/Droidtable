@@ -19,15 +19,19 @@ import java.io.IOException
  */
 class SafSidecarLocation(
     private val resolver: ContentResolver,
-    private val document: Uri,
+    /** `null` while no sidecar exists; [create] then makes it in [parent] and remembers it. */
+    private var document: Uri?,
     override val name: String,
     private val parent: Uri? = null,
 ) : SidecarLocation {
     private val siblings = HashMap<String, Uri>()
 
+    private fun existing(): Uri = document ?: throw IOException("The sidecar does not exist")
+
     override fun stat(): SidecarStat? = try {
+        val uri = document ?: return null
         resolver.query(
-            document,
+            uri,
             arrayOf(DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
             null, null, null,
         )?.use {
@@ -43,16 +47,48 @@ class SafSidecarLocation(
     }
 
     override fun read(): ByteArray =
-        (resolver.openInputStream(document) ?: throw IOException("Cannot open the sidecar")).use { it.readBytes() }
+        (resolver.openInputStream(existing()) ?: throw IOException("Cannot open the sidecar")).use { it.readBytes() }
 
     override fun overwrite(data: ByteArray) {
-        val descriptor = resolver.openFileDescriptor(document, "wt") ?: throw IOException("Cannot open the sidecar for writing")
+        val descriptor = resolver.openFileDescriptor(existing(), "wt") ?: throw IOException("Cannot open the sidecar for writing")
         descriptor.use {
             FileOutputStream(it.fileDescriptor).use { out ->
                 out.write(data)
                 out.flush()
                 out.fd.sync()
             }
+        }
+    }
+
+    override fun create(data: ByteArray) {
+        if (document != null) throw IOException("$name already exists")
+        val folder = parent ?: throw IOException("No folder access; cannot create the sidecar")
+        val created = try {
+            DocumentsContract.createDocument(resolver, folder, "application/octet-stream", name)
+        } catch (e: RuntimeException) {
+            null
+        } ?: throw IOException("The provider refused to create $name")
+        try {
+            // A provider that finds the name taken renames the new document ("name (1)"); that means a sidecar exists.
+            val actual = resolver.query(created, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            if (actual != name) throw IOException("A sidecar named $name already exists (the provider created '$actual')")
+            (resolver.openFileDescriptor(created, "wt") ?: throw IOException("Cannot open $name")).use {
+                FileOutputStream(it.fileDescriptor).use { out -> out.write(data); out.flush(); out.fd.sync() }
+            }
+        } catch (e: IOException) {
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            throw e
+        }
+        document = created
+    }
+
+    override fun delete(): Boolean {
+        val uri = document ?: return true
+        return try {
+            DocumentsContract.deleteDocument(resolver, uri).also { if (it) document = null }
+        } catch (e: Exception) {
+            false
         }
     }
 

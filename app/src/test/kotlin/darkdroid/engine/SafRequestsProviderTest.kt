@@ -93,4 +93,29 @@ class SafRequestsProviderTest {
         }
         assertArrayEquals(byteArrayOf(1, 2, 3), provider.bytes("IMG_1.CR2"))
     }
+
+    @Test
+    fun aRenderWithoutSidecarCarriesNone() {
+        val output = File(temp.root, "o.png")
+        val request = SafRequests.create(resolver, provider.uri("IMG_1.CR2"), null, Uri.fromFile(output), 512)
+        try {
+            assertEquals(null, request.sidecar)
+            assertEquals("IMG_1.CR2", request.rawName)
+        } finally {
+            SafRequests.close(request)
+        }
+    }
+
+    @Test
+    fun theDefaultSidecarRequestHasNeitherOpenedSidecarNorEdit() {
+        val staging = File(temp.root, "staged.xmp")
+        val request = SafRequests.createSidecarWrite(resolver, provider.uri("IMG_1.CR2"), null, staging, null)
+        try {
+            assertEquals(null, request.sidecar)
+            assertEquals(0, request.edits.size)
+            assertEquals("CR2", request.rawExtension)
+        } finally {
+            SafRequests.close(request)
+        }
+    }
 }

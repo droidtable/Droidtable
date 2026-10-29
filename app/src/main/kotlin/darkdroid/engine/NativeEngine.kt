@@ -22,7 +22,8 @@ object NativeStatus {
 /** The native engine as the worker uses it; replaceable in tests. */
 interface NativeBridge {
     fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String): NativeResult
-    fun open(raw: String, sidecar: String): NativeResult
+    /** [sidecar] `null` opens the RAW with the default history of a fresh import (dd_host_open with a NULL sidecar). */
+    fun open(raw: String, sidecar: String?): NativeResult
     fun render(handle: Long, output: String, maxDimension: Int): NativeResult
 
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
@@ -47,7 +48,7 @@ object NativeLibrary {
         config: String, cache: String, temporary: String, resources: String, modules: String,
     ): NativeResult
 
-    @JvmStatic external fun open(raw: String, sidecar: String): NativeResult
+    @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray): NativeResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -59,7 +60,7 @@ object NativeEngine : NativeBridge {
     override fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String) =
         NativeLibrary.initialize(config, cache, temporary, resources, modules)
 
-    override fun open(raw: String, sidecar: String) = NativeLibrary.open(raw, sidecar)
+    override fun open(raw: String, sidecar: String?) = NativeLibrary.open(raw, sidecar)
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
     override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray) =
         NativeLibrary.setModuleParams(handle, operation, priority, params)

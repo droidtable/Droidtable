@@ -10,7 +10,8 @@ import darkdroid.storage.EditSession
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
 import darkdroid.storage.FileSidecarLocation
-import darkdroid.storage.OpenResult
+import darkdroid.storage.SessionOpenResult
+import darkdroid.storage.SessionOpener
 import darkdroid.storage.SidecarLocation
 import darkdroid.storage.SidecarSaveFlow
 import darkdroid.storage.SidecarStore
@@ -85,14 +86,25 @@ class EngineDebugActivity : Activity() {
         val output = File(directory, "render-$n.png").also { it.delete() }
         val rawHash = hash(raw)
         val started = System.nanoTime()
-        val session = job.exposureDelta?.let { openSession(xmp, it) }
+        val session = job.exposureDelta?.let { openSession(raw, xmp, it) }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
             return
         }
+        // A RAW without sidecar renders from the engine's default; with an edit the engine's default sidecar is the
+        // baseline, passed back as the opened sidecar (a private copy, nothing is written next to the RAW).
+        val baselineFile = File(cacheDir, "baseline-$n.xmp")
+        val sidecarUri = when {
+            session != null && !session.opened.existsOnDisk -> {
+                baselineFile.writeBytes(session.opened.bytes)
+                Uri.fromFile(baselineFile)
+            }
+            !xmp.exists() -> null
+            else -> Uri.fromFile(xmp)
+        }
         // file:// URIs go through the same ContentResolver path as Storage Access Framework URIs.
         val request = SafRequests.create(
-            contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), Uri.fromFile(output), job.max,
+            contentResolver, Uri.fromFile(raw), sidecarUri, Uri.fromFile(output), job.max,
             session?.edits.orEmpty(),
         )
         if (job.readOnlyOutput) {
@@ -105,6 +117,7 @@ class EngineDebugActivity : Activity() {
             null
         } finally {
             SafRequests.close(request)
+            baselineFile.delete()
         }
         val ms = (System.nanoTime() - started) / 1_000_000
         Log.i(
@@ -115,10 +128,17 @@ class EngineDebugActivity : Activity() {
         )
     }
 
-    private fun openSession(xmp: File, delta: Float): EditSession? {
-        val opened = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups"))).open(FileSidecarLocation(xmp))
-        val session = (opened as? OpenResult.Opened)?.let { EditSession(it.sidecar) } ?: return null
-        return session.also { it.adjustExposure(delta) }
+    /** Opens the sidecar, or for a RAW without one the engine's default sidecar (the first save creates the file). */
+    private fun openSession(raw: File, xmp: File, delta: Float): EditSession? {
+        val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
+        val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
+        return when (val opened = SessionOpener(store, engine).open(FileSidecarLocation(xmp))) {
+            is SessionOpenResult.Ready -> opened.session.also { it.adjustExposure(delta) }
+            is SessionOpenResult.Failed -> {
+                Log.i(TAG, "session open failed: ${opened.message}")
+                null
+            }
+        }
     }
 
     private fun saveEdit(job: Job, n: Int, raw: File, xmp: File, rawHash: String, session: EditSession?, started: Long) {
@@ -134,7 +154,7 @@ class EngineDebugActivity : Activity() {
         val siblings = xmp.parentFile!!.list { _, name -> name.startsWith(xmp.name + ".darkdroid-bak-") }?.size
         Log.i(
             TAG,
-            "#$n case=${job.label} save=${report?.kind} published=${report?.published} ms=$ms xmpBytes=${xmp.length()} " +
+            "#$n case=${job.label} save=${report?.kind} published=${report?.published} ms=$ms xmpExists=${xmp.exists()} xmpBytes=${xmp.length()} " +
                 "xmpChanged=${hash(xmp) != xmpBefore} restored=${report?.restored} backupsLeft=$siblings rawUnchanged=${hash(raw) == rawHash} " +
                 "message=${report?.message ?: "could not open the sidecar"}",
         )
@@ -153,7 +173,7 @@ class EngineDebugActivity : Activity() {
         }
     }
 
-    private fun hash(file: File): String =
+    private fun hash(file: File): String = if (!file.exists()) "absent" else
         MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
     override fun onDestroy() {

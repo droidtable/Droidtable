@@ -135,4 +135,73 @@ class SafSidecarLocationTest {
         assertTrue("was $result", result is SaveResult.Conflict)
         assertNotNull(provider.bytes("IMG_1.CR2.xmp"))
     }
+
+    private fun missing(parent: Boolean = true) = SafSidecarLocation(
+        resolver, null, "IMG_2.CR2.xmp", if (parent) provider.uri("folder") else null,
+    )
+
+    @Test
+    fun aMissingSidecarReportsNoStatAndIsCreatedInTheGrantedFolder() {
+        val l = missing()
+        assertNull(l.stat())
+        l.create(original)
+        assertArrayEquals(original, provider.bytes("IMG_2.CR2.xmp"))
+        assertEquals(original.size.toLong(), l.stat()!!.size)
+        assertArrayEquals(original, l.read())
+        try {
+            l.create(original)
+            throw AssertionError("expected IOException")
+        } catch (expected: IOException) {
+        }
+    }
+
+    @Test
+    fun creatingNeedsFolderAccess() {
+        try {
+            missing(parent = false).create(original)
+            throw AssertionError("expected IOException")
+        } catch (expected: IOException) {
+        }
+        provider.refuseCreate = true
+        try {
+            missing().create(original)
+            throw AssertionError("expected IOException")
+        } catch (expected: IOException) {
+        }
+    }
+
+    @Test
+    fun aSidecarThatAppearedMeanwhileMakesTheProviderRenameAndTheCreateFailsCleanly() {
+        provider.add("IMG_2.CR2.xmp", TestXmp.build(rights = listOf("someone else")))
+        try {
+            missing().create(original)
+            throw AssertionError("expected IOException")
+        } catch (expected: IOException) {
+        }
+        // the other file is untouched and the provider's renamed document was removed again
+        assertEquals(listOf("IMG_1.CR2.xmp", "IMG_2.CR2.xmp"), provider.root.list()!!.sorted())
+        assertArrayEquals(TestXmp.build(rights = listOf("someone else")), provider.bytes("IMG_2.CR2.xmp"))
+    }
+
+    @Test
+    fun deleteRemovesACreatedSidecar() {
+        val l = missing()
+        assertTrue(l.delete()) // nothing to delete
+        l.create(original)
+        assertTrue(l.delete())
+        assertNull(provider.bytes("IMG_2.CR2.xmp"))
+        assertNull(l.stat())
+    }
+
+    @Test
+    fun theStoreCreatesTheFirstSidecarThroughTheProvider() {
+        val store = SidecarStore(FakePrivateBackups(), clock = { 0L })
+        val l = missing()
+        val opened = (store.adoptDefault(original) as OpenResult.Opened).sidecar
+        val staged = TestXmp.withEdit()
+        val result = store.save(l, opened, staged, TestXmp.editOf()) as SaveResult.Published
+        assertArrayEquals(staged, provider.bytes("IMG_2.CR2.xmp"))
+        assertTrue(result.sidecar.existsOnDisk)
+        assertEquals(listOf("IMG_1.CR2.xmp", "IMG_2.CR2.xmp"), provider.root.list()!!.sorted())
+    }
 }

@@ -54,12 +54,15 @@ class EngineWorkerTest {
             return result(initializeStatus, 1)
         }
 
-        override fun open(raw: String, sidecar: String): NativeResult {
+        var openedWithoutSidecar = false
+
+        override fun open(raw: String, sidecar: String?): NativeResult {
             calls += "open"
             stagedRaw = File(raw).readText()
-            stagedSidecar = File(sidecar).readText()
+            stagedSidecar = sidecar?.let { File(it).readText() }
+            openedWithoutSidecar = sidecar == null
             stagedName = File(raw).name
-            assertEquals(File(raw).name + ".xmp", File(sidecar).name)
+            if (sidecar != null) assertEquals(File(raw).name + ".xmp", File(sidecar).name)
             return result(openStatus, 6, handle = 7)
         }
 
@@ -106,9 +109,10 @@ class EngineWorkerTest {
         output: ByteArrayOutputStream = ByteArrayOutputStream(),
         edits: List<WorkEdit> = emptyList(),
         rawName: String = "",
+        withSidecar: Boolean = true,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
-        ByteArrayInputStream("XMP".toByteArray()), output, max, edits = edits, rawName = rawName,
+        if (withSidecar) ByteArrayInputStream("XMP".toByteArray()) else null, output, max, edits = edits, rawName = rawName,
     )
 
     private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
@@ -302,5 +306,41 @@ class EngineWorkerTest {
         val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
         hooked.handleSidecar(request(edits = listOf(edit())))
         assertEquals(listOf("initialize", "stage", "open", "edit", "write", "deliver"), stages)
+    }
+
+    @Test
+    fun createsTheDefaultSidecarOfARawWithoutOne() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, withSidecar = false))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals("CANDIDATE-XMP", output.toString())
+        assertEquals(listOf("initialize", "open", "write:7", "close:7"), bridge.calls)
+        assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun editsNeedTheOpenedSidecarAndAPresentSidecarNeedsAnEdit() {
+        // edits on a RAW without sidecar: create the default first and pass it back
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request(edits = listOf(edit()), withSidecar = false)).outcome)
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request()).outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun aRenderWithoutSidecarOpensWithDefaults() {
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(output = output, withSidecar = false)).outcome)
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals("PNG-DATA", output.toString())
+    }
+
+    @Test
+    fun aDefaultSidecarFailureDeliversNothing() {
+        bridge.openStatus = 10
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, withSidecar = false))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(0, output.size())
     }
 }

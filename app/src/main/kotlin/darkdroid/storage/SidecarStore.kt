@@ -27,6 +27,13 @@ interface SidecarLocation {
     @Throws(IOException::class)
     fun overwrite(data: ByteArray)
 
+    /** Creates the sidecar, which must not exist yet (first save of a RAW without sidecar). Throws if it exists. */
+    @Throws(IOException::class)
+    fun create(data: ByteArray)
+
+    /** Removes the sidecar again, to undo a first save that failed verification. */
+    fun delete(): Boolean
+
     /** Creates [siblingName] next to the sidecar; throws when the provider refuses. */
     @Throws(IOException::class)
     fun createSibling(siblingName: String, data: ByteArray)
@@ -43,9 +50,15 @@ interface PrivateBackups {
     fun delete(reference: String): Boolean
 }
 
-/** Content identity recorded when a sidecar is opened, rechecked before publishing. */
-class OpenedSidecar internal constructor(bytes: ByteArray, val stat: SidecarStat, val sha256: String) {
+/**
+ * Content identity recorded when a sidecar is opened, rechecked before publishing. [stat] is `null` for the default
+ * sidecar of a RAW that has none: the bytes are the baseline the engine created, and the first save creates the file.
+ */
+class OpenedSidecar internal constructor(bytes: ByteArray, val stat: SidecarStat?, val sha256: String) {
     val bytes: ByteArray = bytes.copyOf()
+
+    /** `false` while no sidecar exists next to the RAW. */
+    val existsOnDisk: Boolean get() = stat != null
 }
 
 enum class BackupPlace { BESIDE_SIDECAR, APP_PRIVATE }
@@ -65,6 +78,7 @@ sealed class SaveResult {
     /** No edit was requested; nothing was written (owner decision, 4a.3). */
     object NoChanges : SaveResult()
 
+    /** The sidecar is published and verified (for a first save: created); [backupKept] is `null` unless a backup was kept. */
     class Published(val sidecar: OpenedSidecar, val backupKept: BackupInfo?) : SaveResult()
 
     /** The staged sidecar failed validation. The sidecar was not touched. */
@@ -76,11 +90,14 @@ sealed class SaveResult {
     /** No backup could be made anywhere, so nothing was written. */
     data class BackupFailed(val detail: String) : SaveResult()
 
-    /** The write failed. [restored] tells whether the original content is verified back in place. */
-    data class PublishFailed(val detail: String, val restored: Boolean, val backup: BackupInfo) : SaveResult()
+    /**
+     * The write failed. [restored] tells whether the original content is verified back in place (for a first save:
+     * whether the half-written file was removed). [backup] is `null` for a first save, which has nothing to back up.
+     */
+    data class PublishFailed(val detail: String, val restored: Boolean, val backup: BackupInfo?) : SaveResult()
 
     /** The write succeeded but read-back differs from the staged file. */
-    data class VerificationFailed(val detail: String, val restored: Boolean, val backup: BackupInfo) : SaveResult()
+    data class VerificationFailed(val detail: String, val restored: Boolean, val backup: BackupInfo?) : SaveResult()
 }
 
 /**
@@ -93,6 +110,19 @@ class SidecarStore(
     private val clock: () -> Long = System::currentTimeMillis,
     private val keepBackupAfterSuccess: Boolean = false,
 ) {
+    /**
+     * Adopts the default sidecar the engine created for a RAW that has none (see [OpenResult.Missing]) as the baseline
+     * of an edit session. Nothing exists on disk until the first save creates the file.
+     */
+    fun adoptDefault(defaultSidecar: ByteArray): OpenResult {
+        try {
+            XmpCanonical.parse(defaultSidecar)
+        } catch (e: XmpFormatException) {
+            return OpenResult.Malformed(e.message ?: "invalid default sidecar")
+        }
+        return OpenResult.Opened(OpenedSidecar(defaultSidecar, null, sha256(defaultSidecar)))
+    }
+
     fun open(location: SidecarLocation): OpenResult {
         try {
             val before = location.stat() ?: return OpenResult.Missing
@@ -124,6 +154,8 @@ class SidecarStore(
 
         conflict(location, opened)?.let { return SaveResult.Conflict(it) }
 
+        if (opened.stat == null) return createFirst(location, staged)
+
         val backup = makeBackup(location, opened) ?: return SaveResult.BackupFailed("no backup location accepted the original sidecar")
 
         try {
@@ -152,10 +184,36 @@ class SidecarStore(
         return SaveResult.Published(published, if (deleteBackup(location, backup)) null else backup)
     }
 
+    /**
+     * First save of a RAW that had no sidecar: nothing to back up or restore. The file is created (the provider refuses
+     * if one exists), verified by read-back, and removed again if it does not verify.
+     */
+    private fun createFirst(location: SidecarLocation, staged: ByteArray): SaveResult {
+        try {
+            location.create(staged)
+        } catch (e: IOException) {
+            // A half-created file would look like a sidecar to the next open.
+            val removed = try { location.stat() == null || location.delete() } catch (_: IOException) { false }
+            return SaveResult.PublishFailed(e.message ?: "create failed", removed, null)
+        }
+        val stagedHash = sha256(staged)
+        val verified = try {
+            sha256(location.read()) == stagedHash
+        } catch (e: IOException) {
+            false
+        }
+        val stat = try { location.stat() } catch (_: IOException) { null }
+        if (!verified || stat == null) {
+            return SaveResult.VerificationFailed("read-back differs from the staged sidecar", location.delete(), null)
+        }
+        return SaveResult.Published(OpenedSidecar(staged, stat, stagedHash), null)
+    }
+
     /** Null when the sidecar is exactly as opened; otherwise why not. */
     private fun conflict(location: SidecarLocation, opened: OpenedSidecar): String? = try {
         val stat = location.stat()
         when {
+            opened.stat == null -> if (stat == null) null else "a sidecar appeared next to the RAW since it was opened"
             stat == null -> "sidecar was removed since it was opened"
             stat.size != opened.stat.size -> "sidecar size changed since it was opened"
             stat.lastModified != opened.stat.lastModified -> "sidecar modification time changed since it was opened"

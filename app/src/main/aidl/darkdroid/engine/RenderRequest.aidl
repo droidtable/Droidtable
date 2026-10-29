@@ -20,7 +20,7 @@ parcelable RenderRequest {
     String rawName;
     /** Readable. */
     ParcelFileDescriptor raw;
-    /** Readable. The XMP sidecar to apply. */
+    /** Readable. The XMP sidecar to apply. `null` renders the default history of a fresh import. */
     ParcelFileDescriptor sidecar;
     /** Writable. Receives the PNG. */
     ParcelFileDescriptor output;

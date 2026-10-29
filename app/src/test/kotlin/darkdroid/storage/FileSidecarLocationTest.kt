@@ -64,4 +64,20 @@ class FileSidecarLocationTest {
         assertArrayEquals(staged, File(temp.root, "IMG_1.CR2.xmp").readBytes())
         assertEquals(listOf("IMG_1.CR2.xmp"), temp.root.list()!!.toList())
     }
+
+    @Test
+    fun createsOnlyWhenAbsentAndCanBeDeleted() {
+        val l = location(null)
+        assertNull(l.stat())
+        l.create(original)
+        assertArrayEquals(original, File(temp.root, "IMG_1.CR2.xmp").readBytes())
+        try {
+            l.create(byteArrayOf(1))
+            throw AssertionError("expected IOException")
+        } catch (expected: IOException) {
+        }
+        assertArrayEquals(original, File(temp.root, "IMG_1.CR2.xmp").readBytes())
+        assertTrue(l.delete())
+        assertNull(l.stat())
+    }
 }

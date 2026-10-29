@@ -18,10 +18,14 @@ parcelable SidecarRequest {
     String rawName;
     /** Readable. */
     ParcelFileDescriptor raw;
-    /** Readable. The opened XMP sidecar, exactly as read by the UI process. */
+    /**
+     * Readable. The opened XMP sidecar, exactly as read by the UI process (for a RAW that has none: the default
+     * sidecar this engine created for it). `null` together with no edits asks the engine to create that default
+     * sidecar and deliver it into [output].
+     */
     ParcelFileDescriptor sidecar;
     /** Writable, empty staging file. Receives the candidate sidecar. */
     ParcelFileDescriptor output;
-    /** Exactly one edit in version 2 (EngineProtocol.MAX_EDITS). */
+    /** Exactly one edit in version 2 (EngineProtocol.MAX_EDITS); none only for the default-sidecar request. */
     EngineEdit[] edits;
 }

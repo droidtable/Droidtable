@@ -23,6 +23,10 @@ class FakeLocation(var content: ByteArray?, override val name: String = "IMG_000
     var truncateThenFail = false
     var corruptWrites = false
     var failRestore = false
+    var failCreate = false
+    var corruptCreate = false
+    var failDelete = false
+    var createCalls = 0
     var onRead: (() -> Unit)? = null
 
     override fun stat(): SidecarStat? {
@@ -46,6 +50,20 @@ class FakeLocation(var content: ByteArray?, override val name: String = "IMG_000
         }
         content = if (corruptWrites && overwriteCalls == 1) data.copyOf(data.size / 2) else data.copyOf()
         modified++
+    }
+
+    override fun create(data: ByteArray) {
+        createCalls++
+        if (content != null) throw IOException("already exists")
+        content = if (failCreate || corruptCreate) data.copyOf(data.size / 2) else data.copyOf()
+        modified++
+        if (failCreate) throw IOException("provider create failed")
+    }
+
+    override fun delete(): Boolean {
+        if (failDelete) return false
+        content = null
+        return true
     }
 
     override fun createSibling(siblingName: String, data: ByteArray) {
@@ -246,7 +264,7 @@ class SidecarStoreTest {
         val result = store.save(location, opened(location), staged, edit) as SaveResult.PublishFailed
         assertTrue(result.restored)
         assertArrayEquals(original, location.content)
-        assertArrayEquals(original, location.siblings[result.backup.reference])
+        assertArrayEquals(original, location.siblings[result.backup!!.reference])
     }
 
     @Test
@@ -254,7 +272,7 @@ class SidecarStoreTest {
         val location = FakeLocation(original).apply { truncateThenFail = true; failRestore = true }
         val result = store.save(location, opened(location), staged, edit) as SaveResult.PublishFailed
         assertFalse(result.restored)
-        assertArrayEquals(original, location.siblings[result.backup.reference])
+        assertArrayEquals(original, location.siblings[result.backup!!.reference])
     }
 
     @Test
@@ -263,7 +281,7 @@ class SidecarStoreTest {
         val result = store.save(location, opened(location), staged, edit) as SaveResult.VerificationFailed
         assertTrue(result.restored)
         assertArrayEquals(original, location.content)
-        assertNotNull(location.siblings[result.backup.reference])
+        assertNotNull(location.siblings[result.backup!!.reference])
     }
 
     @Test
@@ -293,5 +311,71 @@ class SidecarStoreTest {
         val second = store.save(location, first.sidecar, staged2, TestXmp.editOf(params2))
         assertTrue("was $second", second is SaveResult.Published)
         assertArrayEquals(staged2, location.content)
+    }
+
+    // First save of a RAW without sidecar: the baseline is the engine's default, nothing exists on disk yet.
+    private fun defaultOpened() = (store.adoptDefault(original) as OpenResult.Opened).sidecar
+
+    @Test
+    fun adoptedDefaultsHaveNoFileYet() {
+        val d = defaultOpened()
+        assertFalse(d.existsOnDisk)
+        assertNull(d.stat)
+        assertArrayEquals(original, d.bytes)
+        assertTrue(store.adoptDefault("junk".toByteArray()) is OpenResult.Malformed)
+    }
+
+    @Test
+    fun firstSaveCreatesTheSidecarWithoutABackup() {
+        val location = FakeLocation(null)
+        val result = store.save(location, defaultOpened(), staged, edit) as SaveResult.Published
+        assertArrayEquals(staged, location.content)
+        assertNull(result.backupKept)
+        assertTrue(result.sidecar.existsOnDisk)
+        assertTrue(location.siblings.isEmpty() && privateBackups.files.isEmpty())
+        assertEquals(0, location.overwriteCalls)
+    }
+
+    @Test
+    fun firstSaveIsAConflictWhenASidecarAppearedMeanwhile() {
+        val location = FakeLocation(original)
+        val result = store.save(location, defaultOpened(), staged, edit)
+        assertTrue("was $result", result is SaveResult.Conflict)
+        assertEquals(0, location.createCalls)
+        assertArrayEquals(original, location.content)
+    }
+
+    @Test
+    fun firstSaveStillValidatesTheCandidate() {
+        val location = FakeLocation(null)
+        val lossy = TestXmp.withEdit(base = TestXmp.items().take(1))
+        assertTrue(store.save(location, defaultOpened(), lossy, edit) is SaveResult.Rejected)
+        assertEquals(0, location.createCalls)
+        assertNull(location.content)
+    }
+
+    @Test
+    fun aFailedCreateLeavesNoHalfWrittenFile() {
+        val location = FakeLocation(null).apply { failCreate = true }
+        val result = store.save(location, defaultOpened(), staged, edit) as SaveResult.PublishFailed
+        assertTrue(result.restored)
+        assertNull(result.backup)
+        assertNull(location.content)
+    }
+
+    @Test
+    fun aFailedCreateThatCannotBeCleanedUpIsReported() {
+        val location = FakeLocation(null).apply { failCreate = true; failDelete = true }
+        val result = store.save(location, defaultOpened(), staged, edit) as SaveResult.PublishFailed
+        assertFalse(result.restored)
+    }
+
+    @Test
+    fun aCorruptFirstSidecarIsRemoved() {
+        val location = FakeLocation(null).apply { corruptCreate = true }
+        val result = store.save(location, defaultOpened(), staged, edit) as SaveResult.VerificationFailed
+        assertTrue(result.restored)
+        assertNull(result.backup)
+        assertNull(location.content)
     }
 }

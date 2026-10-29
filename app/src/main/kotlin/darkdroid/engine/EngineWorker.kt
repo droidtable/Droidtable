@@ -12,7 +12,8 @@ class WorkRequest(
     val requestId: String,
     val rawExtension: String,
     val raw: InputStream,
-    val sidecar: InputStream,
+    /** `null`: the RAW has no sidecar and opens with the default history of a fresh import. */
+    val sidecar: InputStream?,
     val output: OutputStream,
     val maxDimension: Int,
     /** Says whether [output] can be written; checked before any work is done. */
@@ -50,6 +51,7 @@ fun interface FaultInjector {
  * Runs in the `:engine` process. Initializes darktable once, then serves one request at a time:
  * stage the inputs privately, open, apply the request's edits, then either render ([handle], delivers
  * the PNG) or serialize the candidate sidecar ([handleSidecar], delivers the XMP bytes), close.
+ * A sidecar write without sidecar and without edits delivers the default sidecar of a RAW that has none.
  * The originals are only read, and no state survives a request: the UI process keeps the edit list
  * and replays it, so an engine that dies loses nothing.
  *
@@ -90,12 +92,12 @@ class EngineWorker(
             }
             val name = stagedName(request)
             val raw = File(directory, name)
-            val sidecar = File(directory, "$name.xmp")
+            val sidecar = if (request.sidecar != null) File(directory, "$name.xmp") else null
             val png = File(directory, "render.png")
             faults.at("stage")
             try {
                 copy(request.raw, raw)
-                copy(request.sidecar, sidecar)
+                if (request.sidecar != null && sidecar != null) copy(request.sidecar, sidecar)
             } catch (e: IOException) {
                 return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
             }
@@ -110,12 +112,12 @@ class EngineWorker(
         request: WorkRequest,
         writesSidecar: Boolean,
         raw: File,
-        sidecar: File,
+        sidecar: File?,
         product: File,
     ): WorkResult {
         val id = request.requestId
         faults.at("open")
-        val opened = bridge.open(raw.path, sidecar.path)
+        val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) return nativeError(id, opened)
         try {
             if (request.edits.isNotEmpty()) faults.at("edit")
@@ -182,7 +184,9 @@ class EngineWorker(
         !EngineProtocol.EXTENSION.matches(request.rawExtension) -> "Invalid RAW file extension"
         request.maxDimension !in 0..EngineProtocol.MAX_DIMENSION -> "maxDimension must be 0 to ${EngineProtocol.MAX_DIMENSION}"
         request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edit per request"
-        writesSidecar && request.edits.isEmpty() -> "A sidecar write needs an edit"
+        writesSidecar && request.sidecar != null && request.edits.isEmpty() -> "A sidecar write needs an edit"
+        writesSidecar && request.sidecar == null && request.edits.isNotEmpty() ->
+            "Edits need the opened sidecar; create the default sidecar first and pass it back"
         else -> request.edits.firstNotNullOfOrNull(::invalidEdit)
     }
 

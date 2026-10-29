@@ -160,7 +160,8 @@ static jobject native_open(JNIEnv *env, jclass type, jstring raw, jstring sideca
   jobject result = NULL;
   if(!(*env)->ExceptionCheck(env))
   {
-    if(!strings[0] || !strings[1]) result = invalid_argument(env);
+    /* strings[1] (the sidecar) may be NULL: the RAW then opens with the default history of a fresh import. */
+    if(!strings[0]) result = invalid_argument(env);
     else
     {
       dd_error error = { 0 };

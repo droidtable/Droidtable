@@ -110,8 +110,8 @@ class EngineService : Service() {
             else -> null
         }
         val id = fields?.requestId ?: ""
-        if (fields == null || fields.raw == null || fields.sidecar == null || fields.output == null) {
-            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request, raw, sidecar and output are required")
+        if (fields == null || fields.raw == null || fields.output == null) {
+            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request, raw and output are required")
         }
         val engine = try {
             worker ?: createWorker().also { worker = it }
@@ -126,7 +126,7 @@ class EngineService : Service() {
             requestId = fields.requestId ?: "",
             rawExtension = fields.rawExtension ?: "",
             raw = ParcelFileDescriptor.AutoCloseInputStream(fields.raw),
-            sidecar = ParcelFileDescriptor.AutoCloseInputStream(fields.sidecar),
+            sidecar = fields.sidecar?.let { ParcelFileDescriptor.AutoCloseInputStream(it) },
             output = ParcelFileDescriptor.AutoCloseOutputStream(fields.output),
             maxDimension = fields.maxDimension,
             outputWritable = { isWritable(fields.output) },

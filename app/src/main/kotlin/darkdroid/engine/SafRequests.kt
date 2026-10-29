@@ -23,7 +23,7 @@ object SafRequests {
     fun create(
         resolver: ContentResolver,
         raw: Uri,
-        sidecar: Uri,
+        sidecar: Uri?,
         output: Uri,
         maxDimension: Int,
         edits: List<SidecarEdit> = emptyList(),
@@ -40,7 +40,7 @@ object SafRequests {
                 rawExtension = extensionOf(rawDisplayName)
                 rawName = rawDisplayName
                 this.raw = open(raw, "r")
-                this.sidecar = open(sidecar, "r")
+                this.sidecar = sidecar?.let { open(it, "r") }
                 // "wt" truncates a document that already has content.
                 this.output = open(output, "wt")
                 this.maxDimension = maxDimension
@@ -60,13 +60,15 @@ object SafRequests {
      * Builds a sidecar write. The engine reads [openedSidecar], a private copy of exactly the bytes
      * the store opened (so a concurrent change of the original cannot leak in), and writes the
      * candidate into the empty private [staging] file. Close with [close].
+     *
+     * With `openedSidecar = null` and `edit = null` the engine creates the default sidecar of a RAW that has none.
      */
     fun createSidecarWrite(
         resolver: ContentResolver,
         raw: Uri,
-        openedSidecar: File,
+        openedSidecar: File?,
         staging: File,
-        edit: SidecarEdit,
+        edit: SidecarEdit?,
     ): SidecarRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -78,7 +80,7 @@ object SafRequests {
                 rawExtension = extensionOf(rawDisplayName)
                 rawName = rawDisplayName
                 this.raw = hold(resolver.openFileDescriptor(raw, "r") ?: throw FileNotFoundException("Cannot open $raw"))
-                sidecar = hold(ParcelFileDescriptor.open(openedSidecar, ParcelFileDescriptor.MODE_READ_ONLY))
+                sidecar = openedSidecar?.let { hold(ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY)) }
                 output = hold(
                     ParcelFileDescriptor.open(
                         staging,
@@ -86,7 +88,7 @@ object SafRequests {
                             ParcelFileDescriptor.MODE_TRUNCATE,
                     ),
                 )
-                edits = arrayOf(toEngineEdit(edit))
+                edits = listOfNotNull(edit).map(::toEngineEdit).toTypedArray()
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

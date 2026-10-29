@@ -164,4 +164,35 @@ class SidecarSaveFlowTest {
         assertTrue(flow.save(location, s).published)
         assertEquals(1f, s.exposure()!!, 0f)
     }
+
+    @Test
+    fun aRawWithoutSidecarGetsItsFirstSidecarAndTheSessionContinuesFromIt() {
+        val location = FakeLocation(null)
+        val s = EditSession((store.adoptDefault(original) as OpenResult.Opened).sidecar)
+        s.adjustExposure(0.5f)
+        val report = flow.save(location, s)
+        assertEquals(report.message, SaveKind.PUBLISHED, report.kind)
+        assertArrayEquals(location.content, s.opened.bytes)
+        assertTrue(s.opened.existsOnDisk)
+        s.adjustExposure(0.5f)
+        assertTrue(flow.save(location, s).published)
+        assertEquals(1f, s.exposure()!!, 0f)
+    }
+
+    @Test
+    fun firstSaveFailuresAreExplainedWithoutBackupTalk() {
+        val failing = FakeLocation(null).apply { failCreate = true }
+        val s = EditSession((store.adoptDefault(original) as OpenResult.Opened).sidecar)
+        s.adjustExposure(0.5f)
+        val removed = flow.save(failing, s)
+        assertEquals(SaveKind.FAILED_AFTER_WRITE, removed.kind)
+        assertTrue(removed.message.contains("incomplete file was removed"))
+        assertNull(removed.backup)
+
+        history = baseline
+        val stuck = FakeLocation(null).apply { failCreate = true; failDelete = true }
+        val s2 = EditSession((store.adoptDefault(original) as OpenResult.Opened).sidecar)
+        s2.adjustExposure(0.5f)
+        assertTrue(flow.save(stuck, s2).message.contains("NOT be removed"))
+    }
 }

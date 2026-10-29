@@ -92,7 +92,11 @@ class SidecarSaveFlow(private val store: SidecarStore, private val stager: Sidec
         }
     }
 
-    private fun restoreText(restored: Boolean, backup: BackupInfo) =
-        if (restored) "the original was restored. A backup is at ${backup.reference}."
-        else "the original could NOT be restored. Recover it from the backup at ${backup.reference}."
+    private fun restoreText(restored: Boolean, backup: BackupInfo?) = when {
+        // First save: there was no original, only a file this save created.
+        backup == null && restored -> "the incomplete file was removed; no sidecar exists."
+        backup == null -> "the incomplete file could NOT be removed. Delete the sidecar next to the RAW by hand."
+        restored -> "the original was restored. A backup is at ${backup.reference}."
+        else -> "the original could NOT be restored. Recover it from the backup at ${backup.reference}."
+    }
 }
