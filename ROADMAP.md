@@ -773,6 +773,13 @@ Consequences:
   opens the plain `<raw>.xmp`.
 - Reading the XMP must keep the Step 4 safety rules (opened snapshot, conflict check, backup, verified publish).
 
+Decided (owner, 2026-10-29): **every darktable module can be added and switched on, like on the desktop.** Today only exposure, local contrast and sharpen are editable, and a module that is not in the history can only be added to the standard module orders. Needed for this:
+
+- Adding a module to a sidecar with a **custom module order** (`iop_order_version` 0, the order list in the XMP is authoritative): insert it where darktable's own order puts it, and write the updated list.
+- Module defaults, version and blend state come from the engine instead of hand-written layouts, so no module needs its own Kotlin constants for adding it.
+- A module list in the Darkroom (search, groups, on/off) and a generic way to show and edit a module's parameters from the engine's parameter description.
+- The validator and the Python oracle learn the same rules; each step is proven against desktop darktable like the existing edits.
+
 Consequences to plan (not decided yet):
 
 - Lighttable needs a thumbnail source. A full engine render takes 25 to 80 s, so thumbnails need the embedded
