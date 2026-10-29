@@ -869,3 +869,5 @@ build/install information, notices, and dependency-specific obligations.
   https://docs.darktable.org/usermanual/development/en/special-topics/program-invocation/darktable-cli/
 - Sidecar manual (development; features may differ from the pinned release):
   https://docs.darktable.org/usermanual/development/en/overview/sidecar-files/sidecar/
+
+- [ ] **Darkroom prototype (2026-10-29).** Lighttable (folder pick via SAF, RAW/sidecar pairing) and Darkroom with Exposure, Local contrast (bilat) and Sharpen; phone single pane, two panes from 840 dp. Engine package `5.6.2-dd.5` (local, not published) adds sharpen, up to 3 edits per save and new module instances. Host proof passes on sample1; 195 JVM tests pass; app starts on the phone. Open: masks fixtures on the host, phone and tablet runs with a real folder, sharpen/local contrast verified against desktop on the device.
