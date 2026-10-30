@@ -26,6 +26,9 @@ interface NativeBridge {
     fun open(raw: String, sidecar: String?): NativeResult
     fun render(handle: Long, output: String, maxDimension: Int): NativeResult
 
+    /** Interactive preview from the image's persistent pipe (dd_host_render_preview). */
+    fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
+
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
     fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
 
@@ -50,6 +53,7 @@ object NativeLibrary {
 
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun close(handle: Long): NativeResult
@@ -62,6 +66,8 @@ object NativeEngine : NativeBridge {
 
     override fun open(raw: String, sidecar: String?) = NativeLibrary.open(raw, sidecar)
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
+    override fun renderPreview(handle: Long, output: String, maxDimension: Int) =
+        NativeLibrary.renderPreview(handle, output, maxDimension)
     override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean) =
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
 

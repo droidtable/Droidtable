@@ -27,6 +27,7 @@ object SafRequests {
         output: Uri,
         maxDimension: Int,
         edits: List<SidecarEdit> = emptyList(),
+        sessionKey: String = "",
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -45,6 +46,7 @@ object SafRequests {
                 this.output = open(output, "wt")
                 this.maxDimension = maxDimension
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
+                this.sessionKey = sessionKey
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

@@ -73,6 +73,12 @@ class EngineWorkerTest {
             return result(renderStatus, 7)
         }
 
+        override fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult {
+            calls += "preview:$handle:$maxDimension"
+            if (renderStatus == 0) File(output).writeText("PREVIEW-DATA")
+            return result(renderStatus, 7)
+        }
+
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}"
             enabledStates += enabled
@@ -112,10 +118,97 @@ class EngineWorkerTest {
         edits: List<WorkEdit> = emptyList(),
         rawName: String = "",
         withSidecar: Boolean = true,
+        session: String = "",
+        sidecar: String = "XMP",
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
-        if (withSidecar) ByteArrayInputStream("XMP".toByteArray()) else null, output, max, edits = edits, rawName = rawName,
+        if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
+        sessionKey = session,
     )
+
+    private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
+        WorkEdit(operation, 0, ByteArray(8) { value }, enabled)
+
+    @Test
+    fun aPreviewSessionKeepsTheImageOpenAndAppliesOnlyChangedEdits() {
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request("a", session = "img", output = output, edits = listOf(valued("exposure", 1)))).outcome)
+        assertEquals("PREVIEW-DATA", output.toString())
+        worker.handle(request("b", session = "img", edits = listOf(valued("exposure", 1), valued("bilat", 2))))
+        worker.handle(request("c", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2))))
+        worker.handle(request("d", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2, enabled = false))))
+        worker.handle(request("e", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2, enabled = false))))
+        assertEquals(
+            listOf(
+                "initialize", "open", "edit:7:exposure:0:8", "preview:7:2048",
+                "edit:7:bilat:0:8", "preview:7:2048",
+                "edit:7:exposure:0:8", "preview:7:2048",
+                "edit:7:bilat:0:8", "preview:7:2048",
+                "preview:7:2048",
+            ),
+            bridge.calls,
+        )
+        assertEquals(listOf(".session"), staging.list()!!.toList())
+        assertEquals(listOf("image.CR2", "image.CR2.xmp"), File(staging, ".session").list()!!.sorted())
+    }
+
+    @Test
+    fun aRemovedEditOrADifferentImageOrSidecarReopens() {
+        worker.handle(request("a", session = "img", edits = listOf(valued("exposure", 1), valued("bilat", 2))))
+        worker.handle(request("b", session = "img", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        worker.handle(request("c", session = "other", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        worker.handle(request("d", session = "other", sidecar = "XMP2", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        assertEquals("XMP2", bridge.stagedSidecar)
+        worker.handle(request("e", session = "other", withSidecar = false, edits = listOf(valued("bilat", 2))))
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals(4, bridge.calls.count { it == "close:7" })
+    }
+
+    @Test
+    fun otherRequestsAndFailuresCloseTheSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handle(request("b"))
+        assertEquals(listOf("close:7", "open", "render:7:2048", "close:7"), bridge.calls.takeLast(4))
+        assertTrue(staging.list()!!.isEmpty())
+
+        worker.handle(request("c", session = "img"))
+        worker.handleSidecar(request("d", edits = listOf(edit())))
+        assertEquals("close:7", bridge.calls[bridge.calls.lastIndexOf("preview:7:2048") + 1])
+
+        bridge.calls.clear()
+        worker.handle(request("e", session = "img"))
+        bridge.renderStatus = 11
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("f", session = "img")).outcome)
+        assertEquals(listOf("open", "preview:7:2048", "preview:7:2048", "close:7"), bridge.calls)
+        assertTrue(staging.list()!!.isEmpty())
+
+        bridge.renderStatus = 0
+        bridge.setParamsStatus = 4
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("g", session = "img", edits = listOf(edit()))).outcome)
+        assertEquals(listOf("open", "edit:7:exposure:0:28", "close:7"), bridge.calls)
+        bridge.setParamsStatus = 0
+        worker.handle(request("h", session = "img", edits = listOf(edit())))
+        assertEquals(listOf("open", "edit:7:exposure:0:28", "preview:7:2048"), bridge.calls.takeLast(3))
+    }
+
+    @Test
+    fun anEditEqualToTheOpenedParamsCountsAsAppliedInASession() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        worker.handle(request("a", session = "img", edits = listOf(edit())))
+        bridge.setParamsStatus = 0
+        worker.handle(request("b", session = "img", edits = listOf(edit())))
+        assertEquals(1, bridge.calls.count { it.startsWith("edit") })
+        assertEquals(1, bridge.calls.count { it == "open" })
+    }
+
+    @Test
+    fun rejectsAnOverlongSessionKey() {
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(session = "k".repeat(5000))).outcome)
+    }
 
     private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
         WorkEdit(operation, priority, ByteArray(size) { 1 })

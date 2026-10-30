@@ -21,6 +21,8 @@ class WorkRequest(
     val edits: List<WorkEdit> = emptyList(),
     /** Display name of the RAW; staged under this name when it is a safe file name (see [EngineWorker.stagedName]). */
     val rawName: String = "",
+    /** Non-empty: an interactive preview of this image that may reuse the open image (see [EngineWorker]). */
+    val sessionKey: String = "",
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
@@ -52,8 +54,14 @@ fun interface FaultInjector {
  * stage the inputs privately, open, apply the request's edits, then either render ([handle], delivers
  * the PNG) or serialize the candidate sidecar ([handleSidecar], delivers the XMP bytes), close.
  * A sidecar write without sidecar and without edits delivers the default sidecar of a RAW that has none.
- * The originals are only read, and no state survives a request: the UI process keeps the edit list
- * and replays it, so an engine that dies loses nothing.
+ * The originals are only read. The UI process keeps the edit list and replays it, so an engine that
+ * dies loses nothing.
+ *
+ * A render with a [WorkRequest.sessionKey] is an interactive preview: the image stays open while the
+ * key, RAW name and sidecar bytes stay the same, only edits that differ from the ones already applied
+ * are applied, and the preview pipe (`renderPreview`) reprocesses only from the first changed module.
+ * An edit that disappeared from the list cannot be undone in place, so the image is reopened. Any
+ * error, any other request kind, and a different image close the session first.
  *
  * darktable cannot be initialized twice in a process and a failed initialization leaves it
  * unusable, so [onUnusable] must end the process; the client then starts a fresh one.
@@ -67,6 +75,17 @@ class EngineWorker(
 ) {
     private var initialized = false
     private var unusable = false
+    private var session: Session? = null
+
+    private class Session(
+        val key: String,
+        val rawName: String,
+        val sidecar: ByteArray?,
+        val directory: File,
+        val handle: Long,
+    ) {
+        val applied = HashMap<Pair<String, Int>, WorkEdit>()
+    }
 
     fun handle(request: WorkRequest): WorkResult = serve(request, writesSidecar = false)
 
@@ -85,6 +104,15 @@ class EngineWorker(
         }
         if (!initialized) initialize(id)?.let { return it }
 
+        if (!writesSidecar && request.sessionKey.isNotEmpty()) {
+            try {
+                return serveSession(request)
+            } catch (t: Throwable) {
+                closeSession()
+                throw t
+            }
+        }
+        closeSession()
         val directory = File(stagingRoot, id)
         try {
             if (!directory.mkdirs()) {
@@ -142,13 +170,105 @@ class EngineWorker(
             bridge.close(opened.handle)
         }
         faults.at("deliver")
-        return try {
-            product.inputStream().use { it.copyTo(request.output) }
-            request.output.flush()
-            WorkResult(id, EngineOutcome.SUCCESS)
+        return deliver(id, product, request.output)
+    }
+
+    /** Closes the open preview session, if any; it is reopened by the next preview. */
+    @Synchronized
+    fun closeSession() {
+        val open = session ?: return
+        session = null
+        bridge.close(open.handle)
+        open.directory.deleteRecursively()
+    }
+
+    private fun serveSession(request: WorkRequest): WorkResult {
+        val id = request.requestId
+        val sidecarBytes = try {
+            request.sidecar?.use { it.readBytes() }
         } catch (e: IOException) {
-            WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot deliver the result: ${e.message}")
+            request.raw.close()
+            closeSession()
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot read the sidecar: ${e.message}")
         }
+        val name = stagedName(request)
+        val wanted = request.edits.map { it.operation to it.priority }.toSet()
+        var current = session
+        if (current == null || current.key != request.sessionKey || current.rawName != name ||
+            !current.sidecar.contentEquals(sidecarBytes) || !wanted.containsAll(current.applied.keys)
+        ) {
+            closeSession()
+            current = when (val opened = openSession(request, name, sidecarBytes)) {
+                is Session -> opened
+                is WorkResult -> return opened
+                else -> error("unreachable")
+            }
+        } else {
+            request.raw.close()
+        }
+
+        val changed = request.edits.filter { edit ->
+            val previous = current.applied[edit.operation to edit.priority]
+            previous == null || previous.enabled != edit.enabled || !previous.params.contentEquals(edit.params)
+        }
+        if (changed.isNotEmpty()) faults.at("edit")
+        for (edit in changed) {
+            val applied = bridge.setModuleParams(current.handle, edit.operation, edit.priority, edit.params, edit.enabled)
+            if (applied.status != NativeStatus.NO_CHANGES && !applied.ok) {
+                closeSession()
+                return nativeError(id, applied)
+            }
+            current.applied[edit.operation to edit.priority] = edit
+        }
+        faults.at("render")
+        val png = File(current.directory, "render.png")
+        try {
+            val produced = bridge.renderPreview(current.handle, png.path, request.maxDimension)
+            if (!produced.ok) {
+                closeSession()
+                return nativeError(id, produced)
+            }
+            faults.at("deliver")
+            return deliver(id, png, request.output)
+        } finally {
+            png.delete()
+        }
+    }
+
+    /** Returns the new [Session] or the failure [WorkResult]. */
+    private fun openSession(request: WorkRequest, name: String, sidecarBytes: ByteArray?): Any {
+        val id = request.requestId
+        val directory = File(stagingRoot, SESSION_DIRECTORY)
+        directory.deleteRecursively()
+        if (!directory.mkdirs()) {
+            request.raw.close()
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot create staging directory $directory")
+        }
+        val raw = File(directory, name)
+        val sidecar = sidecarBytes?.let { File(directory, "$name.xmp") }
+        faults.at("stage")
+        try {
+            copy(request.raw, raw)
+            if (sidecar != null) sidecar.writeBytes(sidecarBytes)
+        } catch (e: IOException) {
+            directory.deleteRecursively()
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
+        }
+        faults.at("open")
+        val opened = bridge.open(raw.path, sidecar?.path)
+        if (!opened.ok) {
+            directory.deleteRecursively()
+            return nativeError(id, opened)
+        }
+        return Session(request.sessionKey, name, sidecarBytes, directory, opened.handle).also { session = it }
+    }
+
+    private fun deliver(id: String, product: File, output: OutputStream): WorkResult = try {
+        product.inputStream().use { it.copyTo(output) }
+        output.flush()
+        WorkResult(id, EngineOutcome.SUCCESS)
+    } catch (e: IOException) {
+        WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot deliver the result: ${e.message}")
     }
 
     private fun initialize(id: String): WorkResult? {
@@ -187,6 +307,7 @@ class EngineWorker(
         !EngineProtocol.EXTENSION.matches(request.rawExtension) -> "Invalid RAW file extension"
         request.maxDimension !in 0..EngineProtocol.MAX_DIMENSION -> "maxDimension must be 0 to ${EngineProtocol.MAX_DIMENSION}"
         request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edits per request"
+        request.sessionKey.length > MAX_SESSION_KEY_LENGTH -> "The session key is too long"
         request.edits.map { it.operation to it.priority }.toSet().size != request.edits.size ->
             "Two edits of the same module instance in one request"
         writesSidecar && request.sidecar != null && request.edits.isEmpty() -> "A sidecar write needs an edit"
@@ -221,5 +342,7 @@ class EngineWorker(
     private companion object {
         /** Leaves room for the `.xmp` suffix within the usual 255-byte file name limit. */
         const val MAX_NAME_LENGTH = 200
+        const val MAX_SESSION_KEY_LENGTH = 4096
+        const val SESSION_DIRECTORY = ".session" // not a valid request id, so no clash
     }
 }

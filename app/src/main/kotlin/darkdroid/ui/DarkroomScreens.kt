@@ -31,7 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -68,9 +71,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import darkdroid.R
 import darkdroid.storage.PhotoItem
 
 /**
@@ -144,8 +149,9 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     val image: @Composable (Modifier) -> Unit = { modifier -> PreviewArea(model, modifier) }
     val controls: @Composable (Modifier) -> Unit = { modifier -> ControlPanel(model, modifier) }
     Column(Modifier.fillMaxSize()) {
-        DarkroomMenuBar(panels, model::toggleHistogram, model::toggleModules)
+        DarkroomMenuBar(model)
         HorizontalDivider()
+        model.message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
         if (sideBySide) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 image(Modifier.weight(1f).fillMaxHeight())
@@ -167,22 +173,30 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     }
 }
 
-/** Top bar of the Darkroom: the histogram switch on the left, the module panel switch on the right. */
+/** Top bar of the Darkroom: the histogram switch on the left; save and the module panel switch on the right. */
 @Composable
-private fun DarkroomMenuBar(panels: DarkroomPanels, onHistogram: () -> Unit, onModules: () -> Unit) {
+private fun DarkroomMenuBar(model: DarkroomViewModel) {
+    val panels = model.darkroomPanels
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
-        MenuToggle("Histogram", panels.histogram, onHistogram)
-        MenuToggle("Modules", panels.modules, onModules)
+        MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(model::save, enabled = !model.busy && model.panels.any { it.edited }) {
+                Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
+            }
+            MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
+        }
     }
 }
 
 @Composable
-private fun MenuToggle(label: String, on: Boolean, onClick: () -> Unit) {
-    val description = Modifier.semantics { stateDescription = if (on) "shown" else "hidden" }
-    if (on) Button(onClick, description) { Text(label) } else OutlinedButton(onClick, description) { Text(label) }
+private fun MenuToggle(icon: Int, label: String, on: Boolean, onClick: () -> Unit) {
+    FilledTonalIconToggleButton(
+        checked = on, onCheckedChange = { onClick() },
+        modifier = Modifier.semantics { stateDescription = if (on) "shown" else "hidden" },
+    ) { Icon(painterResource(icon), label) }
 }
 
 /** The scope panel; a tap cycles histogram, waveform and vectorscope. */
@@ -287,7 +301,7 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
                     Text(
-                        (if (model.previewStale) "Preview is outdated - tap Update preview. " else "") +
+                        (if (model.rendering) "Updating... " else "") +
                             "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
                             (if (transform.zoomed) ", %.1fx (double-tap to fit)".format(transform.scale) else ", pinch or double-tap to zoom"),
                         style = MaterialTheme.typography.labelMedium,
@@ -339,14 +353,7 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
 @Composable
 private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ model.renderPreview() }, Modifier.weight(1f), enabled = model.preview !is DarkroomPreview.Rendering) { Text("Update preview") }
-            Button({ model.save() }, Modifier.weight(1f), enabled = !model.busy && model.panels.any { it.edited }) {
-                Text(if (model.createsSidecar) "Create XMP" else "Save XMP")
-            }
-        }
         if (model.createsSidecar) Text("No XMP next to this photo yet; the first save creates it.", style = MaterialTheme.typography.labelMedium)
-        model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         model.panels.forEach { panel -> ModuleCard(panel, model) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
     }

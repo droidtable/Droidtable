@@ -27,6 +27,7 @@ import darkdroid.storage.PrefsFolderStore
 import darkdroid.storage.SafPhotoFolder
 import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
+import darkdroid.storage.SidecarEdit
 import darkdroid.storage.SidecarSaveFlow
 import darkdroid.storage.SidecarStore
 import darkdroid.storage.ThumbnailLoader
@@ -34,7 +35,6 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -55,9 +55,9 @@ sealed interface DarkroomPreview {
 class DarkroomViewModel(application: Application) : AndroidViewModel(application) {
     private val client = EngineClient(application)
     private val store = SidecarStore(FilePrivateBackups(File(application.filesDir, "sidecar-backups")))
-    private val previewFile = File(application.cacheDir, "darkroom-preview.png")
+    private val previewDirectory = File(application.cacheDir, "darkroom-preview").apply { deleteRecursively(); mkdirs() }
     private var folder: SafPhotoFolder? = null
-    private var renderJob: Job? = null
+    private val scheduler = PreviewScheduler(viewModelScope) { renderLatest() }
     private val thumbnails = ThumbnailLoader(application.contentResolver)
     private val folderStore: FolderStore = PrefsFolderStore(application)
 
@@ -75,7 +75,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
-    var previewStale by mutableStateOf(false)
+    /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
+    var rendering by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
         private set
@@ -152,12 +153,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closePhoto() {
-        renderJob?.cancel()
+        scheduler.stop()
+        rendering = false
         current = null
         model = null
         panels = emptyList()
         preview = DarkroomPreview.None
-        previewStale = false
         createsSidecar = false
     }
 
@@ -175,7 +176,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     model = DarkroomModel(result.session)
                     createsSidecar = result.createsSidecar
                     panels = model!!.panels()
-                    renderPreview()
+                    scheduler.request()
                 }
                 is SessionOpenResult.Failed -> {
                     message = result.message
@@ -190,7 +191,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val outcome = m.set(fieldId, value)
         message = if (outcome == EditOutcome.APPLIED) null else "This control cannot be used for this photo ($outcome)."
         panels = m.panels()
-        previewStale = true
+        scheduler.request()
     }
 
     fun setModuleOn(moduleId: String, on: Boolean) {
@@ -198,7 +199,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val outcome = m.setModuleOn(moduleId, on)
         message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
         panels = m.panels()
-        previewStale = true
+        scheduler.request()
     }
 
     fun selectPage(moduleId: String, page: String) {
@@ -211,24 +212,28 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         m.resetModule(moduleId)
         panels = m.panels()
-        previewStale = true
+        scheduler.request()
     }
 
     fun resetAll() {
         val m = model ?: return
         m.resetAll()
         panels = m.panels()
-        previewStale = true
+        scheduler.request()
     }
 
-    fun renderPreview() {
+    /** Called by [scheduler] on the main thread; the edits are copied here so the render sees one consistent state. */
+    private suspend fun renderLatest() {
         val m = model ?: return
         val photo = current ?: return
-        if (preview is DarkroomPreview.Rendering) return
-        preview = DarkroomPreview.Rendering
-        previewStale = false
-        renderJob = viewModelScope.launch {
-            preview = withContext(Dispatchers.IO) { render(photo, m) }
+        val edits = m.session.edits.toList()
+        if (preview !is DarkroomPreview.Ready) preview = DarkroomPreview.Rendering
+        rendering = true
+        try {
+            val result = withContext(Dispatchers.IO) { render(photo, m, edits) }
+            if (model === m) preview = result
+        } finally {
+            rendering = false
         }
     }
 
@@ -256,24 +261,33 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         return AndroidSidecarEngine(client, app.contentResolver, Uri.parse(photo.raw.uri), File(app.cacheDir, "sidecar-save"))
     }
 
-    private suspend fun render(photo: PhotoItem, m: DarkroomModel): DarkroomPreview {
+    /**
+     * The RAW URI is the engine's session key: while it and the sidecar stay the same, the engine keeps the photo
+     * open and reprocesses only from the first changed module.
+     */
+    private suspend fun render(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>): DarkroomPreview {
         val app = getApplication<Application>()
         val started = System.nanoTime()
-        previewFile.delete()
+        // Own files per render: a render the UI stopped waiting for may still be writing its files.
+        val previewFile = File.createTempFile("preview", ".png", previewDirectory)
         // A RAW without sidecar renders from the engine's default sidecar, passed as a private copy.
-        val baseline = File(app.cacheDir, "darkroom-baseline.xmp")
+        val baseline = File.createTempFile("baseline", ".xmp", previewDirectory)
         val sidecarUri = if (m.session.opened.existsOnDisk) Uri.parse(photo.sidecar?.uri) else {
             baseline.writeBytes(m.session.opened.bytes)
             Uri.fromFile(baseline)
         }
         val request = try {
-            SafRequests.create(app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, m.session.edits)
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
+                sessionKey = photo.raw.uri,
+            )
         } catch (e: Exception) {
             baseline.delete()
+            previewFile.delete()
             return DarkroomPreview.Failed("Cannot open the photo: ${e.message}")
         }
         try {
-            val result = await(client.render(request)) { client.cancel(request.requestId) }
+            val result = await(client.render(request))
             if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed("${result.outcome}: ${result.message}")
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -282,19 +296,23 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         } finally {
             SafRequests.close(request)
             baseline.delete()
+            previewFile.delete()
         }
     }
 
-    private suspend fun await(future: CompletableFuture<EngineResult>, onCancel: () -> Unit): EngineResult =
+    /**
+     * Cancelling only stops waiting: the engine finishes the request (the client's timeout still applies), because
+     * cancelling it would end the engine process and its open photo.
+     */
+    private suspend fun await(future: CompletableFuture<EngineResult>): EngineResult =
         suspendCancellableCoroutine { continuation ->
-            future.whenComplete { result, _ -> if (result != null) continuation.resume(result) }
-            continuation.invokeOnCancellation { onCancel() }
+            future.whenComplete { result, _ -> if (result != null && continuation.isActive) continuation.resume(result) }
         }
 
     override fun onCleared() {
-        renderJob?.cancel()
+        scheduler.stop()
         client.close()
-        previewFile.delete()
+        previewDirectory.deleteRecursively()
     }
 
     private companion object {

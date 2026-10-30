@@ -28,4 +28,10 @@ parcelable RenderRequest {
     int maxDimension;
     /** Edits applied to the opened history before rendering; empty renders the sidecar as is. */
     EngineEdit[] edits;
+    /**
+     * Empty: a one-shot high-quality render. Otherwise an interactive preview session of this image (for example its
+     * RAW URI): the engine keeps the image open while the key and the sidecar bytes stay the same, applies only the
+     * edits that changed, and renders the faster preview (dd_host_render_preview) that reuses unchanged modules.
+     */
+    String sessionKey;
 }

@@ -101,11 +101,11 @@ class EngineService : Service() {
         val fields = when (request) {
             is RenderRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, request.maxDimension, request.edits, request.rawName,
+                request.output, request.maxDimension, request.edits, request.rawName, request.sessionKey,
             )
             is SidecarRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, 0, request.edits, request.rawName,
+                request.output, 0, request.edits, request.rawName, null,
             )
             else -> null
         }
@@ -131,6 +131,7 @@ class EngineService : Service() {
             maxDimension = fields.maxDimension,
             outputWritable = { isWritable(fields.output) },
             rawName = fields.rawName ?: "",
+            sessionKey = fields.sessionKey ?: "",
             edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled) }.orEmpty(),
         )
         return if (writesSidecar) engine.handleSidecar(work) else engine.handle(work)
@@ -146,6 +147,7 @@ class EngineService : Service() {
         val maxDimension: Int,
         val edits: Array<EngineEdit>?,
         val rawName: String?,
+        val sessionKey: String?,
     )
 
     /** A read-only descriptor can never receive the image, so say so before rendering for 20 seconds. */
