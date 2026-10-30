@@ -499,8 +499,9 @@ values block the export), `ConflictResolverTest` (4: unique / overwrite / overwr
 Phone (Fairphone 6, engine package dd.6): `tools\Test-AndroidEdit.ps1 -Install` passes all checks. The debug harness
 (`EngineDebugActivity`, job option `export=FORMAT`) exports sample1 with its sidecar through the engine service in all
 six formats: every job succeeds (2 to 3 s at 1024 px), names `darktable_exported/sample1.{jpg,png,tif,pdf,ppm,pfm}`,
-correct magic bytes, JPEG 1024 x 685, RAW unchanged. Not yet checked: the export dialog through the UI on the phone
-(the phone was PIN-locked).
+correct magic bytes, JPEG 1024 x 685, RAW unchanged. UI run on the phone (2026-10-30): long-press sample1 > Export... >
+Export (JPEG, quality 95, full size) writes `darktable_exported/sample1.jpg` and reports it; a second export shows the same
+settings and, with "create unique filename", writes `sample1_01.jpg`.
 
 ## Workflow setting for new photos (2026-10-30)
 
@@ -517,7 +518,8 @@ Phone (Fairphone 6, engine package dd.7): `tools\Test-AndroidEdit.ps1 -Install` 
 (`EngineDebugActivity`, job options `defaults,workflow=NAME`) creates the default sidecar of sample1 under each
 workflow: histories and module order versions (4, legacy 1 for display-referred) equal desktop darktable's; the only
 differences are the two `channelmixerrgb` floats already seen for the RAW without sidecar (relative 1.6e-7 and 3.0e-7,
-ARM libm). Not yet checked: the menubar and settings dialog through the UI on the phone (the phone was PIN-locked).
+ARM libm). UI run on the phone (2026-10-30): the Lighttable menubar shows the title and the gear; the Settings dialog lists
+the five workflows with sigmoid selected; choosing display-referred survives a force-stop and restart.
 
 ## RAW without sidecar, Windows host (2026-10-28)
 
