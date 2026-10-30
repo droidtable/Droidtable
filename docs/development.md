@@ -108,6 +108,11 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
   to it (`New-Item -ItemType Junction`). Do not delete it, and do not let a tool
   create a real directory there (remove it and recreate the junction if that happens).
 - **Python** for helper scripts: `msys64\ucrt64\bin\python.exe`.
+- **Gradle/AGP (2026-10-30).** Gradle 9.3.1, AGP 9.1.1, Kotlin 2.2.10 (owner's upgrade). The
+  `gradle.properties` flags written by the AGP upgrade assistant keep the AGP 8 behaviour (`android.builtInKotlin=false`,
+  `android.newDsl=false` and others); remove them one at a time only with a build check. AGP 9 rejects `Provider`
+  values in `sourceSets.*.srcDir`, so `app/build.gradle` passes resolved directories; `preBuild` depends on
+  `prepareEngine`/`generateEngineLayout` explicitly. AGP 9.1 needs SDK Build-Tools 36.0.0.
 
 ## Planned product changes
 
