@@ -502,6 +502,23 @@ six formats: every job succeeds (2 to 3 s at 1024 px), names `darktable_exported
 correct magic bytes, JPEG 1024 x 685, RAW unchanged. Not yet checked: the export dialog through the UI on the phone
 (the phone was PIN-locked).
 
+## Workflow setting for new photos (2026-10-30)
+
+Windows host: `tools\Test-HostWorkflow.ps1` (2 RAWs x 5 workflows) proves `dd_host_set_workflow` against
+`darktable-cli --conf plugins/darkroom/workflow=...`: equal default sidecars and pixel-identical renders, 10/10.
+
+Tests (JVM): `WorkflowTest` (5, Robolectric: the values equal `EngineProtocol.WORKFLOWS`, lookups, default sigmoid,
+persistence, a damaged stored value falls back to the default), `EngineWorkerTest` (4 new: the workflow is set before
+the first open and only when it changes, a different workflow reopens the preview session, an unknown workflow is
+rejected, a failed set opens nothing and is retried). Not unit-tested: the Compose Lighttable menubar,
+`SettingsDialog` and the `DarkroomViewModel` wiring (Android-only); their logic lives in the tested classes above.
+
+Phone (Fairphone 6, engine package dd.7): `tools\Test-AndroidEdit.ps1 -Install` passes all checks. The debug harness
+(`EngineDebugActivity`, job options `defaults,workflow=NAME`) creates the default sidecar of sample1 under each
+workflow: histories and module order versions (4, legacy 1 for display-referred) equal desktop darktable's; the only
+differences are the two `channelmixerrgb` floats already seen for the RAW without sidecar (relative 1.6e-7 and 3.0e-7,
+ARM libm). Not yet checked: the menubar and settings dialog through the UI on the phone (the phone was PIN-locked).
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

@@ -825,6 +825,15 @@ Consequences to plan (not decided yet):
   protocol 3) is proven against `darktable-cli` by `tools\Test-HostExport.ps1`; all six formats export on the phone
   through the engine service (`EngineDebugActivity` job option `export=FORMAT`). Exports use the saved sidecar, so
   unsaved Darkroom edits are not included. [ ] UI run on the phone by the owner (the phone was PIN-locked).
+- [x] Lighttable menubar and settings (2026-10-30): a top menubar like the Darkroom's with a Settings (gear) button.
+  The Settings dialog chooses darktable's "auto-apply pixel workflow defaults" (`plugins/darkroom/workflow`: sigmoid,
+  filmic, AgX, display-referred, none), which decides the default module order (v5.0 or legacy) and the auto-applied
+  modules of a photo opened without a sidecar. Decision: use darktable's own preference instead of a separate module
+  order choice, because the two are coupled in darktable and a separate order would make histories darktable cannot
+  reproduce. The choice is remembered; an open photo keeps the workflow it was opened with; exports use the current
+  one. Engine `dd_host_set_workflow` (package `dd.7`, protocol 4) is proven against `darktable-cli --conf` by
+  `tools\Test-HostWorkflow.ps1`, and on the phone (all five workflows equal desktop darktable apart from two ARM libm
+  floats). [ ] UI run on the phone by the owner (the phone was PIN-locked).
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
 
 Limit the control surface before limiting rendering support. A module without

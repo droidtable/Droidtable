@@ -1254,3 +1254,13 @@ most 128 bytes, pattern at most 1024 bytes, sizes up to 32768 x 100. "Overwrite 
 file's mtime with the sidecar's mtime (else the RAW's), an approximation of darktable's change timestamp in its library.
 The export reflects the saved sidecar only; unsaved Darkroom edits are not exported. Host API and proof:
 `native/host/README.md` (section "Image export").
+
+## Workflow preference, protocol 4 (2026-10-30)
+
+Every request (`RenderRequest`, `SidecarRequest`, `ExportRequest`) carries `workflow`, one of the five values of
+darktable's `plugins/darkroom/workflow` (`EngineProtocol.WORKFLOWS`). It matters for photos without a sidecar (default
+history and module order) and for the defaults of modules missing from a history, so it is sent every time. The worker
+calls `dd_host_set_workflow` before an open only when the value differs from the last one set (the engine's darktablerc
+is private per run, so the first open always sets it); a different workflow reopens the preview session, and a failed
+set opens nothing. The app's setting (`darkdroid.settings.Workflow`, Lighttable > Settings) defaults to darktable's
+default, sigmoid. Engine package `dd.7`; host API and proof: `native/host/README.md` (section "Workflow preference").

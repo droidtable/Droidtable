@@ -73,7 +73,7 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch darkdroid-5.6.2-dd.6 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
+    git clone --branch darkdroid-5.6.2-dd.7 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
 
@@ -249,3 +249,8 @@ JPEG, TIFF and PDF format modules build without GTK (gui_init, widget callbacks 
 the REQUIRED gui_cleanup/gui_reset/set_params stay with every `dt_conf_set_*` call). PPM and PFM have no GTK
 code and build unchanged. The engine package ships all six formats so that the lighttable export matches
 darktable-cli for the same format settings.
+
+## Workflow preference (dd.7, 2026-10-30)
+
+`darkdroid-5.6.2-dd.7` points at the same fork commit as `dd.6` (`47407f5804`). Only the host adapter changed
+(`dd_host_set_workflow` in `native/host`); darktable already exposes the calls it needs, so the fork is unchanged.

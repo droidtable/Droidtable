@@ -413,3 +413,17 @@ boolean, int, int, String)` returning the name as the sixth `NativeResult` field
 
 Proof: `tools\Test-HostExport.ps1` (probe `darkdroid_host_export_probe`) compares names and pixels with
 `darktable-cli` for 11 cases on two fixtures; all pass.
+
+## Workflow preference (2026-10-30)
+
+`dd_host_set_workflow(workflow, error)` sets darktable's `plugins/darkroom/workflow` ("scene-referred (sigmoid)",
+"scene-referred (filmic)", "scene-referred (AgX)", "display-referred (legacy)" or "none") while no image is open. It
+then does what darktable's `_iop_preferences_changed` does when the preference changes: delete the write-protected
+presets of modules with `pref_based_presets` and run their `init_presets` again. darktable reads the preference when an
+image is loaded (default module order v5.0 or legacy, auto-applied modules, module defaults), so the next
+`dd_host_open` behaves like darktable with that preference. The value is set with `dt_conf_set_string` because
+darktablerc values pinned by `--conf` cannot be changed later. JNI: `setWorkflow(String)`.
+
+Proof: `tools\Test-HostWorkflow.ps1` (probe mode `DD_PROBE_WORKFLOW`) opens two fixture RAWs without a sidecar under
+each workflow; the default sidecar equals `darktable-cli --conf plugins/darkroom/workflow=...` semantically and the
+renders are pixel-identical (10/10, `compatibility\local\host-workflow\20261030T135812604Z`).
