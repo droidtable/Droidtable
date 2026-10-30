@@ -410,6 +410,13 @@ Modules on the right; with both off only the preview is shown, Histogram adds th
 Modules adds the module panel between preview and histogram. Not unit-tested: the Compose menubar and `Canvas` drawing
 (no Compose UI tests yet), checked by screenshot. Not checked: the landscape and tablet layouts on a device.
 
+Scopes (2026-10-30): tapping the bottom panel cycles Histogram -> Waveform -> Vectorscope. `ScopesTest` (8, JVM): mode
+cycling, `DarkroomPanels.nextScope`, waveform levels per column (255 at the top) and column grouping, CIELUV u*v*
+positions of the primaries, neutral grey in the exact centre bin, auto range putting red at the right edge, and an empty
+image. The vectorscope uses CIELUV u*v* (D65) with an automatic range (at least 20). Phone: the three taps on IMG_7894
+show the labelled waveform (red fabric spikes), the vectorscope (warm skin and red fabric towards red/orange), then the
+histogram again. The waveform/vectorscope bitmaps and overlays are Compose drawing, checked by screenshot.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 sealed interface DarkroomPreview {
     data object None : DarkroomPreview
     data object Rendering : DarkroomPreview
-    class Ready(val bitmap: Bitmap, val millis: Long, val histogram: Histogram) : DarkroomPreview
+    class Ready(val bitmap: Bitmap, val millis: Long, val scopes: Scopes) : DarkroomPreview
     class Failed(val message: String) : DarkroomPreview
 }
 
@@ -94,6 +94,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleModules() {
         darkroomPanels = darkroomPanels.toggleModules()
+    }
+
+    /** Tap on the scope panel: histogram, waveform, vectorscope, histogram, ... */
+    fun nextScope() {
+        darkroomPanels = darkroomPanels.nextScope()
     }
 
     init {
@@ -267,7 +272,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Histogram.of(pixels))
+            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height))
         } finally {
             SafRequests.close(request)
             baseline.delete()

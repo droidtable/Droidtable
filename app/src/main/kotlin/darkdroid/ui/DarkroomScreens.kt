@@ -53,6 +53,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -154,7 +159,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
         }
         if (panels.histogram) {
             HorizontalDivider()
-            HistogramPanel(model.preview, Modifier.fillMaxWidth().height(if (sideBySide) 96.dp else 120.dp))
+            HistogramPanel(model.preview, panels.scope, model::nextScope, Modifier.fillMaxWidth().height(if (sideBySide) 96.dp else 120.dp))
         }
     }
 }
@@ -177,11 +182,64 @@ private fun MenuToggle(label: String, on: Boolean, onClick: () -> Unit) {
     if (on) Button(onClick, description) { Text(label) } else OutlinedButton(onClick, description) { Text(label) }
 }
 
+/** The scope panel; a tap cycles histogram, waveform and vectorscope. */
 @Composable
-private fun HistogramPanel(preview: DarkroomPreview, modifier: Modifier) {
-    Box(modifier.padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-        if (preview is DarkroomPreview.Ready) HistogramView(preview.histogram, Modifier.fillMaxSize())
-        else Text("No histogram yet.", style = MaterialTheme.typography.labelMedium)
+private fun HistogramPanel(preview: DarkroomPreview, scope: ScopeMode, onTap: () -> Unit, modifier: Modifier) {
+    Box(
+        modifier
+            .clickable(onClickLabel = "show ${scope.next().label}", onClick = onTap)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (preview is DarkroomPreview.Ready) {
+            val scopes = preview.scopes
+            when (scope) {
+                ScopeMode.HISTOGRAM -> HistogramView(scopes.histogram, Modifier.fillMaxSize())
+                ScopeMode.WAVEFORM -> WaveformView(scopes.waveform, Modifier.fillMaxSize())
+                ScopeMode.VECTORSCOPE -> VectorscopeView(scopes.vectorscope, Modifier.fillMaxSize())
+            }
+            Text(
+                scope.label, Modifier.align(Alignment.TopStart).padding(4.dp),
+                color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
+            )
+        } else Text("No ${scope.label.lowercase()} yet.", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun rememberScopeBitmap(image: ScopeImage): ImageBitmap = remember(image) {
+    Bitmap.createBitmap(image.argb, image.width, image.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** Stretched over the whole panel: x follows the image columns, y the value. */
+@Composable
+private fun WaveformView(image: ScopeImage, modifier: Modifier) {
+    val bitmap = rememberScopeBitmap(image)
+    Canvas(modifier.semantics { contentDescription = "RGB waveform of the preview" }) {
+        drawImage(bitmap, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
+        val guide = Color.White.copy(alpha = 0.15f)
+        for (i in 1..3) drawLine(guide, Offset(0f, size.height * i / 4), Offset(size.width, size.height * i / 4))
+    }
+}
+
+/** A centred square with a crosshair and a ring at half the range; neutral colours sit in the centre. */
+@Composable
+private fun VectorscopeView(image: ScopeImage, modifier: Modifier) {
+    val bitmap = rememberScopeBitmap(image)
+    Canvas(modifier.semantics { contentDescription = "Vectorscope of the preview" }) {
+        drawRect(Color.Black)
+        val side = minOf(size.width, size.height)
+        val left = (size.width - side) / 2
+        val top = (size.height - side) / 2
+        drawImage(
+            bitmap, dstOffset = IntOffset(left.toInt(), top.toInt()), dstSize = IntSize(side.toInt(), side.toInt()),
+            filterQuality = FilterQuality.Low,
+        )
+        val guide = Color.White.copy(alpha = 0.2f)
+        val centre = Offset(left + side / 2, top + side / 2)
+        drawLine(guide, Offset(left, centre.y), Offset(left + side, centre.y))
+        drawLine(guide, Offset(centre.x, top), Offset(centre.x, top + side))
+        drawCircle(guide, side / 4, centre, style = Stroke(1f))
     }
 }
 

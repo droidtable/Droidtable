@@ -812,7 +812,7 @@ Consequences to plan (not decided yet):
 - [x] Folder browsing, RAW opening, and existing-edit preview (prototype).
 - [x] Remember the photo folder across restarts (2026-10-29): `FolderMemory`/`PrefsFolderStore` keep the tree URI and restore it while the system still holds the grant; checked on the phone with a force-stop and restart.
 - [x] Zoom/pan of the preview (2026-10-29): pinch, drag, double-tap (`ViewTransform`, JVM-tested; checked on the phone with double-tap and drag). The preview is still the 1024 px render, so zoomed views are soft; sharp zoom needs a render of the visible region, which belongs with the preview-speed work in Step 6.
-- [x] Histogram (2026-10-30): RGB histogram of the displayed preview, log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). [ ] Before/after.
+- [x] Histogram (2026-10-30): RGB histogram, waveform and CIELUV vectorscope (tap the panel to cycle) of the displayed preview; the histogram is log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). [ ] Before/after.
 - [x] Exposure controls (all desktop parameters). [ ] White balance.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified). [ ] JPEG export.

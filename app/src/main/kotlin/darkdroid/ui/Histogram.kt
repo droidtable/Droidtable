@@ -48,8 +48,13 @@ class Histogram private constructor(val red: IntArray, val green: IntArray, val 
     }
 }
 
-/** Which Darkroom panels the menubar has switched on. Both start off. */
-data class DarkroomPanels(val histogram: Boolean = false, val modules: Boolean = false) {
+/** Which Darkroom panels the menubar has switched on (both start off) and which scope the bottom panel shows. */
+data class DarkroomPanels(
+    val histogram: Boolean = false,
+    val modules: Boolean = false,
+    val scope: ScopeMode = ScopeMode.HISTOGRAM,
+) {
     fun toggleHistogram() = copy(histogram = !histogram)
     fun toggleModules() = copy(modules = !modules)
+    fun nextScope() = copy(scope = scope.next())
 }
