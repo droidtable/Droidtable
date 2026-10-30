@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import darkdroid.export.ExportFormat
 import darkdroid.export.ExportSettings
+import darkdroid.settings.Workflow
 import darkdroid.storage.EditSession
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
@@ -36,6 +37,9 @@ import java.util.concurrent.TimeUnit
  * Step 4d options: `exposure=DELTA` renders with the exposure of instance 0 changed by DELTA EV;
  * adding `save` writes that edit into the XMP through the safe save flow (engine stages, SidecarStore
  * validates, backs up, publishes, verifies) and logs the SaveReport instead of rendering.
+ * Workflow options: `workflow=sigmoid|filmic|agx|display|none` sends darktable's workflow preference with the job's
+ * requests (default: sigmoid); `defaults` asks the engine for the default sidecar of the RAW, writes it to
+ * `default-n.xmp` and logs its history operations and module order version instead of rendering.
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -49,6 +53,8 @@ class EngineDebugActivity : Activity() {
         val conflict: Boolean = false, val failWrite: Boolean = false,
         /** Step 5 export: `export=MODULE` exports with that format module, `max` as both size bounds. */
         val exportFormat: String? = null,
+        val workflow: Workflow = Workflow.DEFAULT,
+        val defaults: Boolean = false,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +81,10 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("exposure=") }?.substringAfter('=')?.toFloat(),
                     "save" in options, "conflict" in options, "failwrite" in options,
                     options.firstOrNull { it.startsWith("export=") }?.substringAfter('='),
+                    options.firstOrNull { it.startsWith("workflow=") }?.substringAfter('=')?.let {
+                        Workflow.ofShortName(it) ?: error("unknown workflow $it")
+                    } ?: Workflow.DEFAULT,
+                    "defaults" in options,
                 )
             }
         }
@@ -91,11 +101,15 @@ class EngineDebugActivity : Activity() {
         val output = File(directory, "render-$n.png").also { it.delete() }
         val rawHash = hash(raw)
         val started = System.nanoTime()
+        if (job.defaults) {
+            writeDefaults(job, n, raw, directory, rawHash, started)
+            return
+        }
         if (job.exportFormat != null) {
             exportImage(job, n, raw, xmp, rawHash, started)
             return
         }
-        val session = job.exposureDelta?.let { openSession(raw, xmp, it) }
+        val session = job.exposureDelta?.let { openSession(raw, xmp, it, job.workflow) }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
             return
@@ -114,7 +128,7 @@ class EngineDebugActivity : Activity() {
         // file:// URIs go through the same ContentResolver path as Storage Access Framework URIs.
         val request = SafRequests.create(
             contentResolver, Uri.fromFile(raw), sidecarUri, Uri.fromFile(output), job.max,
-            session?.edits.orEmpty(),
+            session?.edits.orEmpty(), workflow = job.workflow.value,
         )
         if (job.readOnlyOutput) {
             request.output.close()
@@ -142,7 +156,7 @@ class EngineDebugActivity : Activity() {
         val output = File(raw.parentFile, "export-$n.out").also { it.delete(); it.createNewFile() }
         val format = ExportFormat.ofModule(job.exportFormat) ?: error("unknown format ${job.exportFormat}")
         val options = ExportSettings(format = format, maxWidth = job.max, maxHeight = job.max).toOptions()
-        val request = SafRequests.createExport(contentResolver, Uri.fromFile(raw), xmp.takeIf { it.exists() }?.let { Uri.fromFile(it) }, output, options)
+        val request = SafRequests.createExport(contentResolver, Uri.fromFile(raw), xmp.takeIf { it.exists() }?.let { Uri.fromFile(it) }, output, options, job.workflow.value)
         val result = try {
             client.exportImage(request, job.timeoutMillis).get(20, TimeUnit.MINUTES)
         } catch (t: Throwable) {
@@ -159,10 +173,27 @@ class EngineDebugActivity : Activity() {
         )
     }
 
+    /** The engine's default sidecar of [raw] under the job's workflow; logs its history and module order version. */
+    private fun writeDefaults(job: Job, n: Int, raw: File, directory: File, rawHash: String, started: Long) {
+        val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"), job.workflow.value)
+        val reply = engine.create()
+        val output = File(directory, "default-$n.xmp").also { it.delete() }
+        reply.staged?.let(output::writeBytes)
+        val text = reply.staged?.toString(Charsets.UTF_8).orEmpty()
+        val operations = Regex("darktable:operation=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }.joinToString(",")
+        val order = Regex("darktable:iop_order_version=\"(\\d+)\"").find(text)?.groupValues?.get(1)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.i(
+            TAG,
+            "#$n case=${job.label} defaults workflow=${job.workflow.shortName} outcome=${reply.outcome} ms=$ms " +
+                "xmpBytes=${output.length()} iopOrderVersion=$order history=$operations rawUnchanged=${hash(raw) == rawHash} message=${reply.message}",
+        )
+    }
+
     /** Opens the sidecar, or for a RAW without one the engine's default sidecar (the first save creates the file). */
-    private fun openSession(raw: File, xmp: File, delta: Float): EditSession? {
+    private fun openSession(raw: File, xmp: File, delta: Float, workflow: Workflow): EditSession? {
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
-        val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
+        val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"), workflow.value)
         return when (val opened = SessionOpener(store, engine).open(FileSidecarLocation(xmp))) {
             is SessionOpenResult.Ready -> opened.session.also { it.adjustExposure(delta) }
             is SessionOpenResult.Failed -> {
@@ -177,7 +208,7 @@ class EngineDebugActivity : Activity() {
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
         if (job.conflict) xmp.appendBytes(byteArrayOf('\n'.code.toByte()))
         val report = if (session == null) null else {
-            val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"))
+            val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"), job.workflow.value)
             val file = FileSidecarLocation(xmp)
             SidecarSaveFlow(store, EngineSidecarStager(engine)).save(if (job.failWrite) FailingFirstWrite(file) else file, session, raw.name)
         }

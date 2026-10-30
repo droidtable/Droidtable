@@ -112,15 +112,15 @@ class EngineService : Service() {
         val fields = when (request) {
             is RenderRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, request.maxDimension, request.edits, request.rawName, request.sessionKey,
+                request.output, request.maxDimension, request.edits, request.rawName, request.sessionKey, request.workflow,
             )
             is SidecarRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, 0, request.edits, request.rawName, null,
+                request.output, 0, request.edits, request.rawName, null, request.workflow,
             )
             is ExportRequest -> RequestFields(
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
-                request.output, 0, null, request.rawName, null, exportOptions(request),
+                request.output, 0, null, request.rawName, null, request.workflow, exportOptions(request),
             )
             else -> null
         }
@@ -152,6 +152,7 @@ class EngineService : Service() {
             sessionKey = fields.sessionKey ?: "",
             edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled) }.orEmpty(),
             export = fields.export,
+            workflow = fields.workflow ?: "",
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
@@ -184,6 +185,7 @@ class EngineService : Service() {
         val edits: Array<EngineEdit>?,
         val rawName: String?,
         val sessionKey: String?,
+        val workflow: String?,
         val export: ExportOptions? = null,
     )
 

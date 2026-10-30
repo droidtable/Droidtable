@@ -14,7 +14,7 @@ import java.util.concurrent.TimeoutException
 /**
  * Runs sidecar writes through the Binder client. The engine reads a private copy of the opened bytes and writes the
  * candidate into a private staging file; both are deleted afterwards, as are the descriptors. Also creates the
- * default sidecar of a RAW that has none ([create]). Blocks: call it off the main thread. Not JVM-testable (Binder);
+ * default sidecar of a RAW that has none ([create]), with darktable's [workflow] preference (EngineProtocol.WORKFLOWS). Blocks: call it off the main thread. Not JVM-testable (Binder);
  * the mapping of its replies is covered by EngineSidecarStager and SessionOpener tests and the Binder path by the
  * device checks.
  */
@@ -23,6 +23,7 @@ class AndroidSidecarEngine(
     private val resolver: ContentResolver,
     private val raw: Uri,
     private val workDirectory: File,
+    private val workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
 ) : SidecarEngine, DefaultSidecarSource {
     override fun writeSidecar(opened: ByteArray, edits: List<SidecarEdit>): EngineReply = run(opened, edits)
 
@@ -33,7 +34,7 @@ class AndroidSidecarEngine(
         val openedCopy = opened?.let { File.createTempFile("opened-", ".xmp", workDirectory).also { f -> f.writeBytes(it) } }
         val staging = File.createTempFile("staged-", ".xmp", workDirectory)
         try {
-            val request = SafRequests.createSidecarWrite(resolver, raw, openedCopy, staging, edits)
+            val request = SafRequests.createSidecarWrite(resolver, raw, openedCopy, staging, edits, workflow)
             try {
                 val result = try {
                     client.writeSidecar(request).get(WAIT_MINUTES, TimeUnit.MINUTES)

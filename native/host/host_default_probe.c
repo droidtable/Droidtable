@@ -7,7 +7,8 @@
  * The edit group may be repeated: one native history item per group, in order. PRIORITY may carry a switch,
  * `0:on` or `0:off`, which also switches the module on or off with the edit (dd_host_set_module_state).
  * With the environment variable DD_PROBE_SIDECAR the RAW is opened with that sidecar instead of none.
- * With DD_PROBE_PREVIEW=1 the probe also proves dd_host_render_preview: it writes sidecar-N.xmp and
+ * With DD_PROBE_WORKFLOW the RAW is first opened and closed once with the startup workflow, then
+ * dd_host_set_workflow switches to the given workflow  before the proof runs. * With DD_PROBE_PREVIEW=1 the probe also proves dd_host_render_preview: it writes sidecar-N.xmp and
  * preview-N.png before the edits (N = 0) and after each edit group (N = 1, 2, ...), then preview-repeat.png
  * without a change, and prints the time of each preview render.
  *
@@ -92,6 +93,15 @@ static int run(int argc, char **argv)
   dd_image_handle image = 0;
   int failed = 1;
   if(!report("initialize", dd_host_initialize(&options, &error), &error)) return 1;
+  const char *workflow = getenv("DD_PROBE_WORKFLOW");
+  if(workflow && *workflow)
+  {
+    /* switch at runtime, after an image was opened with the startup workflow, as the app does */
+    if(!report("warm-open", dd_host_open(argv[4], NULL, &image, &error), &error)) goto shutdown;
+    if(!report("warm-close", dd_host_close(image, &error), &error)) goto shutdown;
+    image = 0;
+    if(!report("workflow", dd_host_set_workflow(workflow, &error), &error)) goto shutdown;
+  }
   const char *sidecar_path = getenv("DD_PROBE_SIDECAR");
   if(!report("open", dd_host_open(argv[4], sidecar_path && *sidecar_path ? sidecar_path : NULL, &image, &error), &error))
     goto shutdown;

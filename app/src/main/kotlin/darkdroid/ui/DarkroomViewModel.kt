@@ -21,6 +21,9 @@ import darkdroid.export.ExportSettings
 import darkdroid.export.ExportSettingsStore
 import darkdroid.export.PhotoExporter
 import darkdroid.export.PreferencesExportSettingsStore
+import darkdroid.settings.AppSettingsStore
+import darkdroid.settings.PreferencesAppSettingsStore
+import darkdroid.settings.Workflow
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
@@ -69,6 +72,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private val exportStore: ExportSettingsStore =
         PreferencesExportSettingsStore(application.getSharedPreferences("export", Application.MODE_PRIVATE))
     private val exportDirectory = File(application.cacheDir, "export").apply { deleteRecursively() }
+    private val settingsStore: AppSettingsStore =
+        PreferencesAppSettingsStore(application.getSharedPreferences("settings", Application.MODE_PRIVATE))
 
     var folderName by mutableStateOf<String?>(null)
         private set
@@ -102,6 +107,31 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     var exporting by mutableStateOf(false)
         private set
+
+    /** darktable's workflow preference, sent with every engine request; chosen in the Lighttable's settings. */
+    var workflow by mutableStateOf(settingsStore.workflow)
+        private set
+    var settingsOpen by mutableStateOf(false)
+        private set
+    /** The workflow the open photo was opened with; its renders and saves keep using it. */
+    private var photoWorkflow = workflow
+
+    fun showSettings() {
+        settingsOpen = true
+    }
+
+    fun dismissSettings() {
+        settingsOpen = false
+    }
+
+    /**
+     * Applies from the next photo opened: like darktable, the workflow only decides how a photo without history opens
+     * (and the defaults of modules not in a history), so a photo that is open keeps its session.
+     */
+    fun chooseWorkflow(chosen: Workflow) {
+        settingsStore.workflow = chosen
+        workflow = chosen
+    }
 
     /** Menubar switches; kept across photos. */
     var darkroomPanels by mutableStateOf(DarkroomPanels())
@@ -184,6 +214,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val chosen = folder ?: return
         closePhoto()
         current = photo
+        photoWorkflow = workflow
         busy = true
         message = null
         viewModelScope.launch {
@@ -306,7 +337,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val sidecar = photo.sidecar?.let { Uri.parse(it.uri) }
         val writer = SafExportWriter(resolver, chosen.tree)
         val exporter = PhotoExporter(exportDirectory, { staging, options ->
-            val request = SafRequests.createExport(resolver, raw, sidecar, staging, options)
+            val request = SafRequests.createExport(resolver, raw, sidecar, staging, options, workflow.value)
             val result = try {
                 await(client.exportImage(request, EXPORT_TIMEOUT_MILLIS))
             } finally {
@@ -329,9 +360,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun engineFor(photo: PhotoItem): AndroidSidecarEngine {
+    private fun engineFor(photo: PhotoItem, chosen: Workflow = photoWorkflow): AndroidSidecarEngine {
         val app = getApplication<Application>()
-        return AndroidSidecarEngine(client, app.contentResolver, Uri.parse(photo.raw.uri), File(app.cacheDir, "sidecar-save"))
+        return AndroidSidecarEngine(client, app.contentResolver, Uri.parse(photo.raw.uri), File(app.cacheDir, "sidecar-save"), chosen.value)
     }
 
     /**
@@ -352,7 +383,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val request = try {
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
-                sessionKey = photo.raw.uri,
+                sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
             )
         } catch (e: Exception) {
             baseline.delete()

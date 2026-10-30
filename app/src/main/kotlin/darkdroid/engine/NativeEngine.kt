@@ -29,6 +29,13 @@ object NativeStatus {
 /** The native engine as the worker uses it; replaceable in tests. */
 interface NativeBridge {
     fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String): NativeResult
+
+    /**
+     * Sets darktable's workflow preference (`plugins/darkroom/workflow`) for the next open (dd_host_set_workflow).
+     * Only valid while no image is open.
+     */
+    fun setWorkflow(workflow: String): NativeResult
+
     /** [sidecar] `null` opens the RAW with the default history of a fresh import (dd_host_open with a NULL sidecar). */
     fun open(raw: String, sidecar: String?): NativeResult
     fun render(handle: Long, output: String, maxDimension: Int): NativeResult
@@ -82,6 +89,7 @@ object NativeLibrary {
         config: String, cache: String, temporary: String, resources: String, modules: String,
     ): NativeResult
 
+    @JvmStatic external fun setWorkflow(workflow: String): NativeResult
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
@@ -100,6 +108,7 @@ object NativeEngine : NativeBridge {
     override fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String) =
         NativeLibrary.initialize(config, cache, temporary, resources, modules)
 
+    override fun setWorkflow(workflow: String) = NativeLibrary.setWorkflow(workflow)
     override fun open(raw: String, sidecar: String?) = NativeLibrary.open(raw, sidecar)
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
     override fun renderPreview(handle: Long, output: String, maxDimension: Int) =

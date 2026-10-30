@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor;
 import darkdroid.engine.EngineEdit;
 
 /**
- * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 3).
+ * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 4).
  * The caller opens the files (for example from Storage Access Framework URIs) and passes the
  * descriptors; the engine process never needs the caller's URI permissions and never writes
  * to the original files.
@@ -34,4 +34,9 @@ parcelable RenderRequest {
      * edits that changed, and renders the faster preview (dd_host_render_preview) that reuses unchanged modules.
      */
     String sessionKey;
+    /**
+     * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
+     * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
+     */
+    String workflow;
 }

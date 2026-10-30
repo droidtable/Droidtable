@@ -4,7 +4,7 @@ package darkdroid.engine;
 import android.os.ParcelFileDescriptor;
 
 /**
- * Exports a RAW with its sidecar as darktable's export module with the disk storage would (protocol version 3).
+ * Exports a RAW with its sidecar as darktable's export module with the disk storage would (protocol version 4).
  * The engine writes the file to [output], a UI-process staging file, and returns the file name the pattern expands
  * to (EngineResult.outputName). Placing it next to the RAW and handling an existing file is the UI process' job.
  * See ExportOptions in NativeEngine.kt for the meaning of the option fields.
@@ -37,4 +37,9 @@ parcelable ExportRequest {
     int iccIntent;
     /** darktable's file name pattern, without extension, for example $(FILE_FOLDER)/darktable_exported/$(FILE_NAME). */
     String pattern;
+    /**
+     * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
+     * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
+     */
+    String workflow;
 }

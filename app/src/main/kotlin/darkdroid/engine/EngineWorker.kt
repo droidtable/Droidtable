@@ -25,6 +25,8 @@ class WorkRequest(
     val sessionKey: String = "",
     /** Set for [EngineWorker.handleExport] only. */
     val export: ExportOptions? = null,
+    /** darktable's `plugins/darkroom/workflow`, one of [EngineProtocol.WORKFLOWS]; set before the RAW is opened. */
+    val workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
@@ -66,7 +68,10 @@ fun interface FaultInjector {
  * key, RAW name and sidecar bytes stay the same, only edits that differ from the ones already applied
  * are applied, and the preview pipe (`renderPreview`) reprocesses only from the first changed module.
  * An edit that disappeared from the list cannot be undone in place, so the image is reopened. Any
- * error, any other request kind, and a different image close the session first.
+ * error, any other request kind, and a different image or workflow close the session first.
+ *
+ * darktable reads its workflow preference when an image is opened (default module order, auto-applied modules,
+ * module defaults), so the request's [WorkRequest.workflow] is set before each open, with no image open.
  *
  * darktable cannot be initialized twice in a process and a failed initialization leaves it
  * unusable, so [onUnusable] must end the process; the client then starts a fresh one.
@@ -81,11 +86,14 @@ class EngineWorker(
     private var initialized = false
     private var unusable = false
     private var session: Session? = null
+    /** The workflow last set in darktable; `null` until the first open. */
+    private var workflow: String? = null
 
     private class Session(
         val key: String,
         val rawName: String,
         val sidecar: ByteArray?,
+        val workflow: String,
         val directory: File,
         val handle: Long,
     ) {
@@ -164,6 +172,7 @@ class EngineWorker(
         val writesSidecar = kind == Kind.SIDECAR
         val id = request.requestId
         var outputName = ""
+        applyWorkflow(request)?.let { return it }
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) return nativeError(id, opened)
@@ -220,7 +229,8 @@ class EngineWorker(
         val wanted = request.edits.map { it.operation to it.priority }.toSet()
         var current = session
         if (current == null || current.key != request.sessionKey || current.rawName != name ||
-            !current.sidecar.contentEquals(sidecarBytes) || !wanted.containsAll(current.applied.keys)
+            current.workflow != request.workflow || !current.sidecar.contentEquals(sidecarBytes) ||
+            !wanted.containsAll(current.applied.keys)
         ) {
             closeSession()
             current = when (val opened = openSession(request, name, sidecarBytes)) {
@@ -279,13 +289,29 @@ class EngineWorker(
             directory.deleteRecursively()
             return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
         }
+        applyWorkflow(request)?.let {
+            directory.deleteRecursively()
+            return it
+        }
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) {
             directory.deleteRecursively()
             return nativeError(id, opened)
         }
-        return Session(request.sessionKey, name, sidecarBytes, directory, opened.handle).also { session = it }
+        return Session(request.sessionKey, name, sidecarBytes, request.workflow, directory, opened.handle).also { session = it }
+    }
+
+    /** Sets the request's workflow in darktable when it differs; no image is open here. */
+    private fun applyWorkflow(request: WorkRequest): WorkResult? {
+        if (workflow == request.workflow) return null
+        val set = bridge.setWorkflow(request.workflow)
+        if (!set.ok) {
+            workflow = null
+            return nativeError(request.requestId, set)
+        }
+        workflow = request.workflow
+        return null
     }
 
     private fun deliver(id: String, product: File, output: OutputStream): WorkResult = try {
@@ -361,6 +387,7 @@ class EngineWorker(
         request.maxDimension !in 0..EngineProtocol.MAX_DIMENSION -> "maxDimension must be 0 to ${EngineProtocol.MAX_DIMENSION}"
         request.edits.size > EngineProtocol.MAX_EDITS -> "At most ${EngineProtocol.MAX_EDITS} edits per request"
         request.sessionKey.length > MAX_SESSION_KEY_LENGTH -> "The session key is too long"
+        request.workflow !in EngineProtocol.WORKFLOWS -> "Unsupported workflow: ${request.workflow}"
         request.edits.map { it.operation to it.priority }.toSet().size != request.edits.size ->
             "Two edits of the same module instance in one request"
         writesSidecar && request.sidecar != null && request.edits.isEmpty() -> "A sidecar write needs an edit"

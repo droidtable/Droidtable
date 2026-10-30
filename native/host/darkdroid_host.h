@@ -97,6 +97,12 @@ typedef struct dd_history_report
  * Private directories must not exist. Calls are serialized internally.
  * An initialization failure requires a new process; reinitialization is unproven. */
 DD_API dd_status dd_host_initialize(const dd_host_options *options, dd_error *error);
+/* darktable's "auto-apply pixel workflow defaults" preference (plugins/darkroom/workflow): one of
+ * "scene-referred (sigmoid)" (darktable's default), "scene-referred (filmic)", "scene-referred (AgX)",
+ * "display-referred (legacy)" or "none". It selects the default module order and the modules and presets a fresh
+ * import gets, and the defaults of some modules, as changing it in darktable's preferences does. Only with no open
+ * image. */
+DD_API dd_status dd_host_set_workflow(const char *workflow, dd_error *error);
 /* One image at a time. The selected RAW and sidecar are imported into the isolated in-memory library.
  * `sidecar` may be NULL: the RAW then opens with the default history darktable creates for a fresh import
  * (default modules and auto-applied presets). That history is serialized to an engine-private file that plays the

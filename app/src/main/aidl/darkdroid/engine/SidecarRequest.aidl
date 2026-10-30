@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor;
 import darkdroid.engine.EngineEdit;
 
 /**
- * Applies edits to the opened history and serializes the verified XMP sidecar (protocol version 3).
+ * Applies edits to the opened history and serializes the verified XMP sidecar (protocol version 4).
  * The engine writes the sidecar bytes to [output], a UI-process staging file. It never writes the
  * original sidecar: validating, backing up and publishing are the UI process' job (SidecarStore).
  */
@@ -28,4 +28,9 @@ parcelable SidecarRequest {
     ParcelFileDescriptor output;
     /** One edit per changed module instance, at most EngineProtocol.MAX_EDITS; none only for the default-sidecar request. */
     EngineEdit[] edits;
+    /**
+     * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
+     * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
+     */
+    String workflow;
 }

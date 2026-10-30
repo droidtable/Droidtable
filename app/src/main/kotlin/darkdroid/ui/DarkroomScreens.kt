@@ -116,8 +116,35 @@ private fun DarkroomOrHint(model: DarkroomViewModel, mode: LayoutMode) {
 
 @Composable
 fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier) {
+        LighttableMenuBar(model)
+        HorizontalDivider()
+        LighttableContent(model, onChooseFolder, Modifier.weight(1f).padding(16.dp))
+    }
+    model.exportTarget?.let { photo ->
+        ExportDialog(
+            photo.raw.name, model.exportSettings, onChange = model::updateExportSettings,
+            onExport = model::export, onDismiss = model::dismissExport,
+        )
+    }
+    if (model.settingsOpen) SettingsDialog(model.workflow, model::chooseWorkflow, model::dismissSettings)
+}
+
+/** Top bar of the Lighttable, like the Darkroom's: the title on the left, the settings on the right. */
+@Composable
+private fun LighttableMenuBar(model: DarkroomViewModel) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text("Lighttable", style = MaterialTheme.typography.titleLarge)
+        IconButton(model::showSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
+    }
+}
+
+@Composable
+private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onChooseFolder, Modifier.fillMaxWidth()) { Text(model.folderName?.let { "Folder: $it" } ?: "Choose photo folder") }
         model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (model.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -129,12 +156,6 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
                 PhotoTile(model, photo, selected = model.current?.raw?.uri == photo.raw.uri) { model.open(photo) }
             }
         }
-    }
-    model.exportTarget?.let { photo ->
-        ExportDialog(
-            photo.raw.name, model.exportSettings, onChange = model::updateExportSettings,
-            onExport = model::export, onDismiss = model::dismissExport,
-        )
     }
 }
 

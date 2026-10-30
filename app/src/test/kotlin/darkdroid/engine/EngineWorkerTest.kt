@@ -108,6 +108,16 @@ class EngineWorkerTest {
             return result(0)
         }
 
+        var workflowStatus = 0
+
+        /** Each set workflow with the number of [calls] made before it (kept apart so call lists stay comparable). */
+        val workflows = mutableListOf<Pair<String, Int>>()
+
+        override fun setWorkflow(workflow: String): NativeResult {
+            workflows += workflow to calls.size
+            return result(workflowStatus, 1)
+        }
+
         override fun shutdown() = result(0)
     }
 
@@ -132,10 +142,11 @@ class EngineWorkerTest {
         session: String = "",
         sidecar: String = "XMP",
         export: ExportOptions? = null,
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
-        sessionKey = session, export = export,
+        sessionKey = session, export = export, workflow = workflow,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -153,7 +164,8 @@ class EngineWorkerTest {
         rawName: String = "IMG_1234.CR2",
         edits: List<WorkEdit> = emptyList(),
         session: String = "",
-    ) = request(id, output = output, rawName = rawName, edits = edits, session = session, export = options)
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+    ) = request(id, output = output, rawName = rawName, edits = edits, session = session, export = options, workflow = workflow)
 
     @Test
     fun anExportDeliversTheFileAndTheExpandedName() {
@@ -487,6 +499,53 @@ class EngineWorkerTest {
         val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
         hooked.handleSidecar(request(edits = listOf(edit())))
         assertEquals(listOf("initialize", "stage", "open", "edit", "write", "deliver"), stages)
+    }
+
+    @Test
+    fun setsTheWorkflowBeforeTheFirstOpenAndOnlyWhenItChanges() {
+        val filmic = "scene-referred (filmic)"
+        worker.handleSidecar(request("a", withSidecar = false, workflow = filmic))
+        assertEquals(listOf(filmic to bridge.calls.indexOf("open")), bridge.workflows)
+        worker.handle(request("b", workflow = filmic))
+        assertEquals(1, bridge.workflows.size)
+        worker.handleExport(exportRequest(workflow = "none"))
+        assertEquals(listOf(filmic, "none"), bridge.workflows.map { it.first })
+        assertEquals("open", bridge.calls[bridge.workflows.last().second])
+    }
+
+    @Test
+    fun aDifferentWorkflowReopensThePreviewSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handle(request("b", session = "img"))
+        assertEquals(1, bridge.calls.count { it == "open" })
+        worker.handle(request("c", session = "img", workflow = "display-referred (legacy)"))
+        assertEquals(listOf("close:7", "open", "preview:7:2048"), bridge.calls.takeLast(3))
+        assertEquals(
+            listOf(EngineProtocol.DEFAULT_WORKFLOW, "display-referred (legacy)"),
+            bridge.workflows.map { it.first },
+        )
+    }
+
+    @Test
+    fun rejectsAnUnknownWorkflow() {
+        val result = worker.handle(request(workflow = "scene-referred (unknown)"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+        assertTrue(bridge.calls.isEmpty())
+        assertTrue(bridge.workflows.isEmpty())
+    }
+
+    @Test
+    fun aFailedWorkflowOpensNothingAndIsSetAgainNextTime() {
+        bridge.workflowStatus = 3
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("a", output = output)).outcome)
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("b", session = "img")).outcome)
+        assertFalse("open" in bridge.calls)
+        assertEquals(0, output.size())
+        assertTrue(staging.listFiles().orEmpty().isEmpty())
+        bridge.workflowStatus = 0
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request("c")).outcome)
+        assertEquals(3, bridge.workflows.size)
     }
 
     @Test

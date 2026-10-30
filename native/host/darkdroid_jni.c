@@ -253,6 +253,24 @@ static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstr
   return result;
 }
 
+static jobject native_set_workflow(JNIEnv *env, jclass type, jstring workflow)
+{
+  (void)type;
+  char *value = copy_string(env, workflow);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!value) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_status status = dd_host_set_workflow(value, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(value);
+  return result;
+}
 static jobject native_close(JNIEnv *env, jclass type, jlong handle)
 {
   (void)type;
@@ -358,12 +376,13 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
-      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200];
+      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200], workflow_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(render_signature, sizeof(render_signature), "(JLjava/lang/String;I)%s", result);
   snprintf(close_signature, sizeof(close_signature), "(J)%s", result);
+  snprintf(workflow_signature, sizeof(workflow_signature), "(Ljava/lang/String;)%s", result);
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
   snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZ)%s", result);
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
@@ -376,6 +395,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "renderPreview", render_signature, (void *)native_render_preview },
     { "setModuleParams", set_params_signature, (void *)native_set_module_params },
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
+    { "setWorkflow", workflow_signature, (void *)native_set_workflow },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

@@ -904,6 +904,60 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
   return status;
 }
 
+static const char *const workflows[] = {
+  "scene-referred (sigmoid)", "scene-referred (filmic)", "scene-referred (AgX)", "display-referred (legacy)", "none"
+};
+
+/* darktable's preferences dialog changes the workflow and raises DT_SIGNAL_PREFERENCES_CHANGE, whose handler
+ * (_iop_preferences_changed in develop/imageop.c) rebuilds the built-in presets of every module whose presets depend
+ * on the preferences: it deletes the write-protected presets of the module and runs _init_presets. The engine never
+ * iterates darktable's main loop, so the signal cannot be raised here; the same steps are made directly instead.
+ * _init_presets is init_presets followed by an upgrade of presets stored with an older module version; that upgrade
+ * already ran for every preset when the modules were loaded, and init_presets writes current versions, so it has
+ * nothing to do and init_presets alone is the exact equivalent. Everything else that depends on the workflow (the
+ * default module order, auto-applied modules, module defaults) reads the setting when an image is loaded. */
+static void reload_pref_based_presets(void)
+{
+  for(GList *entry = darktable.iop; entry; entry = entry->next)
+  {
+    dt_iop_module_so_t *module = entry->data;
+    if(!module->pref_based_presets) continue;
+    sqlite3_stmt *statement = NULL;
+    if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                          "DELETE FROM data.presets WHERE writeprotect = 1 AND operation = ?1",
+                          -1, &statement, NULL) == SQLITE_OK)
+    {
+      sqlite3_bind_text(statement, 1, module->op, -1, SQLITE_TRANSIENT);
+      sqlite3_step(statement);
+    }
+    sqlite3_finalize(statement);
+    if(module->init_presets) module->init_presets(module);
+  }
+}
+
+dd_status dd_host_set_workflow(const char *workflow, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  gboolean known = FALSE;
+  for(size_t i = 0; workflow && i < G_N_ELEMENTS(workflows); ++i) known |= !strcmp(workflow, workflows[i]);
+  if(lifecycle != READY || active_handle)
+    status = result(error, DD_INVALID_STATE, "Engine must be ready with no open image");
+  else if(!known)
+    status = result(error, DD_INVALID_ARGUMENT, "Unknown workflow");
+  else
+  {
+    if(!dt_conf_is_equal("plugins/darkroom/workflow", workflow))
+    {
+      dt_conf_set_string("plugins/darkroom/workflow", workflow);
+      reload_pref_based_presets();
+    }
+    status = result(error, DD_OK, "Workflow: %s", workflow);
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
 /* A RAW without a sidecar opens with the history darktable itself creates for a fresh import: default modules
  * and auto-applied presets, merged into the in-memory library by dt_dev_load_image (the same call the export
  * pipeline makes). That history is serialized once to an engine-private file, which then plays the role of the

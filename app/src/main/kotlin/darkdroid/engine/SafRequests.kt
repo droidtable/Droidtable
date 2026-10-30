@@ -28,6 +28,7 @@ object SafRequests {
         maxDimension: Int,
         edits: List<SidecarEdit> = emptyList(),
         sessionKey: String = "",
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -47,6 +48,7 @@ object SafRequests {
                 this.maxDimension = maxDimension
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
                 this.sessionKey = sessionKey
+                this.workflow = workflow
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -71,6 +73,7 @@ object SafRequests {
         openedSidecar: File?,
         staging: File,
         edits: List<SidecarEdit>,
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
     ): SidecarRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -91,6 +94,7 @@ object SafRequests {
                     ),
                 )
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
+                this.workflow = workflow
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -112,6 +116,7 @@ object SafRequests {
         sidecar: Uri?,
         staging: File,
         options: ExportOptions,
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
     ): ExportRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -145,6 +150,7 @@ object SafRequests {
                 iccType = options.iccType
                 iccIntent = options.iccIntent
                 pattern = options.pattern
+                this.workflow = workflow
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

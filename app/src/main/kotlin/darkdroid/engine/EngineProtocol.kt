@@ -5,9 +5,10 @@ object EngineProtocol {
     /**
      * 2 adds module edits to renders (RenderRequest.edits) and the sidecar write
      * (IEngineService.writeSidecar). 3 adds the image export (IEngineService.exportImage, EngineResult.outputName).
+     * 4 adds darktable's workflow preference to every request (`workflow`).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 3
+    const val VERSION = 4
     const val MAX_DIMENSION = 32768
 
     /**
@@ -21,6 +22,16 @@ object EngineProtocol {
     val EDITABLE_OPERATIONS = setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
+
+    /**
+     * Values of darktable's `plugins/darkroom/workflow` preference (darktableconfig.xml.in), which the host accepts
+     * (dd_host_set_workflow). It picks the default module order and the modules auto-applied to a new image.
+     */
+    val WORKFLOWS = listOf(
+        "scene-referred (sigmoid)", "scene-referred (filmic)", "scene-referred (AgX)", "display-referred (legacy)", "none",
+    )
+    /** darktable's default. */
+    const val DEFAULT_WORKFLOW = "scene-referred (sigmoid)"
 
     /** darktable format module names the engine exports to; the host allowlists their settings (darkdroid_host.c). */
     val EXPORT_FORMATS = setOf("jpeg", "png", "tiff", "pdf", "ppm", "pfm")
