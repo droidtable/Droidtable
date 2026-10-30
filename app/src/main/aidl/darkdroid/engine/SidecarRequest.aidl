@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor;
 import darkdroid.engine.EngineEdit;
 
 /**
- * Applies edits to the opened history and serializes the verified XMP sidecar (protocol version 2).
+ * Applies edits to the opened history and serializes the verified XMP sidecar (protocol version 3).
  * The engine writes the sidecar bytes to [output], a UI-process staging file. It never writes the
  * original sidecar: validating, backing up and publishing are the UI process' job (SidecarStore).
  */

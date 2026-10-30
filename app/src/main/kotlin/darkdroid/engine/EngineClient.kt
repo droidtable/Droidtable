@@ -88,6 +88,13 @@ class EngineClient(context: Context) {
     fun writeSidecar(request: SidecarRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
         submit(request.requestId, timeoutMillis) { it.writeSidecar(request, callback) }
 
+    /**
+     * Exports the request's RAW into its output descriptor; the result's `outputName` is the expanded file name.
+     * Same descriptor, timeout and death rules as [render].
+     */
+    fun exportImage(request: ExportRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
+        submit(request.requestId, timeoutMillis) { it.exportImage(request, callback) }
+
     private fun submit(
         requestId: String,
         timeoutMillis: Long,

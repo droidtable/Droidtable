@@ -2,7 +2,7 @@
 package darkdroid.engine;
 
 /**
- * One module edit (protocol version 2): the complete native parameter blob of one module
+ * One module edit (protocol version 3): the complete native parameter blob of one module
  * instance at the module version of the pinned engine. Opaque to the contract; the UI process
  * builds it from the sidecar it opened and the engine appends it as an undoable history item.
  */

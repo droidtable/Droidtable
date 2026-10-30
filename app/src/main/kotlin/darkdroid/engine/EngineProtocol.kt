@@ -4,9 +4,10 @@ package darkdroid.engine
 object EngineProtocol {
     /**
      * 2 adds module edits to renders (RenderRequest.edits) and the sidecar write
-     * (IEngineService.writeSidecar). Client and engine ship in one APK, so no negotiation is needed.
+     * (IEngineService.writeSidecar). 3 adds the image export (IEngineService.exportImage, EngineResult.outputName).
+     * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 2
+    const val VERSION = 3
     const val MAX_DIMENSION = 32768
 
     /**
@@ -20,6 +21,14 @@ object EngineProtocol {
     val EDITABLE_OPERATIONS = setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
+
+    /** darktable format module names the engine exports to; the host allowlists their settings (darkdroid_host.c). */
+    val EXPORT_FORMATS = setOf("jpeg", "png", "tiff", "pdf", "ppm", "pfm")
+    const val MAX_EXPORT_SETTINGS = 16
+    const val MAX_EXPORT_TEXT = 128
+    const val MAX_EXPORT_PATTERN = 1024
+    /** The host's limit: 32768 pixels, times 100 for darktable's upscale-with-one-free-side rule. */
+    const val MAX_EXPORT_DIMENSION = 32768 * 100
 }
 
 /** Values of EngineResult.outcome. */

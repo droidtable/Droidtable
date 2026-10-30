@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor;
 import darkdroid.engine.EngineEdit;
 
 /**
- * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 2).
+ * One render of a RAW with an explicit XMP sidecar to a PNG (protocol version 3).
  * The caller opens the files (for example from Storage Access Framework URIs) and passes the
  * descriptors; the engine process never needs the caller's URI permissions and never writes
  * to the original files.

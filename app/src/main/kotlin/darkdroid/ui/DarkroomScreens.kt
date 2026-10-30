@@ -9,6 +9,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,6 +120,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         Text("Lighttable", style = MaterialTheme.typography.titleLarge)
         OutlinedButton(onChooseFolder, Modifier.fillMaxWidth()) { Text(model.folderName?.let { "Folder: $it" } ?: "Choose photo folder") }
         model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (model.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyVerticalGrid(
             GridCells.Adaptive(112.dp), Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -124,20 +130,41 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
             }
         }
     }
+    model.exportTarget?.let { photo ->
+        ExportDialog(
+            photo.raw.name, model.exportSettings, onChange = model::updateExportSettings,
+            onExport = model::export, onDismiss = model::dismissExport,
+        )
+    }
 }
 
+/** Tap opens the photo; a long press opens its menu (darktable's lighttable actions). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
     val thumbnail by produceState<Bitmap?>(null, photo.raw.uri) { value = model.thumbnail(photo) }
     val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), border = border) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-            thumbnail?.let { Image(it.asImageBitmap(), photo.raw.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                ?: Text("RAW", style = MaterialTheme.typography.labelMedium)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true }), border = border) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                thumbnail?.let { Image(it.asImageBitmap(), photo.raw.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    ?: Text("RAW", style = MaterialTheme.typography.labelMedium)
+            }
+            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(photo.raw.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                Text(if (photo.sidecar != null) "XMP" else "", style = MaterialTheme.typography.labelSmall)
+            }
         }
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(photo.raw.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-            Text(if (photo.sidecar != null) "XMP" else "", style = MaterialTheme.typography.labelSmall)
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Export…") },
+                enabled = !model.exporting,
+                onClick = {
+                    menu = false
+                    model.showExport(photo)
+                },
+            )
         }
     }
 }

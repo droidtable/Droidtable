@@ -102,6 +102,60 @@ object SafRequests {
         listOf(request.raw, request.sidecar, request.output).forEach { it?.close() }
     }
 
+    /**
+     * Builds an export of [raw] with [sidecar] (`null`: the default history) into the empty private [staging] file.
+     * The expanded file name arrives in the result. Close with [close].
+     */
+    fun createExport(
+        resolver: ContentResolver,
+        raw: Uri,
+        sidecar: Uri?,
+        staging: File,
+        options: ExportOptions,
+    ): ExportRequest {
+        val opened = mutableListOf<ParcelFileDescriptor>()
+        try {
+            fun hold(descriptor: ParcelFileDescriptor?, uri: Any) =
+                (descriptor ?: throw FileNotFoundException("Cannot open $uri")).also { opened += it }
+            return ExportRequest().apply {
+                protocolVersion = EngineProtocol.VERSION
+                requestId = UUID.randomUUID().toString().replace("-", "").take(32)
+                val rawDisplayName = displayName(resolver, raw)
+                rawExtension = extensionOf(rawDisplayName)
+                rawName = rawDisplayName
+                this.raw = hold(resolver.openFileDescriptor(raw, "r"), raw)
+                this.sidecar = sidecar?.let { hold(resolver.openFileDescriptor(it, "r"), it) }
+                output = hold(
+                    ParcelFileDescriptor.open(
+                        staging,
+                        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or
+                            ParcelFileDescriptor.MODE_TRUNCATE,
+                    ),
+                    staging,
+                )
+                format = options.format
+                settingKeys = options.settings.map { it.first }.toTypedArray()
+                settingValues = options.settings.map { it.second }.toTypedArray()
+                maxWidth = options.maxWidth
+                maxHeight = options.maxHeight
+                isScaling = options.isScaling
+                scaleFactor = options.scaleFactor
+                upscale = options.upscale
+                highQuality = options.highQuality
+                iccType = options.iccType
+                iccIntent = options.iccIntent
+                pattern = options.pattern
+            }
+        } catch (t: Throwable) {
+            opened.forEach { it.close() }
+            throw t
+        }
+    }
+
+    fun close(request: ExportRequest) {
+        listOf(request.raw, request.sidecar, request.output).forEach { it?.close() }
+    }
+
     internal fun toEngineEdit(edit: SidecarEdit) = EngineEdit().apply {
         operation = edit.operation
         priority = edit.priority

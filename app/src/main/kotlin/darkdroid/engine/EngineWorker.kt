@@ -23,6 +23,8 @@ class WorkRequest(
     val rawName: String = "",
     /** Non-empty: an interactive preview of this image that may reuse the open image (see [EngineWorker]). */
     val sessionKey: String = "",
+    /** Set for [EngineWorker.handleExport] only. */
+    val export: ExportOptions? = null,
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
@@ -35,6 +37,8 @@ class WorkResult(
     val stage: Int = 0,
     val nativeCode: Int = 0,
     val message: String = "",
+    /** Export only: the expanded file name relative to the RAW's folder, `/`-separated. */
+    val outputName: String = "",
 )
 
 /**
@@ -52,7 +56,8 @@ fun interface FaultInjector {
 /**
  * Runs in the `:engine` process. Initializes darktable once, then serves one request at a time:
  * stage the inputs privately, open, apply the request's edits, then either render ([handle], delivers
- * the PNG) or serialize the candidate sidecar ([handleSidecar], delivers the XMP bytes), close.
+ * the PNG) or serialize the candidate sidecar ([handleSidecar], delivers the XMP bytes) or export the
+ * image ([handleExport], delivers the exported file and its pattern-expanded name), close.
  * A sidecar write without sidecar and without edits delivers the default sidecar of a RAW that has none.
  * The originals are only read. The UI process keeps the edit list and replays it, so an engine that
  * dies loses nothing.
@@ -87,15 +92,24 @@ class EngineWorker(
         val applied = HashMap<Pair<String, Int>, WorkEdit>()
     }
 
-    fun handle(request: WorkRequest): WorkResult = serve(request, writesSidecar = false)
+    private enum class Kind { RENDER, SIDECAR, EXPORT }
+
+    fun handle(request: WorkRequest): WorkResult = serve(request, Kind.RENDER)
 
     /** Applies exactly one edit and delivers the verified candidate sidecar to [WorkRequest.output]. */
-    fun handleSidecar(request: WorkRequest): WorkResult = serve(request, writesSidecar = true)
+    fun handleSidecar(request: WorkRequest): WorkResult = serve(request, Kind.SIDECAR)
+
+    /**
+     * Exports the RAW with its sidecar as darktable's export module would (dd_host_export) and delivers the file to
+     * [WorkRequest.output]; [WorkResult.outputName] is the name darktable's file name pattern gave it. The RAW is
+     * staged under its real name, because the pattern's variables (`$(FILE_NAME)`, ...) are taken from it.
+     */
+    fun handleExport(request: WorkRequest): WorkResult = serve(request, Kind.EXPORT)
 
     @Synchronized
-    private fun serve(request: WorkRequest, writesSidecar: Boolean): WorkResult {
+    private fun serve(request: WorkRequest, kind: Kind): WorkResult {
         val id = request.requestId
-        validate(request, writesSidecar)?.let { return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = it) }
+        validate(request, kind)?.let { return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = it) }
         if (!request.outputWritable()) {
             return WorkResult(id, EngineOutcome.IO_ERROR, message = "The output is not writable; nothing was produced")
         }
@@ -104,7 +118,7 @@ class EngineWorker(
         }
         if (!initialized) initialize(id)?.let { return it }
 
-        if (!writesSidecar && request.sessionKey.isNotEmpty()) {
+        if (kind == Kind.RENDER && request.sessionKey.isNotEmpty()) {
             try {
                 return serveSession(request)
             } catch (t: Throwable) {
@@ -129,8 +143,12 @@ class EngineWorker(
             } catch (e: IOException) {
                 return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
             }
-            val candidate = File(directory, "candidate.xmp")
-            return processStaged(request, writesSidecar, raw, sidecar, if (writesSidecar) candidate else png)
+            val product = when (kind) {
+                Kind.SIDECAR -> File(directory, "candidate.xmp")
+                Kind.EXPORT -> File(directory, "export.out")
+                Kind.RENDER -> png
+            }
+            return processStaged(request, kind, raw, sidecar, product)
         } finally {
             directory.deleteRecursively()
         }
@@ -138,12 +156,14 @@ class EngineWorker(
 
     private fun processStaged(
         request: WorkRequest,
-        writesSidecar: Boolean,
+        kind: Kind,
         raw: File,
         sidecar: File?,
         product: File,
     ): WorkResult {
+        val writesSidecar = kind == Kind.SIDECAR
         val id = request.requestId
+        var outputName = ""
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) return nativeError(id, opened)
@@ -163,14 +183,19 @@ class EngineWorker(
                 return WorkResult(id, EngineOutcome.NO_CHANGES, message = "The edits equal the opened parameters")
             }
             faults.at(if (writesSidecar) "write" else "render")
-            val produced = if (writesSidecar) bridge.writeSidecar(opened.handle, product.path)
-            else bridge.render(opened.handle, product.path, request.maxDimension)
+            val produced = when (kind) {
+                Kind.SIDECAR -> bridge.writeSidecar(opened.handle, product.path)
+                Kind.EXPORT -> bridge.export(opened.handle, product.path, request.export!!)
+                Kind.RENDER -> bridge.render(opened.handle, product.path, request.maxDimension)
+            }
             if (!produced.ok) return nativeError(id, produced)
+            outputName = produced.outputName
         } finally {
             bridge.close(opened.handle)
         }
         faults.at("deliver")
-        return deliver(id, product, request.output)
+        val delivered = deliver(id, product, request.output)
+        return if (delivered.outcome == EngineOutcome.SUCCESS) WorkResult(id, delivered.outcome, outputName = outputName) else delivered
     }
 
     /** Closes the open preview session, if any; it is reopened by the next preview. */
@@ -300,7 +325,35 @@ class EngineWorker(
         id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, result.message,
     )
 
-    private fun validate(request: WorkRequest, writesSidecar: Boolean): String? = when {
+    private fun validate(request: WorkRequest, kind: Kind): String? {
+        val writesSidecar = kind == Kind.SIDECAR
+        val export = request.export
+        if (kind == Kind.EXPORT) {
+            when {
+                export == null -> return "An export needs export options"
+                request.edits.isNotEmpty() -> return "An export takes no edits; it exports the sidecar as saved"
+                request.sessionKey.isNotEmpty() -> return "An export is not part of a preview session"
+            }
+            invalidExport(export!!)?.let { return it }
+        } else if (export != null) {
+            return "Export options are only valid for an export"
+        }
+        return validateCommon(request, writesSidecar)
+    }
+
+    private fun invalidExport(export: ExportOptions): String? = when {
+        export.format !in EngineProtocol.EXPORT_FORMATS -> "Unsupported export format: ${export.format}"
+        export.settings.size > EngineProtocol.MAX_EXPORT_SETTINGS -> "Too many format settings"
+        export.settings.any { (key, value) -> key.isEmpty() || value.length > EngineProtocol.MAX_EXPORT_TEXT } ->
+            "Invalid format setting"
+        export.maxWidth !in 0..EngineProtocol.MAX_EXPORT_DIMENSION || export.maxHeight !in 0..EngineProtocol.MAX_EXPORT_DIMENSION ->
+            "Maximum export size out of range"
+        export.isScaling && !(export.scaleFactor > 0.0 && export.scaleFactor <= 100.0) -> "Scale factor must be in (0, 100]"
+        export.pattern.isBlank() || export.pattern.length > EngineProtocol.MAX_EXPORT_PATTERN -> "Invalid file name pattern"
+        else -> null
+    }
+
+    private fun validateCommon(request: WorkRequest, writesSidecar: Boolean): String? = when {
         request.protocolVersion != EngineProtocol.VERSION ->
             "Protocol version ${request.protocolVersion} is not supported; this engine speaks ${EngineProtocol.VERSION}"
         !EngineProtocol.REQUEST_ID.matches(request.requestId) -> "Invalid request id"

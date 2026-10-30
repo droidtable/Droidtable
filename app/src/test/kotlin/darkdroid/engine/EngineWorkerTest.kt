@@ -92,6 +92,17 @@ class EngineWorkerTest {
             return result(writeStatus, 8)
         }
 
+        var exportStatus = 0
+        var exported: ExportOptions? = null
+
+        override fun export(handle: Long, output: String, options: ExportOptions): NativeResult {
+            calls += "export:$handle:${options.format}"
+            exported = options
+            if (exportStatus != 0) return result(exportStatus, 9)
+            File(output).writeText("EXPORTED")
+            return NativeResult(0, 9, 0, "", 0, "darktable_exported/${stagedName!!.substringBeforeLast('.')}.jpg")
+        }
+
         override fun close(handle: Long): NativeResult {
             calls += "close:$handle"
             return result(0)
@@ -120,14 +131,80 @@ class EngineWorkerTest {
         withSidecar: Boolean = true,
         session: String = "",
         sidecar: String = "XMP",
+        export: ExportOptions? = null,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
-        sessionKey = session,
+        sessionKey = session, export = export,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
         WorkEdit(operation, 0, ByteArray(8) { value }, enabled)
+
+    private fun exportOptions(format: String = "jpeg", scaling: Boolean = false, factor: Double = 1.0) = ExportOptions(
+        format, listOf("quality" to "95"), 0, 0, scaling, factor, upscale = false, highQuality = false,
+        iccType = -1, iccIntent = 4, pattern = "\$(FILE_FOLDER)/darktable_exported/\$(FILE_NAME)",
+    )
+
+    private fun exportRequest(
+        id: String = "exp-1",
+        output: ByteArrayOutputStream = ByteArrayOutputStream(),
+        options: ExportOptions? = exportOptions(),
+        rawName: String = "IMG_1234.CR2",
+        edits: List<WorkEdit> = emptyList(),
+        session: String = "",
+    ) = request(id, output = output, rawName = rawName, edits = edits, session = session, export = options)
+
+    @Test
+    fun anExportDeliversTheFileAndTheExpandedName() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleExport(exportRequest(output = output))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("darktable_exported/IMG_1234.jpg", result.outputName)
+        assertEquals("EXPORTED", output.toString())
+        assertEquals("IMG_1234.CR2", bridge.stagedName)
+        assertEquals(listOf("initialize", "open", "export:7:jpeg", "close:7"), bridge.calls)
+        assertEquals(listOf("quality" to "95"), bridge.exported!!.settings)
+        assertTrue(staging.list()!!.isEmpty())
+    }
+
+    @Test
+    fun anExportFailureDeliversNothing() {
+        bridge.exportStatus = 12
+        val output = ByteArrayOutputStream()
+        val result = worker.handleExport(exportRequest(output = output))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals("", result.outputName)
+        assertEquals(0, output.size())
+        assertEquals("close:7", bridge.calls.last())
+    }
+
+    @Test
+    fun invalidExportsAreRejectedBeforeTheEngineRuns() {
+        val invalid = listOf(
+            exportRequest(options = null),
+            exportRequest(edits = listOf(edit())),
+            exportRequest(session = "img"),
+            exportRequest(options = exportOptions(format = "webp")),
+            exportRequest(options = exportOptions(scaling = true, factor = 0.0)),
+            exportRequest(options = exportOptions().copy(pattern = " ")),
+            exportRequest(options = exportOptions().copy(maxWidth = -1)),
+            exportRequest(options = exportOptions().copy(settings = List(17) { "k" to "v" })),
+            exportRequest(options = exportOptions().copy(settings = listOf("" to "v"))),
+        )
+        for (request in invalid) {
+            assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleExport(request).outcome)
+        }
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(export = exportOptions())).outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun anExportClosesAnOpenPreviewSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handleExport(exportRequest())
+        assertEquals(listOf("close:7", "open", "export:7:jpeg", "close:7"), bridge.calls.takeLast(4))
+    }
 
     @Test
     fun aPreviewSessionKeepsTheImageOpenAndAppliesOnlyChangedEdits() {

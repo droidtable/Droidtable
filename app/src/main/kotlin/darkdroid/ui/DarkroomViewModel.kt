@@ -16,6 +16,11 @@ import darkdroid.engine.EngineClient
 import darkdroid.engine.EngineOutcome
 import darkdroid.engine.EngineResult
 import darkdroid.engine.SafRequests
+import darkdroid.export.EngineExport
+import darkdroid.export.ExportSettings
+import darkdroid.export.ExportSettingsStore
+import darkdroid.export.PhotoExporter
+import darkdroid.export.PreferencesExportSettingsStore
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
@@ -24,6 +29,7 @@ import darkdroid.storage.FolderStore
 import darkdroid.storage.PhotoFolder
 import darkdroid.storage.PhotoItem
 import darkdroid.storage.PrefsFolderStore
+import darkdroid.storage.SafExportWriter
 import darkdroid.storage.SafPhotoFolder
 import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
@@ -60,6 +66,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private val scheduler = PreviewScheduler(viewModelScope) { renderLatest() }
     private val thumbnails = ThumbnailLoader(application.contentResolver)
     private val folderStore: FolderStore = PrefsFolderStore(application)
+    private val exportStore: ExportSettingsStore =
+        PreferencesExportSettingsStore(application.getSharedPreferences("export", Application.MODE_PRIVATE))
+    private val exportDirectory = File(application.cacheDir, "export").apply { deleteRecursively() }
 
     var folderName by mutableStateOf<String?>(null)
         private set
@@ -83,6 +92,15 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     var busy by mutableStateOf(false)
         private set
     var createsSidecar by mutableStateOf(false)
+        private set
+
+    /** The photo the export dialog is open for, or null. */
+    var exportTarget by mutableStateOf<PhotoItem?>(null)
+        private set
+    /** The export dialog's settings, remembered between exports. */
+    var exportSettings by mutableStateOf(exportStore.load())
+        private set
+    var exporting by mutableStateOf(false)
         private set
 
     /** Menubar switches; kept across photos. */
@@ -256,6 +274,61 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun showExport(photo: PhotoItem) {
+        exportTarget = photo
+    }
+
+    fun dismissExport() {
+        exportTarget = null
+    }
+
+    fun updateExportSettings(settings: ExportSettings) {
+        exportSettings = settings
+    }
+
+    /**
+     * Exports [exportTarget] with its saved sidecar into the photo folder, as darktable's lighttable export does.
+     * "Overwrite if changed" compares with the sidecar's last-modified time (the RAW's when it has none), because
+     * darktable's image change time lives in its library, not in the XMP.
+     */
+    fun export() {
+        val photo = exportTarget ?: return
+        val chosen = folder ?: return
+        val settings = exportSettings
+        settings.problem()?.let { message = it; return }
+        if (exporting) return
+        exportStore.save(settings)
+        exportTarget = null
+        exporting = true
+        message = "Exporting ${photo.raw.name}…"
+        val resolver = getApplication<Application>().contentResolver
+        val raw = Uri.parse(photo.raw.uri)
+        val sidecar = photo.sidecar?.let { Uri.parse(it.uri) }
+        val writer = SafExportWriter(resolver, chosen.tree)
+        val exporter = PhotoExporter(exportDirectory, { staging, options ->
+            val request = SafRequests.createExport(resolver, raw, sidecar, staging, options)
+            val result = try {
+                await(client.exportImage(request, EXPORT_TIMEOUT_MILLIS))
+            } finally {
+                SafRequests.close(request)
+            }
+            if (result.outcome == EngineOutcome.SUCCESS) EngineExport.Done(result.outputName ?: "")
+            else EngineExport.Failed("${result.outcome}: ${result.message}")
+        }, writer)
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    val changedAt = sidecar?.let(writer::lastModified) ?: writer.lastModified(raw) ?: 0L
+                    exporter.export(settings, changedAt)
+                } catch (e: Exception) {
+                    "Export failed: ${e.message}"
+                }
+            }
+            message = "${photo.raw.name}: $text"
+            exporting = false
+        }
+    }
+
     private fun engineFor(photo: PhotoItem): AndroidSidecarEngine {
         val app = getApplication<Application>()
         return AndroidSidecarEngine(client, app.contentResolver, Uri.parse(photo.raw.uri), File(app.cacheDir, "sidecar-save"))
@@ -313,9 +386,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.stop()
         client.close()
         previewDirectory.deleteRecursively()
+        exportDirectory.deleteRecursively()
     }
 
     private companion object {
         const val PREVIEW_MAX_DIMENSION = 1024
+        /** Full-size exports with high quality resampling take far longer than previews. */
+        const val EXPORT_TIMEOUT_MILLIS = 15 * 60 * 1000L
     }
 }

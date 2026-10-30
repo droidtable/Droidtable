@@ -41,9 +41,33 @@ interface NativeBridge {
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
+
+    /** Exports the open image to the new file [output] (dd_host_export); the result carries the expanded name. */
+    fun export(handle: Long, output: String, options: ExportOptions): NativeResult
     fun close(handle: Long): NativeResult
     fun shutdown(): NativeResult
 }
+
+/**
+ * The options of darktable's export module the engine takes (dd_export_options): the format module name, its
+ * darktablerc settings (keys below `plugins/imageio/format/<format>/`), the size limits and the output profile.
+ * The caller derives them the way the export module does (see darkdroid.export.ExportSettings).
+ */
+data class ExportOptions(
+    val format: String,
+    val settings: List<Pair<String, String>>,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val isScaling: Boolean,
+    val scaleFactor: Double,
+    val upscale: Boolean,
+    val highQuality: Boolean,
+    /** dt_colorspaces_color_profile_type_t; -1 (NONE) uses the image's output color profile settings. */
+    val iccType: Int,
+    /** dt_iop_color_intent_t; 4 (LAST) uses the image's settings. */
+    val iccIntent: Int,
+    val pattern: String,
+)
 
 /**
  * JNI entry points (darkdroid_jni.c registers them in JNI_OnLoad). Load this class only in the
@@ -63,6 +87,11 @@ object NativeLibrary {
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
+    @JvmStatic external fun export(
+        handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
+        maxHeight: Int, isScaling: Boolean, scaleFactor: Double, upscale: Boolean, highQuality: Boolean, iccType: Int,
+        iccIntent: Int, pattern: String,
+    ): NativeResult
     @JvmStatic external fun close(handle: Long): NativeResult
     @JvmStatic external fun shutdown(): NativeResult
 }
@@ -79,6 +108,11 @@ object NativeEngine : NativeBridge {
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
+    override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(
+        handle, output, options.format, options.settings.map { it.first }.toTypedArray(),
+        options.settings.map { it.second }.toTypedArray(), options.maxWidth, options.maxHeight, options.isScaling,
+        options.scaleFactor, options.upscale, options.highQuality, options.iccType, options.iccIntent, options.pattern,
+    )
     override fun close(handle: Long) = NativeLibrary.close(handle)
     override fun shutdown() = NativeLibrary.shutdown()
 }

@@ -55,6 +55,16 @@ class EngineService : Service() {
                 }
             }
         }
+
+        override fun exportImage(request: ExportRequest?, callback: IEngineCallback?) {
+            if (callback == null) return
+            val received = request
+            executor.execute {
+                serve(received?.requestId, listOf(received?.raw, received?.sidecar, received?.output), callback) {
+                    handle(received, writesSidecar = false)
+                }
+            }
+        }
     }
 
     private fun serve(
@@ -83,6 +93,7 @@ class EngineService : Service() {
                     stage = result.stage
                     nativeCode = result.nativeCode
                     message = result.message
+                    outputName = result.outputName
                 },
             )
         } catch (e: Exception) {
@@ -96,7 +107,7 @@ class EngineService : Service() {
         }
     }
 
-    /** Both request kinds carry the same inputs; only the edits' use and the output's content differ. */
+    /** All request kinds carry the same inputs; the edits' use, the export options and the output's content differ. */
     private fun handle(request: Parcelable?, writesSidecar: Boolean): WorkResult {
         val fields = when (request) {
             is RenderRequest -> RequestFields(
@@ -107,11 +118,18 @@ class EngineService : Service() {
                 request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
                 request.output, 0, request.edits, request.rawName, null,
             )
+            is ExportRequest -> RequestFields(
+                request.protocolVersion, request.requestId, request.rawExtension, request.raw, request.sidecar,
+                request.output, 0, null, request.rawName, null, exportOptions(request),
+            )
             else -> null
         }
         val id = fields?.requestId ?: ""
         if (fields == null || fields.raw == null || fields.output == null) {
             return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request, raw and output are required")
+        }
+        if (request is ExportRequest && fields.export == null) {
+            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Export format, settings and pattern are required")
         }
         val engine = try {
             worker ?: createWorker().also { worker = it }
@@ -133,8 +151,26 @@ class EngineService : Service() {
             rawName = fields.rawName ?: "",
             sessionKey = fields.sessionKey ?: "",
             edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled) }.orEmpty(),
+            export = fields.export,
         )
-        return if (writesSidecar) engine.handleSidecar(work) else engine.handle(work)
+        return when {
+            request is ExportRequest -> engine.handleExport(work)
+            writesSidecar -> engine.handleSidecar(work)
+            else -> engine.handle(work)
+        }
+    }
+
+    /** `null` when a required field is missing or the setting keys and values do not pair up. */
+    private fun exportOptions(request: ExportRequest): ExportOptions? {
+        val keys = request.settingKeys ?: emptyArray()
+        val values = request.settingValues ?: emptyArray()
+        if (request.format == null || request.pattern == null || keys.size != values.size ||
+            keys.any { it == null } || values.any { it == null }
+        ) return null
+        return ExportOptions(
+            request.format, keys.zip(values), request.maxWidth, request.maxHeight, request.isScaling,
+            request.scaleFactor, request.upscale, request.highQuality, request.iccType, request.iccIntent, request.pattern,
+        )
     }
 
     private class RequestFields(
@@ -148,6 +184,7 @@ class EngineService : Service() {
         val edits: Array<EngineEdit>?,
         val rawName: String?,
         val sessionKey: String?,
+        val export: ExportOptions? = null,
     )
 
     /** A read-only descriptor can never receive the image, so say so before rendering for 20 seconds. */

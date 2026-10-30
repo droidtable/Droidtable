@@ -30,14 +30,22 @@ class FakeDocumentProvider : ContentProvider() {
 
     fun bytes(id: String): ByteArray? = File(root, id).takeIf { it.isFile }?.readBytes()
 
+    /** Document ids are paths relative to [root]; [TREE_ROOT] is [root] itself. */
+    private fun fileOf(id: String): File = if (id == TREE_ROOT) root else File(root, id)
+
+    private fun childId(parent: String, name: String) = if (parent == TREE_ROOT) name else "$parent/$name"
+
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
         if (uri.pathSegments.lastOrNull() == "children") {
-            // listing of the tree root: every file of [root], the document id is the file name
+            // listing of a folder: the document id is the path below [root]
+            val parent = DocumentsContract.getDocumentId(uri)
             val listing = MatrixCursor(projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID))
-            for (file in root.listFiles().orEmpty().sortedBy { it.name }) {
+            for (file in fileOf(parent).listFiles().orEmpty().sortedBy { it.name }) {
                 listing.addRow((projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)).map {
                     when (it) {
-                        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME -> file.name
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID -> childId(parent, file.name)
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME -> file.name
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED -> file.lastModified()
                         DocumentsContract.Document.COLUMN_MIME_TYPE ->
                             if (file.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
                         DocumentsContract.Document.COLUMN_SIZE -> file.length()
@@ -76,9 +84,15 @@ class FakeDocumentProvider : ContentProvider() {
             "android:createDocument" -> {
                 if (refuseCreate) return null
                 val name = extras.getString(DocumentsContract.Document.COLUMN_DISPLAY_NAME) ?: return null
+                val parent = DocumentsContract.getDocumentId(target).takeIf { fileOf(it).isDirectory } ?: TREE_ROOT
                 // Like many providers, avoid clobbering: a taken name gets a suffix.
-                val id = if (File(root, name).exists()) "$name (${++counter})" else name
-                File(root, id).writeBytes(ByteArray(0))
+                val taken = File(fileOf(parent), name).exists()
+                val id = childId(parent, if (taken) "$name (${++counter})" else name)
+                if (extras.getString(DocumentsContract.Document.COLUMN_MIME_TYPE) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    File(root, id).mkdir()
+                } else {
+                    File(root, id).writeBytes(ByteArray(0))
+                }
                 Bundle().apply { putParcelable(EXTRA_URI, uri(id)) }
             }
             "android:deleteDocument" -> {
@@ -96,6 +110,8 @@ class FakeDocumentProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY = "darkdroid.test.documents"
+        /** The document id of the granted tree in tests. */
+        const val TREE_ROOT = "folder"
         /** DocumentsContract.EXTRA_URI is hidden API. */
         const val EXTRA_URI = "uri"
     }

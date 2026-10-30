@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine;
 
-/** Result of a request (protocol version 2). See EngineOutcome for the outcome values. */
+/** Result of a request (protocol version 3). See EngineOutcome for the outcome values. */
 parcelable EngineResult {
     int protocolVersion;
     String requestId;
@@ -14,4 +14,6 @@ parcelable EngineResult {
     int nativeCode;
     /** Human-readable, actionable; for logs and error dialogs, not for parsing. */
     String message;
+    /** Export only: the expanded file name relative to the RAW's folder, '/'-separated, with extension. */
+    String outputName;
 }
