@@ -813,10 +813,12 @@ Consequences to plan (not decided yet):
 - [x] Remember the photo folder across restarts (2026-10-29): `FolderMemory`/`PrefsFolderStore` keep the tree URI and restore it while the system still holds the grant; checked on the phone with a force-stop and restart.
 - [x] Zoom/pan of the preview (2026-10-29): pinch, drag, double-tap (`ViewTransform`, JVM-tested; checked on the phone with double-tap and drag). The preview is still the 1024 px render, so zoomed views are soft; sharp zoom needs a render of the visible region, which belongs with the preview-speed work in Step 6.
 - [x] Histogram (2026-10-30): RGB histogram, waveform and CIELUV vectorscope (tap the panel to cycle) of the displayed preview; the histogram is log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). [ ] Before/after.
-- [x] Exposure controls (all desktop parameters). [x] White balance and color calibration (2026-10-30): only one sets the white balance; while the CAT is active the white balance coefficients are read-only, adaptation "none" unlocks them; all color calibration tabs; host proof `tools\Test-HostWhiteBalanceCalibration.ps1`, details in `docs/test-coverage.md`.
+- [x] Exposure controls (all desktop parameters).
 - [x] Local contrast controls (all desktop parameters: mode, detail, highlights/shadows/midtone range, contrast/coarseness; 2026-10-30).
+- [x] White balance and color calibration (2026-10-30): only one sets the white balance; while the CAT is active the white balance coefficients are read-only, adaptation "none" unlocks them; all color calibration tabs; host proof `tools\Test-HostWhiteBalanceCalibration.ps1`, details in `docs/test-coverage.md`.
 - [ ] Undo/redo backed by native history.
-- [x] Sidecar saving (on the phone through the UI, verified). [ ] JPEG export.
+- [x] Sidecar saving (on the phone through the UI, verified).
+- [ ] Image export.
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
 
 Limit the control surface before limiting rendering support. A module without
