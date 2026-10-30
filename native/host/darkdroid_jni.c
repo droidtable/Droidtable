@@ -174,9 +174,9 @@ static jobject native_open(JNIEnv *env, jclass type, jstring raw, jstring sideca
   return result;
 }
 
-static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring output, jint max_dimension)
+static jobject render_with(JNIEnv *env, jlong handle, jstring output, jint max_dimension,
+                           dd_status (*render)(dd_image_handle, const char *, uint32_t, dd_error *))
 {
-  (void)type;
   char *path = copy_string(env, output);
   jobject result = NULL;
   if(!(*env)->ExceptionCheck(env))
@@ -185,12 +185,24 @@ static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring out
     else
     {
       dd_error error = { 0 };
-      dd_status status = dd_host_render((dd_image_handle)handle, path, (uint32_t)max_dimension, &error);
+      dd_status status = render((dd_image_handle)handle, path, (uint32_t)max_dimension, &error);
       result = make_result(env, status, &error, 0);
     }
   }
   free(path);
   return result;
+}
+
+static jobject native_render(JNIEnv *env, jclass type, jlong handle, jstring output, jint max_dimension)
+{
+  (void)type;
+  return render_with(env, handle, output, max_dimension, dd_host_render);
+}
+
+static jobject native_render_preview(JNIEnv *env, jclass type, jlong handle, jstring output, jint max_dimension)
+{
+  (void)type;
+  return render_with(env, handle, output, max_dimension, dd_host_render_preview);
 }
 
 static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
@@ -284,6 +296,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
     { "render", render_signature, (void *)native_render },
+    { "renderPreview", render_signature, (void *)native_render_preview },
     { "setModuleParams", set_params_signature, (void *)native_set_module_params },
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
     { "close", close_signature, (void *)native_close },

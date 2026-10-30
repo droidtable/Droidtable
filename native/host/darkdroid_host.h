@@ -142,6 +142,12 @@ DD_API dd_status dd_host_write_sidecar(dd_image_handle image,
  * Inputs must remain unchanged while open. */
 DD_API dd_status dd_host_render(dd_image_handle image, const char *output,
                                 uint32_t max_dimension, dd_error *error);
+/* Interactive preview: the same image as darktable's non-HQ export (downscaled right after
+ * demosaic; RGB48 PNG, sRGB, no upscale) from a pipe that stays alive while the image is
+ * open. Its develop mirrors each accepted edit, so a render after an edit reuses the cached
+ * output of the modules before the edited one. Output rules match dd_host_render. */
+DD_API dd_status dd_host_render_preview(dd_image_handle image, const char *output,
+                                        uint32_t max_dimension, dd_error *error);
 DD_API dd_status dd_host_close(dd_image_handle image, dd_error *error);
 DD_API dd_status dd_host_shutdown(dd_error *error);
 

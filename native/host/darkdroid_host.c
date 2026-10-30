@@ -16,6 +16,7 @@
 #include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
+#include "develop/pixelpipe_hb.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
 
@@ -24,6 +25,7 @@
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
 #include <errno.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <zlib.h>
@@ -43,6 +45,18 @@ static gboolean active_develop_ready;
 static xmlDoc *expected_sidecar;
 static char *opened_sidecar_bytes, *candidate_directory;
 static gsize opened_sidecar_size;
+
+/* Persistent preview state of the open image (dd_host_render_preview): a develop loaded like an export and an
+ * export-type pipe whose nodes and cache survive between renders, so unchanged upstream modules are cache hits. */
+#define PREVIEW_CACHE_ENTRIES 64
+#define PREVIEW_CACHE_MEMORY_FRACTION 8
+static struct
+{
+  dt_develop_t dev;
+  dt_dev_pixelpipe_t pipe;
+  dt_mipmap_buffer_t input;
+  gboolean ready;
+} preview;
 
 static xmlNode *expected_description(void)
 {
@@ -1027,6 +1041,51 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
   return status;
 }
 
+static void free_preview(void)
+{
+  if(!preview.ready) return;
+  dt_dev_pixelpipe_cleanup(&preview.pipe);
+  dt_dev_cleanup(&preview.dev);
+  dt_mipmap_cache_release(&preview.input);
+  preview.ready = FALSE;
+}
+
+/* Applies an edit that the native history accepted to the preview develop the way the darkroom does (module params,
+ * then a history item), so the next render only recomputes the changed module and the ones after it. If the preview
+ * history does not change like the native one, the preview is dropped and rebuilt from the library on next use. */
+static void mirror_preview_edit(const char *operation, int32_t instance_priority, const uint8_t *params,
+                                uint32_t params_size, gboolean new_instance, gboolean enabled, uint32_t grows)
+{
+  if(!preview.ready) return;
+  dt_iop_module_t *module = NULL;
+  for(GList *entry = preview.dev.iop; entry; entry = entry->next)
+  {
+    dt_iop_module_t *candidate = entry->data;
+    if(!strcmp(candidate->op, operation) && candidate->multi_priority == instance_priority)
+    {
+      module = candidate;
+      break;
+    }
+  }
+  if(!module || module->params_size != (int32_t)params_size)
+  {
+    free_preview();
+    return;
+  }
+  const guint count = g_list_length(preview.dev.history);
+  const int end = preview.dev.history_end;
+  const gboolean previous_focus_hash = preview.dev.focus_hash;
+  const dt_dev_history_item_t *last_item = g_list_last(preview.dev.history)
+                                            ? g_list_last(preview.dev.history)->data : NULL;
+  memcpy(module->params, params, params_size);
+  if(!new_instance) module->enabled = enabled;
+  if(last_item) preview.dev.focus_hash = !last_item->focus_hash;
+  dt_dev_add_history_item_ext(&preview.dev, module, new_instance ? TRUE : enabled, TRUE);
+  preview.dev.focus_hash = previous_focus_hash;
+  if(g_list_length(preview.dev.history) != count + grows || preview.dev.history_end != end + (int)grows)
+    free_preview();
+}
+
 /* enabled_request: -1 keeps the instance's enabled state, 0 and 1 switch it off or on with the edit. */
 static dd_status set_module_state(dd_image_handle image, const char *operation, int32_t instance_priority,
                                   const uint8_t *params, uint32_t params_size, int enabled_request, dd_error *error)
@@ -1123,7 +1182,12 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
         dt_dev_write_history_ext(&active_develop, active_id);
         dt_database_release_transaction(darktable.db);
         status = expect_module_edit(module, new_instance, merged, new_instance ? TRUE : want_enabled, error);
-        if(status == DD_OK) status = result(error, DD_OK, "Appended native module history");
+        if(status == DD_OK)
+        {
+          mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows);
+          status = result(error, DD_OK, "Appended native module history");
+        }
+        else free_preview();
       }
       g_free(previous_params);
     }
@@ -1257,42 +1321,122 @@ dd_status dd_host_write_sidecar(dd_image_handle image, const char *staging_path,
   return status;
 }
 
+/* Maps a failed export or preview to the image's load status, so decoder errors keep their own codes. */
+static dd_status render_failure(dd_error *error)
+{
+  const dt_image_t *native_image = dt_image_cache_get(active_id, 'r');
+  dt_imageio_retval_t load_status = native_image ? native_image->load_status : DT_IMAGEIO_OK;
+  if(native_image) dt_image_cache_read_release(native_image);
+  switch(load_status)
+  {
+    case DT_IMAGEIO_FILE_NOT_FOUND:
+    case DT_IMAGEIO_IOERROR:
+      return result_at(error, DD_IO_ERROR, DD_STAGE_DECODE, load_status,
+                       "Native image read failed (darktable load status %d)", load_status);
+    case DT_IMAGEIO_LOAD_FAILED:
+    case DT_IMAGEIO_UNSUPPORTED_FORMAT:
+    case DT_IMAGEIO_UNSUPPORTED_CAMERA:
+    case DT_IMAGEIO_UNSUPPORTED_FEATURE:
+    case DT_IMAGEIO_FILE_CORRUPTED:
+    case DT_IMAGEIO_UNRECOGNIZED:
+      return result_at(error, DD_DECODE_FAILED, DD_STAGE_DECODE, load_status,
+                       "Native decoder rejected the image (darktable load status %d)", load_status);
+    case DT_IMAGEIO_CACHE_FULL:
+      return result_at(error, DD_MEMORY_FAILED, DD_STAGE_DECODE, load_status,
+                       "Native decoder could not allocate image data");
+    default:
+      return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
+                       "Native export pipeline or PNG writer failed; see native diagnostics");
+  }
+}
+
+static dd_status check_render_request(dd_image_handle image, const char *output, uint32_t max_dimension,
+                                      dd_error *error)
+{
+  if(lifecycle != READY || !image || image != active_handle)
+    return result(error, DD_INVALID_STATE, "Invalid or closed image handle");
+  if(!absolute_path(output) || max_dimension > 32768 || !g_str_has_suffix(output, ".png"))
+    return result(error, DD_INVALID_ARGUMENT, "Expected an absolute .png path and maximum dimension 0..32768");
+  if(g_file_test(output, G_FILE_TEST_EXISTS))
+    return result_at(error, DD_IO_ERROR, DD_STAGE_OUTPUT, 0, "Refusing to overwrite existing output: %s", output);
+  return DD_OK;
+}
+
+/* Creates an empty file beside output; the caller writes it and publishes it with publish_output. */
+static dd_status stage_output(const char *output, char **staged, dd_error *error)
+{
+  char *temporary_output = g_strdup_printf("%s.darkdroid-XXXXXX", output);
+  int temporary_fd = g_mkstemp(temporary_output);
+  if(temporary_fd < 0)
+  {
+    int saved_errno = errno;
+    g_free(temporary_output);
+    return result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                     "Cannot stage output beside the requested path: %s", g_strerror(saved_errno));
+  }
+  if(!g_close(temporary_fd, NULL))
+  {
+    int saved_errno = errno;
+    g_unlink(temporary_output);
+    g_free(temporary_output);
+    return result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                     "Cannot close staged output file: %s", g_strerror(saved_errno));
+  }
+  *staged = temporary_output;
+  return DD_OK;
+}
+
+static dd_status publish_output(const char *staged, const char *output, const char *message, dd_error *error)
+{
+  dd_status status;
+  GStatBuf file_info;
+  if(g_stat(staged, &file_info))
+  {
+    int saved_errno = errno;
+    status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                       "Cannot inspect the rendered PNG: %s", g_strerror(saved_errno));
+  }
+  else if(!S_ISREG(file_info.st_mode) || file_info.st_size <= 0)
+    status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                       "PNG writer returned success without a nonempty output file");
+  else
+  {
+    GFile *source = g_file_new_for_path(staged);
+    GFile *destination = g_file_new_for_path(output);
+    GError *io_error = NULL;
+    if(!g_file_move(source, destination, G_FILE_COPY_NONE, NULL, NULL, NULL, &io_error))
+      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Cannot publish completed PNG: %s",
+                         io_error ? io_error->message : "unknown I/O error");
+    else
+      status = result(error, DD_OK, "%s", message);
+    g_clear_error(&io_error);
+    g_object_unref(destination);
+    g_object_unref(source);
+  }
+  return status;
+}
+
+/* Removes a staged file after a failed render; reports where it remains if that fails too. */
+static dd_status discard_staged(dd_status status, const char *staged, dd_error *error)
+{
+  if(status != DD_OK && g_file_test(staged, G_FILE_TEST_EXISTS) && g_unlink(staged))
+  {
+    int saved_errno = errno;
+    status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
+                       "Render failed with status %d; temporary output remains at %s: %s",
+                       status, staged, g_strerror(saved_errno));
+  }
+  return status;
+}
+
 dd_status dd_host_render(dd_image_handle image, const char *output, uint32_t max_dimension, dd_error *error)
 {
   G_LOCK(engine);
-  dd_status status;
-  if(lifecycle != READY || !image || image != active_handle)
-    status = result(error, DD_INVALID_STATE, "Invalid or closed image handle");
-  else if(!absolute_path(output) || max_dimension > 32768 || !g_str_has_suffix(output, ".png"))
-    status = result(error, DD_INVALID_ARGUMENT, "Expected an absolute .png path and maximum dimension 0..32768");
-  else if(g_file_test(output, G_FILE_TEST_EXISTS))
-    status = result_at(error, DD_IO_ERROR, DD_STAGE_OUTPUT, 0,
-                       "Refusing to overwrite existing output: %s", output);
-  else
+  char *temporary_output = NULL;
+  dd_status status = check_render_request(image, output, max_dimension, error);
+  if(status == DD_OK) status = stage_output(output, &temporary_output, error);
+  if(status == DD_OK)
   {
-    char *temporary_output = g_strdup_printf("%s.darkdroid-XXXXXX", output);
-    int temporary_fd = g_mkstemp(temporary_output);
-    if(temporary_fd < 0)
-    {
-      int saved_errno = errno;
-      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                         "Cannot stage output beside the requested path: %s",
-                         g_strerror(saved_errno));
-      g_free(temporary_output);
-      G_UNLOCK(engine);
-      return status;
-    }
-    if(!g_close(temporary_fd, NULL))
-    {
-      int saved_errno = errno;
-      g_unlink(temporary_output);
-      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                         "Cannot close staged output file: %s", g_strerror(saved_errno));
-      g_free(temporary_output);
-      G_UNLOCK(engine);
-      return status;
-    }
-
     dt_imageio_module_format_t *format = dt_imageio_get_format_by_name("png");
     dt_imageio_module_data_t *parameters = format ? format->get_params(format) : NULL;
     if(!format)
@@ -1312,77 +1456,147 @@ dd_status dd_host_render(dd_image_handle image, const char *output, uint32_t max
                                           DT_COLORSPACE_SRGB, NULL, DT_INTENT_RELATIVE_COLORIMETRIC,
                                           NULL, NULL, 1, 1, &metadata);
       format->free_params(format, parameters);
-      if(failed)
-      {
-        const dt_image_t *native_image = dt_image_cache_get(active_id, 'r');
-        dt_imageio_retval_t load_status = native_image ? native_image->load_status : DT_IMAGEIO_OK;
-        if(native_image) dt_image_cache_read_release(native_image);
-        switch(load_status)
-        {
-          case DT_IMAGEIO_FILE_NOT_FOUND:
-          case DT_IMAGEIO_IOERROR:
-            status = result_at(error, DD_IO_ERROR, DD_STAGE_DECODE, load_status,
-                               "Native image read failed (darktable load status %d)", load_status);
-            break;
-          case DT_IMAGEIO_LOAD_FAILED:
-          case DT_IMAGEIO_UNSUPPORTED_FORMAT:
-          case DT_IMAGEIO_UNSUPPORTED_CAMERA:
-          case DT_IMAGEIO_UNSUPPORTED_FEATURE:
-          case DT_IMAGEIO_FILE_CORRUPTED:
-          case DT_IMAGEIO_UNRECOGNIZED:
-            status = result_at(error, DD_DECODE_FAILED, DD_STAGE_DECODE, load_status,
-                               "Native decoder rejected the image (darktable load status %d)", load_status);
-            break;
-          case DT_IMAGEIO_CACHE_FULL:
-            status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_DECODE, load_status,
-                               "Native decoder could not allocate image data");
-            break;
-          default:
-            status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
-                               "Native export pipeline or PNG writer failed; see native diagnostics");
-            break;
-        }
-      }
-      else
-      {
-        GStatBuf file_info;
-        int stat_result = g_stat(temporary_output, &file_info);
-        if(stat_result)
-        {
-          int saved_errno = errno;
-          status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                             "Cannot inspect the rendered PNG: %s", g_strerror(saved_errno));
-        }
-        else if(!S_ISREG(file_info.st_mode) || file_info.st_size <= 0)
-          status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                             "PNG writer returned success without a nonempty output file");
-        else
-        {
-          GFile *source = g_file_new_for_path(temporary_output);
-          GFile *destination = g_file_new_for_path(output);
-          GError *io_error = NULL;
-          if(!g_file_move(source, destination, G_FILE_COPY_NONE, NULL, NULL, NULL, &io_error))
-            status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                               "Cannot publish completed PNG: %s",
-                               io_error ? io_error->message : "unknown I/O error");
-          else
-            status = result(error, DD_OK, "Rendered RGB48 PNG");
-          g_clear_error(&io_error);
-          g_object_unref(destination);
-          g_object_unref(source);
-        }
-      }
+      status = failed ? render_failure(error) : publish_output(temporary_output, output, "Rendered RGB48 PNG", error);
     }
-    if(status != DD_OK && g_file_test(temporary_output, G_FILE_TEST_EXISTS))
+    status = discard_staged(status, temporary_output, error);
+    g_free(temporary_output);
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* Loads the open image the way an export does and builds a pipe that keeps its nodes and cache lines. */
+static dd_status create_preview(int levels, dd_error *error)
+{
+  dt_dev_init(&preview.dev, FALSE);
+  dt_dev_load_image(&preview.dev, active_id);
+  dt_mipmap_cache_get(&preview.input, active_id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  if(!preview.input.buf || !preview.input.width || !preview.input.height)
+  {
+    dt_mipmap_cache_release(&preview.input);
+    dt_dev_cleanup(&preview.dev);
+    return render_failure(error);
+  }
+  /* Size 0: cache lines are allocated on demand and trimmed to available memory / fraction. */
+  dt_dev_pixelpipe_init_cached(&preview.pipe, 0, PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_MEMORY_FRACTION);
+  preview.pipe.type = DT_DEV_PIXELPIPE_EXPORT;
+  preview.pipe.levels = levels;
+  preview.pipe.store_all_raster_masks = FALSE;
+  dt_ioppr_resync_modules_order(&preview.dev);
+  dt_dev_pixelpipe_set_icc(&preview.pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_RELATIVE_COLORIMETRIC);
+  dt_dev_pixelpipe_set_input(&preview.pipe, &preview.dev, (float *)preview.input.buf,
+                             preview.input.width, preview.input.height, preview.input.iscale);
+  dt_dev_pixelpipe_create_nodes(&preview.pipe, &preview.dev);
+  preview.ready = TRUE;
+  return DD_OK;
+}
+
+static double preview_scale(int width, int height)
+{
+  const double scale_x = width > 0 ? fmin((double)width / preview.pipe.processed_width, 1.0) : 1.0;
+  const double scale_y = height > 0 ? fmin((double)height / preview.pipe.processed_height, 1.0) : 1.0;
+  return fmin(scale_x, scale_y);
+}
+
+/* Runs the steps of a non-high-quality export (downscaling right after demosaic) on the persistent pipe and
+ * converts its float output to 16-bit RGB like the export does, into a buffer of its own. */
+static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
+                                 dd_error *error)
+{
+  dt_dev_pixelpipe_t *pipe = &preview.pipe;
+  dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+  dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                  &pipe->processed_width, &pipe->processed_height);
+  int width = max_dimension, height = max_dimension;
+  if(width == 0 && height == 0)
+  {
+    width = pipe->processed_width;
+    height = pipe->processed_height;
+  }
+  double scale = preview_scale(width, height);
+  float origin[2] = { 0.0f, 0.0f };
+  if(dt_dev_distort_backtransform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, origin, 1))
+  {
+    if(width == 0) width = pipe->processed_width;
+    if(height == 0) height = pipe->processed_height;
+    scale = preview_scale(width, height);
+  }
+  const int processed_width = floor(scale * pipe->processed_width);
+  const int processed_height = floor(scale * pipe->processed_height);
+  if(processed_width < 1 || processed_height < 1)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "Preview has no pixels after scaling");
+
+  dt_dev_pixelpipe_iop_t *finalscale = NULL;
+  for(const GList *nodes = g_list_last(pipe->nodes); nodes; nodes = g_list_previous(nodes))
+  {
+    dt_dev_pixelpipe_iop_t *node = nodes->data;
+    if(dt_iop_module_is_finalscale(node->module))
     {
-      if(g_unlink(temporary_output))
-      {
-        int saved_errno = errno;
-        status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                           "Render failed with status %d; temporary output remains at %s: %s",
-                           status, temporary_output, g_strerror(saved_errno));
-      }
+      finalscale = node;
+      break;
     }
+  }
+  if(finalscale) finalscale->enabled = FALSE;
+  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width,
+                                                            processed_height, scale);
+  if(finalscale) finalscale->enabled = TRUE;
+  const float *output = (const float *)pipe->backbuf;
+  if(failed || !output)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
+                     "Native preview pipeline failed; see native diagnostics");
+
+  const size_t count = (size_t)processed_width * processed_height;
+  uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
+  if(!converted)
+    return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
+  for(size_t k = 0; k < count; k++)
+  {
+    for(int i = 0; i < 3; i++) converted[4 * k + i] = roundf(CLAMP(output[4 * k + i] * 0xffff, 0, 0xffff));
+    converted[4 * k + 3] = 0;
+  }
+  *pixels = converted;
+  *out_width = processed_width;
+  *out_height = processed_height;
+  return DD_OK;
+}
+
+dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint32_t max_dimension,
+                                 dd_error *error)
+{
+  G_LOCK(engine);
+  char *temporary_output = NULL;
+  dd_status status = check_render_request(image, output, max_dimension, error);
+  if(status == DD_OK) status = stage_output(output, &temporary_output, error);
+  if(status == DD_OK)
+  {
+    dt_imageio_module_format_t *format = dt_imageio_get_format_by_name("png");
+    dt_imageio_module_data_t *parameters = format ? format->get_params(format) : NULL;
+    uint16_t *pixels = NULL;
+    int width = 0, height = 0;
+    if(!format)
+      status = result_at(error, DD_MISSING_RESOURCE, DD_STAGE_RESOURCE, 0,
+                         "PNG format module became unavailable after initialization");
+    else if(!parameters)
+      status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate PNG format parameters");
+    else if(!preview.ready)
+      status = create_preview(format->levels(parameters), error);
+    if(status == DD_OK) status = process_preview(max_dimension, &pixels, &width, &height, error);
+    if(status == DD_OK)
+    {
+      parameters->max_width = parameters->max_height = max_dimension;
+      parameters->width = width;
+      parameters->height = height;
+      parameters->style[0] = '\0';
+      if(format->write_image(parameters, temporary_output, pixels, DT_COLORSPACE_SRGB, NULL, NULL, 0,
+                             active_id, 1, 1, &preview.pipe, FALSE))
+        status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "PNG writer failed for the preview");
+      else
+        status = publish_output(temporary_output, output, "Rendered RGB48 preview PNG", error);
+    }
+    g_free(pixels);
+    if(parameters) format->free_params(format, parameters);
+    if(status != DD_OK) free_preview();
+    status = discard_staged(status, temporary_output, error);
     g_free(temporary_output);
   }
   G_UNLOCK(engine);
@@ -1398,6 +1612,7 @@ dd_status dd_host_close(dd_image_handle image, dd_error *error)
   else
   {
     const dt_imgid_t closing = active_id;
+    free_preview();
     if(active_develop_ready)
     {
       dt_dev_cleanup(&active_develop);
