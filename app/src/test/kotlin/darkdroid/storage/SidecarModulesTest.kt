@@ -63,6 +63,24 @@ class SidecarModulesTest {
     }
 
     @Test
+    fun choiceFieldsAreLittleEndianIntsKeptInsideTheChoices() {
+        val defaults = ModuleLayouts.defaultParams("bilat")!!
+        val mode = ModuleLayouts.LOCAL_CONTRAST_MODE
+        assertEquals(1f, ModuleLayouts.read(mode, defaults), 0f)
+        val bilateral = ModuleLayouts.write(mode, defaults, 0f)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), bilateral.copyOfRange(0, 4))
+        assertArrayEquals(defaults.copyOfRange(4, 20), bilateral.copyOfRange(4, 20))
+        assertEquals(1f, ModuleLayouts.read(mode, ModuleLayouts.write(mode, defaults, 5f)), 0f)
+        assertEquals(0f, ModuleLayouts.read(mode, ModuleLayouts.write(mode, defaults, 0.4f)), 0f)
+        // every local contrast field matches the defaults darktable documents
+        assertEquals(
+            listOf(1f, 0.25f, 0.5f, 0.5f, 0.5f),
+            listOf(mode, ModuleLayouts.LOCAL_CONTRAST_DETAIL, ModuleLayouts.LOCAL_CONTRAST_HIGHLIGHTS,
+                ModuleLayouts.LOCAL_CONTRAST_SHADOWS, ModuleLayouts.LOCAL_CONTRAST_MIDTONE).map { ModuleLayouts.read(it, defaults) },
+        )
+    }
+
+    @Test
     fun writesLittleEndianFloatsWithoutTouchingOtherBytes() {
         val original = ByteArray(28) { 9 }
         val changed = ModuleLayouts.write(ModuleLayouts.EXPOSURE, original, 0.5f)

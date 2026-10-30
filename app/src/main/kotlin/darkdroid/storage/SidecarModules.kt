@@ -93,6 +93,10 @@ object ModuleLayouts {
         val neutral: Float = 0f,
         /** A 32-bit integer on/off switch (0 or 1) instead of a float; [min]/[max]/[neutral] are 0/1/default. */
         val toggle: Boolean = false,
+        /** A 32-bit integer enum (a darktable combobox): the labels of the values 0, 1, ... */
+        val choices: List<String>? = null,
+        /** Shown only while the module's [choices] field has this value (darktable hides the other mode's sliders). */
+        val mode: Int? = null,
     )
 
     val EXPOSURE = Field("exposure", 7, 28, 8, id = "exposure", label = "Exposure (EV)", min = -3f, max = 4f, neutral = 0f)
@@ -107,16 +111,50 @@ object ModuleLayouts {
         min = 0f, max = 1f, neutral = 1f, toggle = true,
     )
 
-    /** Local contrast detail. */
+    /**
+     * Local contrast (bilat v3: mode, sigma_r, sigma_s, detail, midtone) with the desktop's sliders and ranges. In
+     * local laplacian mode sigma_r/sigma_s are highlights/shadows, in bilateral mode contrast/coarseness.
+     */
+    const val LOCAL_CONTRAST_BILATERAL = 0
+    const val LOCAL_CONTRAST_LAPLACIAN = 1
+    val LOCAL_CONTRAST_MODE = Field(
+        "bilat", 3, 20, 0, id = "localContrastMode", label = "Mode", min = 0f, max = 1f, neutral = 1f,
+        choices = listOf("Bilateral grid", "Local laplacian filter"),
+    )
     val LOCAL_CONTRAST_DETAIL =
-        Field("bilat", 3, 20, 12, id = "localContrastDetail", label = "Detail", min = 0f, max = 2f, neutral = 0.25f)
+        Field("bilat", 3, 20, 12, id = "localContrastDetail", label = "Detail", min = -1f, max = 4f, neutral = 0.25f)
+    val LOCAL_CONTRAST_HIGHLIGHTS = Field(
+        "bilat", 3, 20, 4, id = "localContrastHighlights", label = "Highlights", min = 0f, max = 2f, neutral = 0.5f,
+        mode = LOCAL_CONTRAST_LAPLACIAN,
+    )
+    val LOCAL_CONTRAST_SHADOWS = Field(
+        "bilat", 3, 20, 8, id = "localContrastShadows", label = "Shadows", min = 0f, max = 2f, neutral = 0.5f,
+        mode = LOCAL_CONTRAST_LAPLACIAN,
+    )
+    val LOCAL_CONTRAST_MIDTONE = Field(
+        "bilat", 3, 20, 16, id = "localContrastMidtone", label = "Midtone range", min = 0.001f, max = 1f, neutral = 0.5f,
+        mode = LOCAL_CONTRAST_LAPLACIAN,
+    )
+    val LOCAL_CONTRAST_CONTRAST = Field(
+        "bilat", 3, 20, 4, id = "localContrastContrast", label = "Contrast", min = 1f, max = 100f, neutral = 20f,
+        mode = LOCAL_CONTRAST_BILATERAL,
+    )
+    val LOCAL_CONTRAST_COARSENESS = Field(
+        "bilat", 3, 20, 8, id = "localContrastCoarseness", label = "Coarseness", min = 3f, max = 100f, neutral = 50f,
+        mode = LOCAL_CONTRAST_BILATERAL,
+    )
+    val LOCAL_CONTRAST = listOf(
+        LOCAL_CONTRAST_MODE, LOCAL_CONTRAST_DETAIL, LOCAL_CONTRAST_HIGHLIGHTS, LOCAL_CONTRAST_SHADOWS,
+        LOCAL_CONTRAST_MIDTONE, LOCAL_CONTRAST_CONTRAST, LOCAL_CONTRAST_COARSENESS,
+    )
     val SHARPEN_RADIUS = Field("sharpen", 1, 12, 0, id = "sharpenRadius", label = "Radius", min = 0f, max = 8f, neutral = 2f)
     val SHARPEN_AMOUNT = Field("sharpen", 1, 12, 4, id = "sharpenAmount", label = "Amount", min = 0f, max = 2f, neutral = 0.5f)
     val SHARPEN_THRESHOLD =
         Field("sharpen", 1, 12, 8, id = "sharpenThreshold", label = "Threshold", min = 0f, max = 20f, neutral = 0.5f)
 
     val ALL = listOf(
-        EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE, LOCAL_CONTRAST_DETAIL, SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
+        EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
+        listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -150,14 +188,22 @@ ull for others.
 
     fun read(field: Field, params: ByteArray): Float =
         ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
-            if (field.toggle) (if (it.getInt(field.offset) != 0) 1f else 0f) else it.getFloat(field.offset)
+            when {
+                field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
+                field.choices != null -> it.getInt(field.offset).toFloat()
+                else -> it.getFloat(field.offset)
+            }
         }
 
     fun write(field: Field, params: ByteArray, value: Float): ByteArray {
         require(params.size == field.size) { "unexpected parameter size" }
         val copy = params.copyOf()
         ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
-            if (field.toggle) it.putInt(field.offset, if (value >= 0.5f) 1 else 0) else it.putFloat(field.offset, value)
+            when {
+                field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
+                field.choices != null -> it.putInt(field.offset, Math.round(value).coerceIn(0, field.choices.size - 1))
+                else -> it.putFloat(field.offset, value)
+            }
         }
         return copy
     }

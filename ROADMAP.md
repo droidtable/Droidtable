@@ -814,6 +814,7 @@ Consequences to plan (not decided yet):
 - [x] Zoom/pan of the preview (2026-10-29): pinch, drag, double-tap (`ViewTransform`, JVM-tested; checked on the phone with double-tap and drag). The preview is still the 1024 px render, so zoomed views are soft; sharp zoom needs a render of the visible region, which belongs with the preview-speed work in Step 6.
 - [x] Histogram (2026-10-30): RGB histogram, waveform and CIELUV vectorscope (tap the panel to cycle) of the displayed preview; the histogram is log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). [ ] Before/after.
 - [x] Exposure controls (all desktop parameters). [ ] White balance.
+- [x] Local contrast controls (all desktop parameters: mode, detail, highlights/shadows/midtone range, contrast/coarseness; 2026-10-30).
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified). [ ] JPEG export.
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.

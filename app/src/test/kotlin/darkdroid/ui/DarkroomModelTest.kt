@@ -19,7 +19,7 @@ class DarkroomModelTest {
     fun offersExposureLocalContrastAndSharpenWithTheirSliders() {
         val panels = model().panels()
         assertEquals(listOf("Exposure", "Local contrast", "Sharpen"), panels.map { it.title })
-        assertEquals(listOf(4, 1, 3), panels.map { it.sliders.size })
+        assertEquals(listOf(4, 7, 3), panels.map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
             panels[0].sliders.map { it.field.id },
@@ -27,7 +27,7 @@ class DarkroomModelTest {
         assertTrue(panels.none { it.edited })
         assertEquals(0.5f, panels[0].sliders[0].value, 0f)
         // modules the history lacks show their defaults and can be switched on
-        assertEquals(0.25f, panels[1].sliders[0].value, 0f)
+        assertEquals(0.25f, panels[1].sliders[1].value, 0f)
         assertEquals(listOf(2f, 0.5f, 0.5f), panels[2].sliders.map { it.value })
         assertTrue(panels.all { it.available })
     }
@@ -89,7 +89,7 @@ class DarkroomModelTest {
         val panel = m.panels()[1]
         assertFalse(panel.on)
         assertTrue(panel.available)
-        assertEquals(0.5f, panel.sliders[0].value, 0f)
+        assertEquals(0.5f, panel.sliders[1].value, 0f)
         m.setModuleOn("localContrast", true)
         assertTrue(m.panels()[1].on)
         assertTrue(m.session.edits.single().enabled)
@@ -135,5 +135,73 @@ class DarkroomModelTest {
         m.set("sharpenAmount", 0.5f)
         assertFalse(m.hasPendingEdits)
         assertFalse(m.panels()[2].edited)
+    }
+
+    private fun localContrast(m: DarkroomModel) = m.panels()[1].sliders.associateBy { it.field.id }
+
+    private fun visibleIds(m: DarkroomModel) = m.panels()[1].sliders.filter { it.visible }.map { it.field.id }
+
+    @Test
+    fun localContrastOffersAllDesktopParametersOfTheLaplacianMode() {
+        val m = model()
+        val s = localContrast(m)
+        assertEquals(1f, s.getValue("localContrastMode").value, 0f)
+        assertEquals(
+            listOf("localContrastMode", "localContrastDetail", "localContrastHighlights", "localContrastShadows", "localContrastMidtone"),
+            visibleIds(m),
+        )
+        assertEquals(0.5f, s.getValue("localContrastHighlights").value, 0f)
+        assertEquals(0.5f, s.getValue("localContrastShadows").value, 0f)
+        assertEquals(0.5f, s.getValue("localContrastMidtone").value, 0f)
+
+        m.set("localContrastHighlights", 0.8f); m.set("localContrastShadows", 1.2f); m.set("localContrastMidtone", 0.3f)
+        m.set("localContrastDetail", -0.5f)
+        val p = java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1, p.getInt(0))
+        assertEquals(0.8f, p.getFloat(4), 0f)
+        assertEquals(1.2f, p.getFloat(8), 0f)
+        assertEquals(-0.5f, p.getFloat(12), 0f)
+        assertEquals(0.3f, p.getFloat(16), 0f)
+    }
+
+    @Test
+    fun switchingToBilateralShowsItsSlidersWithDarktableDefaults() {
+        val m = model()
+        m.set("localContrastMidtone", 0.3f)
+        assertEquals(EditOutcome.APPLIED, m.set("localContrastMode", 0f))
+        assertEquals(listOf("localContrastMode", "localContrastDetail", "localContrastContrast", "localContrastCoarseness"), visibleIds(m))
+        val s = localContrast(m)
+        assertEquals(20f, s.getValue("localContrastContrast").value, 0f)
+        assertEquals(50f, s.getValue("localContrastCoarseness").value, 0f)
+        assertEquals(0.3f, s.getValue("localContrastMidtone").value, 0f) // kept, like on the desktop
+        m.set("localContrastContrast", 35f); m.set("localContrastCoarseness", 200f)
+        val p = java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0, p.getInt(0))
+        assertEquals(35f, p.getFloat(4), 0f)
+        assertEquals(100f, p.getFloat(8), 0f) // kept inside the slider range
+        // back to local laplacian: its defaults, not the bilateral sigmas
+        m.set("localContrastMode", 1f)
+        assertEquals(0.5f, localContrast(m).getValue("localContrastHighlights").value, 0f)
+        assertEquals(0.5f, localContrast(m).getValue("localContrastShadows").value, 0f)
+    }
+
+    @Test
+    fun choosingTheCurrentModeKeepsTheSigmasAndModesAreClamped() {
+        val m = model()
+        m.set("localContrastHighlights", 0.9f)
+        m.set("localContrastMode", 1f)
+        assertEquals(0.9f, localContrast(m).getValue("localContrastHighlights").value, 0f)
+        m.set("localContrastMode", 7f)
+        assertEquals(1f, localContrast(m).getValue("localContrastMode").value, 0f)
+        m.set("localContrastMode", -3f)
+        assertEquals(0f, localContrast(m).getValue("localContrastMode").value, 0f)
+    }
+
+    @Test
+    fun aBilateralHistoryShowsTheBilateralSliders() {
+        // the fixture's bilat params are all zero except detail: mode 0 (bilateral grid)
+        val m = model(listOf(TestXmp.exposureItem(0.5f), TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3)))
+        assertEquals(listOf("localContrastMode", "localContrastDetail", "localContrastContrast", "localContrastCoarseness"), visibleIds(m))
+        assertFalse(m.hasPendingEdits)
     }
 }

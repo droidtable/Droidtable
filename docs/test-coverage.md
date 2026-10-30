@@ -417,6 +417,19 @@ image. The vectorscope uses CIELUV u*v* (D65) with an automatic range (at least 
 show the labelled waveform (red fabric spikes), the vectorscope (warm skin and red fabric towards red/orange), then the
 histogram again. The waveform/vectorscope bitmaps and overlays are Compose drawing, checked by screenshot.
 
+## Local contrast parameters (2026-10-30)
+
+All ilat v3 parameters are editable, like darktable's desktop module: mode (bilateral grid / local laplacian filter,
+an int choice shown as chips), detail (-1..4), and per mode highlights/shadows/midtone range (local laplacian, sigma_r
+and sigma_s 0..2) or contrast/coarseness (bilateral, sigma_r 1..100 and sigma_s 3..100). Only the current mode's sliders
+are shown. A mode switch sets sigma_r/sigma_s to the new mode's defaults (0.5/0.5 or 20/50), as the desktop's fresh
+widgets do, and keeps detail and midtone. Tests (JVM): SidecarModulesTest.choiceFieldsAreLittleEndianIntsKeptInsideTheChoices;
+DarkroomModelTest (4 new) for the laplacian params blob bytes, switching to bilateral and back, same-mode and clamped
+mode values, and a bilateral history showing the bilateral sliders. Phone (landscape, IMG_7894): the Local contrast card
+shows the mode chips with Detail/Highlights/Shadows/Midtone; Bilateral grid shows Detail 0.25, Contrast 20, Coarseness 50.
+Not unit-tested: the Compose chips (no Compose UI tests yet), checked through the UI dump. Not checked: a bilateral
+render compared with the desktop.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

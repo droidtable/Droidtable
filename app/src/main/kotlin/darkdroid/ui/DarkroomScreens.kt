@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -361,8 +362,19 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 }
             }
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
-            panel.sliders.forEach { s ->
-                if (s.field.toggle) {
+            panel.sliders.filter { it.visible }.forEach { s ->
+                val choices = s.field.choices
+                if (choices != null) {
+                    Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEachIndexed { i, label ->
+                            FilterChip(
+                                selected = Math.round(s.value) == i, onClick = { model.setSlider(s.field.id, i.toFloat()) },
+                                label = { Text(label) }, enabled = s.enabled,
+                            )
+                        }
+                    }
+                } else if (s.field.toggle) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(s.field.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f) }, enabled = s.enabled)
