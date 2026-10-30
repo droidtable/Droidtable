@@ -818,7 +818,13 @@ Consequences to plan (not decided yet):
 - [x] White balance and color calibration (2026-10-30): only one sets the white balance; while the CAT is active the white balance coefficients are read-only, adaptation "none" unlocks them; all color calibration tabs; host proof `tools\Test-HostWhiteBalanceCalibration.ps1`, details in `docs/test-coverage.md`.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
-- [ ] Image export.
+- [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
+  options (disk storage pattern `$(FILE_FOLDER)/darktable_exported/$(FILE_NAME)`, conflict handling unique /
+  overwrite / overwrite if changed / skip, formats JPEG, PNG, TIFF, PDF, PPM, PFM with their settings, max size or
+  scale, upscale, high quality, profile, intent); settings are remembered. Engine `dd_host_export` (fork `dd.6`,
+  protocol 3) is proven against `darktable-cli` by `tools\Test-HostExport.ps1`; all six formats export on the phone
+  through the engine service (`EngineDebugActivity` job option `export=FORMAT`). Exports use the saved sidecar, so
+  unsaved Darkroom edits are not included. [ ] UI run on the phone by the owner (the phone was PIN-locked).
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
 
 Limit the control surface before limiting rendering support. A module without

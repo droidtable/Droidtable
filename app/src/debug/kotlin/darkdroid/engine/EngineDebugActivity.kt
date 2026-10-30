@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import darkdroid.export.ExportFormat
+import darkdroid.export.ExportSettings
 import darkdroid.storage.EditSession
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
@@ -45,6 +47,8 @@ class EngineDebugActivity : Activity() {
         val exposureDelta: Float? = null, val save: Boolean = false,
         /** Step 4e fault injection: `conflict` changes the XMP after it was opened, `failwrite` fails the publish half way. */
         val conflict: Boolean = false, val failWrite: Boolean = false,
+        /** Step 5 export: `export=MODULE` exports with that format module, `max` as both size bounds. */
+        val exportFormat: String? = null,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +74,7 @@ class EngineDebugActivity : Activity() {
                         ?: EngineClient.DEFAULT_TIMEOUT_MILLIS,
                     options.firstOrNull { it.startsWith("exposure=") }?.substringAfter('=')?.toFloat(),
                     "save" in options, "conflict" in options, "failwrite" in options,
+                    options.firstOrNull { it.startsWith("export=") }?.substringAfter('='),
                 )
             }
         }
@@ -86,6 +91,10 @@ class EngineDebugActivity : Activity() {
         val output = File(directory, "render-$n.png").also { it.delete() }
         val rawHash = hash(raw)
         val started = System.nanoTime()
+        if (job.exportFormat != null) {
+            exportImage(job, n, raw, xmp, rawHash, started)
+            return
+        }
         val session = job.exposureDelta?.let { openSession(raw, xmp, it) }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
@@ -125,6 +134,28 @@ class EngineDebugActivity : Activity() {
             "#$n case=${job.label} outcome=${result?.outcome} status=${result?.status} stage=${result?.stage} " +
                 "native=${result?.nativeCode} ms=$ms outputBytes=${output.length()} " +
                 "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+        )
+    }
+
+    /** Exports to `export-n.out` and logs the expanded name and the file's first bytes (its format signature). */
+    private fun exportImage(job: Job, n: Int, raw: File, xmp: File, rawHash: String, started: Long) {
+        val output = File(raw.parentFile, "export-$n.out").also { it.delete(); it.createNewFile() }
+        val format = ExportFormat.ofModule(job.exportFormat) ?: error("unknown format ${job.exportFormat}")
+        val options = ExportSettings(format = format, maxWidth = job.max, maxHeight = job.max).toOptions()
+        val request = SafRequests.createExport(contentResolver, Uri.fromFile(raw), xmp.takeIf { it.exists() }?.let { Uri.fromFile(it) }, output, options)
+        val result = try {
+            client.exportImage(request, job.timeoutMillis).get(20, TimeUnit.MINUTES)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            SafRequests.close(request)
+        }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        val magic = ByteArray(4).also { bytes -> output.inputStream().use { it.read(bytes) } }.joinToString("") { "%02x".format(it) }
+        Log.i(
+            TAG,
+            "#$n case=${job.label} export=${format.module} outcome=${result?.outcome} name=${result?.outputName} ms=$ms " +
+                "outputBytes=${output.length()} magic=$magic rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
         )
     }
 

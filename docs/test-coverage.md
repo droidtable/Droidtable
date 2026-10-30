@@ -485,6 +485,23 @@ Phone (Fairphone 6, engine package dd.5 rebuilt 2026-10-30): `tools\Test-Android
 Manual: opening sample1 renders automatically (1024 x 685, 2 s); moving the exposure slider re-renders automatically in
 under 1 s (caption "0 s") with the old image kept visible; menubar shows histogram, save and modules icons.
 
+## Image export (2026-10-30)
+
+Windows host: `tools\Test-HostExport.ps1` compares `dd_host_export` with `darktable-cli` (names and pixels) for 11
+cases on two fixtures (formats, size limits, scale, upscale, profile, intent, pattern); all pass.
+
+Tests (JVM): `ExportSettingsTest` (12: darktable's upscale and scale derivation, scale capped at 100, defaults, invalid
+values block the export), `ConflictResolverTest` (4: unique / overwrite / overwrite if changed / skip like `disk.c`),
+`ExportSettingsStoreTest` (3), `PhotoExporterTest` (5), `SafExportWriterTest` (10, with `FakeDocumentProvider`),
+`EngineWorkerTest` (export request validation and results). Not unit-tested: the Compose long-press menu,
+`ExportDialog` and the `DarkroomViewModel` wiring (Android-only); their logic lives in the tested classes above.
+
+Phone (Fairphone 6, engine package dd.6): `tools\Test-AndroidEdit.ps1 -Install` passes all checks. The debug harness
+(`EngineDebugActivity`, job option `export=FORMAT`) exports sample1 with its sidecar through the engine service in all
+six formats: every job succeeds (2 to 3 s at 1024 px), names `darktable_exported/sample1.{jpg,png,tif,pdf,ppm,pfm}`,
+correct magic bytes, JPEG 1024 x 685, RAW unchanged. Not yet checked: the export dialog through the UI on the phone
+(the phone was PIN-locked).
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

@@ -396,3 +396,20 @@ faster. All three fixtures pass. Timings at 1024 px (ms, first / exposure edit /
 sample1 2093 / 298 / 2278 / 309, IMG_7894 2937 / 591 / 2780 / 292, IMG_8136 3046 / 811 / 4152 / 254. The repeat
 cost is mostly PNG encoding. An edit of an early module (white balance) reprocesses almost the whole pipe.
 Known limit: with a details mask in use the cache is invalidated on every render; the result stays correct.
+
+## Image export (2026-10-30)
+
+`dd_host_export(handle, output, options, name, name_size, error)` exports the open image like darktable's export
+module with the disk storage: format (`jpeg`, `png`, `tiff`, `pdf`, `ppm`, `pfm`; fork `dd.6` builds these format
+modules), max width/height or scale factor (capped at 100), upscale, high quality, ICC profile and intent (-1 and 4
+mean "image settings"), default export metadata, no style. Format settings are darktablerc keys under
+`plugins/imageio/format/<format>/` from a per-format allowlist (at most 16, values at most 128 printable bytes); they
+are set for the duration of the export and restored afterwards. TIFF has no pixel format option because Imath is not
+built for Android. The file goes to `output` (staged and published like `dd_host_render`); `name` receives the name
+the disk storage would have used, expanded from the pattern relative to the RAW's folder plus the format extension. A
+pattern that leaves that folder is rejected. Conflict handling is done by the app (`ConflictResolver`, mirroring
+darktable's `disk.c`). JNI: `export(long, String, String, String[], String[], int, int, boolean, double, boolean,
+boolean, int, int, String)` returning the name as the sixth `NativeResult` field.
+
+Proof: `tools\Test-HostExport.ps1` (probe `darkdroid_host_export_probe`) compares names and pixels with
+`darktable-cli` for 11 cases on two fixtures; all pass.

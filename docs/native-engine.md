@@ -1244,3 +1244,13 @@ fixtures); see `docs/test-coverage.md`. The local package stays `5.6.2-dd.5` (no
 ## Incremental preview (2026-10-30)
 
 `dd_host_render_preview` keeps a persistent pixelpipe per open image with an on-demand cache, so an edit reprocesses only from the first changed module (darktable's own cache invalidation by piece hash). Previews follow the non-HQ export path and match `darktable-cli --hq false` pixel for pixel; `dd_host_render` stays HQ. Design, proof and timings: `native/host/README.md` (section "Incremental preview").
+
+## Image export, protocol 3 (2026-10-30)
+
+`IEngineService.exportImage(ExportRequest)` (protocol 3; `EngineResult.outputName` added) exports the RAW with its
+saved sidecar through `dd_host_export` into a file in the app's cache; the app then copies it into the photo folder
+through SAF (`SafExportWriter`: creates the subfolders of the expanded name and applies the conflict mode). Request limits (`EngineProtocol`): formats `jpeg png tiff pdf ppm pfm`, at most 16 format settings of at
+most 128 bytes, pattern at most 1024 bytes, sizes up to 32768 x 100. "Overwrite if changed" compares the existing
+file's mtime with the sidecar's mtime (else the RAW's), an approximation of darktable's change timestamp in its library.
+The export reflects the saved sidecar only; unsaved Darkroom edits are not exported. Host API and proof:
+`native/host/README.md` (section "Image export").
