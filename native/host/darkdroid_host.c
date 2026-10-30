@@ -481,7 +481,8 @@ done:
 
 static gboolean supported_edit_operation(const char *operation)
 {
-  return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat") || !strcmp(operation, "sharpen"));
+  return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat") || !strcmp(operation, "sharpen")
+                       || !strcmp(operation, "temperature") || !strcmp(operation, "channelmixerrgb"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -566,6 +567,10 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_LOCAL_CONTRAST;
     else if(!strcmp(module->op, "sharpen"))
       report->editable_modules |= DD_EDIT_CAPABILITY_SHARPEN;
+    else if(!strcmp(module->op, "temperature"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_WHITE_BALANCE;
+    else if(!strcmp(module->op, "channelmixerrgb"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_COLOR_CALIBRATION;
   }
   return result(error, DD_OK, "Reported validated darktable history");
 }
@@ -1031,7 +1036,7 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
   if(lifecycle != READY || !active_id || !image || image != active_handle)
     status = result(error, DD_INVALID_STATE, "Open image handle required for module edits");
   else if(!supported_edit_operation(operation) || instance_priority < 0 || !params || !params_size)
-    status = result(error, DD_INVALID_ARGUMENT, "Only exposure/local-contrast/sharpen native params are accepted");
+    status = result(error, DD_INVALID_ARGUMENT, "Only exposure/local-contrast/sharpen/white-balance/color-calibration native params are accepted");
   else
   {
     dd_history_report report;

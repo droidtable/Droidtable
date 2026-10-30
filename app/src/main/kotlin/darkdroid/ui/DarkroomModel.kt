@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.ui
 
+import darkdroid.storage.ColorCalibration
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
 import darkdroid.storage.ModuleLayouts
@@ -9,9 +10,15 @@ class SliderModel(
     val field: ModuleLayouts.Field,
     val value: Float,
     val enabled: Boolean,
-    /** `false` for the sliders of the module's other mode (darktable hides them). */
+    /** `false` for controls darktable hides: the other mode's sliders, dependent CAT controls, other tabs. */
     val visible: Boolean = true,
-)
+) {
+    /** The slider's range: darktable's soft range, widened to the value and kept inside the hard range. */
+    val range: ClosedFloatingPointRange<Float>
+        get() = minOf(this.field.softMin, value).coerceAtLeast(this.field.min)..maxOf(this.field.softMax, value).coerceAtMost(this.field.max)
+
+    val text: String get() = "${this.field.label}: ${"%.${this.field.decimals}f".format(value)}"
+}
 
 /** One module of the darkroom: its sliders and whether it has a pending edit. */
 class ModulePanel(
@@ -21,45 +28,148 @@ class ModulePanel(
     val edited: Boolean,
     /** Whether the module is switched on in the pending state. */
     val on: Boolean = true,
+    /** Read-only information and warnings shown above the controls. */
+    val notes: List<String> = emptyList(),
+    /** The module's tabs (empty: none) and the selected one. */
+    val pages: List<String> = emptyList(),
+    val page: String? = null,
+    /** Whether the photo has this module in an editable layout (the switch works even while the controls are locked). */
+    val editable: Boolean = sliders.any { it.enabled },
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
-    val available: Boolean get() = sliders.any { it.enabled }
+    val available: Boolean get() = editable
 }
 
 /**
- * What the darkroom shows and edits (Step 5 prototype: exposure, local contrast, sharpen), on top of an [EditSession].
- * Pure JVM logic; the Compose screens only render it.
+ * What the darkroom shows and edits, on top of an [EditSession]. White balance and color calibration follow the
+ * rules of [ColorCalibration]: only one of them adapts the white balance. Pure JVM logic; the Compose screens only
+ * render it.
  */
 class DarkroomModel(val session: EditSession) {
-    private class Module(val id: String, val title: String, val operation: String, val fields: List<ModuleLayouts.Field>)
+    private class Module(
+        val id: String,
+        val title: String,
+        val operation: String,
+        val fields: List<ModuleLayouts.Field>,
+        val pages: List<String> = emptyList(),
+    )
+
+    private val selectedPages = HashMap<String, String>()
+    private var ccState: ColorCalibration.GuiState? = null
+
+    private fun read(f: ModuleLayouts.Field): Float = session.value(f) ?: f.neutral
+
+    private fun guiState(): ColorCalibration.GuiState =
+        ccState ?: ColorCalibration.guiState(::read).also { ccState = it }
+
+    /** Whether color calibration's CAT adapts the white balance in the pending state. */
+    val catActive: Boolean
+        get() = session.canEdit(ModuleLayouts.CC_ADAPTATION) && ColorCalibration.catActive(
+            session.enabled(ModuleLayouts.CC_ADAPTATION.operation) == true,
+            Math.round(read(ModuleLayouts.CC_ADAPTATION)), Math.round(read(ModuleLayouts.CC_ILLUMINANT)),
+        )
+
+    private fun warnings(): List<String> {
+        if (!session.canEdit(ModuleLayouts.WB_PRESET)) return emptyList()
+        return ColorCalibration.warnings(
+            catActive, session.enabled(ModuleLayouts.WB_PRESET.operation), Math.round(read(ModuleLayouts.WB_PRESET)),
+        )
+    }
 
     fun panels(): List<ModulePanel> {
         val pending = session.edits.map { it.operation }.toSet()
+        val cat = catActive
+        val warnings = warnings()
         return MODULES.map { m ->
-            val mode = m.fields.firstOrNull { it.choices != null }?.let { Math.round(session.value(it) ?: it.neutral) }
+            val mode = m.fields.firstOrNull { it.choices != null && it.page == null }?.let { Math.round(read(it)) }
+            val page = page(m)
+            val hueChroma = if (m.id == COLOR_CALIBRATION) ColorCalibration.hueChroma(::read, guiState()) else null
+            val sliders = m.fields.map { f ->
+                val editable = session.canEdit(f)
+                val value = when (f) {
+                    ModuleLayouts.CC_HUE -> hueChroma!![0]
+                    ModuleLayouts.CC_CHROMA -> hueChroma!![1]
+                    else -> read(f)
+                }
+                val locked = m.id == WHITE_BALANCE && cat
+                val visible = (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
+                    f.shownWhen?.invoke(::read) != false
+                SliderModel(f, value, editable && !locked, visible)
+            }
+            val editable = m.fields.any { session.canEdit(it) }
+            val notes = when {
+                !editable -> emptyList()
+                m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
+                m.id == COLOR_CALIBRATION -> warnings
+                else -> emptyList()
+            }
             ModulePanel(
-                m.id, m.title,
-                m.fields.map { f ->
-                    SliderModel(f, session.value(f) ?: f.neutral, session.canEdit(f), f.mode == null || f.mode == mode)
-                },
-                m.operation in pending,
-                session.enabled(m.operation) ?: false,
+                m.id, m.title, sliders, m.operation in pending, session.enabled(m.operation) ?: false,
+                notes, m.pages, page, editable,
             )
         }
     }
 
+    private fun presetNote(): String {
+        val f = ModuleLayouts.WB_PRESET
+        val value = Math.round(read(f))
+        val index = f.values!!.indexOf(value)
+        return "${f.label}: ${if (index >= 0) f.choices!![index] else "unknown"}"
+    }
+
+    private fun page(m: Module): String? = if (m.pages.isEmpty()) null else selectedPages[m.id] ?: m.pages.first()
+
+    /** Selects a tab of a module (color calibration's CAT, R, G, B, colorfulness, brightness, gray). */
+    fun selectPage(moduleId: String, page: String) {
+        val module = MODULES.firstOrNull { it.id == moduleId } ?: return
+        if (page in module.pages) selectedPages[moduleId] = page
+    }
+
     /**
-     * Sets a slider by field id; the value is kept inside the slider's range. Changing a module's mode sets the
-     * parameters it shares with the other mode to the new mode's defaults, as darktable's GUI does.
+     * Sets a control by field id; the value is kept inside the control's range. Changing a module's mode sets the
+     * parameters it shares with the other mode to the new mode's defaults, as darktable's GUI does. Color
+     * calibration's CAT controls also commit the x/y/temperature the desktop derives; a white balance coefficient
+     * edit makes its preset "user defined" and is refused while the CAT is active.
      */
     fun set(fieldId: String, value: Float): EditOutcome {
-        val field = ModuleLayouts.ALL.firstOrNull { it.id == fieldId } ?: return EditOutcome.NO_SUCH_INSTANCE
-        val choices = field.choices ?: return session.set(field, value.coerceIn(field.min, field.max))
-        val mode = Math.round(value).coerceIn(0, choices.size - 1)
-        val previous = session.value(field)?.let { Math.round(it) }
-        val outcome = session.set(field, mode.toFloat())
-        if (outcome != EditOutcome.APPLIED || previous == mode) return outcome
+        val field = MODULES.flatMap { it.fields }.firstOrNull { it.id == fieldId } ?: return EditOutcome.NO_SUCH_INSTANCE
         val module = MODULES.first { field in it.fields }
+        if (!value.isFinite()) return EditOutcome.OUT_OF_RANGE
+        val choices = field.choices
+        val target = when {
+            choices != null -> {
+                val v = field.coerceChoice(value)
+                if (v in field.unselectable) return EditOutcome.OUT_OF_RANGE
+                v.toFloat()
+            }
+            else -> value.coerceIn(field.min, field.max)
+        }
+        if (module.id == WHITE_BALANCE) {
+            if (catActive) return EditOutcome.OUT_OF_RANGE
+            val outcome = session.set(field, target)
+            if (outcome == EditOutcome.APPLIED) session.set(ModuleLayouts.WB_PRESET, ModuleLayouts.WB_PRESET_USER.toFloat())
+            return outcome
+        }
+        if (module.id == COLOR_CALIBRATION) {
+            if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
+            val state = guiState()
+            val writes = ColorCalibration.writes(field, target, ::read, state)
+            val first = writes.first()
+            if (!first.first.derived) {
+                val outcome = session.set(first.first, first.second)
+                if (outcome != EditOutcome.APPLIED) return outcome
+            }
+            for ((f, v) in writes.drop(1)) {
+                val outcome = session.set(f, v)
+                if (outcome != EditOutcome.APPLIED) return outcome
+            }
+            return EditOutcome.APPLIED
+        }
+        if (choices == null) return session.set(field, target)
+        val mode = Math.round(target)
+        val previous = session.value(field)?.let { Math.round(it) }
+        val outcome = session.set(field, target)
+        if (outcome != EditOutcome.APPLIED || previous == mode) return outcome
         module.fields.filter { f -> f.mode == mode && module.fields.any { it.mode != null && it.mode != mode && it.offset == f.offset } }
             .forEach { session.set(it, it.neutral) }
         return outcome
@@ -73,18 +183,30 @@ class DarkroomModel(val session: EditSession) {
 
     fun resetModule(moduleId: String) {
         MODULES.firstOrNull { it.id == moduleId }?.let { session.discard(it.operation) }
+        if (moduleId == COLOR_CALIBRATION) ccState = null
     }
 
-    fun resetAll() = session.reset()
+    fun resetAll() {
+        session.reset()
+        ccState = null
+    }
 
     val hasPendingEdits: Boolean get() = session.edits.isNotEmpty()
 
     companion object {
+        const val WHITE_BALANCE = "whiteBalance"
+        const val COLOR_CALIBRATION = "colorCalibration"
+
         private val MODULES = listOf(
+            Module(WHITE_BALANCE, "White balance", "temperature", ModuleLayouts.WHITE_BALANCE),
             Module("exposure", "Exposure", "exposure", listOf(
                     ModuleLayouts.EXPOSURE, ModuleLayouts.EXPOSURE_BLACK,
                     ModuleLayouts.EXPOSURE_COMPENSATE_BIAS, ModuleLayouts.EXPOSURE_COMPENSATE_HILITE,
                 ),
+            ),
+            Module(
+                COLOR_CALIBRATION, "Color calibration", "channelmixerrgb", ModuleLayouts.COLOR_CALIBRATION,
+                ModuleLayouts.CC_PAGES,
             ),
             Module("localContrast", "Local contrast", "bilat", ModuleLayouts.LOCAL_CONTRAST),
             Module(

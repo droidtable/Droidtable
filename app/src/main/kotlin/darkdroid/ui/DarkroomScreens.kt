@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -350,6 +352,7 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
     Card(Modifier.fillMaxWidth()) {
@@ -362,15 +365,25 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 }
             }
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
+            panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+            if (panel.pages.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    panel.pages.forEach { p ->
+                        FilterChip(selected = p == panel.page, onClick = { model.selectPage(panel.id, p) }, label = { Text(p) })
+                    }
+                }
+                HorizontalDivider()
+            }
             panel.sliders.filter { it.visible }.forEach { s ->
                 val choices = s.field.choices
                 if (choices != null) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         choices.forEachIndexed { i, label ->
+                            val v = s.field.choiceValue(i)
                             FilterChip(
-                                selected = Math.round(s.value) == i, onClick = { model.setSlider(s.field.id, i.toFloat()) },
-                                label = { Text(label) }, enabled = s.enabled,
+                                selected = Math.round(s.value) == v, onClick = { model.setSlider(s.field.id, v.toFloat()) },
+                                label = { Text(label) }, enabled = s.enabled && v !in s.field.unselectable,
                             )
                         }
                     }
@@ -380,10 +393,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f) }, enabled = s.enabled)
                     }
                 } else {
-                    Text("${s.field.label}: ${"%.3f".format(s.value)}", style = MaterialTheme.typography.bodyMedium)
+                    Text(s.text, style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
-                        valueRange = s.field.min..s.field.max, enabled = s.enabled,
+                        valueRange = s.range, enabled = s.enabled,
                     )
                 }
             }

@@ -7,7 +7,7 @@ package darkdroid.engine;
  * builds it from the sidecar it opened and the engine appends it as an undoable history item.
  */
 parcelable EngineEdit {
-    /** `exposure` or `bilat` (local contrast); see EngineProtocol.EDITABLE_OPERATIONS. */
+    /** A module operation such as `exposure` or `channelmixerrgb`; see EngineProtocol.EDITABLE_OPERATIONS. */
     String operation;
     /** multi_priority of the edited instance; the instance must exist in the active history. */
     int priority;

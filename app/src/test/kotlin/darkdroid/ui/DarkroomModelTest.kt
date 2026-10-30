@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.ui
 
+import darkdroid.storage.ColorCalibration
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
+import darkdroid.storage.Illuminants
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.TestXmp
 import darkdroid.storage.openedOf
@@ -16,20 +18,22 @@ class DarkroomModelTest {
         DarkroomModel(EditSession(openedOf(TestXmp.build(items = items, orderVersion = order))))
 
     @Test
-    fun offersExposureLocalContrastAndSharpenWithTheirSliders() {
+    fun offersTheModulesInPipelineOrderWithTheirSliders() {
         val panels = model().panels()
-        assertEquals(listOf("Exposure", "Local contrast", "Sharpen"), panels.map { it.title })
-        assertEquals(listOf(4, 7, 3), panels.map { it.sliders.size })
+        assertEquals(listOf("White balance", "Exposure", "Color calibration", "Local contrast", "Sharpen"), panels.map { it.title })
+        assertEquals(listOf(3, 4, 7, 3), listOf(panels[0], panels[1], panels[3], panels[4]).map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
-            panels[0].sliders.map { it.field.id },
+            panels[1].sliders.map { it.field.id },
         )
         assertTrue(panels.none { it.edited })
-        assertEquals(0.5f, panels[0].sliders[0].value, 0f)
+        assertEquals(0.5f, panels[1].sliders[0].value, 0f)
         // modules the history lacks show their defaults and can be switched on
-        assertEquals(0.25f, panels[1].sliders[1].value, 0f)
-        assertEquals(listOf(2f, 0.5f, 0.5f), panels[2].sliders.map { it.value })
-        assertTrue(panels.all { it.available })
+        assertEquals(0.25f, panels[3].sliders[1].value, 0f)
+        assertEquals(listOf(2f, 0.5f, 0.5f), panels[4].sliders.map { it.value })
+        assertEquals(listOf(false, true, false, true, true), panels.map { it.available })
+        // white balance and color calibration have image-dependent defaults: only an existing instance is editable
+        assertTrue(panels[0].notes.isEmpty())
     }
 
     @Test
@@ -37,8 +41,8 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
         val panels = m.panels()
-        assertEquals(listOf(false, false, true), panels.map { it.edited })
-        assertEquals(1.2f, panels[2].sliders[1].value, 0f)
+        assertEquals(listOf(false, false, false, false, true), panels.map { it.edited })
+        assertEquals(1.2f, panels[4].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
     }
@@ -48,7 +52,7 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("exposureCompensateBias", 1f))
         assertEquals(EditOutcome.APPLIED, m.set("exposureBlack", 0.05f))
-        val exposure = m.panels()[0].sliders
+        val exposure = m.panels()[1].sliders
         assertEquals(1f, exposure[2].value, 0f)
         assertEquals(0.05f, exposure[1].value, 0f)
         assertEquals(0.5f, exposure[0].value, 0f) // the exposure value is untouched
@@ -59,22 +63,22 @@ class DarkroomModelTest {
         m.set("exposureCompensateHilite", 1f)
         assertEquals(1, java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24))
         m.set("exposureCompensateBias", 0.4f)
-        assertEquals(0f, m.panels()[0].sliders[2].value, 0f)
+        assertEquals(0f, m.panels()[1].sliders[2].value, 0f)
     }
 
     @Test
     fun modulesCanBeSwitchedOnAndOff() {
         val m = model()
-        assertEquals(listOf(true, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, true, false, false, false), m.panels().map { it.on })
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
-        assertEquals(listOf(true, false, true), m.panels().map { it.on })
-        assertTrue(m.panels()[2].edited)
+        assertEquals(listOf(false, true, false, false, true), m.panels().map { it.on })
+        assertTrue(m.panels()[4].edited)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
-        assertFalse(m.panels()[0].on)
+        assertFalse(m.panels()[1].on)
         assertEquals(listOf("sharpen", "exposure"), m.session.edits.map { it.operation })
         assertFalse(m.session.edits[1].enabled)
         m.resetModule("exposure")
-        assertTrue(m.panels()[0].on)
+        assertTrue(m.panels()[1].on)
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, m.setModuleOn("nope", true))
     }
 
@@ -86,12 +90,12 @@ class DarkroomModelTest {
                 TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3, enabled = false),
             ),
         )
-        val panel = m.panels()[1]
+        val panel = m.panels()[3]
         assertFalse(panel.on)
         assertTrue(panel.available)
         assertEquals(0.5f, panel.sliders[1].value, 0f)
         m.setModuleOn("localContrast", true)
-        assertTrue(m.panels()[1].on)
+        assertTrue(m.panels()[3].on)
         assertTrue(m.session.edits.single().enabled)
     }
 
@@ -99,9 +103,9 @@ class DarkroomModelTest {
     fun valuesAreKeptInsideTheSliderRange() {
         val m = model()
         m.set("exposure", 99f)
-        assertEquals(ModuleLayouts.EXPOSURE.max, m.panels()[0].sliders[0].value, 0f)
+        assertEquals(ModuleLayouts.EXPOSURE.max, m.panels()[1].sliders[0].value, 0f)
         m.set("exposure", -99f)
-        assertEquals(ModuleLayouts.EXPOSURE.min, m.panels()[0].sliders[0].value, 0f)
+        assertEquals(ModuleLayouts.EXPOSURE.min, m.panels()[1].sliders[0].value, 0f)
     }
 
     @Test
@@ -110,20 +114,20 @@ class DarkroomModelTest {
         m.set("exposure", 1f); m.set("sharpenAmount", 1f); m.set("localContrastDetail", 1f)
         m.resetModule("sharpen")
         assertEquals(listOf("exposure", "bilat"), m.session.edits.map { it.operation })
-        assertEquals(0.5f, m.panels()[2].sliders[1].value, 0f)
+        assertEquals(0.5f, m.panels()[4].sliders[1].value, 0f)
         m.resetModule("unknown")
         m.resetAll()
         assertFalse(m.hasPendingEdits)
-        assertEquals(0.5f, m.panels()[0].sliders[0].value, 0f)
+        assertEquals(0.5f, m.panels()[1].sliders[0].value, 0f)
     }
 
     @Test
     fun controlsThatCannotBeUsedAreDisabled() {
         // custom module order: sharpen and local contrast cannot be added; exposure still works
         val panels = model(order = "0").panels()
-        assertTrue(panels[0].available)
-        assertFalse(panels[1].available)
-        assertFalse(panels[2].available)
+        assertTrue(panels[1].available)
+        assertFalse(panels[3].available)
+        assertFalse(panels[4].available)
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, model(order = "0").set("sharpenAmount", 1f))
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, model().set("nope", 1f))
     }
@@ -134,12 +138,12 @@ class DarkroomModelTest {
         m.set("sharpenAmount", 1f)
         m.set("sharpenAmount", 0.5f)
         assertFalse(m.hasPendingEdits)
-        assertFalse(m.panels()[2].edited)
+        assertFalse(m.panels()[4].edited)
     }
 
-    private fun localContrast(m: DarkroomModel) = m.panels()[1].sliders.associateBy { it.field.id }
+    private fun localContrast(m: DarkroomModel) = m.panels()[3].sliders.associateBy { it.field.id }
 
-    private fun visibleIds(m: DarkroomModel) = m.panels()[1].sliders.filter { it.visible }.map { it.field.id }
+    private fun visibleIds(m: DarkroomModel) = m.panels()[3].sliders.filter { it.visible }.map { it.field.id }
 
     @Test
     fun localContrastOffersAllDesktopParametersOfTheLaplacianMode() {
@@ -203,5 +207,138 @@ class DarkroomModelTest {
         val m = model(listOf(TestXmp.exposureItem(0.5f), TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3)))
         assertEquals(listOf("localContrastMode", "localContrastDetail", "localContrastContrast", "localContrastCoarseness"), visibleIds(m))
         assertFalse(m.hasPendingEdits)
+    }
+
+    private fun wbCc(
+        adaptation: Int = 1, illuminant: Int = 2, wbPreset: Int = 4, wbOn: Boolean = true, ccOn: Boolean = true,
+    ) = model(listOf(
+        TestXmp.whiteBalanceItem(preset = wbPreset, enabled = wbOn), TestXmp.exposureItem(0.5f),
+        TestXmp.colorCalibrationItem(illuminant = illuminant, adaptation = adaptation, enabled = ccOn),
+    ))
+
+    private fun DarkroomModel.panel(id: String) = panels().first { it.id == id }
+    private fun DarkroomModel.slider(id: String) = panels().flatMap { it.sliders }.first { it.field.id == id }
+    private fun visible(m: DarkroomModel, id: String) =
+        m.panel(id).sliders.filter { it.visible }.map { it.field.id }
+
+    @Test
+    fun whiteBalanceIsLockedWhileColorCalibrationAdapts() {
+        val m = wbCc()
+        assertTrue(m.catActive)
+        val wb = m.panel(DarkroomModel.WHITE_BALANCE)
+        assertTrue(wb.available)
+        assertTrue(wb.on)
+        assertEquals(listOf(2f, 1f, 1.5f), wb.sliders.map { it.value })
+        assertTrue(wb.sliders.none { it.enabled })
+        assertEquals(listOf("Settings: as shot to reference", ColorCalibration.NOTE_WB_LOCKED), wb.notes)
+        assertEquals(EditOutcome.OUT_OF_RANGE, m.set("wbRed", 2.5f))
+        assertFalse(m.hasPendingEdits)
+        // the module switch still works (the desktop warns when white balance is off)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.WHITE_BALANCE, false))
+        assertEquals(listOf(ColorCalibration.WARNING_WB_MISSING), m.panel(DarkroomModel.COLOR_CALIBRATION).notes)
+    }
+
+    @Test
+    fun withoutAdaptationWhiteBalanceIsEditedAndTheCatControlsHide() {
+        val m = wbCc()
+        assertEquals(EditOutcome.APPLIED, m.set("ccAdaptation", ModuleLayouts.ADAPTATION_NONE.toFloat()))
+        assertFalse(m.catActive)
+        assertEquals(listOf("ccAdaptation", "ccGamut", "ccClip"), visible(m, DarkroomModel.COLOR_CALIBRATION))
+        val wb = m.panel(DarkroomModel.WHITE_BALANCE)
+        assertTrue(wb.sliders.all { it.enabled })
+        assertEquals(listOf("Settings: as shot to reference"), wb.notes)
+        assertEquals(EditOutcome.APPLIED, m.set("wbRed", 2.5f))
+        val p = java.nio.ByteBuffer.wrap(m.session.edits.first { it.operation == "temperature" }.params)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(2.5f, p.getFloat(0), 0f)
+        assertEquals(ModuleLayouts.WB_PRESET_USER, p.getInt(16))
+        assertEquals("Settings: user defined", m.panel(DarkroomModel.WHITE_BALANCE).notes.first())
+        // switching off color calibration or choosing "same as pipeline" also stops the CAT
+        assertFalse(wbCc(ccOn = false).catActive)
+        assertFalse(wbCc(illuminant = 0).catActive)
+        assertTrue(wbCc(ccOn = false).panel(DarkroomModel.WHITE_BALANCE).sliders.all { it.enabled })
+    }
+
+    @Test
+    fun warnsWhenWhiteBalanceIsNotTheCameraReference() {
+        val m = wbCc(wbPreset = 0)
+        assertEquals(listOf(ColorCalibration.WARNING_WB_TWICE), m.panel(DarkroomModel.COLOR_CALIBRATION).notes)
+        assertTrue(ColorCalibration.WARNING_WB_TWICE in m.panel(DarkroomModel.WHITE_BALANCE).notes)
+        assertTrue(wbCc().panel(DarkroomModel.COLOR_CALIBRATION).notes.isEmpty())
+        // without color calibration in the history there is no lock and no warning
+        val alone = model(listOf(TestXmp.whiteBalanceItem(preset = 0), TestXmp.exposureItem(0.5f)))
+        assertFalse(alone.catActive)
+        assertEquals(listOf("Settings: as shot"), alone.panel(DarkroomModel.WHITE_BALANCE).notes)
+        assertFalse(alone.panel(DarkroomModel.COLOR_CALIBRATION).available)
+    }
+
+    @Test
+    fun colorCalibrationShowsTheDesktopTabsAndDependentControls() {
+        val m = wbCc()
+        val cc = m.panel(DarkroomModel.COLOR_CALIBRATION)
+        assertEquals(ModuleLayouts.CC_PAGES, cc.pages)
+        assertEquals("CAT", cc.page)
+        assertEquals(listOf("ccAdaptation", "ccIlluminant", "ccTemperature", "ccGamut", "ccClip"), visible(m, cc.id))
+        assertEquals(6044f, m.slider("ccTemperature").value, 0f)
+        assertEquals("Temperature (K): 6044", m.slider("ccTemperature").text)
+        assertEquals(3000f..7000f, m.slider("ccTemperature").range)
+
+        m.set("ccIlluminant", Illuminants.F.toFloat())
+        assertEquals(listOf("ccAdaptation", "ccIlluminant", "ccFluo", "ccGamut", "ccClip"), visible(m, cc.id))
+        m.set("ccIlluminant", Illuminants.CUSTOM.toFloat())
+        assertEquals(listOf("ccAdaptation", "ccIlluminant", "ccHue", "ccChroma", "ccGamut", "ccClip"), visible(m, cc.id))
+        assertEquals(EditOutcome.APPLIED, m.set("ccHue", 200f))
+        assertEquals(200f, m.slider("ccHue").value, 0.05f)
+
+        m.selectPage(cc.id, "R")
+        assertEquals(listOf("ccRedR", "ccRedG", "ccRedB", "ccRedNormalize"), visible(m, cc.id))
+        assertEquals(listOf(1f, 0f, 0f), m.panel(cc.id).sliders.filter { it.visible }.take(3).map { it.value })
+        m.selectPage(cc.id, "nope")
+        assertEquals("R", m.panel(cc.id).page)
+        m.selectPage(cc.id, "colorfulness")
+        assertEquals(
+            listOf("ccColorfulnessR", "ccColorfulnessG", "ccColorfulnessB", "ccVersion", "ccColorfulnessNormalize"),
+            visible(m, cc.id),
+        )
+    }
+
+    @Test
+    fun aDaylightTemperatureEditMovesTheIlluminantChromaticity() {
+        val m = wbCc()
+        assertEquals(EditOutcome.APPLIED, m.set("ccTemperature", 5000f))
+        val p = java.nio.ByteBuffer.wrap(m.session.edits.single().params).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val xy = Illuminants.daylightXy(5000f)
+        assertEquals(5000f, p.getFloat(144), 0f)
+        assertEquals(xy[0], p.getFloat(136), 0f)
+        assertEquals(xy[1], p.getFloat(140), 0f)
+        // the last daylight temperature comes back after a detour through another illuminant
+        m.set("ccIlluminant", Illuminants.E.toFloat())
+        m.set("ccIlluminant", Illuminants.D.toFloat())
+        assertEquals(5000f, m.slider("ccTemperature").value, 0f)
+        m.resetModule(DarkroomModel.COLOR_CALIBRATION)
+        assertFalse(m.hasPendingEdits)
+        assertEquals(6044f, m.slider("ccTemperature").value, 0f)
+    }
+
+    @Test
+    fun asShotInCameraIsShownButCannotBeChosen() {
+        val m = wbCc()
+        assertEquals(setOf(Illuminants.CAMERA), m.slider("ccIlluminant").field.unselectable)
+        assertEquals(EditOutcome.OUT_OF_RANGE, m.set("ccIlluminant", Illuminants.CAMERA.toFloat()))
+        assertEquals(EditOutcome.OUT_OF_RANGE, m.set("ccIlluminant", 9f)) // closest valid value is 10
+        assertFalse(m.hasPendingEdits)
+        val camera = wbCc(illuminant = Illuminants.CAMERA)
+        assertEquals(Illuminants.CAMERA.toFloat(), camera.slider("ccIlluminant").value, 0f)
+        assertTrue(camera.catActive)
+    }
+
+    @Test
+    fun theSliderRangeWidensToAnOutOfRangeValue() {
+        val m = wbCc()
+        m.set("ccTemperature", 9000f)
+        assertEquals(3000f..9000f, m.slider("ccTemperature").range)
+        m.set("ccGamut", 99f)
+        assertEquals(12f, m.slider("ccGamut").value, 0f)
+        assertEquals(0f..12f, m.slider("ccGamut").range)
     }
 }

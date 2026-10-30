@@ -112,6 +112,28 @@ $indent</rdf:Description>
     fun localContrastItem(detail: Float, priority: Int = 0) =
         Item("bilat", priority, floatBlob(20, 12, detail), modversion = 3)
 
+    /** temperature v4 (20 bytes): red, green, blue, various, int preset. */
+    fun whiteBalanceItem(r: Float = 2f, g: Float = 1f, b: Float = 1.5f, preset: Int = 4, enabled: Boolean = true): Item {
+        val p = java.nio.ByteBuffer.allocate(20).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(r).putFloat(g).putFloat(b).putFloat(0f).putInt(preset).array()
+        return Item("temperature", 0, p.joinToString("") { "%02x".format(it) }, modversion = 4, enabled = enabled)
+    }
+
+    /** channelmixerrgb v3 (160 bytes) with identity R/G/B rows and the given CAT settings, gz-encoded like darktable. */
+    fun colorCalibrationItem(
+        illuminant: Int = 2, adaptation: Int = 1, x: Float = 0.32f, y: Float = 0.34f, temperature: Float = 6044f,
+        fluo: Int = 2, led: Int = 4, enabled: Boolean = true, gzip: Boolean = true,
+    ): Item {
+        val p = java.nio.ByteBuffer.allocate(160).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        p.putFloat(0, 1f); p.putFloat(20, 1f); p.putFloat(40, 1f)
+        p.putInt(120, illuminant).putInt(124, fluo).putInt(128, led).putInt(132, adaptation)
+        p.putFloat(136, x).putFloat(140, y).putFloat(144, temperature).putFloat(148, 1f)
+        p.putInt(152, 1).putInt(156, 2)
+        val bytes = p.array()
+        val params = if (gzip) gz(bytes) else bytes.joinToString("") { "%02x".format(it) }
+        return Item("channelmixerrgb", 0, params, modversion = 3, enabled = enabled)
+    }
+
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
     /** darktable's "gzNN" + base64 deflate encoding of a blob. */

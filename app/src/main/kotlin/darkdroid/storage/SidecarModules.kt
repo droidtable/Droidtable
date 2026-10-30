@@ -74,7 +74,8 @@ object SidecarModules {
 
 /**
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
- * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes). Anything else is not editable.
+ * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes) and channelmixerrgb
+ * v3 (160 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -97,7 +98,31 @@ object ModuleLayouts {
         val choices: List<String>? = null,
         /** Shown only while the module's [choices] field has this value (darktable hides the other mode's sliders). */
         val mode: Int? = null,
-    )
+        /** The enum values of [choices] when they are not 0, 1, ... (color calibration's "as shot" illuminant is 10). */
+        val values: List<Int>? = null,
+        /** Enum values the darkroom shows but cannot select (they need data only the desktop has). */
+        val unselectable: Set<Int> = emptySet(),
+        /** Shown only while this holds; it reads the module's other fields (darktable's dependent widgets). */
+        val shownWhen: (((Field) -> Float) -> Boolean)? = null,
+        /** Not stored in the params but computed from other fields (color calibration's hue and chroma). */
+        val derived: Boolean = false,
+        /** The notebook tab of the module that holds the control (`null`: the module has no tabs). */
+        val page: String? = null,
+        /** The slider's default range inside the hard [min]..[max] (darktable's soft range). */
+        val softMin: Float = min,
+        val softMax: Float = max,
+        val decimals: Int = 3,
+    ) {
+        /** The enum value of choice [index]. */
+        fun choiceValue(index: Int): Int = values?.get(index) ?: index
+
+        /** The valid enum value closest to [value]. */
+        fun coerceChoice(value: Float): Int {
+            val n = choices?.size ?: return Math.round(value)
+            val all = (0 until n).map { choiceValue(it) }
+            return all.minByOrNull { Math.abs(it - value) }!!
+        }
+    }
 
     val EXPOSURE = Field("exposure", 7, 28, 8, id = "exposure", label = "Exposure (EV)", min = -3f, max = 4f, neutral = 0f)
     val EXPOSURE_BLACK =
@@ -152,14 +177,123 @@ object ModuleLayouts {
     val SHARPEN_THRESHOLD =
         Field("sharpen", 1, 12, 8, id = "sharpenThreshold", label = "Threshold", min = 0f, max = 20f, neutral = 0.5f)
 
+    /**
+     * White balance (temperature v4, 20 bytes: red, green, blue, various coefficients, then the int preset). The
+     * darkroom offers the raw channel coefficients like the desktop's "channel coefficients" section; `various` is
+     * the fourth channel of CYGM/RGBE sensors and is not shown. A coefficient edit makes the preset "user defined".
+     */
+    const val WB_PRESET_USER = 2
+    const val WB_PRESET_D65 = 3
+    const val WB_PRESET_D65_LATE = 4
+    val WB_RED = Field("temperature", 4, 20, 0, id = "wbRed", label = "Red", min = 0f, max = 8f, neutral = 1f)
+    val WB_GREEN = Field("temperature", 4, 20, 4, id = "wbGreen", label = "Green", min = 0f, max = 8f, neutral = 1f)
+    val WB_BLUE = Field("temperature", 4, 20, 8, id = "wbBlue", label = "Blue", min = 0f, max = 8f, neutral = 1f)
+    val WB_PRESET = Field(
+        "temperature", 4, 20, 16, id = "wbPreset", label = "Settings", min = -1f, max = 4f, neutral = -1f,
+        choices = listOf("unknown", "as shot", "by spot", "user defined", "camera reference", "as shot to reference"),
+        values = listOf(-1, 0, 1, 2, 3, 4),
+    )
+    val WHITE_BALANCE = listOf(WB_RED, WB_GREEN, WB_BLUE)
+
+    /**
+     * Color calibration (channelmixerrgb v3, 160 bytes): six float[4] vectors red, green, blue, saturation, lightness,
+     * grey at 0..95, six int normalize flags at 96..119, the int enums illuminant, illum_fluo, illum_led, adaptation
+     * at 120..135, floats x, y, temperature, gamut at 136..151, int clip at 152 and int version at 156. The tabs,
+     * labels, ranges and dependent visibility are the desktop's (`gui_init`, `_update_illuminants`).
+     */
+    const val ADAPTATION_NONE = 4
+    private const val CC = "channelmixerrgb"
+    private fun cc(
+        offset: Int, id: String, label: String, page: String, min: Float = -2f, max: Float = 2f, neutral: Float = 0f,
+        softMin: Float = min, softMax: Float = max, shownWhen: (((Field) -> Float) -> Boolean)? = null,
+    ) = Field(CC, 3, 160, offset, id, label, min, max, neutral, shownWhen = shownWhen, page = page, softMin = softMin, softMax = softMax)
+
+    private fun ccToggle(offset: Int, id: String, label: String, page: String, neutral: Float) =
+        Field(CC, 3, 160, offset, id, label, 0f, 1f, neutral, toggle = true, page = page)
+
+    val CC_ADAPTATION = Field(
+        CC, 3, 160, 132, "ccAdaptation", "Adaptation", 0f, 4f, 1f, page = "CAT",
+        choices = listOf("linear Bradford (ICC v4)", "CAT16 (CIECAM16)", "non-linear Bradford", "XYZ", "none (bypass)"),
+    )
+    private val catShown: ((Field) -> Float) -> Boolean = { read -> Math.round(read(CC_ADAPTATION)) != ADAPTATION_NONE }
+    private fun illuminantIs(vararg values: Int): ((Field) -> Float) -> Boolean =
+        { read -> catShown(read) && Math.round(read(CC_ILLUMINANT)) in values }
+
+    val CC_ILLUMINANT = Field(
+        CC, 3, 160, 120, "ccIlluminant", "Illuminant", 0f, 10f, 2f, page = "CAT",
+        choices = listOf(
+            "same as pipeline (D50)", "A (incandescent)", "D (daylight)", "E (equi-energy)", "F (fluorescent)",
+            "LED (LED light)", "Planckian (black body)", "custom", "as shot in camera",
+        ),
+        values = listOf(0, 1, 2, 3, 4, 5, 6, 7, Illuminants.CAMERA), unselectable = setOf(Illuminants.CAMERA),
+        shownWhen = catShown,
+    )
+    val CC_FLUO = Field(
+        CC, 3, 160, 124, "ccFluo", "F source", 0f, 11f, 2f, page = "CAT", shownWhen = illuminantIs(Illuminants.F),
+        choices = listOf(
+            "F1 (Daylight 6430 K)", "F2 (Cool White 4230 K)", "F3 (White 3450 K)", "F4 (Warm White 2940 K)",
+            "F5 (Daylight 6350 K)", "F6 (Lite White 4150 K)", "F7 (D65 simulator 6500 K)", "F8 (D50 simulator 5000 K)",
+            "F9 (Cool White Deluxe 4150 K)", "F10 (Tuned RGB 5000 K)", "F11 (Tuned RGB 4000 K)", "F12 (Tuned RGB 3000 K)",
+        ),
+    )
+    val CC_LED = Field(
+        CC, 3, 160, 128, "ccLed", "LED source", 0f, 8f, 4f, page = "CAT", shownWhen = illuminantIs(Illuminants.LED),
+        choices = listOf(
+            "B1 (Blue 2733 K)", "B2 (Blue 2998 K)", "B3 (Blue 4103 K)", "B4 (Blue 5109 K)", "B5 (Blue 6598 K)",
+            "BH1 (Blue-Red hybrid 2851 K)", "RGB1 (RGB 2840 K)", "V1 (Violet 2724 K)", "V2 (Violet 4070 K)",
+        ),
+    )
+    val CC_TEMPERATURE = Field(
+        CC, 3, 160, 144, "ccTemperature", "Temperature (K)", Illuminants.TEMPERATURE_MIN, Illuminants.TEMPERATURE_MAX,
+        5003f, shownWhen = illuminantIs(Illuminants.D, Illuminants.BB), page = "CAT", softMin = 3000f, softMax = 7000f,
+        decimals = 0,
+    )
+    val CC_HUE = Field(
+        CC, 3, 160, -1, "ccHue", "Hue (°)", 0f, 360f, 0f, derived = true, page = "CAT",
+        shownWhen = illuminantIs(Illuminants.CUSTOM), decimals = 1,
+    )
+    val CC_CHROMA = Field(
+        CC, 3, 160, -1, "ccChroma", "Chroma (%)", 0f, 300f, 0f, derived = true, page = "CAT", softMax = 100f,
+        shownWhen = illuminantIs(Illuminants.CUSTOM), decimals = 1,
+    )
+    val CC_X = Field(CC, 3, 160, 136, "ccX", "x", 0f, 1f, 0.333f, page = "CAT")
+    val CC_Y = Field(CC, 3, 160, 140, "ccY", "y", 0f, 1f, 0.333f, page = "CAT")
+    val CC_GAMUT = cc(148, "ccGamut", "Gamut compression", "CAT", 0f, 12f, 1f, softMax = 4f)
+    val CC_CLIP = ccToggle(152, "ccClip", "Clip negative RGB from gamut", "CAT", 1f)
+    val CC_VERSION = Field(
+        CC, 3, 160, 156, "ccVersion", "Saturation algorithm", 0f, 2f, 2f, page = "colorfulness",
+        choices = listOf("version 1 (2020)", "version 2 (2021)", "version 3 (Apr 2021)"),
+    )
+
+    private fun mixerPage(
+        name: String, page: String, base: Int, normalizeOffset: Int, neutral: FloatArray, softMin: Float, softMax: Float,
+    ): List<Field> = listOf("R", "G", "B").mapIndexed { i, c ->
+        cc(base + 4 * i, "cc${name}$c", "Input $c", page, neutral = neutral[i], softMin = softMin, softMax = softMax)
+    } + ccToggle(normalizeOffset, "cc${name}Normalize", "Normalize channels", page, 0f)
+
+    val CC_RED = mixerPage("Red", "R", 0, 96, floatArrayOf(1f, 0f, 0f), -2f, 2f)
+    val CC_GREEN = mixerPage("Green", "G", 16, 100, floatArrayOf(0f, 1f, 0f), -2f, 2f)
+    val CC_BLUE = mixerPage("Blue", "B", 32, 104, floatArrayOf(0f, 0f, 1f), -2f, 2f)
+    val CC_COLORFULNESS = mixerPage("Colorfulness", "colorfulness", 48, 108, floatArrayOf(0f, 0f, 0f), -1f, 1f)
+    val CC_BRIGHTNESS = mixerPage("Brightness", "brightness", 64, 112, floatArrayOf(0f, 0f, 0f), -1f, 1f)
+    val CC_GRAY = mixerPage("Gray", "gray", 80, 116, floatArrayOf(0f, 0f, 0f), 0f, 1f)
+    val CC_PAGES = listOf("CAT", "R", "G", "B", "colorfulness", "brightness", "gray")
+
+    /** The controls of color calibration in desktop order (x/y are written through hue/chroma and the illuminant). */
+    val COLOR_CALIBRATION = listOf(
+        CC_ADAPTATION, CC_ILLUMINANT, CC_FLUO, CC_LED, CC_TEMPERATURE, CC_HUE, CC_CHROMA, CC_GAMUT, CC_CLIP,
+    ) + CC_RED + CC_GREEN + CC_BLUE + CC_COLORFULNESS.take(3) + CC_VERSION + CC_COLORFULNESS.drop(3) +
+        CC_BRIGHTNESS + CC_GRAY
+
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
-        listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD)
+        listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
+        COLOR_CALIBRATION + CC_X + CC_Y
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
-     * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5. 
-ull for others.
+     * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5. `null` for others:
+     * white balance and color calibration take image-dependent defaults, so only an existing instance is edited.
      */
     fun defaultParams(operation: String): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
@@ -186,22 +320,25 @@ ull for others.
     fun supports(field: Field, instance: ModuleInstance) =
         instance.operation == field.operation && instance.modversion == field.modversion && instance.params.size == field.size
 
-    fun read(field: Field, params: ByteArray): Float =
-        ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
+    fun read(field: Field, params: ByteArray): Float {
+        require(!field.derived) { "derived fields are not stored" }
+        return ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
                 field.choices != null -> it.getInt(field.offset).toFloat()
                 else -> it.getFloat(field.offset)
             }
         }
+    }
 
     fun write(field: Field, params: ByteArray, value: Float): ByteArray {
         require(params.size == field.size) { "unexpected parameter size" }
+        require(!field.derived) { "derived fields are not stored" }
         val copy = params.copyOf()
         ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
-                field.choices != null -> it.putInt(field.offset, Math.round(value).coerceIn(0, field.choices.size - 1))
+                field.choices != null -> it.putInt(field.offset, field.coerceChoice(value))
                 else -> it.putFloat(field.offset, value)
             }
         }

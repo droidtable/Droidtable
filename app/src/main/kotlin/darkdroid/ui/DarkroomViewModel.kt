@@ -201,6 +201,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         previewStale = true
     }
 
+    fun selectPage(moduleId: String, page: String) {
+        val m = model ?: return
+        m.selectPage(moduleId, page)
+        panels = m.panels()
+    }
+
     fun resetModule(moduleId: String) {
         val m = model ?: return
         m.resetModule(moduleId)

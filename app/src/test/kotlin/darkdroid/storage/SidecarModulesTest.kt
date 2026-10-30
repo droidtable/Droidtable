@@ -96,4 +96,40 @@ class SidecarModulesTest {
     fun writeRejectsAWrongSize() {
         ModuleLayouts.write(ModuleLayouts.EXPOSURE, ByteArray(20), 1f)
     }
+
+    @Test
+    fun whiteBalanceAndColorCalibrationLayoutsReadAndWrite() {
+        val wb = instance(TestXmp.build(items = listOf(TestXmp.whiteBalanceItem(preset = 4))), op = "temperature")!!
+        assertTrue(ModuleLayouts.supports(ModuleLayouts.WB_RED, wb))
+        assertEquals(2f, ModuleLayouts.read(ModuleLayouts.WB_RED, wb.params), 0f)
+        assertEquals(1.5f, ModuleLayouts.read(ModuleLayouts.WB_BLUE, wb.params), 0f)
+        assertEquals(4f, ModuleLayouts.read(ModuleLayouts.WB_PRESET, wb.params), 0f)
+        val cc = instance(TestXmp.build(items = listOf(TestXmp.colorCalibrationItem())), op = "channelmixerrgb")!!
+        assertEquals(160, cc.params.size)
+        assertEquals(2f, ModuleLayouts.read(ModuleLayouts.CC_ILLUMINANT, cc.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.CC_ADAPTATION, cc.params), 0f)
+        assertEquals(6044f, ModuleLayouts.read(ModuleLayouts.CC_TEMPERATURE, cc.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.CC_CLIP, cc.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.CC_GREEN[1], cc.params), 0f)
+        val written = ModuleLayouts.write(ModuleLayouts.CC_ILLUMINANT, cc.params, 9.6f)
+        assertEquals(Illuminants.CAMERA.toFloat(), ModuleLayouts.read(ModuleLayouts.CC_ILLUMINANT, written), 0f)
+        assertNull(ModuleLayouts.defaultParams("temperature"))
+        assertNull(ModuleLayouts.defaultParams("channelmixerrgb"))
+    }
+
+    @Test
+    fun choicesWithExplicitValuesCoerceToTheClosestValue() {
+        assertEquals(-1, ModuleLayouts.WB_PRESET.coerceChoice(-7f))
+        assertEquals(2, ModuleLayouts.WB_PRESET.coerceChoice(2.2f))
+        assertEquals(7, ModuleLayouts.CC_ILLUMINANT.coerceChoice(8.4f))
+        assertEquals(Illuminants.CAMERA, ModuleLayouts.CC_ILLUMINANT.coerceChoice(8.6f))
+        assertEquals(Illuminants.CAMERA, ModuleLayouts.CC_ILLUMINANT.choiceValue(8))
+        assertEquals(1, ModuleLayouts.LOCAL_CONTRAST_MODE.coerceChoice(5f))
+        assertEquals(3, ModuleLayouts.EXPOSURE.coerceChoice(2.6f))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun derivedFieldsAreNotStored() {
+        ModuleLayouts.read(ModuleLayouts.CC_HUE, ByteArray(160))
+    }
 }

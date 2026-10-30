@@ -287,13 +287,38 @@ class EditSessionTest {
     @Test
     fun noMoreModulesThanOneSaveCanCarry() {
         val s = EditSession(openedOf(TestXmp.build(items = listOf(
-            TestXmp.exposureItem(0f), TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1)))))
+            TestXmp.whiteBalanceItem(), TestXmp.exposureItem(0f), TestXmp.colorCalibrationItem(),
+            TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1)))))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.WB_RED, 2.5f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 1f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_GAMUT, 2f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f, priority = 1))
         assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.SHARPEN_AMOUNT, 1f))
         // changing one that is already edited is always fine
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 2f))
+    }
+
+    @Test
+    fun whiteBalanceAndColorCalibrationEditsAreWhatTheValidatorAccepts() {
+        val base = listOf(TestXmp.whiteBalanceItem(), TestXmp.exposureItem(0f), TestXmp.colorCalibrationItem())
+        val s = EditSession(openedOf(TestXmp.build(items = base)))
+        assertEquals(1f, s.value(ModuleLayouts.CC_GAMUT)!!, 0f) // gz params are decoded
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.WB_RED, 2.5f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_ILLUMINANT, 3f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_GAMUT, 0.5f))
+        val edits = s.edits
+        assertEquals(listOf("temperature", "channelmixerrgb"), edits.map { it.operation })
+        val items = base + edits.map { e ->
+            TestXmp.Item(e.operation, 0, e.params.joinToString("") { "%02x".format(it) },
+                modversion = if (e.operation == "temperature") 4 else 3)
+        }
+        val before = TestXmp.build(items = base)
+        val staged = TestXmp.build(items = items, currentHash = HASH_B)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(before, staged, edits))
+        val noWb = EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f)))))
+        assertNull(noWb.value(ModuleLayouts.WB_RED))
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, noWb.set(ModuleLayouts.WB_RED, 2f))
     }
 
     @Test

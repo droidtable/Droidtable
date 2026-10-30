@@ -250,6 +250,9 @@ DEFAULT_BLEND_PARAMS = (
 DEFAULT_BLEND_VERSION = "14"
 
 
+EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb"}
+
+
 def compare_edits(before, after, edits):
     """Allow exactly the listed edits, in order, one appended history item each.
 
@@ -269,7 +272,7 @@ def compare_edits(before, after, edits):
         raise XmpError("edit requires a complete active history")
     for edit in edits:
         operation, priority = edit["operation"], int(edit["priority"])
-        if operation not in {"exposure", "bilat", "sharpen"}:
+        if operation not in EDITABLE_OPERATIONS:
             raise XmpError("unsupported edit operation")
         params = Path(edit["params"]).read_bytes().hex()
         if edit.get("new"):

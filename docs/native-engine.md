@@ -1228,3 +1228,15 @@ the desktop reload of a phone-saved XMP matches the phone preview within the And
 fixtures, and the four failure injections (engine killed mid-save, conflict, provider write failure, unsupported
 history) leave the original intact with a backup whenever a write was attempted. Operational note: the device must
 be unlocked; a secure keyguard makes Android destroy the harness activity, which the client reports as `unavailable`.
+
+## Darkroom edit allowlist: white balance and color calibration (2026-10-30)
+
+The host adapter's edit allowlist (`darkdroid_host.c`) and `EngineProtocol.EDITABLE_OPERATIONS` now hold
+`exposure`, `bilat`, `sharpen`, `temperature` (v4, 20 bytes) and `channelmixerrgb` (v3, 160 bytes); capability bits
+`1<<3` (white balance) and `1<<4` (color calibration). `EngineProtocol.MAX_EDITS` is 5, so one save can carry an edit to
+every Darkroom module. The engine applies complete params blobs only; no darktable code changed. Both modules have
+image-dependent defaults, so they are edited only when the history already contains them (`defaultParams` is null).
+The dependency rule (only one module sets the white balance) lives in the UI (`ColorCalibration`, `DarkroomModel`):
+the engine accepts a white balance edit with the CAT active, the Darkroom does not offer one. Proof:
+`tools\Test-HostWhiteBalanceCalibration.ps1` (oracle, pixel change, desktop reload pixel-identical on all three
+fixtures); see `docs/test-coverage.md`. The local package stays `5.6.2-dd.5` (not published).

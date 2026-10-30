@@ -26,6 +26,6 @@ parcelable SidecarRequest {
     ParcelFileDescriptor sidecar;
     /** Writable, empty staging file. Receives the candidate sidecar. */
     ParcelFileDescriptor output;
-    /** Exactly one edit in version 2 (EngineProtocol.MAX_EDITS); none only for the default-sidecar request. */
+    /** One edit per changed module instance, at most EngineProtocol.MAX_EDITS; none only for the default-sidecar request. */
     EngineEdit[] edits;
 }

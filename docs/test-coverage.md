@@ -430,6 +430,40 @@ shows the mode chips with Detail/Highlights/Shadows/Midtone; Bilateral grid show
 Not unit-tested: the Compose chips (no Compose UI tests yet), checked through the UI dump. Not checked: a bilateral
 render compared with the desktop.
 
+## White balance and color calibration (2026-10-30)
+
+Both modules are in the Darkroom (pipeline order: White balance, Exposure, Color calibration, Local contrast, Sharpen)
+when the history already contains them. They depend on each other: darktable's modern chromatic adaptation keeps white
+balance at "camera reference" and lets color calibration's CAT adapt the illuminant. So only one of them may set the
+white balance. While the CAT is active (adaptation not "none"), the white balance coefficients are read-only with a note;
+choosing adaptation "none (bypass)" unlocks them and hides the CAT controls. The desktop's warnings are shown: white
+balance applied twice (CAT active and white balance not at a reference preset) and CAT on without white balance.
+White balance shows red/green/blue coefficients and the preset (read-only); a coefficient edit sets the preset to "user
+defined". Color calibration offers all desktop tabs (CAT, R, G, B, colorfulness, brightness, gray) with the desktop's
+ranges and dependent controls: illuminant (D/BB temperature, F and LED sources, custom hue/chroma), gamut compression,
+clip, the mixer rows with normalize, and the saturation version. Illuminant math (daylight and Planckian loci, F/LED
+tables, closest temperature, hue/chroma) is ported from darktable's `illuminants.h`/`channelmixerrgb.c` GUI.
+
+Tests (JVM): `IlluminantsTest` (5), `ColorCalibrationTest` (9), `SidecarModulesTest` (3 new: params read/write, choice
+coercion, derived fields refuse writes), `EditSessionTest` (5 edits per save; white balance and color calibration edits
+pass the validator), `DarkroomModelTest` (7 new: lock, unlock via adaptation none, warnings, tabs and dependent
+visibility, daylight temperature -> x/y with the remembered last temperature and reset, "as shot in camera" not
+selectable, range widening for out-of-range values). Python oracle tests pass (15).
+
+Windows host: `tools\Test-HostWhiteBalanceCalibration.ps1` on the fixture sidecars of all three fixtures (params from
+`tools\prepare_wb_cc_params.py`): color calibration illuminant D at 5000 K; adaptation "none" plus a white balance
+coefficient edit in one save; a white balance edit while the CAT stays active. Each sidecar is the fixture's plus exactly
+those edits (independent oracle; a mismatched spec is rejected), the render differs from the baseline, and desktop
+darktable reloads it pixel-identically. 30/30 checks pass (`compatibility\local\host-wb-cc\20261030T095013618Z`).
+Phone (Fairphone 6, sample1, portrait): White balance shows "as shot to reference" with the lock note; Color calibration
+shows the tab chips and adaptation/illuminant choices; selecting "none (bypass)" removes the lock note and enables the
+coefficient sliders. `Test-AndroidEdit.ps1` still passes with the rebuilt engine.
+
+Approximations (documented in `ColorCalibration`): the "applied twice" check uses the preset (not "camera reference" or
+"as shot to reference") instead of the desktop's D65-chroma test of the coefficients; "as shot in camera" is shown but
+cannot be selected because it needs the camera's raw coefficients; the remembered last daylight/blackbody temperatures
+start from the opened temperature. Not unit-tested: the Compose chips, notes and tab row, checked through the UI dump.
+Not checked: a color calibration render on the phone compared with the desktop, and the landscape layout.
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the
