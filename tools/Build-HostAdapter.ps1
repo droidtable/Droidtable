@@ -25,7 +25,7 @@ cd "$(cygpath -u "$DARKDROID_ADAPTER_HOST_ROOT")"
 test "$(git -C source rev-parse HEAD)" = 20891f6c6fa7be995e5bf9dff9d1ee5062051773
 test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
 cmake -S source -B build "-DCMAKE_PROJECT_INCLUDE=$(cygpath -m "$DARKDROID_ADAPTER_HOOK")" > evidence/adapter-configure.log 2>&1
-cmake --build build --target darkdroid_host_smoke darkdroid_host_worker darkdroid_xmp_test darkdroid_host_default_probe --parallel 2 > evidence/adapter-build.log 2>&1
+cmake --build build --target darkdroid_host_smoke darkdroid_host_worker darkdroid_xmp_test darkdroid_host_default_probe darkdroid_host_export_probe --parallel 2 > evidence/adapter-build.log 2>&1
 cp build/CMakeCache.txt evidence/adapter-CMakeCache.txt
 cp build/compile_commands.json evidence/adapter-compile_commands.json
 git -C source status --porcelain=v1 --untracked-files=all > evidence/adapter-source-status.txt

@@ -12,6 +12,8 @@
 #include "common/iop_order.h"
 #include "common/mipmap_cache.h"
 #include "common/metadata.h"
+#include "common/utility.h"
+#include "common/variables.h"
 #include "control/conf.h"
 #include "develop/blend.h"
 #include "develop/develop.h"
@@ -856,9 +858,7 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
         "--tmpdir", options->temporary_directory, "--datadir", options->resource_directory,
         "--moduledir", options->module_directory,
         "--conf", "opencl=false", "--conf", "write_sidecar_files=never",
-        "--conf", "ui_last/import_apply_metadata=false",
-        "--conf", "plugins/imageio/format/png/bpp=16",
-        "--conf", "plugins/imageio/format/png/compression=5", NULL
+        "--conf", "ui_last/import_apply_metadata=false", NULL
       };
       int count = G_N_ELEMENTS(arguments) - 1;
       initialization_arguments = g_new0(char *, count + 1);
@@ -890,6 +890,9 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
           g_free(key);
         }
         dt_conf_set_bool("darkroom/ui/auto_module_name_update", FALSE);
+        /* Plain values, not --conf overrides: those win over dt_conf_set and would pin export's PNG settings. */
+        dt_conf_set_int("plugins/imageio/format/png/bpp", 16);
+        dt_conf_set_int("plugins/imageio/format/png/compression", 5);
         candidate_directory = g_strdup(options->temporary_directory);
         lifecycle = READY;
         status = result(error, DD_OK, "Initialized CPU-only darktable engine");
@@ -1346,7 +1349,7 @@ static dd_status render_failure(dd_error *error)
                        "Native decoder could not allocate image data");
     default:
       return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
-                       "Native export pipeline or PNG writer failed; see native diagnostics");
+                       "Native export pipeline or format writer failed; see native diagnostics");
   }
 }
 
@@ -1394,18 +1397,18 @@ static dd_status publish_output(const char *staged, const char *output, const ch
   {
     int saved_errno = errno;
     status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                       "Cannot inspect the rendered PNG: %s", g_strerror(saved_errno));
+                       "Cannot inspect the written output: %s", g_strerror(saved_errno));
   }
   else if(!S_ISREG(file_info.st_mode) || file_info.st_size <= 0)
     status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0,
-                       "PNG writer returned success without a nonempty output file");
+                       "Format writer returned success without a nonempty output file");
   else
   {
     GFile *source = g_file_new_for_path(staged);
     GFile *destination = g_file_new_for_path(output);
     GError *io_error = NULL;
     if(!g_file_move(source, destination, G_FILE_COPY_NONE, NULL, NULL, NULL, &io_error))
-      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Cannot publish completed PNG: %s",
+      status = result_at(error, DD_OUTPUT_FAILED, DD_STAGE_OUTPUT, 0, "Cannot publish completed output: %s",
                          io_error ? io_error->message : "unknown I/O error");
     else
       status = result(error, DD_OK, "%s", message);
@@ -1461,6 +1464,232 @@ dd_status dd_host_render(dd_image_handle image, const char *output, uint32_t max
     status = discard_staged(status, temporary_output, error);
     g_free(temporary_output);
   }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* Export formats and the format settings (darktablerc keys below plugins/imageio/format/<format>/) a caller may
+ * set. These are the keys each format module's get_params reads; everything else keeps the engine's value. */
+#define EXPORT_SETTING_VALUE_MAX 128
+#define EXPORT_PATTERN_MAX 1024
+#define EXPORT_DIMENSION_MAX (32768u * 100u)
+static const struct
+{
+  const char *format;
+  const char *keys[11];
+} export_formats[] = {
+  { "jpeg", { "quality", "subsample", NULL } },
+  { "png", { "bpp", "compression", NULL } },
+  { "tiff", { "bpp", "compress", "compresslevel", "pixelformat", "shortfile", NULL } },
+  { "pdf", { "title", "size", "orientation", "border", "dpi", "rotate", "icc", "bpp", "compression", "mode", NULL } },
+  { "ppm", { NULL } },
+  { "pfm", { NULL } },
+};
+
+static int export_format_index(const char *format)
+{
+  for(size_t i = 0; format && i < G_N_ELEMENTS(export_formats); ++i)
+    if(!strcmp(export_formats[i].format, format)) return (int)i;
+  return -1;
+}
+
+static gboolean export_key_allowed(int format, const char *key)
+{
+  for(const char *const *allowed = export_formats[format].keys; key && *allowed; ++allowed)
+    if(!strcmp(*allowed, key)) return TRUE;
+  return FALSE;
+}
+
+static gboolean printable_text(const char *text, size_t max_length)
+{
+  if(!text || strlen(text) > max_length || !g_utf8_validate(text, -1, NULL)) return FALSE;
+  for(const unsigned char *c = (const unsigned char *)text; *c; ++c)
+    if(*c < 0x20 || *c == 0x7f) return FALSE;
+  return TRUE;
+}
+
+/* The output profiles of darktable's export module (libs/export.c), with DT_COLORSPACE_NONE = image settings. */
+static gboolean export_profile_allowed(int32_t type)
+{
+  switch(type)
+  {
+    case DT_COLORSPACE_NONE:
+    case DT_COLORSPACE_SRGB:
+    case DT_COLORSPACE_ADOBERGB:
+    case DT_COLORSPACE_LIN_REC709:
+    case DT_COLORSPACE_LIN_REC2020:
+    case DT_COLORSPACE_REC709:
+    case DT_COLORSPACE_PROPHOTO_RGB:
+    case DT_COLORSPACE_PQ_REC2020:
+    case DT_COLORSPACE_HLG_REC2020:
+    case DT_COLORSPACE_PQ_P3:
+    case DT_COLORSPACE_HLG_P3:
+    case DT_COLORSPACE_DISPLAY_P3: return TRUE;
+    default: return FALSE;
+  }
+}
+
+static dd_status check_export_request(dd_image_handle image, const char *output, const dd_export_options *options,
+                                      char *name, uint32_t name_size, int *format, dd_error *error)
+{
+  if(lifecycle != READY || !image || image != active_handle)
+    return result(error, DD_INVALID_STATE, "Invalid or closed image handle");
+  if(!absolute_path(output) || !options || options->struct_size < sizeof(dd_export_options) || !name
+     || name_size < 2)
+    return result(error, DD_INVALID_ARGUMENT, "Expected an absolute output path, export options and a name buffer");
+  *format = export_format_index(options->format);
+  if(*format < 0) return result(error, DD_INVALID_ARGUMENT, "Unsupported export format");
+  if(options->setting_count > 16 || (options->setting_count && !options->settings))
+    return result(error, DD_INVALID_ARGUMENT, "Invalid export format settings");
+  for(uint32_t i = 0; i < options->setting_count; ++i)
+    if(!export_key_allowed(*format, options->settings[i].key)
+       || !printable_text(options->settings[i].value, EXPORT_SETTING_VALUE_MAX))
+      return result(error, DD_INVALID_ARGUMENT, "Format setting not allowed for %s: %s", options->format,
+                    options->settings[i].key ? options->settings[i].key : "(null)");
+  if(options->max_width > EXPORT_DIMENSION_MAX || options->max_height > EXPORT_DIMENSION_MAX)
+    return result(error, DD_INVALID_ARGUMENT, "Maximum export size out of range");
+  if(options->is_scaling && !(isfinite(options->scale_factor) && options->scale_factor > 0.0
+                              && options->scale_factor <= 100.0))
+    return result(error, DD_INVALID_ARGUMENT, "Scale factor must be in (0, 100]");
+  if(!export_profile_allowed(options->icc_type) || options->icc_intent < 0 || options->icc_intent > DT_INTENT_LAST)
+    return result(error, DD_INVALID_ARGUMENT, "Unsupported output profile or rendering intent");
+  if(!printable_text(options->pattern, EXPORT_PATTERN_MAX) || !*options->pattern)
+    return result(error, DD_INVALID_ARGUMENT, "Invalid export file name pattern");
+  if(g_file_test(output, G_FILE_TEST_EXISTS))
+    return result_at(error, DD_IO_ERROR, DD_STAGE_OUTPUT, 0, "Refusing to overwrite existing output: %s", output);
+  return DD_OK;
+}
+
+/* The path darktable's disk storage would write (imageio/storage/disk.c store(): variable expansion, the
+ * $(FILE_NAME) fallback for a pattern that expands to a directory, the format extension), returned relative to
+ * the RAW's folder with '/' separators. Paths that leave that folder are rejected. */
+static dd_status expand_export_name(const char *requested, dt_imageio_module_format_t *format,
+                                    dt_imageio_module_data_t *parameters, gboolean upscale, char *name,
+                                    uint32_t name_size, dd_error *error)
+{
+  char input[PATH_MAX] = { 0 };
+  dt_image_full_path(active_id, input, sizeof(input), NULL);
+  char pattern[DT_MAX_PATH_FOR_PARAMS];
+  g_strlcpy(pattern, requested, sizeof(pattern));
+  dt_variables_params_t *variables = NULL;
+  dt_variables_params_init(&variables);
+  dt_variables_set_max_width_height(variables, parameters->max_width, parameters->max_height);
+  dt_variables_set_upscale(variables, upscale);
+  char *expanded = NULL;
+  for(int attempt = 0; attempt < 2; ++attempt)
+  {
+    gchar *fixed = dt_util_fix_path(pattern);
+    g_strlcpy(pattern, fixed, sizeof(pattern));
+    g_free(fixed);
+    variables->filename = input;
+    variables->jobcode = "export";
+    variables->imgid = active_id;
+    variables->sequence = 1;
+    g_free(expanded);
+    expanded = dt_variables_expand(variables, pattern, TRUE);
+    const size_t length = strlen(expanded);
+    if(attempt == 0 && length && (expanded[length - 1] == '/' || expanded[length - 1] == '\\')
+       && snprintf(pattern, sizeof(pattern), "%s" G_DIR_SEPARATOR_S "$(FILE_NAME)", requested) < (int)sizeof(pattern))
+      continue;
+    break;
+  }
+  dt_variables_params_destroy(variables);
+  char *file = g_strdup_printf("%s.%s", expanded, format->extension(parameters));
+  char *folder = g_path_get_dirname(input);
+  g_free(expanded);
+#ifdef _WIN32
+  g_strdelimit(file, "\\", '/');
+  g_strdelimit(folder, "\\", '/');
+#endif
+  dd_status status = DD_OK;
+  const size_t folder_length = strlen(folder);
+  if(strncmp(file, folder, folder_length) || file[folder_length] != '/')
+    status = result(error, DD_INVALID_ARGUMENT, "The export pattern must stay inside the RAW's folder");
+  else
+  {
+    const char *relative = file + folder_length + 1;
+    gchar **parts = g_strsplit(relative, "/", -1);
+    for(gchar **part = parts; status == DD_OK && *part; ++part)
+      if(!**part || !strcmp(*part, ".") || !strcmp(*part, "..") || strchr(*part, '\\') || strchr(*part, ':')
+         || !printable_text(*part, 255))
+        status = result(error, DD_INVALID_ARGUMENT, "The export pattern expands to an invalid path: %s", relative);
+    g_strfreev(parts);
+    if(status == DD_OK && strlen(relative) >= name_size)
+      status = result(error, DD_INVALID_ARGUMENT, "The expanded export name is too long");
+    if(status == DD_OK) g_strlcpy(name, relative, name_size);
+  }
+  g_free(folder);
+  g_free(file);
+  return status;
+}
+
+dd_status dd_host_export(dd_image_handle image, const char *output, const dd_export_options *options, char *name,
+                         uint32_t name_size, dd_error *error)
+{
+  G_LOCK(engine);
+  if(name && name_size) name[0] = '\0';
+  int format_index = -1;
+  char *temporary_output = NULL;
+  dd_status status = check_export_request(image, output, options, name, name_size, &format_index, error);
+  dt_imageio_module_format_t *format = NULL;
+  dt_imageio_module_data_t *parameters = NULL;
+  if(status == DD_OK && !(format = dt_imageio_get_format_by_name(options->format)))
+    status = result_at(error, DD_MISSING_RESOURCE, DD_STAGE_RESOURCE, 0, "The %s format module is unavailable",
+                       options->format);
+  /* get_params and some writers (jpeg subsample, pdf) read the format's darktablerc keys, as darktable reads the
+   * persisted settings; apply the requested values for the whole export and restore them afterwards. */
+  char *previous[16] = { NULL };
+  char *keys[16] = { NULL };
+  uint32_t applied = 0;
+  if(status == DD_OK)
+  {
+    for(; applied < options->setting_count; ++applied)
+    {
+      keys[applied] = g_strdup_printf("plugins/imageio/format/%s/%s", options->format, options->settings[applied].key);
+      previous[applied] = dt_conf_get_string(keys[applied]);
+      dt_conf_set_string(keys[applied], options->settings[applied].value);
+    }
+    parameters = format->get_params(format);
+    if(!parameters)
+      status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate %s format parameters",
+                         options->format);
+  }
+  if(status == DD_OK)
+  {
+    /* control/jobs/control_jobs.c _control_export_job_run: the format's own limit (the disk storage has none). */
+    uint32_t width = 0, height = 0;
+    format->dimension(format, parameters, &width, &height);
+    parameters->max_width = (options->max_width != 0 && width != 0) ? MIN(width, options->max_width)
+                                                                    : MAX(width, options->max_width);
+    parameters->max_height = (options->max_height != 0 && height != 0) ? MIN(height, options->max_height)
+                                                                       : MAX(height, options->max_height);
+    parameters->style[0] = '\0';
+    parameters->style_append = TRUE;
+    status = expand_export_name(options->pattern, format, parameters, options->upscale != 0, name, name_size, error);
+  }
+  if(status == DD_OK) status = stage_output(output, &temporary_output, error);
+  if(status == DD_OK)
+  {
+    dt_export_metadata_t metadata = { .flags = dt_lib_export_metadata_default_flags(), .list = NULL };
+    const gboolean failed = dt_imageio_export(active_id, temporary_output, format, parameters,
+                                              options->high_quality != 0, options->upscale != 0,
+                                              options->is_scaling != 0,
+                                              options->is_scaling ? options->scale_factor : 1.0, TRUE, FALSE,
+                                              (dt_colorspaces_color_profile_type_t)options->icc_type, NULL,
+                                              (dt_iop_color_intent_t)options->icc_intent, NULL, NULL, 1, 1,
+                                              &metadata);
+    status = failed ? render_failure(error) : publish_output(temporary_output, output, "Exported image", error);
+    status = discard_staged(status, temporary_output, error);
+    g_free(temporary_output);
+  }
+  if(parameters) format->free_params(format, parameters);
+  for(uint32_t i = applied; i-- > 0;)
+  {
+    dt_conf_set_string(keys[i], previous[i]);
+    g_free(previous[i]);
+    g_free(keys[i]);
+  }
+  if(status != DD_OK && name && name_size) name[0] = '\0';
   G_UNLOCK(engine);
   return status;
 }

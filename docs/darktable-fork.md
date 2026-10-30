@@ -73,7 +73,7 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch darkdroid-5.6.2-dd.2 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
+    git clone --branch darkdroid-5.6.2-dd.6 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
 
@@ -242,3 +242,10 @@ did not change, but the engine package ships the Darkdroid host adapter (`native
 that changed for Step 4d (edit and sidecar-write calls). The tag is the package identity, so `N` also increases
 when only the adapter changes; the Darkdroid commit that built the package is recorded in its manifest and
 source archive.
+## Export formats (dd.6, 2026-11)
+
+`darkdroid-5.6.2-dd.6` (fork commit `47407f5804`) adds one `engine:` commit on top of `904efd61f2`: the
+JPEG, TIFF and PDF format modules build without GTK (gui_init, widget callbacks and GUI-only helpers guarded;
+the REQUIRED gui_cleanup/gui_reset/set_params stay with every `dt_conf_set_*` call). PPM and PFM have no GTK
+code and build unchanged. The engine package ships all six formats so that the lighttable export matches
+darktable-cli for the same format settings.

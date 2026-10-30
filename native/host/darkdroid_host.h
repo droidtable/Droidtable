@@ -148,6 +148,35 @@ DD_API dd_status dd_host_render(dd_image_handle image, const char *output,
  * output of the modules before the edited one. Output rules match dd_host_render. */
 DD_API dd_status dd_host_render_preview(dd_image_handle image, const char *output,
                                         uint32_t max_dimension, dd_error *error);
+
+typedef struct dd_export_setting
+{
+  const char *key;   /* relative to plugins/imageio/format/<format>/, from the per-format allowlist */
+  const char *value; /* darktablerc text, printable, at most 128 bytes */
+} dd_export_setting;
+
+typedef struct dd_export_options
+{
+  uint32_t struct_size;
+  const char *format; /* jpeg, png, tiff, pdf, ppm or pfm */
+  const dd_export_setting *settings;
+  uint32_t setting_count; /* at most 16 */
+  uint32_t max_width, max_height; /* 0 = unlimited, as darktable's export module passes them */
+  int32_t is_scaling;
+  double scale_factor; /* used when is_scaling, (0, 100] */
+  int32_t upscale, high_quality;
+  int32_t icc_type;   /* dt_colorspaces_color_profile_type_t; -1 (NONE) = image settings */
+  int32_t icc_intent; /* dt_iop_color_intent_t; 4 (LAST) = image settings */
+  const char *pattern; /* darktable variable pattern, e.g. $(FILE_FOLDER)/darktable_exported/$(FILE_NAME) */
+} dd_export_options;
+
+/* Export the open image the way darktable's export module does with the disk storage: the format's settings and
+ * size limit, the given size, quality and color options, default export metadata, no style. The image is written to
+ * `output` (absolute, must not exist; staged and published like dd_host_render). `name` receives the file name the
+ * disk storage would have written, expanded from the pattern plus the format extension, relative to the RAW's folder
+ * with '/' separators; a pattern that leaves that folder is rejected. Conflict handling is the caller's. */
+DD_API dd_status dd_host_export(dd_image_handle image, const char *output, const dd_export_options *options,
+                                char *name, uint32_t name_size, dd_error *error);
 DD_API dd_status dd_host_close(dd_image_handle image, dd_error *error);
 DD_API dd_status dd_host_shutdown(dd_error *error);
 

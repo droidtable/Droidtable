@@ -95,6 +95,7 @@ static void redirect_output(void)
 
 static jclass result_class;
 static jmethodID result_constructor;
+static jmethodID named_result_constructor;
 
 static jobject make_result(JNIEnv *env, dd_status status, const dd_error *error, dd_image_handle handle)
 {
@@ -268,6 +269,79 @@ static jobject native_shutdown(JNIEnv *env, jclass type)
   return make_result(env, status, &error, 0);
 }
 
+#define EXPORT_MAX_SETTINGS 16
+
+static jobject native_export(JNIEnv *env, jclass type, jlong handle, jstring output, jstring format,
+                             jobjectArray keys, jobjectArray values, jint max_width, jint max_height,
+                             jboolean is_scaling, jdouble scale_factor, jboolean upscale, jboolean high_quality,
+                             jint icc_type, jint icc_intent, jstring pattern)
+{
+  (void)type;
+  const jsize count = keys ? (*env)->GetArrayLength(env, keys) : 0;
+  if(!values || count != (*env)->GetArrayLength(env, values) || count > EXPORT_MAX_SETTINGS || max_width < 0
+     || max_height < 0)
+    return invalid_argument(env);
+  /* strings: output, format, pattern, then the key/value pairs */
+  char *strings[3 + 2 * EXPORT_MAX_SETTINGS] = { NULL };
+  int used = 3;
+  strings[0] = copy_string(env, output);
+  if(!(*env)->ExceptionCheck(env)) strings[1] = copy_string(env, format);
+  if(!(*env)->ExceptionCheck(env)) strings[2] = copy_string(env, pattern);
+  dd_export_setting settings[EXPORT_MAX_SETTINGS];
+  int missing = !strings[0] || !strings[1] || !strings[2];
+  for(jsize i = 0; i < count && !(*env)->ExceptionCheck(env); ++i)
+  {
+    jstring key = (jstring)(*env)->GetObjectArrayElement(env, keys, i);
+    jstring value = key ? (jstring)(*env)->GetObjectArrayElement(env, values, i) : NULL;
+    if(!(*env)->ExceptionCheck(env))
+    {
+      strings[used++] = copy_string(env, key);
+      strings[used++] = copy_string(env, value);
+      settings[i].key = strings[used - 2];
+      settings[i].value = strings[used - 1];
+      if(!settings[i].key || !settings[i].value) missing = 1;
+    }
+    if(key) (*env)->DeleteLocalRef(env, key);
+    if(value) (*env)->DeleteLocalRef(env, value);
+  }
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(missing) result = invalid_argument(env);
+    else
+    {
+      dd_export_options options = {
+        .struct_size = sizeof(dd_export_options),
+        .format = strings[1],
+        .settings = settings,
+        .setting_count = (uint32_t)count,
+        .max_width = (uint32_t)max_width,
+        .max_height = (uint32_t)max_height,
+        .is_scaling = is_scaling ? 1 : 0,
+        .scale_factor = scale_factor,
+        .upscale = upscale ? 1 : 0,
+        .high_quality = high_quality ? 1 : 0,
+        .icc_type = icc_type,
+        .icc_intent = icc_intent,
+        .pattern = strings[2],
+      };
+      dd_error error = { 0 };
+      char name[4096];
+      dd_status status = dd_host_export((dd_image_handle)handle, strings[0], &options, name, sizeof(name), &error);
+      jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+      jstring output_name = message ? (*env)->NewStringUTF(env, status == DD_OK ? name : "") : NULL;
+      if(output_name)
+        result = (*env)->NewObject(env, result_class, named_result_constructor, (jint)status,
+                                   (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                   (jint)(status == DD_OK ? 0 : error.native_code), message, (jlong)0, output_name);
+      if(message) (*env)->DeleteLocalRef(env, message);
+      if(output_name) (*env)->DeleteLocalRef(env, output_name);
+    }
+  }
+  free_all(strings, used);
+  return result;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
   (void)reserved;
@@ -279,11 +353,12 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   if(!local_result || !engine) return JNI_ERR;
   result_class = (*env)->NewGlobalRef(env, local_result);
   result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;J)V");
-  if(!result_class || !result_constructor) return JNI_ERR;
+  named_result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;JLjava/lang/String;)V");
+  if(!result_class || !result_constructor || !named_result_constructor) return JNI_ERR;
 
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
-      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160];
+      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -292,6 +367,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
   snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZ)%s", result);
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
+  snprintf(export_signature, sizeof(export_signature),
+           "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;IIZDZZIILjava/lang/String;)%s", result);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -301,6 +378,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
+    { "export", export_signature, (void *)native_export },
   };
   if((*env)->RegisterNatives(env, engine, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK) return JNI_ERR;
   return JNI_VERSION_1_6;

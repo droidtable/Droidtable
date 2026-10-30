@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine
 
-/** Result of one JNI call. Constructed from native code; keep the constructor signature in sync with darkdroid_jni.c. */
+/**
+ * Result of one JNI call. Constructed from native code; keep both constructor signatures in sync with darkdroid_jni.c.
+ * [outputName] is set by `export` only: the expanded file name relative to the RAW's folder.
+ */
 class NativeResult(
     val status: Int,
     val stage: Int,
     val nativeCode: Int,
     val message: String,
     val handle: Long,
+    val outputName: String,
 ) {
+    constructor(status: Int, stage: Int, nativeCode: Int, message: String, handle: Long) :
+        this(status, stage, nativeCode, message, handle, "")
+
     val ok: Boolean get() = status == 0
 }
 

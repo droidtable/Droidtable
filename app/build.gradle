@@ -18,8 +18,9 @@ def enginePackagePath = providers.gradleProperty('darkdroid.enginePackage')
 def engineZip = enginePackagePath ? file(enginePackagePath) : null
 def engineRoot = layout.buildDirectory.dir('engine')
 def engineLayoutRoot = layout.buildDirectory.dir('engine-layout')
-// The PNG format plugin is named libpng.so, as is the libpng dependency.
-def formatPluginRename = 'libdd_format_png.so'
+// Format plugins are named like their dependencies (libpng.so, libjpeg.so,
+// libtiff.so), so they are shipped as libdd_format_<name>.so.
+def formatPluginRename = { String name -> 'libdd_format_' + name.substring(3) }
 
 def requireEnginePackage = {
     if (engineZip == null || !engineZip.isFile()) {
@@ -46,8 +47,8 @@ def prepareEngine = tasks.register('prepareEngine', Sync) {
             eachFile { path = 'jniLibs/arm64-v8a/' + name }
         }
         from(zip) {
-            include 'lib/darktable/plugins/imageio/format/libpng.so'
-            eachFile { path = 'jniLibs/arm64-v8a/' + formatPluginRename }
+            include 'lib/darktable/plugins/imageio/format/*.so'
+            eachFile { path = 'jniLibs/arm64-v8a/' + formatPluginRename(name) }
         }
         from(zip) {
             include 'share/**', 'licenses/**', 'manifest.json', 'SOURCES.md'
@@ -65,6 +66,7 @@ def generateEngineLayout = tasks.register('generateEngineLayout') {
     if (engineZip != null) inputs.file(engineZip)
     doLast {
         def plugins = []
+        def formats = []
         String manifestText = null
         zipTree(engineZip).visit { d ->
             def p = d.relativePath.pathString
@@ -72,8 +74,10 @@ def generateEngineLayout = tasks.register('generateEngineLayout') {
             if (p == 'manifest.json') manifestText = d.file.text
             else if (p.startsWith('lib/darktable/plugins/') && p.endsWith('.so')
                     && !p.substring('lib/darktable/plugins/'.length()).contains('/')) plugins << d.name
+            else if (p.startsWith('lib/darktable/plugins/imageio/format/') && p.endsWith('.so')) formats << d.name
         }
         plugins.sort()
+        formats.sort()
         def manifest = new groovy.json.JsonSlurper().parseText(manifestText)
         def sha = java.security.MessageDigest.getInstance('SHA-256')
                 .digest(engineZip.bytes).encodeHex().toString()
@@ -84,7 +88,7 @@ def generateEngineLayout = tasks.register('generateEngineLayout') {
                 abi              : manifest.abi,
                 // module file name inside plugins/ -> flat library in the native library directory
                 iopModules       : plugins.collect { [link: it, library: it] },
-                formatModules    : [[link: 'libpng.so', library: formatPluginRename]],
+                formatModules    : formats.collect { [link: it, library: formatPluginRename(it)] },
                 requiredResources: ['darktable/darktablerc', 'darktable/wb_presets.json',
                                     'darktable/noiseprofiles.json', 'darktable/rawspeed/cameras.xml']
         ]

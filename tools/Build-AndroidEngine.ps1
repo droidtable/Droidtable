@@ -10,7 +10,7 @@ param(
 
 # Step 2f: cross-build the GTK-free darktable engine (engine branch worktree)
 # for Android arm64-v8a / API 35 against the vcpkg-built dependencies.
-# Builds lib_darktable, all IOP plugins, the PNG format and the host smoke tool.
+# Builds lib_darktable, all IOP plugins, the export formats (PNG, JPEG, TIFF, PDF, PPM, PFM) and the host smoke tool.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $HostRoot 'source-darkdroid-2d'
@@ -64,7 +64,7 @@ try {
     }
     $iops = @(Select-String -Path (Join-Path $source 'src\iop\CMakeLists.txt') -Pattern '^\s*add_iop\((\w+) ' |
         ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-    $targets = @('lib_darktable', 'png', 'darkdroid_host_smoke', 'darkdroid_jni') + $iops
+    $targets = @('lib_darktable', 'png', 'jpeg', 'tiff', 'pdf', 'ppm', 'pfm', 'darkdroid_host_smoke', 'darkdroid_jni') + $iops
     & (Join-Path $cmakeBin 'ninja.exe') -C $build -k 0 @targets *> $log
     $code = $LASTEXITCODE
 } finally {

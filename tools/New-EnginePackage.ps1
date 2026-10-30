@@ -72,7 +72,7 @@ Copy-Item (Join-Path $build 'bin\libdarktable.so'), (Join-Path $build 'darkdroid
 Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') $lib
 Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' | Copy-Item -Destination $lib
 Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
-Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\libpng.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
+Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\*.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
 Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
 # The patch queue does not touch data/, so the 5.6.2 desktop install's resources are the engine's resources.
 if (@(Invoke-Git $source @('diff', '--name-only', $pin.upstreamBaseCommit, $pin.commit, '--', 'data')).Count) { throw 'The patch queue changes data/; package resources from the engine build instead' }

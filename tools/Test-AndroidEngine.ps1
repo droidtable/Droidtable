@@ -58,7 +58,7 @@ if (-not $SkipPush) {
         Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' |
             Copy-Item -Destination (Join-Path $stage 'lib')
         Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
-        Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\libpng.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
+        Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\*.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
         Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
         # darktable data files are platform independent; reuse the desktop 5.6.2 install
         Copy-Item (Join-Path $HostRoot 'install\share\darktable') (Join-Path $stage 'share') -Recurse
