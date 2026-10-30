@@ -400,6 +400,16 @@ adb taps (evidence under `compatibility\local\phone-exit-gate`, private):
 - Not covered: IMG_7894 / IMG_8136 through the UI, local contrast and sharpen on the device, the tablet layout, the
   thumbnail load time with many photos, and a low-memory kill during the UI save.
 
+## Darkroom menubar and histogram (2026-10-30)
+
+`HistogramTest` (5, JVM): per-channel 256-bin counts from packed ARGB pixels (alpha ignored), logarithmic heights
+against the shared peak, an empty image, and the `DarkroomPanels` toggles (both panels start hidden, toggle
+independently). The histogram counts the 8-bit pixels of the displayed preview; it is a display aid and does not read
+or change darktable's pipeline. Phone (Fairphone 6, IMG_7894.CR2, portrait): the menubar shows Histogram on the left and
+Modules on the right; with both off only the preview is shown, Histogram adds the RGB histogram anchored at the bottom,
+Modules adds the module panel between preview and histogram. Not unit-tested: the Compose menubar and `Canvas` drawing
+(no Compose UI tests yet), checked by screenshot. Not checked: the landscape and tablet layouts on a device.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

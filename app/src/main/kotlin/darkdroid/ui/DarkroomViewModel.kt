@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 sealed interface DarkroomPreview {
     data object None : DarkroomPreview
     data object Rendering : DarkroomPreview
-    class Ready(val bitmap: Bitmap, val millis: Long) : DarkroomPreview
+    class Ready(val bitmap: Bitmap, val millis: Long, val histogram: Histogram) : DarkroomPreview
     class Failed(val message: String) : DarkroomPreview
 }
 
@@ -83,6 +83,18 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     var createsSidecar by mutableStateOf(false)
         private set
+
+    /** Menubar switches; kept across photos. */
+    var darkroomPanels by mutableStateOf(DarkroomPanels())
+        private set
+
+    fun toggleHistogram() {
+        darkroomPanels = darkroomPanels.toggleHistogram()
+    }
+
+    fun toggleModules() {
+        darkroomPanels = darkroomPanels.toggleModules()
+    }
 
     init {
         restoreFolder()
@@ -253,7 +265,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val result = await(client.render(request)) { client.cancel(request.requestId) }
             if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed("${result.outcome}: ${result.message}")
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
-            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000)
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Histogram.of(pixels))
         } finally {
             SafRequests.close(request)
             baseline.delete()

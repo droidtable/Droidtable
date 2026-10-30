@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -51,6 +53,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,18 +132,81 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
 @Composable
 fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     val sideBySide = mode != LayoutMode.COMPACT || LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    val panels = model.darkroomPanels
     val image: @Composable (Modifier) -> Unit = { modifier -> PreviewArea(model, modifier) }
     val controls: @Composable (Modifier) -> Unit = { modifier -> ControlPanel(model, modifier) }
-    if (sideBySide) {
-        Row(Modifier.fillMaxSize()) {
-            image(Modifier.weight(1f).fillMaxHeight())
-            controls(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
+    Column(Modifier.fillMaxSize()) {
+        DarkroomMenuBar(panels, model::toggleHistogram, model::toggleModules)
+        HorizontalDivider()
+        if (sideBySide) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                image(Modifier.weight(1f).fillMaxHeight())
+                if (panels.modules) controls(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                image(Modifier.weight(1f).fillMaxWidth())
+                if (panels.modules) {
+                    HorizontalDivider()
+                    controls(Modifier.weight(1.3f).fillMaxWidth())
+                }
+            }
         }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            image(Modifier.weight(1f).fillMaxWidth())
+        if (panels.histogram) {
             HorizontalDivider()
-            controls(Modifier.weight(1.3f).fillMaxWidth())
+            HistogramPanel(model.preview, Modifier.fillMaxWidth().height(if (sideBySide) 96.dp else 120.dp))
+        }
+    }
+}
+
+/** Top bar of the Darkroom: the histogram switch on the left, the module panel switch on the right. */
+@Composable
+private fun DarkroomMenuBar(panels: DarkroomPanels, onHistogram: () -> Unit, onModules: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MenuToggle("Histogram", panels.histogram, onHistogram)
+        MenuToggle("Modules", panels.modules, onModules)
+    }
+}
+
+@Composable
+private fun MenuToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    val description = Modifier.semantics { stateDescription = if (on) "shown" else "hidden" }
+    if (on) Button(onClick, description) { Text(label) } else OutlinedButton(onClick, description) { Text(label) }
+}
+
+@Composable
+private fun HistogramPanel(preview: DarkroomPreview, modifier: Modifier) {
+    Box(modifier.padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        if (preview is DarkroomPreview.Ready) HistogramView(preview.histogram, Modifier.fillMaxSize())
+        else Text("No histogram yet.", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Red, green and blue as translucent filled curves; the heights come from [Histogram.heights]. */
+@Composable
+private fun HistogramView(histogram: Histogram, modifier: Modifier) {
+    val channels = remember(histogram) {
+        listOf(
+            Color(0xFFE53935) to histogram.heights(Histogram.Channel.RED),
+            Color(0xFF43A047) to histogram.heights(Histogram.Channel.GREEN),
+            Color(0xFF1E88E5) to histogram.heights(Histogram.Channel.BLUE),
+        )
+    }
+    Canvas(modifier.semantics { contentDescription = "RGB histogram of the preview" }) {
+        // dark, so the additive channel blend reads as in darktable: overlaps turn grey/white
+        drawRect(Color(0xFF202020))
+        val step = size.width / (histogram.bins - 1).coerceAtLeast(1)
+        channels.forEach { (color, heights) ->
+            val path = Path().apply {
+                moveTo(0f, size.height)
+                heights.forEachIndexed { i, h -> lineTo(i * step, size.height * (1f - h)) }
+                lineTo(size.width, size.height)
+                close()
+            }
+            drawPath(path, color.copy(alpha = 0.45f), blendMode = BlendMode.Plus)
         }
     }
 }
