@@ -812,7 +812,7 @@ Consequences to plan (not decided yet):
 - [x] Folder browsing, RAW opening, and existing-edit preview (prototype).
 - [x] Remember the photo folder across restarts (2026-10-29): `FolderMemory`/`PrefsFolderStore` keep the tree URI and restore it while the system still holds the grant; checked on the phone with a force-stop and restart.
 - [x] Zoom/pan of the preview (2026-10-29): pinch, drag, double-tap (`ViewTransform`, JVM-tested; checked on the phone with double-tap and drag). The preview is still the 1024 px render, so zoomed views are soft; sharp zoom needs a render of the visible region, which belongs with the preview-speed work in Step 6.
-- [x] Histogram (2026-10-30): RGB histogram, waveform and CIELUV vectorscope (tap the panel to cycle) of the displayed preview; the histogram is log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). [ ] Before/after.
+- [x] Histogram (2026-10-30): RGB histogram, waveform and CIELUV vectorscope (tap the panel to cycle) of the displayed preview; the histogram is log scaled like darktable's default (`Histogram`, JVM-tested), shown at the bottom of the Darkroom when switched on in the new top menubar (Histogram left, Modules right; the module panel is also hidden until switched on). The menubar uses icons (histogram, save, modules); Save moved there from the module panel (2026-10-30). [ ] Before/after.
 - [x] Exposure controls (all desktop parameters).
 - [x] Local contrast controls (all desktop parameters: mode, detail, highlights/shadows/midtone range, contrast/coarseness; 2026-10-30).
 - [x] White balance and color calibration (2026-10-30): only one sets the white balance; while the CAT is active the white balance coefficients are read-only, adaptation "none" unlocks them; all color calibration tabs; host proof `tools\Test-HostWhiteBalanceCalibration.ps1`, details in `docs/test-coverage.md`.
@@ -844,6 +844,14 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
   once before decoding, measure it); first-run effects (page cache, JIT).
   Measure each stage (stage copy, decode, pipeline, PNG write) inside the engine.
   Evidence: `docs/native-engine.md`, "Step 2i: app-path renders".
+- [x] Incremental preview (2026-10-30): the engine keeps the open photo and a persistent pixelpipe with a cache
+  (`dd_host_render_preview`), mirrors each edit into it and reprocesses only from the first changed module, like
+  darktable's darkroom. Previews use darktable's non-HQ export path (`--hq false`); full exports stay HQ. The app
+  sends a session key (the RAW URI) so the engine applies only changed edits, renders automatically after each change
+  (`PreviewScheduler`: coalesced, never cancels a running render, since that ends the engine), and the Update preview
+  button is gone. Proof `tools\Test-HostIncrementalPreview.ps1`; timings in `native/host/README.md` (exposure edit
+  0.3 to 0.8 s versus 2 to 3 s for the first render on the PC). An edit of an early module (white balance) still
+  reprocesses almost everything; a details mask invalidates the cache on every render.
 - [ ] Add preview scaling, caching, render scheduling, and memory limits. Peak engine
   memory is 1.5 to 2.4 GiB per render (50 MP RAWs, measured in 2i) and is reached
   at decode, independent of the output size; budget it against low-memory devices.

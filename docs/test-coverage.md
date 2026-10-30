@@ -464,6 +464,27 @@ Approximations (documented in `ColorCalibration`): the "applied twice" check use
 cannot be selected because it needs the camera's raw coefficients; the remembered last daylight/blackbody temperatures
 start from the opened temperature. Not unit-tested: the Compose chips, notes and tab row, checked through the UI dump.
 Not checked: a color calibration render on the phone compared with the desktop, and the landscape layout.
+## Incremental preview (2026-10-30)
+
+Windows host: `tools\Test-HostIncrementalPreview.ps1` (probe `DD_PROBE_PREVIEW=1`) keeps one image open and renders
+`dd_host_render_preview` before and after each edit: exposure +0.5 EV, a white balance coefficient edit, local contrast
+(when the fixture has it active), exposure off, exposure on. Every preview must differ from the previous one and be
+pixel-identical to `darktable-cli --hq false` of the sidecar written at that point; a repeat render without edits must
+be unchanged and faster than the first. All checks pass on all three fixtures (`compatibility\local\host-preview\`).
+Timings in `native/host/README.md`. The existing host proofs (`Test-HostAdapter`, `Test-HostNoSidecar`,
+`Test-HostModuleSwitch`, `Test-HostWhiteBalanceCalibration`) were rerun after the change.
+
+Tests (JVM): `EngineWorkerTest` (5 new: a session keeps the image open and applies only changed edits, including the
+enabled state; a removed edit, another session key or different sidecar bytes reopen; other requests, sidecar writes and
+failures close the session; an edit equal to the opened params counts as applied; overlong keys are rejected),
+`PreviewSchedulerTest` (3: a burst of changes renders once after the delay; changes during a render cause exactly one
+more render and never interrupt it; stop drops pending work). Not unit-tested: the Compose menubar icons and the
+`DarkroomViewModel` wiring (Android-only); checked on the phone.
+
+Phone (Fairphone 6, engine package dd.5 rebuilt 2026-10-30): `tools\Test-AndroidEdit.ps1 -Install` passes all checks.
+Manual: opening sample1 renders automatically (1024 x 685, 2 s); moving the exposure slider re-renders automatically in
+under 1 s (caption "0 s") with the old image kept visible; menubar shows histogram, save and modules icons.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

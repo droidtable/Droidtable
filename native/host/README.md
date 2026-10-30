@@ -132,6 +132,7 @@ the status code is still returned. Do not ignore it.
 3. `dd_host_render` invokes `dt_imageio_export` with native PNG format parameters:
    RGB48, sRGB, relative colorimetric, high-quality scaling, no upscale, no style,
    no exported masks. Zero maximum dimension means full resolution.
+   `dd_host_render_preview` is the interactive variant; see "Incremental preview" below.
 4. `dd_host_close` removes the imported image from the private database/caches.
 5. `dd_host_shutdown` calls `dt_cleanup` only after the image has been closed.
 
@@ -373,3 +374,25 @@ never added; on a mismatch only the offset and sizes of the first model differen
 opened sidecar for the history report, the semantic comparison and the provenance restore; it is removed on close.
 `host_default_probe.c` (`darkdroid_host_default_probe`) drives open(NULL) -> optional edit -> write -> render;
 `tools\Test-HostNoSidecar.ps1` proves the result against desktop darktable for the three fixture RAWs.
+
+## Incremental preview (2026-10-30)
+
+`dd_host_render_preview(handle, png, max_dimension, error)` renders from a pixelpipe that stays alive with the open
+image, like darktable's darkroom. The first call loads the full mipmap and builds a develop context and an
+export-type pipe with an on-demand cache (`dt_dev_pixelpipe_init_cached` with size 0, 64 entries, at most 1/8 of the
+available memory). `dd_host_set_module_state` mirrors every verified edit into that develop context
+(`mirror_preview_edit`: same params, enabled state and history item as the image's own history). The next render
+then only reprocesses from the first changed module; the cache serves everything before it. If a mirror cannot match
+the image's history, or a render fails, the preview pipe is freed and the next call rebuilds it.
+
+The processing is that of darktable's export without high-quality scaling (`--hq false`): downscale after demosaic,
+`finalscale` disabled, `dt_dev_pixelpipe_process_no_gamma`, 16-bit sRGB PNG. `dd_host_render` (full export) is unchanged.
+JNI: `renderPreview(long, String, int)`.
+
+Proof: `tools\Test-HostIncrementalPreview.ps1` (probe mode `DD_PROBE_PREVIEW=1`) renders before and after each edit
+(exposure, white balance, local contrast, exposure off, exposure on) and requires every preview to change and to be
+pixel-identical to `darktable-cli --hq false` of the sidecar at that point; a repeat render must be unchanged and
+faster. All three fixtures pass. Timings at 1024 px (ms, first / exposure edit / white balance edit / repeat):
+sample1 2093 / 298 / 2278 / 309, IMG_7894 2937 / 591 / 2780 / 292, IMG_8136 3046 / 811 / 4152 / 254. The repeat
+cost is mostly PNG encoding. An edit of an early module (white balance) reprocesses almost the whole pipe.
+Known limit: with a details mask in use the cache is invalidated on every render; the result stays correct.

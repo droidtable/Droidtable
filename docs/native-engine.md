@@ -1240,3 +1240,7 @@ The dependency rule (only one module sets the white balance) lives in the UI (`C
 the engine accepts a white balance edit with the CAT active, the Darkroom does not offer one. Proof:
 `tools\Test-HostWhiteBalanceCalibration.ps1` (oracle, pixel change, desktop reload pixel-identical on all three
 fixtures); see `docs/test-coverage.md`. The local package stays `5.6.2-dd.5` (not published).
+
+## Incremental preview (2026-10-30)
+
+`dd_host_render_preview` keeps a persistent pixelpipe per open image with an on-demand cache, so an edit reprocesses only from the first changed module (darktable's own cache invalidation by piece hash). Previews follow the non-HQ export path and match `darktable-cli --hq false` pixel for pixel; `dd_host_render` stays HQ. Design, proof and timings: `native/host/README.md` (section "Incremental preview").
