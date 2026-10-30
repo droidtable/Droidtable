@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- Debug-only harness for Steps 2h/2i; drives EngineClient from adb. Runs in the UI process. -->
+        <!-- Debug-only harness for Steps 2h/2i; drives EngineClient from adb. Runs in the UI process. Own task and not in
+             recents, so the launcher never resumes its blank screen instead of MainActivity. -->
         <activity
             android:name=".engine.EngineDebugActivity"
-            android:exported="true" />
+            android:exported="true"
+            android:taskAffinity="darkdroid.app.debug"
+            android:excludeFromRecents="true" />
     </application>
 </manifest>
