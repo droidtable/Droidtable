@@ -166,7 +166,7 @@ object SidecarValidator {
                 appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", "0")
                 appended.setAttributeNS(dt, "darktable:multi_priority", "0")
                 appended.setAttributeNS(dt, "darktable:blendop_version", ModuleLayouts.DEFAULT_BLEND_VERSION)
-                appended.setAttributeNS(dt, "darktable:blendop_params", ModuleLayouts.DEFAULT_BLEND_HEX)
+                appended.setAttributeNS(dt, "darktable:blendop_params", newModuleBlend(edit.operation, stagedDescription, items.size))
             }
             appended.setAttributeNS(dt, "darktable:num", items.size.toString())
             appended.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
@@ -184,6 +184,19 @@ object SidecarValidator {
 
     private fun newModuleVersion(operation: String): Int =
         ModuleLayouts.ALL.first { it.operation == operation }.modversion
+
+    /** The native writer verifies the actual workflow; here only its two exact RGB defaults are allowed. */
+    private fun newModuleBlend(operation: String, stagedDescription: Element, index: Int): String {
+        if (operation != "colorbalancergb") return ModuleLayouts.defaultBlendHex(operation)
+        val history = childElement(stagedDescription, XmpCanonical.DT_NS, "history")
+            ?.let { childElement(it, XmpCanonical.RDF_NS, "Seq") }
+        val item = history?.let { elements(it).getOrNull(index) } ?: throw EditException("missing new module history item")
+        val bytes = XmpCanonical.decodeBlob(item.getAttributeNS(XmpCanonical.DT_NS, "blendop_params"))
+        if (bytes.size != 420) throw EditException("unexpected default RGB blend size")
+        val cst = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(4)
+        if (cst != 3 && cst != 4) throw EditException("unexpected default RGB blend colorspace")
+        return ModuleLayouts.defaultBlendHex(operation, sceneReferred = cst == 4)
+    }
 
     private fun elements(parent: Element): List<Element> {
         val out = mutableListOf<Element>()

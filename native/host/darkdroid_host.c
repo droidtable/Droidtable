@@ -498,7 +498,8 @@ done:
 static gboolean supported_edit_operation(const char *operation)
 {
   return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat") || !strcmp(operation, "sharpen")
-                       || !strcmp(operation, "temperature") || !strcmp(operation, "channelmixerrgb"));
+                       || !strcmp(operation, "temperature") || !strcmp(operation, "channelmixerrgb")
+                       || !strcmp(operation, "colorbalancergb"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -587,6 +588,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_WHITE_BALANCE;
     else if(!strcmp(module->op, "channelmixerrgb"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOR_CALIBRATION;
+    else if(!strcmp(module->op, "colorbalancergb"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_COLOR_BALANCE_RGB;
   }
   return result(error, DD_OK, "Reported validated darktable history");
 }

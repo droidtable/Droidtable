@@ -816,6 +816,14 @@ Consequences to plan (not decided yet):
 - [x] Exposure controls (all desktop parameters).
 - [x] Local contrast controls (all desktop parameters: mode, detail, highlights/shadows/midtone range, contrast/coarseness; 2026-10-30).
 - [x] White balance and color calibration (2026-10-30): only one sets the white balance; while the CAT is active the white balance coefficients are read-only, adaptation "none" unlocks them; all color calibration tabs; host proof `tools\Test-HostWhiteBalanceCalibration.ps1`, details in `docs/test-coverage.md`.
+- [x] Color balance rgb (2026-10-31): all 33 parameters of darktable's v5 module, grouped into the desktop's
+  **master**, **4 ways**, and **masks** tabs and sections. Percentage controls retain native float units; tapping a
+  slider value permits precise numeric entry over the full hard range. Existing histories retain their params and
+  blending; an absent module starts from darktable's neutral defaults and switches on with its first edit.
+  JVM coverage: `ColorBalanceRgbTest`, `DarkroomModelTest`, `EngineWorkerTest`; native proof:
+  `tools\Test-HostColorBalanceRgb.ps1`: exact sidecars and pixel-identical incremental/HQ desktop reloads for all
+  three fixtures, plus display-referred blending on sample1. Engine package dd.8; protocol 4, up to six edited
+  modules per request. [ ] Phone UI verification.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export

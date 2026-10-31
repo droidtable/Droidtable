@@ -427,3 +427,16 @@ darktablerc values pinned by `--conf` cannot be changed later. JNI: `setWorkflow
 Proof: `tools\Test-HostWorkflow.ps1` (probe mode `DD_PROBE_WORKFLOW`) opens two fixture RAWs without a sidecar under
 each workflow; the default sidecar equals `darktable-cli --conf plugins/darkroom/workflow=...` semantically and the
 renders are pixel-identical (10/10, `compatibility\local\host-workflow\20261030T135812604Z`).
+
+## Color balance rgb edits (2026-10-31)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds
+`DD_EDIT_CAPABILITY_COLOR_BALANCE_RGB` (bit 5). The native current-version parameter-size check, history append,
+blend preservation and incremental preview path are unchanged. The processing module is already in the engine
+and needs no fork change. Darkdroid edits only the v5 layout, 132 bytes (32 floats and the saturation formula enum).
+
+`tools\Test-HostColorBalanceRgb.ps1` exercises every parameter across the three tabs and both saturation formulas,
+adding the module to each fixture and then editing it repeatedly in the same preview session. The independent XMP
+oracle checks the exact requested history, including defaults for the first new instance and preservation of the
+fixtures' masks and custom order. Each incremental preview and the final HQ render are compared pixel-for-pixel
+with desktop darktable reloading the corresponding sidecar; an unchanged repeat and the input hashes are checked.

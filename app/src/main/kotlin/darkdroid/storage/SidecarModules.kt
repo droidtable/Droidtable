@@ -75,7 +75,7 @@ object SidecarModules {
 /**
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes) and channelmixerrgb
- * v3 (160 bytes). Anything else is not editable.
+ * v3 (160 bytes), colorbalancergb v5 (132 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -112,6 +112,10 @@ object ModuleLayouts {
         val softMin: Float = min,
         val softMax: Float = max,
         val decimals: Int = 3,
+        /** Optional section heading inside a tab, as in darktable's module notebook. */
+        val section: String? = null,
+        /** Display multiplier only; edits and slider ranges stay in native units (percentages use 100). */
+        val displayScale: Float = 1f,
     ) {
         /** The enum value of choice [index]. */
         fun choiceValue(index: Int): Int = values?.get(index) ?: index
@@ -285,20 +289,85 @@ object ModuleLayouts {
     ) + CC_RED + CC_GREEN + CC_BLUE + CC_COLORFULNESS.take(3) + CC_VERSION + CC_COLORFULNESS.drop(3) +
         CC_BRIGHTNESS + CC_GRAY
 
+    /** colorbalancergb v5: 32 floats followed by the saturation formula enum, in native struct order. */
+    val CB_PAGES = listOf("master", "4 ways", "masks")
+    private fun cb(
+        index: Int, id: String, label: String, page: String, section: String? = null,
+        min: Float = -1f, max: Float = 1f, neutral: Float = 0f,
+        softMin: Float = min, softMax: Float = max, percent: Boolean = true,
+    ) = Field(
+        "colorbalancergb", 5, 132, index * 4, id, label, min, max, neutral, page = page,
+        softMin = softMin, softMax = softMax, decimals = if (percent) 2 else 1,
+        section = section, displayScale = if (percent) 100f else 1f,
+    )
+
+    val CB_HUE_SHIFT = cb(23, "cbHueShift", "Hue shift (°)", "master", min = -180f, max = 180f, percent = false)
+    val CB_VIBRANCE = cb(29, "cbVibrance", "Global vibrance (%)", "master", softMin = -0.5f, softMax = 0.5f)
+    val CB_CONTRAST = cb(31, "cbContrast", "Contrast (%)", "master", softMin = -0.5f, softMax = 0.5f)
+    private fun cbGrading(name: String, section: String, indices: List<Int>) =
+        listOf("Global", "Shadows", "Midtones", "Highlights").mapIndexed { i, tone ->
+            cb(
+                indices[i], "cb$name$tone", "$tone (%)", "master", section,
+                softMin = if (name == "Chroma" && i == 0) -0.5f else -1f,
+                softMax = if (name == "Chroma" && i == 0) 0.5f else 1f,
+            )
+        }
+
+    val CB_CHROMA = cbGrading("Chroma", "Linear chroma grading", listOf(17, 15, 18, 16))
+    val CB_SATURATION = cbGrading("Saturation", "Perceptual saturation grading", listOf(19, 22, 21, 20))
+    val CB_BRILLIANCE = cbGrading("Brilliance", "Perceptual brilliance grading", listOf(24, 27, 26, 25))
+    private fun cbWay(name: String, section: String, index: Int, yRange: Float, cMax: Float) = listOf(
+        cb(index, "cb${name}Luminance", "Luminance (%)", "4 ways", section, softMin = -yRange, softMax = yRange),
+        cb(index + 2, "cb${name}Hue", "Hue (°)", "4 ways", section, min = 0f, max = 360f, percent = false),
+        cb(index + 1, "cb${name}Chroma", "Chroma (%)", "4 ways", section, min = 0f, softMax = cMax),
+    )
+
+    val CB_GLOBAL = cbWay("Global", "Global offset", 9, 0.05f, 0.01f)
+    val CB_SHADOWS = cbWay("Shadows", "Shadows lift", 0, 1f, 0.5f)
+    val CB_HIGHLIGHTS = cbWay("Highlights", "Highlights gain", 6, 0.5f, 0.2f)
+    val CB_MIDTONES = cbWay("Midtones", "Power", 3, 0.25f, 0.1f)
+    val CB_SATURATION_FORMULA = Field(
+        "colorbalancergb", 5, 132, 128, "cbSaturationFormula", "Saturation formula", 0f, 1f, 1f,
+        choices = listOf("JzAzBz (2021)", "darktable UCS (2022)"), page = "masks",
+    )
+    val CB_SHADOWS_FALLOFF = cb(
+        12, "cbShadowsFalloff", "Shadows fall-off (%)", "masks", "Luminance ranges", min = 0f, max = 3f, neutral = 1f,
+    )
+    val CB_MASK_GRAY = cb(
+        28, "cbMaskGray", "Mask middle-gray fulcrum (%)", "masks", "Luminance ranges", min = 0f, neutral = 0.1845f,
+    )
+    val CB_HIGHLIGHTS_FALLOFF = cb(
+        14, "cbHighlightsFalloff", "Highlights fall-off (%)", "masks", "Luminance ranges", min = 0f, max = 3f, neutral = 1f,
+    )
+    val CB_WHITE_FULCRUM = cb(
+        13, "cbWhiteFulcrum", "White fulcrum (EV)", "masks", "Threshold", min = -16f, max = 16f,
+        softMin = -2f, softMax = 2f, percent = false,
+    )
+    val CB_GRAY_FULCRUM = cb(
+        30, "cbGrayFulcrum", "Contrast gray fulcrum (%)", "masks", "Threshold", min = 0f, neutral = 0.1845f,
+        softMin = 0.1f, softMax = 0.5f,
+    )
+    val COLOR_BALANCE_RGB = listOf(CB_HUE_SHIFT, CB_VIBRANCE, CB_CONTRAST) + CB_CHROMA + CB_SATURATION +
+        CB_BRILLIANCE + CB_GLOBAL + CB_SHADOWS + CB_HIGHLIGHTS + CB_MIDTONES +
+        listOf(CB_SATURATION_FORMULA, CB_SHADOWS_FALLOFF, CB_MASK_GRAY, CB_HIGHLIGHTS_FALLOFF, CB_WHITE_FULCRUM, CB_GRAY_FULCRUM)
+
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
-     * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5. `null` for others:
+     * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5; colorbalancergb neutral
+     * grading, fall-offs 1, gray fulcrums 0.1845, saturation formula UCS. `null` for others:
      * white balance and color calibration take image-dependent defaults, so only an existing instance is edited.
      */
     fun defaultParams(operation: String): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(1).putFloat(0.5f).putFloat(0.5f).putFloat(0.25f).putFloat(0.5f).array()
         "sharpen" -> ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putFloat(2f).putFloat(0.5f).putFloat(0.5f).array()
+        "colorbalancergb" -> ByteBuffer.allocate(132).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(48, 1f).putFloat(56, 1f).putFloat(112, 0.1845f).putFloat(120, 0.1845f).putInt(128, 1).array()
         else -> null
     }
 
@@ -316,6 +385,19 @@ object ModuleLayouts {
         "000000000000000000000000000000000000000000000000000000000000000000000000" +
         "000000000000000000000000000000000000000000000000000000000000000000000000" +
         "00000000000000000000000000000000ffffffff00000000"
+
+    /** RGB modules use workflow-dependent display/scene blending; Lab modules retain the existing defaults. */
+    fun defaultBlendHex(operation: String, sceneReferred: Boolean = true): String {
+        if (operation != "colorbalancergb") return DEFAULT_BLEND_HEX
+        val bytes = XmpCanonical.decodeBlob(DEFAULT_BLEND_HEX)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.putInt(4, if (sceneReferred) 4 else 3)
+        if (sceneReferred) {
+            // darktable blend.c: default Jz/Cz input/output boost factors in scene RGB.
+            listOf(356, 360, 372, 376).forEach { buffer.putFloat(it, -6.64385619f) }
+        }
+        return XmpCanonical.hex(bytes)
+    }
 
     fun supports(field: Field, instance: ModuleInstance) =
         instance.operation == field.operation && instance.modversion == field.modversion && instance.params.size == field.size

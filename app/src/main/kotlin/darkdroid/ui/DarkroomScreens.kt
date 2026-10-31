@@ -429,7 +429,13 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 }
                 HorizontalDivider()
             }
-            panel.sliders.filter { it.visible }.forEach { s ->
+            val visibleSliders = panel.sliders.filter { it.visible }
+            visibleSliders.forEachIndexed { index, s ->
+                val section = s.field.section
+                if (section != null && (index == 0 || visibleSliders[index - 1].field.section != section)) {
+                    HorizontalDivider()
+                    Text(section, style = MaterialTheme.typography.titleSmall)
+                }
                 val choices = s.field.choices
                 if (choices != null) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
@@ -448,7 +454,16 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f) }, enabled = s.enabled)
                     }
                 } else {
-                    Text(s.text, style = MaterialTheme.typography.bodyMedium)
+                    var enteringValue by remember(s.field.id) { mutableStateOf(false) }
+                    Text(
+                        s.text, style = MaterialTheme.typography.bodyMedium,
+                        modifier = if (s.field.operation == "colorbalancergb")
+                            Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
+                    )
+                    if (enteringValue) ModuleValueDialog(
+                        s, onSet = { model.setSlider(s.field.id, it); enteringValue = false },
+                        onDismiss = { enteringValue = false },
+                    )
                     Slider(
                         value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
                         valueRange = s.range, enabled = s.enabled,

@@ -521,6 +521,28 @@ differences are the two `channelmixerrgb` floats already seen for the RAW withou
 ARM libm). UI run on the phone (2026-10-30): the Lighttable menubar shows the title and the gear; the Settings dialog lists
 the five workflows with sigmoid selected; choosing display-referred survives a force-stop and restart.
 
+## Color balance rgb (2026-10-31)
+
+`ColorBalanceRgbTest` covers all 33 pinned struct offsets and scalar types, untouched bytes, neutral defaults,
+the three tabs and desktop control ordering, section headings, native/display units and soft/hard ranges,
+validated numeric entry, cross-tab edit coalescing, enable/disable/reset, disabled existing histories,
+unsupported versions/sizes, absent custom-order slots, new/existing sidecar validation with blend preservation,
+the two exact workflow-dependent RGB blend defaults with tampering rejection, and a combined edit of all six
+controlled modules. `DarkroomModelTest` includes the new panel;
+`EngineWorkerTest` proves acceptance for both preview and sidecar write, and the edit-limit test now checks six.
+
+Native proof: `tools\Test-HostColorBalanceRgb.ps1`, three RAW/XMP fixtures, four edits in one native session
+(master, 4 ways, masks with JzAzBz, masks with UCS). It checks exact XMP edits, changed pixels for every step,
+pixel-identical desktop preview reloads, an unchanged cached repeat, a pixel-identical HQ reload and input hashes.
+All 16 checks per fixture pass for the three fixtures, plus all 16 on sample1 with display-referred workflow.
+Evidence: `compatibility\local\host-color-balance-rgb\20261031T081609776Z` (scene RGB; the exact XMP comparisons
+were rerun after correcting the oracle's Lab-only default blend expectation, recorded in `oracle-recheck.log`)
+and `20261031T082541489Z` (display RGB). Phone UI verification pending.
+
+Not JVM-tested: Compose rendering of the tabs, section headings and `ModuleValueDialog`; the page selection,
+parameter values and numeric validation are in the tested model. Desktop image pickers, luminance graph and
+checkerboard mask previews are not implemented.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

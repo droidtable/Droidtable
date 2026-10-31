@@ -1264,3 +1264,27 @@ calls `dd_host_set_workflow` before an open only when the value differs from the
 is private per run, so the first open always sets it); a different workflow reopens the preview session, and a failed
 set opens nothing. The app's setting (`darkdroid.settings.Workflow`, Lighttable > Settings) defaults to darktable's
 default, sigmoid. Engine package `dd.7`; host API and proof: `native/host/README.md` (section "Workflow preference").
+
+## Color balance rgb controls (2026-10-31)
+
+The existing opaque-parameter edit path also accepts `colorbalancergb` v5 (132 bytes: 32 float32 values followed by
+the int32 saturation formula). The module's processing code is unchanged. `EngineProtocol.MAX_EDITS` is now 6, so
+all six controlled modules can be edited together; no wire-layout change or protocol bump is needed.
+Package revision dd.8 changes the adapter's edit allowlist/capability report only and retains fork commit
+`47407f5804`. The safe-save validator recognizes the two exact native defaults for a new RGB module: display RGB
+(colorspace 3), or scene RGB (colorspace 4, Jz/Cz boost factors -6.64385619). It still rejects any other blend/mask
+change. Existing module blending is copied unchanged from its last history item.
+
+`ModuleLayouts.COLOR_BALANCE_RGB` follows darktable 5.6.2's `colorbalancergb.c` struct and `gui_init`: **master**
+contains hue shift, vibrance, contrast, chroma, saturation and brilliance grading; **4 ways** contains global offset,
+shadows lift, highlights gain and midtone power (luminance/hue/chroma); **masks** contains the saturation formula,
+luminance fall-offs, mask middle-gray fulcrum, white fulcrum and contrast gray fulcrum. Percent display is a factor
+of 100, not a change to the stored values. Sliders use desktop soft ranges; tapping a value opens validated numeric
+entry over its full hard range. Tabs are presentation state and do not cause edits or preview requests.
+
+Absent base instances use the introspected neutral defaults (fall-offs 1, gray fulcrums 0.1845, UCS formula) with the
+existing first-edit enable path. Existing v5 instances, including disabled ones, retain all parameters and native
+blend state; other versions/sizes remain explicitly unavailable. The masks tab configures the module's internal
+luminance weighting, not drawn/parametric blending masks. Desktop image color pickers, the luminance graph and
+checkerboard mask-preview controls are not implemented; they need separate preview/picker support and are not
+image-processing parameters.

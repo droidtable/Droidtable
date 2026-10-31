@@ -102,7 +102,7 @@ $indent</rdf:Description>
     /** A module switched on by its first edit: the item the engine appends for an instance the history lacked. */
     fun newInstanceItem(operation: String, params: ByteArray, modversion: Int) = Item(
         operation, 0, params.joinToString("") { "%02x".format(it) },
-        blend = darkdroid.storage.ModuleLayouts.DEFAULT_BLEND_HEX, modversion = modversion,
+        blend = darkdroid.storage.ModuleLayouts.defaultBlendHex(operation), modversion = modversion,
     )
 
     fun sharpenParams(radius: Float, amount: Float, threshold: Float): ByteArray =

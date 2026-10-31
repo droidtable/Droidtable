@@ -17,7 +17,14 @@ class SliderModel(
     val range: ClosedFloatingPointRange<Float>
         get() = minOf(this.field.softMin, value).coerceAtLeast(this.field.min)..maxOf(this.field.softMax, value).coerceAtMost(this.field.max)
 
-    val text: String get() = "${this.field.label}: ${"%.${this.field.decimals}f".format(value)}"
+    val valueText: String get() = "%.${this.field.decimals}f".format(value * this.field.displayScale)
+    val text: String get() = "${this.field.label}: $valueText"
+
+    /** Numeric entry uses display units, and can reach the hard range beyond the slider's soft range. */
+    fun parseValue(text: String): Float? {
+        val value = text.trim().replace(',', '.').toFloatOrNull()?.div(field.displayScale) ?: return null
+        return value.takeIf { it.isFinite() && it >= field.min && it <= field.max }
+    }
 }
 
 /** One module of the darkroom: its sliders and whether it has a pending edit. */
@@ -101,6 +108,7 @@ class DarkroomModel(val session: EditSession) {
                 !editable -> emptyList()
                 m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
                 m.id == COLOR_CALIBRATION -> warnings
+                m.id == COLOR_BALANCE_RGB -> listOf("Tap a value for precise numeric entry.")
                 else -> emptyList()
             }
             ModulePanel(
@@ -119,7 +127,7 @@ class DarkroomModel(val session: EditSession) {
 
     private fun page(m: Module): String? = if (m.pages.isEmpty()) null else selectedPages[m.id] ?: m.pages.first()
 
-    /** Selects a tab of a module (color calibration's CAT, R, G, B, colorfulness, brightness, gray). */
+    /** Selects a notebook tab without changing the module's parameters. */
     fun selectPage(moduleId: String, page: String) {
         val module = MODULES.firstOrNull { it.id == moduleId } ?: return
         if (page in module.pages) selectedPages[moduleId] = page
@@ -196,6 +204,7 @@ class DarkroomModel(val session: EditSession) {
     companion object {
         const val WHITE_BALANCE = "whiteBalance"
         const val COLOR_CALIBRATION = "colorCalibration"
+        const val COLOR_BALANCE_RGB = "colorBalanceRgb"
 
         private val MODULES = listOf(
             Module(WHITE_BALANCE, "White balance", "temperature", ModuleLayouts.WHITE_BALANCE),
@@ -207,6 +216,10 @@ class DarkroomModel(val session: EditSession) {
             Module(
                 COLOR_CALIBRATION, "Color calibration", "channelmixerrgb", ModuleLayouts.COLOR_CALIBRATION,
                 ModuleLayouts.CC_PAGES,
+            ),
+            Module(
+                COLOR_BALANCE_RGB, "Color balance rgb", "colorbalancergb", ModuleLayouts.COLOR_BALANCE_RGB,
+                ModuleLayouts.CB_PAGES,
             ),
             Module("localContrast", "Local contrast", "bilat", ModuleLayouts.LOCAL_CONTRAST),
             Module(

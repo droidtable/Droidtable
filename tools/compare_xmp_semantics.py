@@ -8,6 +8,7 @@ import copy
 import hashlib
 import json
 import re
+import struct
 import sys
 import xml.etree.ElementTree as ET
 import zlib
@@ -250,7 +251,20 @@ DEFAULT_BLEND_PARAMS = (
 DEFAULT_BLEND_VERSION = "14"
 
 
-EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb"}
+def default_blend_params(operation, colorspace=4):
+    if operation != "colorbalancergb":
+        return DEFAULT_BLEND_PARAMS
+    params = bytearray.fromhex(DEFAULT_BLEND_PARAMS)
+    if colorspace not in (3, 4):
+        raise XmpError("unexpected default RGB blend colorspace")
+    struct.pack_into("<i", params, 4, colorspace)
+    if colorspace == 4:
+        for offset in (356, 360, 372, 376):
+            struct.pack_into("<f", params, offset, -6.64385619)
+    return params.hex()
+
+
+EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb"}
 
 
 def compare_edits(before, after, edits):
@@ -287,7 +301,16 @@ def compare_edits(before, after, edits):
             appended.set(dt + "multi_name_hand_edited", "0")
             appended.set(dt + "multi_priority", str(priority))
             appended.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
-            appended.set(dt + "blendop_params", DEFAULT_BLEND_PARAMS)
+            colorspace = 4
+            if operation == "colorbalancergb":
+                actual_history = actual.find(f"./{dt}history/{rdf}Seq")
+                if actual_history is None or len(actual_history) <= len(history):
+                    raise XmpError("missing new module history item")
+                blend = _decode_payload(list(actual_history)[len(history)].get(dt + "blendop_params"))
+                if len(blend) != 420:
+                    raise XmpError("unexpected default RGB blend size")
+                colorspace = struct.unpack_from("<i", blend, 4)[0]
+            appended.set(dt + "blendop_params", default_blend_params(operation, colorspace))
         else:
             matches = [item for item in history if item.get(dt + "operation") == operation
                        and int(item.get(dt + "multi_priority")) == priority]

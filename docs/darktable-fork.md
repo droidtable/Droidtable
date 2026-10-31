@@ -73,7 +73,7 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch darkdroid-5.6.2-dd.7 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
+    git clone --branch darkdroid-5.6.2-dd.8 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
     git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
 
@@ -254,3 +254,9 @@ darktable-cli for the same format settings.
 
 `darkdroid-5.6.2-dd.7` points at the same fork commit as `dd.6` (`47407f5804`). Only the host adapter changed
 (`dd_host_set_workflow` in `native/host`); darktable already exposes the calls it needs, so the fork is unchanged.
+
+## Color balance rgb controls (dd.8, 2026-10-31)
+
+`darkdroid-5.6.2-dd.8` also points at `47407f5804`. The existing processing module is unchanged; the adapter adds
+`colorbalancergb` to its edit allowlist and capability report. The app exposes its v5 parameters and desktop tabs,
+and the save validator recognizes darktable's workflow-dependent RGB blend defaults for a new instance.
