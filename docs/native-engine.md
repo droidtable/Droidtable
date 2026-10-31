@@ -1274,6 +1274,10 @@ Package revision dd.8 changes the adapter's edit allowlist/capability report onl
 `47407f5804`. The safe-save validator recognizes the two exact native defaults for a new RGB module: display RGB
 (colorspace 3), or scene RGB (colorspace 4, Jz/Cz boost factors -6.64385619). It still rejects any other blend/mask
 change. Existing module blending is copied unchanged from its last history item.
+`darkdroid-engine-5.6.2-dd.8-arm64-v8a.zip` was built from Darkdroid commit `8382353` (954 files, 142 ELF files;
+SHA-256 `4f7c0a1ba280e58370ca7e158db6e96e95eb5ad70720759e9ddc590c1a0d69c7`), installed in the APK and
+verified through the phone's automatic preview and safe-save UI. The archive remains local; the source tag is
+on the existing fork remote.
 
 `ModuleLayouts.COLOR_BALANCE_RGB` follows darktable 5.6.2's `colorbalancergb.c` struct and `gui_init`: **master**
 contains hue shift, vibrance, contrast, chroma, saturation and brilliance grading; **4 ways** contains global offset,

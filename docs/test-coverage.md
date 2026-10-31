@@ -537,7 +537,15 @@ pixel-identical desktop preview reloads, an unchanged cached repeat, a pixel-ide
 All 16 checks per fixture pass for the three fixtures, plus all 16 on sample1 with display-referred workflow.
 Evidence: `compatibility\local\host-color-balance-rgb\20261031T081609776Z` (scene RGB; the exact XMP comparisons
 were rerun after correcting the oracle's Lab-only default blend expectation, recorded in `oracle-recheck.log`)
-and `20261031T082541489Z` (display RGB). Phone UI verification pending.
+and `20261031T082541489Z` (display RGB).
+
+Phone (Fairphone 6, package dd.8): the three tabs show the desktop grouping and both saturation formulas. On a
+disposable copy of sample1, numeric entry of hue shift 12 degrees immediately enables the module and refreshes the
+preview; the masks tab accepts white fulcrum 3 EV beyond its +/-2 EV soft slider range. Save reports "Sidecar saved
+and verified". The pulled XMP equals the opened sidecar plus exactly one v5 color balance item containing those
+two values, with all other parameters at their documented defaults and native scene RGB blending (independent
+Python oracle; the copied RAW name is accounted for in DerivedFrom). The original photo/XMP were never edited;
+the disposable files were removed. Screenshots and pulled XMPs are private session artifacts.
 
 Not JVM-tested: Compose rendering of the tabs, section headings and `ModuleValueDialog`; the page selection,
 parameter values and numeric validation are in the tested model. Desktop image pickers, luminance graph and

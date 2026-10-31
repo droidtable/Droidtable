@@ -823,7 +823,9 @@ Consequences to plan (not decided yet):
   JVM coverage: `ColorBalanceRgbTest`, `DarkroomModelTest`, `EngineWorkerTest`; native proof:
   `tools\Test-HostColorBalanceRgb.ps1`: exact sidecars and pixel-identical incremental/HQ desktop reloads for all
   three fixtures, plus display-referred blending on sample1. Engine package dd.8; protocol 4, up to six edited
-  modules per request. [ ] Phone UI verification.
+  modules per request. [x] Phone UI: all three tabs and sections; numeric hue shift and a white-fulcrum value
+  beyond the soft range update the preview automatically, save through SAF, and produce exactly the requested
+  sidecar. The test used a disposable photo copy; the original was not changed.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
