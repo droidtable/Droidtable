@@ -828,17 +828,21 @@ Consequences to plan (not decided yet):
   sidecar. The test used a disposable photo copy; the original was not changed.
 - [x] Choice controls (2026-10-31): enum parameters (color calibration adaptation, illuminant, saturation formula, local
   contrast mode, ...) are dropdown menus instead of rows of chips.
-- [x] Orientation (flip, 2026-10-31): the `Transform` parameter is a row of icon buttons for darktable's presets: auto,
-  no rotation, flip vertically, flip horizontally, rotate 180°, rotate 90° clockwise and counter-clockwise; the selected
-  one and its name are shown. The value is darktable's absolute orientation flags (like the desktop presets): "Auto"
-  follows the photo's own orientation, "No rotation" shows the sensor orientation. Only an existing flip item is
-  edited (darktable's default history always has one). Engine package dd.9 (adapter only; fork commit unchanged),
-  protocol 4, up to seven edited modules per request. JVM coverage: `OrientationTest`; native proof:
-  `tools\Test-HostOrientation.ps1`: exact sidecars and pixel-identical incremental/HQ desktop reloads for all seven
-  button values on three fixtures, including the width/height swap in the same preview session. [x] Phone: the
-  buttons, an automatic preview of a clockwise rotation, and a safe save with exactly `flip` = 5 on a disposable copy.
-  Not implemented: the desktop's relative rotate-by-90 actions (they need the photo's resolved orientation, which the
-  app does not receive from the engine), and buttons for the rare transpose/transverse values (shown by name).
+- [x] Orientation (flip, 2026-10-31): the `Transform` parameter is a row of five action buttons (no toggles): rotate 90°
+  counter-clockwise, rotate 90° clockwise, flip horizontally, flip vertically, and Auto (follow the photo's own
+  orientation); the current state's name is shown below. Each button is applied to the *current* state exactly like
+  darktable's flip module (`do_rotate`, `_flip_h`, `_flip_v`; `ImageOrientation`), so 180°, "no rotation" and the
+  transposed states are reached by combining them (every state is reachable; JVM-tested). While the value is Auto, the
+  photo's own orientation is read from the RAW's EXIF tag (TIFF-based RAWs; `EmbeddedPreview.rawOrientation`) and
+  mapped to darktable's flags; if it cannot be read (e.g. RAF, CR3) rotate/flip are disabled with a note until Auto is
+  left (Auto itself still works). Only an existing flip item is edited (darktable's default history always has one).
+  Engine package dd.9 (adapter only; fork commit unchanged), protocol 4, up to seven edited modules per request. JVM
+  coverage: `OrientationTest`, `ImageOrientationTest`, `EmbeddedPreviewTest`; native proof:
+  `tools\Test-HostOrientation.ps1`: exact sidecars and pixel-identical incremental/HQ desktop reloads for the
+  orientation values 6, 5, 3, 2, 1, 0, -1 on three fixtures, including the width/height swap in the same preview
+  session; for IMG_7894 (EXIF 8) the mapped value 6 renders pixel-identical to Auto. [x] Phone (first version, icon
+  toggles): automatic preview of a clockwise rotation and a safe save with exactly `flip` = 5. [ ] Phone check of the
+  action buttons is pending (the phone was locked).
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export

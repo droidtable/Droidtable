@@ -56,6 +56,17 @@ class ThumbnailLoader(
         null
     }
 
+    /** The EXIF orientation of the RAW at [uri] (see [EmbeddedPreview.rawOrientation]); `null` when unreadable. */
+    fun rawOrientation(uri: Uri): Int? = try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).use { stream -> EmbeddedPreview.rawOrientation(ChannelSource(stream.channel)) }
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+
     private fun decodeJpeg(source: ByteSource, jpeg: EmbeddedJpeg): Bitmap? {
         val bytes = source.read(jpeg.offset, jpeg.length) ?: return null
         val options = BitmapFactory.Options().apply { inSampleSize = EmbeddedPreview.sampleSize(jpeg.longSide, targetPx) }

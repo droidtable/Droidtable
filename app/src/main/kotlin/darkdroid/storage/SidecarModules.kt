@@ -116,7 +116,7 @@ object ModuleLayouts {
         val section: String? = null,
         /** Display multiplier only; edits and slider ranges stay in native units (percentages use 100). */
         val displayScale: Float = 1f,
-        /** The [choices] are shown as icon buttons instead of a dropdown (orientation). */
+        /** The [choices] are shown as rotate/flip action buttons (orientation) instead of a dropdown. */
         val iconChoices: Boolean = false,
     ) {
         /** The enum value of choice [index]. */
@@ -355,8 +355,8 @@ object ModuleLayouts {
 
     /**
      * Orientation (flip v2, 4 bytes): darktable's `dt_image_orientation_t`, the flags 1 flip vertically, 2 flip
-     * horizontally and 4 transpose, or -1 to follow the image's own orientation. The darkroom offers the desktop's
-     * presets (`init_presets`) as icon buttons; 4 and 7 only occur in sidecars and are shown but not offered.
+     * horizontally and 4 transpose, or -1 to follow the image's own orientation. The darkroom changes it with
+     * rotate/flip action buttons applied to the current state ([ImageOrientation]); the labels name every value.
      */
     val ORIENTATION_VALUES = listOf(-1, 0, 1, 2, 3, 4, 5, 6, 7)
     val ORIENTATION = Field(

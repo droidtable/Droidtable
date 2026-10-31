@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import darkdroid.R
 import darkdroid.storage.ModuleLayouts
+import darkdroid.storage.OrientationAction
 import darkdroid.storage.PhotoItem
 
 /**
@@ -408,18 +410,16 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     }
 }
 
-/** The icon button of an [ModuleLayouts.Field.iconChoices] value; `null` values are shown in the label only. */
-private fun choiceIcon(field: ModuleLayouts.Field, value: Int): Int? =
-    if (field == ModuleLayouts.ORIENTATION) when (value) {
-        -1 -> R.drawable.ic_orient_auto
-        0 -> R.drawable.ic_orient_none
-        1 -> R.drawable.ic_orient_flip_v
-        2 -> R.drawable.ic_orient_flip_h
-        3 -> R.drawable.ic_orient_rotate_180
-        5 -> R.drawable.ic_orient_rotate_cw
-        6 -> R.drawable.ic_orient_rotate_ccw
-        else -> null
-    } else null
+/** The orientation module's buttons: the action (`null`: back to auto), its icon and its description. */
+private class OrientationButton(val action: OrientationAction?, val icon: Int, val label: String)
+
+private val ORIENTATION_BUTTONS = listOf(
+    OrientationButton(OrientationAction.ROTATE_CCW, R.drawable.ic_orient_rotate_ccw, "Rotate 90° counter-clockwise"),
+    OrientationButton(OrientationAction.ROTATE_CW, R.drawable.ic_orient_rotate_cw, "Rotate 90° clockwise"),
+    OrientationButton(OrientationAction.FLIP_HORIZONTALLY, R.drawable.ic_orient_flip_h, "Flip horizontally"),
+    OrientationButton(OrientationAction.FLIP_VERTICALLY, R.drawable.ic_orient_flip_v, "Flip vertically"),
+    OrientationButton(null, R.drawable.ic_orient_auto, "Auto: follow the photo's own orientation"),
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -454,13 +454,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 if (choices != null && s.field.iconChoices) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        choices.forEachIndexed { i, label ->
-                            val v = s.field.choiceValue(i)
-                            val icon = choiceIcon(s.field, v) ?: return@forEachIndexed
-                            FilledTonalIconToggleButton(
-                                checked = Math.round(s.value) == v, onCheckedChange = { model.setSlider(s.field.id, v.toFloat()) },
-                                enabled = s.enabled && v !in s.field.unselectable,
-                            ) { Icon(painterResource(icon), label) }
+                        ORIENTATION_BUTTONS.forEach { button ->
+                            FilledTonalIconButton(
+                                onClick = { model.transform(button.action) },
+                                enabled = s.enabled && (button.action == null || panel.canTransform),
+                            ) { Icon(painterResource(button.icon), button.label) }
                         }
                     }
                     Text(

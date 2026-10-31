@@ -114,6 +114,16 @@ class EmbeddedPreviewTest {
     }
 
     @Test
+    fun readsTheOrientationOfTheRawItselfOnlyForTiffBasedFiles() {
+        assertEquals(6, EmbeddedPreview.rawOrientation(BytesSource(cr2Like())))
+        assertEquals(6, EmbeddedPreview.rawOrientation(BytesSource(cr2Like(little = false))))
+        assertNull(EmbeddedPreview.rawOrientation(BytesSource(ByteArray(200))))
+        assertNull(EmbeddedPreview.rawOrientation(BytesSource(ByteArray(3))))
+        val noTag = tiffBytes(true, listOf(listOf(E(0x103, 3, 6))), emptyList())
+        assertNull(EmbeddedPreview.rawOrientation(BytesSource(noTag)))
+    }
+
+    @Test
     fun choosesTheSmallestPreviewThatIsBigEnough() {
         val found = EmbeddedPreview.candidates(BytesSource(cr2Like()))
         assertEquals(160, EmbeddedPreview.choose(found, 100)!!.width)

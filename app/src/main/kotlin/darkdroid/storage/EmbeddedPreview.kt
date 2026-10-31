@@ -41,6 +41,12 @@ object EmbeddedPreview {
         }
     }
 
+    /**
+     * The EXIF orientation (1 to 8) of the RAW itself (first IFD of a TIFF-based RAW), `null` for other containers
+     * (RAF, CR3, ...) or when it is absent.
+     */
+    fun rawOrientation(source: ByteSource): Int? = Tiff.open(source, 0)?.orientation()
+
     /** The smallest candidate whose long side reaches [targetPx], else the largest one. */
     fun choose(candidates: List<EmbeddedJpeg>, targetPx: Int): EmbeddedJpeg? =
         candidates.filter { it.longSide >= targetPx }.minByOrNull { it.longSide } ?: candidates.maxByOrNull { it.longSide }

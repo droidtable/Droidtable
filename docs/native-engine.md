@@ -1296,10 +1296,13 @@ image-processing parameters.
 ## Orientation controls (dd.9, 2026-10-31)
 
 `flip` v2 is 4 bytes: darktable's `dt_image_orientation_t` (-1 autodetect, 0 none, bit 1 flip vertically, bit 2 flip
-horizontally, bit 4 transpose; the desktop presets are 6 = rotate 90° counter-clockwise, 5 = clockwise, 3 = 180°). The
-darkroom shows the presets as icon buttons (`Field.iconChoices`; the drawables are `ic_orient_*`), edits only an
-existing flip item (no default params: `ModuleLayouts.defaultParams("flip")` is `null`) and saves like any module. The
-value is absolute, so "No rotation" shows the sensor orientation and a portrait photo's "Auto" differs from it; the
-desktop's relative rotate buttons would need the resolved orientation from the engine. Engine package dd.9
+horizontally, bit 4 transpose; -1 follows the photo). The darkroom shows five action buttons (rotate CCW/CW, flip
+horizontally/vertically, Auto; drawables `ic_orient_*`) that apply darktable's own rotate/flip arithmetic
+(`ImageOrientation`, copied from flip.c) to the current state, so 180° and "no rotation" need no button of their own.
+A state that is still Auto is first resolved from the RAW's EXIF orientation tag (`ImageOrientation.fromExif`, the
+table of `dt_image_orientation_to_flip_bits`; read by `EmbeddedPreview.rawOrientation` for TIFF-based RAWs): EXIF 1 -> 0
+and EXIF 8 -> 6 render pixel-identical to Auto on the Canon CR2 fixtures. If the tag cannot be read, rotate/flip stay
+disabled while Auto is set. The module edits only an existing flip item (no default params:
+`ModuleLayouts.defaultParams("flip")` is `null`) and saves like any module. Engine package dd.9
 (`darkdroid-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
 protocol 4, `MAX_EDITS` 7. Enum parameters of the other modules are dropdown menus.

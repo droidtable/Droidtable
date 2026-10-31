@@ -553,12 +553,16 @@ checkerboard mask previews are not implemented.
 
 ## Orientation and choice controls (2026-10-31)
 
-`OrientationTest` covers the flip v2 layout (4 bytes, -1 round trip, coercion), the button values and their single
-selection, return to the opened value (no pending edit), existing non-button values (transverse), an absent flip item
-(not available, edits refused), v1 items, and validator acceptance of an appended flip item. The all-modules save test
-now carries seven edits including orientation, and `EditSessionTest`/`DarkroomModelTest` were extended for the
-seventh module. Dropdown rendering of the enum controls and the icon buttons is Compose UI and not JVM-tested; the
-choice values, selection and validation are in the tested model.
+`OrientationTest` covers the flip v2 layout (4 bytes, -1 round trip, coercion), the action buttons applied to the
+current state (auto resolved from the photo's orientation, rotations followed by a flip, return to the opened value
+with no pending edit), the disabled state for an unknown photo orientation, existing transposed values, an absent flip
+item (not available, edits refused), v1 items, and validator acceptance of an appended flip item.
+`ImageOrientationTest` covers the EXIF-to-flags table, the presets reached from "no rotation", four rotations / two
+flips returning to the start from every state, a flip after a rotation, and that all eight states are reachable.
+`EmbeddedPreviewTest` covers reading the RAW's own orientation (little/big endian, non-TIFF, missing tag). The
+all-modules save test now carries seven edits including orientation, and `EditSessionTest`/`DarkroomModelTest` were
+extended for the seventh module. Dropdown rendering of the enum controls and the action buttons is Compose UI and not
+JVM-tested; the logic is in the tested model.
 
 Native proof: `tools\Test-HostOrientation.ps1`, orientation values 6, 5, 3, 2, 1, 0, -1 applied cumulatively in one
 native session on the three fixtures: every candidate equals the opened sidecar plus exactly the flip edits (oracle),
@@ -567,11 +571,15 @@ sidecar, the unchanged repeat is identical and the inputs are unchanged. Preview
 example 1024x685 -> 685x1024 -> 1024x685). Evidence: `compatibility\local\host-orientation\20261031T092303890Z`
 (sample1) and `20261031T092540454Z` (IMG_7894, IMG_8136).
 
-Phone (Fairphone 6, package dd.9): the Orientation
-card shows seven icon buttons in one row with the selected name below. On a disposable copy of sample1, "rotate 90°
-clockwise" immediately re-renders the preview at 685x1024 with the sky on the right (clockwise), and Save reports
-"Sidecar saved and verified"; the pulled XMP has one more history item (14 -> 15) with `flip` params `05000000`. The
-disposable files were removed; the original was not changed.
+Auto equivalence: on IMG_7894 (EXIF orientation 8) the explicit value 6, the mapping of `ImageOrientation.fromExif`,
+rendered pixel-identical (0 changed samples) to the Auto preview (`host-orientation\20261031T120654210Z`); sample1
+(EXIF 1) is the unrotated state 0.
+
+Phone (Fairphone 6, package dd.9), first version with icon toggle buttons: on a disposable copy of sample1, "rotate 90°
+clockwise" immediately re-rendered the preview at 685x1024 with the sky on the right (clockwise), and Save reported
+"Sidecar saved and verified"; the pulled XMP had one more history item (14 -> 15) with `flip` params `05000000`. The
+disposable files were removed; the original was not changed. The action-button version (five buttons, relative to the
+current state) is installed but not yet checked on the phone: it was locked when the check started.
 
 ## RAW without sidecar, Windows host (2026-10-28)
 

@@ -5,6 +5,8 @@ import darkdroid.storage.ColorCalibration
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
 import darkdroid.storage.ModuleLayouts
+import darkdroid.storage.ImageOrientation
+import darkdroid.storage.OrientationAction
 
 class SliderModel(
     val field: ModuleLayouts.Field,
@@ -42,6 +44,8 @@ class ModulePanel(
     val page: String? = null,
     /** Whether the photo has this module in an editable layout (the switch works even while the controls are locked). */
     val editable: Boolean = sliders.any { it.enabled },
+    /** Orientation only: whether rotate and flip can be applied (the current orientation is known). */
+    val canTransform: Boolean = true,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
@@ -63,6 +67,29 @@ class DarkroomModel(val session: EditSession) {
 
     private val selectedPages = HashMap<String, String>()
     private var ccState: ColorCalibration.GuiState? = null
+
+    /**
+     * darktable's flags of the photo's own orientation (0..7, see [ImageOrientation]), read from the RAW; `null` when
+     * unknown. Needed to rotate or flip a photo whose orientation is still "auto".
+     */
+    var imageOrientation: Int? = null
+
+    private fun resolvedOrientation(): Int? =
+        Math.round(read(ModuleLayouts.ORIENTATION)).let { if (it == ImageOrientation.AUTO) imageOrientation else it }
+
+    /**
+     * Applies a rotate or flip button to the current orientation (an "auto" one is resolved from the photo first), like
+     * darktable's flip module. Refused while the photo's orientation is unknown.
+     */
+    fun transform(action: OrientationAction): EditOutcome {
+        val field = ModuleLayouts.ORIENTATION
+        if (!session.canEdit(field)) return session.set(field, read(field))
+        val current = resolvedOrientation() ?: return EditOutcome.OUT_OF_RANGE
+        return set(field.id, ImageOrientation.apply(action, current).toFloat())
+    }
+
+    /** Returns the orientation to "auto": follow the photo's own orientation. */
+    fun autoOrientation(): EditOutcome = set(ModuleLayouts.ORIENTATION.id, ImageOrientation.AUTO.toFloat())
 
     private fun read(f: ModuleLayouts.Field): Float = session.value(f) ?: f.neutral
 
@@ -109,11 +136,13 @@ class DarkroomModel(val session: EditSession) {
                 m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
                 m.id == COLOR_CALIBRATION -> warnings
                 m.id == COLOR_BALANCE_RGB -> listOf("Tap a value for precise numeric entry.")
+                m.id == ORIENTATION && resolvedOrientation() == null ->
+                    listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
                 else -> emptyList()
             }
             ModulePanel(
                 m.id, m.title, sliders, m.operation in pending, session.enabled(m.operation) ?: false,
-                notes, m.pages, page, editable,
+                notes, m.pages, page, editable, canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
             )
         }
     }

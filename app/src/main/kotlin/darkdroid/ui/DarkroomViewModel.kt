@@ -29,6 +29,8 @@ import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
 import darkdroid.storage.FolderMemory
 import darkdroid.storage.FolderStore
+import darkdroid.storage.ImageOrientation
+import darkdroid.storage.OrientationAction
 import darkdroid.storage.PhotoFolder
 import darkdroid.storage.PhotoItem
 import darkdroid.storage.PrefsFolderStore
@@ -222,7 +224,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             busy = false
             when (result) {
                 is SessionOpenResult.Ready -> {
-                    model = DarkroomModel(result.session)
+                    val opened = DarkroomModel(result.session)
+                    opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
+                        ?.let(ImageOrientation::fromExif)
+                    model = opened
                     createsSidecar = result.createsSidecar
                     panels = model!!.panels()
                     scheduler.request()
@@ -239,6 +244,15 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val outcome = m.set(fieldId, value)
         message = if (outcome == EditOutcome.APPLIED) null else "This control cannot be used for this photo ($outcome)."
+        panels = m.panels()
+        scheduler.request()
+    }
+
+    /** The orientation module's rotate and flip buttons, and "auto". */
+    fun transform(action: OrientationAction?) {
+        val m = model ?: return
+        val outcome = if (action == null) m.autoOrientation() else m.transform(action)
+        message = if (outcome == EditOutcome.APPLIED) null else "The orientation cannot be changed for this photo ($outcome)."
         panels = m.panels()
         scheduler.request()
     }
