@@ -439,13 +439,21 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 val choices = s.field.choices
                 if (choices != null) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        choices.forEachIndexed { i, label ->
-                            val v = s.field.choiceValue(i)
-                            FilterChip(
-                                selected = Math.round(s.value) == v, onClick = { model.setSlider(s.field.id, v.toFloat()) },
-                                label = { Text(label) }, enabled = s.enabled && v !in s.field.unselectable,
-                            )
+                    var open by remember(s.field.id) { mutableStateOf(false) }
+                    val current = choices.indices.firstOrNull { s.field.choiceValue(it) == Math.round(s.value) }
+                    Box {
+                        OutlinedButton({ open = true }, Modifier.fillMaxWidth(), enabled = s.enabled) {
+                            Text(current?.let { choices[it] } ?: "unknown", Modifier.weight(1f))
+                            Text("\u25BE")
+                        }
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            choices.forEachIndexed { i, label ->
+                                val v = s.field.choiceValue(i)
+                                DropdownMenuItem(
+                                    text = { Text(label) }, enabled = v !in s.field.unselectable,
+                                    onClick = { open = false; model.setSlider(s.field.id, v.toFloat()) },
+                                )
+                            }
                         }
                     }
                 } else if (s.field.toggle) {
