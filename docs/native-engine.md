@@ -1292,3 +1292,14 @@ blend state; other versions/sizes remain explicitly unavailable. The masks tab c
 luminance weighting, not drawn/parametric blending masks. Desktop image color pickers, the luminance graph and
 checkerboard mask-preview controls are not implemented; they need separate preview/picker support and are not
 image-processing parameters.
+
+## Orientation controls (dd.9, 2026-10-31)
+
+`flip` v2 is 4 bytes: darktable's `dt_image_orientation_t` (-1 autodetect, 0 none, bit 1 flip vertically, bit 2 flip
+horizontally, bit 4 transpose; the desktop presets are 6 = rotate 90° counter-clockwise, 5 = clockwise, 3 = 180°). The
+darkroom shows the presets as icon buttons (`Field.iconChoices`; the drawables are `ic_orient_*`), edits only an
+existing flip item (no default params: `ModuleLayouts.defaultParams("flip")` is `null`) and saves like any module. The
+value is absolute, so "No rotation" shows the sensor orientation and a portrait photo's "Auto" differs from it; the
+desktop's relative rotate buttons would need the resolved orientation from the engine. Engine package dd.9
+(`darkdroid-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
+protocol 4, `MAX_EDITS` 7. Enum parameters of the other modules are dropdown menus.

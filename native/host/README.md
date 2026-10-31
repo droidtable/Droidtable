@@ -428,6 +428,16 @@ Proof: `tools\Test-HostWorkflow.ps1` (probe mode `DD_PROBE_WORKFLOW`) opens two 
 each workflow; the default sidecar equals `darktable-cli --conf plugins/darkroom/workflow=...` semantically and the
 renders are pixel-identical (10/10, `compatibility\local\host-workflow\20261030T135812604Z`).
 
+## Orientation edits (dd.9, 2026-10-31)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `flip` (capability bit 6, `DD_EDIT_CAPABILITY_ORIENTATION`);
+the history append, blend preservation and incremental preview path are unchanged. The tag `darkdroid-5.6.2-dd.9`
+points at the same fork commit (`47407f5804`) as dd.8: only the adapter changed. A flip edit changes the image size;
+the preview synchronizes the pipeline and recomputes its dimensions on every render, so the width/height swap needs no
+extra handling. `tools\Test-HostOrientation.ps1` applies orientation 6, 5, 3, 2, 1, 0 and -1 cumulatively in one native
+session on three fixtures, checks each candidate with the XMP oracle, and compares every preview and the HQ render
+pixel-for-pixel (and by size) with desktop darktable reloading the sidecar. Only an existing flip instance is edited.
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

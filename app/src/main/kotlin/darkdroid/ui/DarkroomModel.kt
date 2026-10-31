@@ -202,6 +202,7 @@ class DarkroomModel(val session: EditSession) {
     val hasPendingEdits: Boolean get() = session.edits.isNotEmpty()
 
     companion object {
+        const val ORIENTATION = "orientation"
         const val WHITE_BALANCE = "whiteBalance"
         const val COLOR_CALIBRATION = "colorCalibration"
         const val COLOR_BALANCE_RGB = "colorBalanceRgb"
@@ -226,6 +227,7 @@ class DarkroomModel(val session: EditSession) {
                 "sharpen", "Sharpen", "sharpen",
                 listOf(ModuleLayouts.SHARPEN_RADIUS, ModuleLayouts.SHARPEN_AMOUNT, ModuleLayouts.SHARPEN_THRESHOLD),
             ),
+            Module(ORIENTATION, "Orientation", "flip", listOf(ModuleLayouts.ORIENTATION)),
         )
     }
 }

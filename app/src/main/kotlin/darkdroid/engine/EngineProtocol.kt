@@ -13,13 +13,14 @@ object EngineProtocol {
 
     /**
      * Edits per request: one per edited module instance (white balance, exposure, color calibration, local contrast,
-     * color balance rgb, sharpen of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * color balance rgb, orientation, sharpen of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 6
+    const val MAX_EDITS = 7
     const val MAX_PARAMS_BYTES = 4096
-    val EDITABLE_OPERATIONS = setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb")
+    val EDITABLE_OPERATIONS =
+        setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

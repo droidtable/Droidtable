@@ -260,3 +260,8 @@ darktable-cli for the same format settings.
 `darkdroid-5.6.2-dd.8` also points at `47407f5804`. The existing processing module is unchanged; the adapter adds
 `colorbalancergb` to its edit allowlist and capability report. The app exposes its v5 parameters and desktop tabs,
 and the save validator recognizes darktable's workflow-dependent RGB blend defaults for a new instance.
+
+## Orientation edits (dd.9, 2026-10-31)
+
+`darkdroid-5.6.2-dd.9` also points at `47407f5804`. The adapter adds `flip` to its edit allowlist and capability
+report (bit 6); the processing module is unchanged.

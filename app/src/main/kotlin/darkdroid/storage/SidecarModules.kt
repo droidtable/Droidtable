@@ -116,6 +116,8 @@ object ModuleLayouts {
         val section: String? = null,
         /** Display multiplier only; edits and slider ranges stay in native units (percentages use 100). */
         val displayScale: Float = 1f,
+        /** The [choices] are shown as icon buttons instead of a dropdown (orientation). */
+        val iconChoices: Boolean = false,
     ) {
         /** The enum value of choice [index]. */
         fun choiceValue(index: Int): Int = values?.get(index) ?: index
@@ -351,10 +353,25 @@ object ModuleLayouts {
         CB_BRILLIANCE + CB_GLOBAL + CB_SHADOWS + CB_HIGHLIGHTS + CB_MIDTONES +
         listOf(CB_SATURATION_FORMULA, CB_SHADOWS_FALLOFF, CB_MASK_GRAY, CB_HIGHLIGHTS_FALLOFF, CB_WHITE_FULCRUM, CB_GRAY_FULCRUM)
 
+    /**
+     * Orientation (flip v2, 4 bytes): darktable's `dt_image_orientation_t`, the flags 1 flip vertically, 2 flip
+     * horizontally and 4 transpose, or -1 to follow the image's own orientation. The darkroom offers the desktop's
+     * presets (`init_presets`) as icon buttons; 4 and 7 only occur in sidecars and are shown but not offered.
+     */
+    val ORIENTATION_VALUES = listOf(-1, 0, 1, 2, 3, 4, 5, 6, 7)
+    val ORIENTATION = Field(
+        "flip", 2, 4, 0, id = "orientation", label = "Transform", min = -1f, max = 7f, neutral = -1f,
+        choices = listOf(
+            "Auto", "No rotation", "Flip vertically", "Flip horizontally", "Rotate 180°", "Transpose",
+            "Rotate 90° clockwise", "Rotate 90° counter-clockwise", "Transverse",
+        ),
+        values = ORIENTATION_VALUES, iconChoices = true,
+    )
+
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first

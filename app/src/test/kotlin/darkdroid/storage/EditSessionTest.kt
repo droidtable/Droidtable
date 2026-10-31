@@ -288,14 +288,15 @@ class EditSessionTest {
     fun noMoreModulesThanOneSaveCanCarry() {
         val s = EditSession(openedOf(TestXmp.build(items = listOf(
             TestXmp.whiteBalanceItem(), TestXmp.exposureItem(0f), TestXmp.colorCalibrationItem(),
-            TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1)))))
+            TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1), TestXmp.flipItem()))))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.WB_RED, 2.5f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 1f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_GAMUT, 2f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f, priority = 1))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CB_CONTRAST, 0.1f))
-        assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.SHARPEN_AMOUNT, 1f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.SHARPEN_AMOUNT, 1f))
+        assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.ORIENTATION, 5f))
         // changing one that is already edited is always fine
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 2f))
     }

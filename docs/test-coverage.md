@@ -551,6 +551,28 @@ Not JVM-tested: Compose rendering of the tabs, section headings and `ModuleValue
 parameter values and numeric validation are in the tested model. Desktop image pickers, luminance graph and
 checkerboard mask previews are not implemented.
 
+## Orientation and choice controls (2026-10-31)
+
+`OrientationTest` covers the flip v2 layout (4 bytes, -1 round trip, coercion), the button values and their single
+selection, return to the opened value (no pending edit), existing non-button values (transverse), an absent flip item
+(not available, edits refused), v1 items, and validator acceptance of an appended flip item. The all-modules save test
+now carries seven edits including orientation, and `EditSessionTest`/`DarkroomModelTest` were extended for the
+seventh module. Dropdown rendering of the enum controls and the icon buttons is Compose UI and not JVM-tested; the
+choice values, selection and validation are in the tested model.
+
+Native proof: `tools\Test-HostOrientation.ps1`, orientation values 6, 5, 3, 2, 1, 0, -1 applied cumulatively in one
+native session on the three fixtures: every candidate equals the opened sidecar plus exactly the flip edits (oracle),
+every incremental preview and the HQ export are pixel-identical (and the same size) to desktop darktable reloading the
+sidecar, the unchanged repeat is identical and the inputs are unchanged. Preview sizes follow the rotation (for
+example 1024x685 -> 685x1024 -> 1024x685). Evidence: `compatibility\local\host-orientation\20261031T092303890Z`
+(sample1) and `20261031T092540454Z` (IMG_7894, IMG_8136).
+
+Phone (Fairphone 6, package dd.9): the Orientation
+card shows seven icon buttons in one row with the selected name below. On a disposable copy of sample1, "rotate 90°
+clockwise" immediately re-renders the preview at 685x1024 with the sky on the right (clockwise), and Save reports
+"Sidecar saved and verified"; the pulled XMP has one more history item (14 -> 15) with `flip` params `05000000`. The
+disposable files were removed; the original was not changed.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

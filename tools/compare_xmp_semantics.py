@@ -264,7 +264,7 @@ def default_blend_params(operation, colorspace=4):
     return params.hex()
 
 
-EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb"}
+EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip"}
 
 
 def compare_edits(before, after, edits):

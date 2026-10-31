@@ -134,6 +134,13 @@ $indent</rdf:Description>
         return Item("channelmixerrgb", 0, params, modversion = 3, enabled = enabled)
     }
 
+    /** flip v2 (4 bytes): the int orientation, as darktable stores it in a sidecar. */
+    fun flipItem(orientation: Int = -1, enabled: Boolean = true) = Item(
+        "flip", 0, java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(orientation).array()
+            .joinToString("") { "%02x".format(it) },
+        modversion = 2, enabled = enabled,
+    )
+
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
     /** darktable's "gzNN" + base64 deflate encoding of a blob. */

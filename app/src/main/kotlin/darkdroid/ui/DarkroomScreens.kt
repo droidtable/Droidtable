@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import darkdroid.R
+import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.PhotoItem
 
 /**
@@ -407,6 +408,19 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     }
 }
 
+/** The icon button of an [ModuleLayouts.Field.iconChoices] value; `null` values are shown in the label only. */
+private fun choiceIcon(field: ModuleLayouts.Field, value: Int): Int? =
+    if (field == ModuleLayouts.ORIENTATION) when (value) {
+        -1 -> R.drawable.ic_orient_auto
+        0 -> R.drawable.ic_orient_none
+        1 -> R.drawable.ic_orient_flip_v
+        2 -> R.drawable.ic_orient_flip_h
+        3 -> R.drawable.ic_orient_rotate_180
+        5 -> R.drawable.ic_orient_rotate_cw
+        6 -> R.drawable.ic_orient_rotate_ccw
+        else -> null
+    } else null
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
@@ -437,7 +451,23 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     Text(section, style = MaterialTheme.typography.titleSmall)
                 }
                 val choices = s.field.choices
-                if (choices != null) {
+                if (choices != null && s.field.iconChoices) {
+                    Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        choices.forEachIndexed { i, label ->
+                            val v = s.field.choiceValue(i)
+                            val icon = choiceIcon(s.field, v) ?: return@forEachIndexed
+                            FilledTonalIconToggleButton(
+                                checked = Math.round(s.value) == v, onCheckedChange = { model.setSlider(s.field.id, v.toFloat()) },
+                                enabled = s.enabled && v !in s.field.unselectable,
+                            ) { Icon(painterResource(icon), label) }
+                        }
+                    }
+                    Text(
+                        choices.getOrNull(choices.indices.firstOrNull { s.field.choiceValue(it) == Math.round(s.value) } ?: -1) ?: "unknown",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                } else if (choices != null) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
                     var open by remember(s.field.id) { mutableStateOf(false) }
                     val current = choices.indices.firstOrNull { s.field.choiceValue(it) == Math.round(s.value) }
