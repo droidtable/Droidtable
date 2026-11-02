@@ -36,7 +36,7 @@ eventual app package.
 
 This file is the entry point for resuming work in a later chat.
 
-**Current step: 5** (not started; Step 4 is complete, exit gate met). Steps 2 and 3 are complete.
+**Current step: 5** (in progress, updated 2026-11-02; Steps 1a-1c, 2, 3 and 4 are complete, 1d is partly open).
 In a new session also
 read `docs/development.md` (workspace, commands, machine pitfalls).
 
@@ -55,7 +55,30 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
-| 5 | Not started | this file |
+| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb and orientation are done; undo/redo, before/after, crop, more modules, masks, tablet checks are open | this file |
+| 6 Optimize and maintain | Mostly open (incremental preview done) | this file |
+
+### Open points (overview, 2026-11-02)
+
+Product (Step 5):
+
+- Phone check of the orientation action buttons (installed, not yet checked; the phone was locked) and of the choice
+  dropdowns (rendering not yet looked at).
+- Undo/redo backed by native history; before/after view of the histogram/preview.
+- Crop, and the remaining modules ("every module can be added and switched on"): custom module orders for modules
+  without an `iop_order_list` entry, a module list with search/groups, and a generic parameter UI driven by the
+  engine's parameter description (every module so far has hand-written Kotlin layouts).
+- Masking (drawn/parametric blending) and the module's tone/color pickers (color balance rgb pickers, luminance graph,
+  mask preview) are not implemented.
+- Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
+- CR3 and other non-TIFF containers: no thumbnails and no EXIF orientation (rotate/flip disabled while Auto).
+- Sharpen and local contrast verified against desktop on the device; design questions listed in 5.0.
+
+Compatibility (Step 1d): Bayer/X-Trans/LibRaw coverage, legacy parameter migration, validating 5.6.1, a broad corpus.
+
+Optimization and release (Step 6): latency and memory measurements, the app-path latency gap, preview scaling and memory
+limits, install size, lifecycle stress, GPU (only after CPU correctness), automated round-trip tests, the compatibility
+suite for every darktable upgrade, and GPL distribution compliance.
 
 Standing facts:
 
