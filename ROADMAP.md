@@ -62,8 +62,8 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 
 Product (Step 5):
 
-- Phone check of the orientation action buttons (installed, not yet checked; the phone was locked) and of the choice
-  dropdowns (rendering not yet looked at).
+- Phone check of the orientation rotate/flip sequences and a save with an explicit orientation (Auto and the choice
+  dropdowns were confirmed by the owner on 2026-11-02).
 - Undo/redo backed by native history; before/after view of the histogram/preview.
 - Crop, and the remaining modules ("every module can be added and switched on"): custom module orders for modules
   without an `iop_order_list` entry, a module list with search/groups, and a generic parameter UI driven by the
@@ -814,7 +814,7 @@ Consequences to plan (not decided yet):
   darkroom (side panel, bottom sheet or tool strip), progress and low-quality preview while a render runs, dark
   only or also light, how an unsupported edit is shown, and what lighttable operations ship first.
 
-- [ ] **Prove RAW without sidecar (precondition for the UI).** On the Windows host first, then on the phone: open a
+- [x] **Prove RAW without sidecar (precondition for the UI).** On the Windows host first, then on the phone: open a
   RAW with no XMP (default history from darktable's auto-applied presets and workflow), preview, apply one edit, write
   the first sidecar through the safe path, and check that desktop darktable reloads it and renders like the phone.
   Needs: engine open without a sidecar, the semantic validator and `SidecarStore` for "no opened sidecar" (create only
@@ -850,7 +850,8 @@ Consequences to plan (not decided yet):
   beyond the soft range update the preview automatically, save through SAF, and produce exactly the requested
   sidecar. The test used a disposable photo copy; the original was not changed.
 - [x] Choice controls (2026-10-31): enum parameters (color calibration adaptation, illuminant, saturation formula, local
-  contrast mode, ...) are dropdown menus instead of rows of chips.
+  contrast mode, ...) are dropdown menus instead of rows of chips. [x] Owner check on the phone (2026-11-02): the
+  dropdowns work as expected.
 - [x] Orientation (flip, 2026-10-31): the `Transform` parameter is a row of five action buttons (no toggles): rotate 90°
   counter-clockwise, rotate 90° clockwise, flip horizontally, flip vertically, and Auto (follow the photo's own
   orientation); the current state's name is shown below. Each button is applied to the *current* state exactly like
@@ -864,8 +865,9 @@ Consequences to plan (not decided yet):
   `tools\Test-HostOrientation.ps1`: exact sidecars and pixel-identical incremental/HQ desktop reloads for the
   orientation values 6, 5, 3, 2, 1, 0, -1 on three fixtures, including the width/height swap in the same preview
   session; for IMG_7894 (EXIF 8) the mapped value 6 renders pixel-identical to Auto. [x] Phone (first version, icon
-  toggles): automatic preview of a clockwise rotation and a safe save with exactly `flip` = 5. [ ] Phone check of the
-  action buttons is pending (the phone was locked).
+  toggles): automatic preview of a clockwise rotation and a safe save with exactly `flip` = 5. [x] Owner check on the
+  phone (2026-11-02): the Auto state of the action-button version works; the rotate/flip sequences and a save with an
+  explicit orientation are not yet checked on the phone.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
