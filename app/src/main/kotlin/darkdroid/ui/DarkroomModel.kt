@@ -29,6 +29,13 @@ class SliderModel(
     }
 }
 
+/** Which module cards are expanded in the darkroom. Purely visual: it never changes a module's on/off state or params. */
+data class ExpandedModules(val open: Set<String> = emptySet()) {
+    fun isOpen(moduleId: String) = moduleId in open
+
+    fun toggle(moduleId: String) = ExpandedModules(if (moduleId in open) open - moduleId else open + moduleId)
+}
+
 /** One module of the darkroom: its sliders and whether it has a pending edit. */
 class ModulePanel(
     val id: String,

@@ -868,6 +868,10 @@ Consequences to plan (not decided yet):
   toggles): automatic preview of a clockwise rotation and a safe save with exactly `flip` = 5. [x] Owner check on the
   phone (2026-11-02): the Auto state of the action-button version works; the rotate/flip sequences and a save with an
   explicit orientation are not yet checked on the phone.
+- [x] Collapsible modules (2026-11-02): every module card starts collapsed (also for each newly opened photo); tapping
+  the module name expands or collapses its controls. Purely visual (`ExpandedModules`, JVM-tested): the on/off switch
+  and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [ ] Not yet looked at
+  on the phone.
 - [ ] Undo/redo backed by native history.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export

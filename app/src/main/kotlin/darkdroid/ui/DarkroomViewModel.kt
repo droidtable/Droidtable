@@ -135,6 +135,14 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         workflow = chosen
     }
 
+    /** Expanded module cards; every card starts collapsed, also for each newly opened photo. */
+    var expanded by mutableStateOf(ExpandedModules())
+        private set
+
+    fun toggleModuleExpanded(moduleId: String) {
+        expanded = expanded.toggle(moduleId)
+    }
+
     /** Menubar switches; kept across photos. */
     var darkroomPanels by mutableStateOf(DarkroomPanels())
         private set
@@ -204,6 +212,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     fun closePhoto() {
         scheduler.stop()
+        expanded = ExpandedModules()
         rendering = false
         current = null
         model = null

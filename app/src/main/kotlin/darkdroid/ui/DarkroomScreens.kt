@@ -427,12 +427,18 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(panel.title + if (panel.edited) " *" else "", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    panel.title + if (panel.edited) " *" else "", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).clickable { model.toggleModuleExpanded(panel.id) }.padding(vertical = 8.dp)
+                        .semantics { stateDescription = if (model.expanded.isOpen(panel.id)) "Expanded" else "Collapsed" },
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }
             }
+            // Collapsing is visual only: the on/off switch above and the pending edits are untouched.
+            if (!model.expanded.isOpen(panel.id)) return@Column
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
             if (panel.pages.isNotEmpty()) {
