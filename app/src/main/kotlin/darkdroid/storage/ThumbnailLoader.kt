@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
 import java.io.FileInputStream
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withContext
  * Lighttable thumbnails read from the RAW itself: the embedded preview JPEG that [EmbeddedPreview] finds, decoded at a
  * reduced size and rotated by its orientation. No engine render, so a folder of photos shows quickly. Decoded
  * thumbnails are kept in memory; a RAW without a usable preview is remembered and shows a placeholder.
+ * Non-RAW images use Android's sampled, orientation-aware decoder; formats it cannot decode show a placeholder.
  * The JPEG selection and orientation rules are JVM-tested in EmbeddedPreviewTest; the Bitmap work is tested with
  * Robolectric in ThumbnailLoaderTest.
  */
@@ -33,17 +35,22 @@ class ThumbnailLoader(
     private val withoutPreview = HashSet<String>()
     private val gate = Semaphore(2)
 
-    /** The thumbnail of the RAW at [uri], or `null` when it has no preview this class can use. */
-    suspend fun load(uri: String): Bitmap? {
+    /** The thumbnail at [uri], or `null` when the source cannot be decoded. */
+    suspend fun load(uri: String, isRaw: Boolean = true): Bitmap? {
         cache.get(uri)?.let { return it }
         if (synchronized(withoutPreview) { uri in withoutPreview }) return null
-        val decoded = withContext(Dispatchers.IO) { gate.withPermit { decode(Uri.parse(uri)) } }
+        val decoded = withContext(Dispatchers.IO) { gate.withPermit { decode(Uri.parse(uri), isRaw) } }
         if (decoded != null) cache.put(uri, decoded) else synchronized(withoutPreview) { withoutPreview += uri }
         return decoded
     }
 
-    internal fun decode(uri: Uri): Bitmap? = try {
-        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+    internal fun decode(uri: Uri, isRaw: Boolean = true): Bitmap? = try {
+        if (!isRaw) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(EmbeddedPreview.sampleSize(maxOf(info.size.width, info.size.height), targetPx))
+            }
+        } else resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).use { stream ->
                 val source = ChannelSource(stream.channel)
                 val jpeg = EmbeddedPreview.choose(EmbeddedPreview.candidates(source), targetPx)

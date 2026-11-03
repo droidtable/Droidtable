@@ -48,4 +48,30 @@ class PhotoFolderTest {
         assertEquals(listOf("a.CR2", "B.CR2", "c.CR2"), PhotoFolder.items(listOf(file("c.CR2"), file("B.CR2"), file("a.CR2"))).map { it.raw.name })
         assertTrue(PhotoFolder.items(emptyList()).isEmpty())
     }
+
+    @Test
+    fun recognizesNonRawImagesButNotSidecarsOrUnrelatedDocuments() {
+        for (ext in PhotoFolder.NON_RAW_EXTENSIONS) {
+            assertTrue(ext, PhotoFolder.isImage("photo.${ext.uppercase()}"))
+            assertFalse(ext, PhotoFolder.isRaw("photo.$ext"))
+        }
+        assertTrue(PhotoFolder.isImage("photo.CR2"))
+        for (name in listOf("photo.jpg.xmp", "photo.png.backup", "notes.txt", "photo", "video.mp4")) {
+            assertFalse(name, PhotoFolder.isImage(name))
+        }
+    }
+
+    @Test
+    fun includesNonRawOnlyWhenRequestedAndPairsTheirExactSidecars() {
+        val entries = listOf(
+            file("c.png"), file("b.JPG"), file("b.JPG.xmp"), file("a.CR2"), file("c.xmp"),
+            FolderEntry("directory.jpg", "content://x/directory.jpg", isDirectory = true), file("notes.txt"),
+        )
+        assertEquals(listOf("a.CR2"), PhotoFolder.items(entries).map { it.raw.name })
+        val items = PhotoFolder.items(entries, includeNonRaw = true)
+        assertEquals(listOf("a.CR2", "b.JPG", "c.png"), items.map { it.raw.name })
+        assertEquals("b.JPG.xmp", items[1].sidecar?.name)
+        assertEquals("b.JPG.xmp", items[1].sidecarName)
+        assertNull(items[2].sidecar)
+    }
 }

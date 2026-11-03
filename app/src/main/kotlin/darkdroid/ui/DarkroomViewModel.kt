@@ -79,8 +79,14 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     var folderName by mutableStateOf<String?>(null)
         private set
-    var photos by mutableStateOf<List<PhotoItem>>(emptyList())
+    private var folderPhotos by mutableStateOf<List<PhotoItem>>(emptyList())
+    var lighttableFilter by mutableStateOf(LighttableFilter())
         private set
+    val photos: List<PhotoItem> get() = lighttableFilter.apply(folderPhotos)
+
+    fun updateLighttableFilter(filter: LighttableFilter) {
+        lighttableFilter = filter
+    }
     var current by mutableStateOf<PhotoItem?>(null)
         private set
     var model by mutableStateOf<DarkroomModel?>(null)
@@ -193,7 +199,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** The Lighttable thumbnail of [photo], read from the RAW's embedded preview; `null` if it has none. */
-    suspend fun thumbnail(photo: PhotoItem): Bitmap? = thumbnails.load(photo.raw.uri)
+    suspend fun thumbnail(photo: PhotoItem): Bitmap? = thumbnails.load(photo.raw.uri, isRaw = PhotoFolder.isRaw(photo.raw.name))
 
     fun refresh() {
         viewModelScope.launch { reloadListing() }
@@ -202,9 +208,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** Lists the folder again; the open photo is replaced by its new entry (for example once its XMP exists). */
     private suspend fun reloadListing() {
         val chosen = folder ?: return
-        val listed = withContext(Dispatchers.IO) { runCatching { PhotoFolder.items(chosen.list()) } }
+        val listed = withContext(Dispatchers.IO) { runCatching { PhotoFolder.items(chosen.list(), includeNonRaw = true) } }
         listed.onSuccess { items ->
-            photos = items
+            folderPhotos = items
             val openUri = current?.raw?.uri
             if (openUri != null) items.firstOrNull { it.raw.uri == openUri }?.let { current = it }
         }.onFailure { message = "Cannot read the folder: ${it.message}" }
@@ -380,6 +386,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             }
             message = "${photo.raw.name}: $text"
             exporting = false
+            reloadListing()
         }
     }
 

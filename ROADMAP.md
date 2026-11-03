@@ -873,6 +873,12 @@ Consequences to plan (not decided yet):
   and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [ ] Not yet looked at
   on the phone.
 - [ ] Undo/redo backed by native history.
+- [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
+  all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of
+  its history. Filters combine, remain across photos/folders during this app session, and leave an open Darkroom
+  session unchanged. The full listing is retained; saves and exports refresh it. Non-RAW thumbnails use Android's
+  sampled decoder, with a format placeholder when unavailable. JVM/Robolectric coverage and UI gaps are in
+  `docs/test-coverage.md`; no native processing changes.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
   options (disk storage pattern `$(FILE_FOLDER)/darktable_exported/$(FILE_NAME)`, conflict handling unique /

@@ -102,4 +102,32 @@ class ThumbnailLoaderTest {
         assertNull(runBlocking { loader.load(uri("cr3.CR3")) })
         assertNull(runBlocking { loader.load(uri("missing.CR2")) })
     }
+
+    @Test
+    fun decodesNonRawJpegAtReducedSizeAndCachesIt() {
+        provider.add("photo.jpg", jpeg(1600, 800))
+        val bitmap = runBlocking { loader.load(uri("photo.jpg"), isRaw = false) }!!
+        assertEquals(400, bitmap.width)
+        assertEquals(200, bitmap.height)
+        provider.root.resolve("photo.jpg").delete()
+        assertSame(bitmap, runBlocking { loader.load(uri("photo.jpg"), isRaw = false) })
+    }
+
+    @Test
+    fun decodesNonRawPngAndKeepsItsColors() {
+        val source = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val bytes = ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        provider.add("photo.png", bytes)
+        val bitmap = runBlocking { loader.load(uri("photo.png"), isRaw = false) }!!
+        assertEquals(400, bitmap.width)
+        assertEquals(200, bitmap.height)
+        assertEquals(Color.BLUE, bitmap.getPixel(0, 0))
+    }
+
+    @Test
+    fun unreadableNonRawImagesGiveAPlaceholder() {
+        provider.add("bad.png", byteArrayOf(1, 2, 3))
+        assertNull(runBlocking { loader.load(uri("bad.png"), isRaw = false) })
+        assertNull(runBlocking { loader.load(uri("missing.jpg"), isRaw = false) })
+    }
 }

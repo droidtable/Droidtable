@@ -48,6 +48,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ import darkdroid.R
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.OrientationAction
 import darkdroid.storage.PhotoItem
+import darkdroid.storage.PhotoFolder
 
 /**
  * Lighttable and Darkroom (Step 5.0). One composition adapts to the window width ([LayoutMode]): on a phone the two are
@@ -119,8 +121,9 @@ private fun DarkroomOrHint(model: DarkroomViewModel, mode: LayoutMode) {
 
 @Composable
 fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
+    var filterOpen by remember { mutableStateOf(false) }
     Column(modifier) {
-        LighttableMenuBar(model)
+        LighttableMenuBar(model, onFilter = { filterOpen = true })
         HorizontalDivider()
         LighttableContent(model, onChooseFolder, Modifier.weight(1f).padding(16.dp))
     }
@@ -131,17 +134,21 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         )
     }
     if (model.settingsOpen) SettingsDialog(model.workflow, model::chooseWorkflow, model::dismissSettings)
+    if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model::updateLighttableFilter) { filterOpen = false }
 }
 
 /** Top bar of the Lighttable, like the Darkroom's: the title on the left, the settings on the right. */
 @Composable
-private fun LighttableMenuBar(model: DarkroomViewModel) {
+private fun LighttableMenuBar(model: DarkroomViewModel, onFilter: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Lighttable", style = MaterialTheme.typography.titleLarge)
-        IconButton(model::showSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onFilter) { Text("Filter") }
+            IconButton(model::showSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
+        }
     }
 }
 
@@ -151,6 +158,9 @@ private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Un
         OutlinedButton(onChooseFolder, Modifier.fillMaxWidth()) { Text(model.folderName?.let { "Folder: $it" } ?: "Choose photo folder") }
         model.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (model.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (model.folderName != null && model.photos.isEmpty()) {
+            Text("No images match the current filter.", style = MaterialTheme.typography.bodyMedium)
+        }
         LazyVerticalGrid(
             GridCells.Adaptive(112.dp), Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -173,7 +183,7 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
         Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true }), border = border) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                 thumbnail?.let { Image(it.asImageBitmap(), photo.raw.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    ?: Text("RAW", style = MaterialTheme.typography.labelMedium)
+                    ?: Text(if (PhotoFolder.isRaw(photo.raw.name)) "RAW" else photo.raw.name.substringAfterLast('.').uppercase(), style = MaterialTheme.typography.labelMedium)
             }
             Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(photo.raw.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)

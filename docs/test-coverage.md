@@ -400,6 +400,22 @@ adb taps (evidence under `compatibility\local\phone-exit-gate`, private):
 - Not covered: IMG_7894 / IMG_8136 through the UI, local contrast and sharpen on the device, the tablet layout, the
   thumbnail load time with many photos, and a low-memory kill during the UI save.
 
+## Lighttable filters (2026-11-03)
+
+`LighttableFilterTest` covers all six combinations of RAW-only/include non-RAW and all/without/with sidecars,
+the unchanged source list, reversing filters, empty lists, and a new sidecar moving an image between filters.
+`PhotoFolderTest` covers non-RAW extension recognition, excluding directories/unrelated documents, sorting and
+exact-name sidecar pairing for JPEG/PNG as well as RAW. `DarkroomViewModelFilterTest` (Robolectric) covers using the
+full cached listing when changing filters and retaining filters while a provider refresh discovers a new sidecar.
+`ThumbnailLoaderTest` covers sampled JPEG decoding, PNG colors, caching and unreadable non-RAW placeholders.
+
+The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
+(Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom
+render/save/export are still open. Formats listed: existing RAW extensions plus JPG/JPEG/JPE, PNG, TIF/TIFF,
+PPM/PFM, EXR, HDR/RGBE, AVIF, HEIC/HEIF and JP2/J2K. Listing a format does not add a native decoder:
+rendering still uses the packaged darktable engine, and unsupported inputs retain its explicit failure path.
+Filters are session-only and initially show all RAWs; no image/sidecar is modified by filtering.
+
 ## Darkroom menubar and histogram (2026-10-30)
 
 `HistogramTest` (5, JVM): per-channel 256-bin counts from packed ARGB pixels (alpha ignored), logarithmic heights

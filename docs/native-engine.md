@@ -1306,3 +1306,13 @@ disabled while Auto is set. The module edits only an existing flip item (no defa
 `ModuleLayouts.defaultParams("flip")` is `null`) and saves like any module. Engine package dd.9
 (`darkdroid-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
 protocol 4, `MAX_EDITS` 7. Enum parameters of the other modules are dropdown menus.
+
+## Lighttable image filters (2026-11-03)
+
+The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
+optionally non-RAW images; all / without / with the exact companion XMP). Saving a first sidecar and completing
+an export refresh the full listing before the current filter is reapplied. An open Darkroom session is independent
+of visibility in the filtered grid. Non-RAW inputs use the existing native import, sidecar, preview and export paths;
+this change does not modify darktable, the engine package or processing behavior. Android's sampled ImageDecoder
+supplies non-RAW thumbnails where supported; other formats show a placeholder. See `docs/test-coverage.md` for
+the JVM/Robolectric evidence and the remaining device/UI checks.
