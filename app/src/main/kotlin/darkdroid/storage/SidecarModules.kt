@@ -118,6 +118,8 @@ object ModuleLayouts {
         val displayScale: Float = 1f,
         /** The [choices] are shown as rotate/flip action buttons (orientation) instead of a dropdown. */
         val iconChoices: Boolean = false,
+        /** A 32-bit integer without a choice list (crop's aspect ratio terms); edits round to the nearest integer. */
+        val integer: Boolean = false,
     ) {
         /** The enum value of choice [index]. */
         fun choiceValue(index: Int): Int = values?.get(index) ?: index
@@ -368,10 +370,29 @@ object ModuleLayouts {
         values = ORIENTATION_VALUES, iconChoices = true,
     )
 
+    /**
+     * Crop (crop v3, 24 bytes): the box's left `cx`, top `cy`, **right** `cw` and **bottom** `ch` edges as fractions
+     * 0..1 of crop's input, and the aspect ratio `ratio_n`/`ratio_d` (0/0 freehand, d = 1, n = 0 the original image,
+     * a negative d the portrait toggle, -1/-1 "the last GUI choice"). The pipeline only uses the edges; the ratio
+     * guides the GUI and the export's size alignment. The darkroom edits them through [darkdroid.ui.CropGeometry].
+     */
+    val CROP_LEFT = Field("crop", 3, 24, 0, id = "cropLeft", label = "Left", min = 0f, max = 1f, neutral = 0f)
+    val CROP_TOP = Field("crop", 3, 24, 4, id = "cropTop", label = "Top", min = 0f, max = 1f, neutral = 0f)
+    val CROP_RIGHT = Field("crop", 3, 24, 8, id = "cropRight", label = "Right", min = 0f, max = 1f, neutral = 1f)
+    val CROP_BOTTOM = Field("crop", 3, 24, 12, id = "cropBottom", label = "Bottom", min = 0f, max = 1f, neutral = 1f)
+    val CROP_RATIO_N = Field(
+        "crop", 3, 24, 16, id = "cropRatioN", label = "Aspect n", min = -1f, max = 16777216f, neutral = -1f, integer = true,
+    )
+    val CROP_RATIO_D = Field(
+        "crop", 3, 24, 20, id = "cropRatioD", label = "Aspect d", min = -16777216f, max = 16777216f, neutral = -1f,
+        integer = true,
+    )
+    val CROP = listOf(CROP_LEFT, CROP_TOP, CROP_RIGHT, CROP_BOTTOM, CROP_RATIO_N, CROP_RATIO_D)
+
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -383,6 +404,9 @@ object ModuleLayouts {
      * deflicker 50 %/-4 EV, no bias compensation, highlight compensation on; white balance coefficients 1/1/1/1 "as
      * shot"; color calibration identity mixer, CAT16 with illuminant D 5003 K (x = y = 0.333), gamut compression 1,
      * clipping on, version 2. On a RAW they depend on the camera, so `null` there: only an existing instance is edited.
+     *
+     * Crop's default is the full image with ratio -1/-1 for RAW and JPEG in both workflows (the image's `usercrop`,
+     * which only some DNGs set; such a DNG's history is not checked here).
      */
     fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
@@ -399,6 +423,8 @@ object ModuleLayouts {
             .putInt(120, 2).putInt(124, 2).putInt(128, 4).putInt(132, 1)
             .putFloat(136, 0.333f).putFloat(140, 0.333f).putFloat(144, 5003f).putFloat(148, 1f)
             .putInt(152, 1).putInt(156, 2).array()
+        "crop" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0f).putFloat(0f).putFloat(1f).putFloat(1f).putInt(-1).putInt(-1).array()
         else -> null
     }
 
@@ -424,7 +450,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop")
 
     /**
      * darktable blend.c default per module: RGB modules use display (3) or scene (4) RGB blending by workflow,
@@ -456,7 +482,7 @@ object ModuleLayouts {
         return ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
-                field.choices != null -> it.getInt(field.offset).toFloat()
+                field.choices != null || field.integer -> it.getInt(field.offset).toFloat()
                 else -> it.getFloat(field.offset)
             }
         }
@@ -470,6 +496,7 @@ object ModuleLayouts {
             when {
                 field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
                 field.choices != null -> it.putInt(field.offset, field.coerceChoice(value))
+                field.integer -> it.putInt(field.offset, Math.round(value))
                 else -> it.putFloat(field.offset, value)
             }
         }

@@ -493,7 +493,7 @@ class EngineWorkerTest {
             worker.handleSidecar(request()), // a sidecar write needs an edit
             worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
             worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
-            worker.handle(request(edits = listOf(edit("crop")))),
+            worker.handle(request(edits = listOf(edit("ashift")))),
             worker.handle(request(edits = listOf(edit(priority = -1)))),
             worker.handle(request(edits = listOf(edit(size = 0)))),
             worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),

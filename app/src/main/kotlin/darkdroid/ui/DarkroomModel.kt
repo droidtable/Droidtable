@@ -4,9 +4,12 @@ package darkdroid.ui
 import darkdroid.storage.ColorCalibration
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
+import darkdroid.storage.InstanceState
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.ImageOrientation
 import darkdroid.storage.OrientationAction
+import darkdroid.storage.SidecarModules
+import darkdroid.storage.XmpFormatException
 
 class SliderModel(
     val field: ModuleLayouts.Field,
@@ -58,6 +61,16 @@ class ModulePanel(
     val available: Boolean get() = editable
 }
 
+/** The crop card: the box, the dropdown index, the portrait toggle and the margins (0..1 from each image border). */
+data class CropState(
+    val box: CropBox,
+    val aspectIndex: Int,
+    val portrait: Boolean,
+    val margins: Map<CropGeometry.Edge, Float>,
+    /** Whether the card's controls and "Edit crop" work: crop is editable and the preview's frame size is known. */
+    val editable: Boolean,
+)
+
 /**
  * What the darkroom shows and edits, on top of an [EditSession]. White balance and color calibration follow the
  * rules of [ColorCalibration]: only one of them adapts the white balance. Pure JVM logic; the Compose screens only
@@ -92,7 +105,20 @@ class DarkroomModel(val session: EditSession) {
         val field = ModuleLayouts.ORIENTATION
         if (!session.canEdit(field)) return session.set(field, read(field))
         val current = resolvedOrientation() ?: return EditOutcome.OUT_OF_RANGE
-        return set(field.id, ImageOrientation.apply(action, current).toFloat())
+        val outcome = set(field.id, ImageOrientation.apply(action, current).toFloat())
+        if (outcome == EditOutcome.APPLIED) transformCrop(action)
+        return outcome
+    }
+
+    /**
+     * crop.c `_crop_handle_flip`: an existing crop follows a rotate or flip, so it keeps the same part of the photo.
+     * Desktop adds that crop history item with crop's current on/off state.
+     */
+    private fun transformCrop(action: OrientationAction) {
+        val on = session.enabled(CROP_OPERATION) ?: return
+        val params = CropGeometry.transform(CROP_EDGES.map(::read).toFloatArray(), action) ?: return
+        CROP_EDGES.forEachIndexed { i, f -> session.set(f, params[i]) }
+        session.setEnabled(CROP_OPERATION, on)
     }
 
     /** Returns the orientation to "auto": follow the photo's own orientation. */
@@ -134,7 +160,7 @@ class DarkroomModel(val session: EditSession) {
                     else -> read(f)
                 }
                 val locked = m.id == WHITE_BALANCE && cat
-                val visible = (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
+                val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
                     f.shownWhen?.invoke(::read) != false
                 SliderModel(f, value, editable && !locked, visible)
             }
@@ -146,6 +172,7 @@ class DarkroomModel(val session: EditSession) {
                 m.id == COLOR_BALANCE_RGB -> listOf("Tap a value for precise numeric entry.")
                 m.id == ORIENTATION && resolvedOrientation() == null ->
                     listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
+                m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
                 else -> emptyList()
             }
             ModulePanel(
@@ -223,7 +250,105 @@ class DarkroomModel(val session: EditSession) {
     /** Switches a module on or off (the on/off button of a darktable module). */
     fun setModuleOn(moduleId: String, on: Boolean): EditOutcome {
         val module = MODULES.firstOrNull { it.id == moduleId } ?: return EditOutcome.NO_SUCH_INSTANCE
-        return session.setEnabled(module.operation, on)
+        val outcome = session.setEnabled(module.operation, on)
+        if (outcome == EditOutcome.APPLIED && on && moduleId == CROP) {
+            val (d, n) = cropRatio()
+            if (storedCropRatio() != (d to n)) return writeCropRatio(d, n)
+        }
+        return outcome
+    }
+
+    /**
+     * Width / height of crop's uncropped input in pixels, from the last preview ([CropGeometry.frameAspect]); needed
+     * for the "original image" and fixed ratios. `null` until a preview is known.
+     */
+    var cropFrameAspect: Double? = null
+
+    /** The crop box of the pending params (what the pipeline crops to while the module is on). */
+    fun cropBox(): CropBox = CROP_EDGES.map(::read).let { CropBox.fromParams(it[0], it[1], it[2], it[3]) }
+
+    /** The box the preview is rendered with: the crop box while crop is on, otherwise the whole image. */
+    fun renderedCropBox(): CropBox = if (session.enabled(CROP_OPERATION) == true) cropBox() else CropBox.FULL
+
+    private fun storedCropRatio(): Pair<Int, Int> =
+        Math.round(read(ModuleLayouts.CROP_RATIO_D)) to Math.round(read(ModuleLayouts.CROP_RATIO_N))
+
+    /** The pending ratio d:n; darktable's "last GUI choice" (-1/-1) is the original image, the app's fixed choice. */
+    private fun cropRatio(): Pair<Int, Int> = storedCropRatio().let { if (it == (-1 to -1)) 1 to 0 else it }
+
+    private fun writeCropRatio(d: Int, n: Int): EditOutcome {
+        val outcome = session.set(ModuleLayouts.CROP_RATIO_D, d.toFloat())
+        if (outcome != EditOutcome.APPLIED) return outcome
+        return session.set(ModuleLayouts.CROP_RATIO_N, n.toFloat())
+    }
+
+    /** What the crop card shows. */
+    fun cropState(): CropState {
+        val (d, n) = cropRatio()
+        val box = cropBox()
+        return CropState(
+            box, CropGeometry.aspectIndex(d, n), d < 0,
+            CropGeometry.Edge.values().associateWith { CropGeometry.margin(box, it) },
+            session.canEdit(ModuleLayouts.CROP_LEFT) && cropFrameAspect != null,
+        )
+    }
+
+    /** Writes [box] and ratio [d]:[n] as crop params (clamped like `_commit_box`). */
+    private fun commitCrop(box: CropBox, d: Int, n: Int): EditOutcome {
+        val params = CropGeometry.toParams(box)
+        for ((i, f) in CROP_EDGES.withIndex()) {
+            val outcome = session.set(f, params[i])
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return writeCropRatio(d, n)
+    }
+
+    private inline fun editCrop(change: (CropBox, Int, Int, Double) -> Triple<CropBox, Int, Int>): EditOutcome {
+        if (!session.canEdit(ModuleLayouts.CROP_LEFT)) return session.set(ModuleLayouts.CROP_LEFT, read(ModuleLayouts.CROP_LEFT))
+        val frame = cropFrameAspect ?: return EditOutcome.OUT_OF_RANGE
+        val (d, n) = cropRatio()
+        val (box, nd, nn) = change(cropBox(), d, n, frame)
+        return commitCrop(box, nd, nn)
+    }
+
+    /** The aspect dropdown: selects preset [index] of [CropGeometry.ASPECTS] (landscape) and fits the box to it. */
+    fun setCropAspect(index: Int): EditOutcome {
+        if (index !in CropGeometry.ASPECTS.indices) return EditOutcome.OUT_OF_RANGE
+        return editCrop { box, d, n, frame ->
+            CropEditor(box, d, n, frame).run { setAspect(index); Triple(this.box, this.d, this.n) }
+        }
+    }
+
+    /** The portrait/landscape toggle next to the dropdown. */
+    fun toggleCropPortrait(): EditOutcome = editCrop { box, d, n, frame ->
+        CropEditor(box, d, n, frame).run { togglePortrait(); Triple(this.box, this.d, this.n) }
+    }
+
+    /** A margin slider: [edge]'s distance from the image border, 0..1 (desktop shows it in percent). */
+    fun setCropMargin(edge: CropGeometry.Edge, margin: Float): EditOutcome {
+        if (!margin.isFinite()) return EditOutcome.OUT_OF_RANGE
+        return editCrop { box, d, n, frame -> Triple(CropGeometry.setMargin(box, edge, margin, d, n, frame), d, n) }
+    }
+
+    /** Opens the full-screen editor on the pending crop; `null` while crop cannot be edited or the frame is unknown. */
+    fun openCropEditor(): CropEditor? {
+        if (!session.canEdit(ModuleLayouts.CROP_LEFT)) return null
+        val frame = cropFrameAspect ?: return null
+        val (d, n) = cropRatio()
+        return CropEditor(cropBox(), d, n, frame)
+    }
+
+    /** The editor's check button: one crop edit with its box and ratio, and the module switched on. */
+    fun acceptCropEditor(editor: CropEditor): EditOutcome {
+        val outcome = commitCrop(editor.box, editor.d, editor.n)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        return session.setEnabled(CROP_OPERATION, true)
+    }
+
+    private fun legacyClippingActive(): Boolean = try {
+        SidecarModules.instanceState(session.opened.bytes, "clipping", 0) is InstanceState.Active
+    } catch (e: XmpFormatException) {
+        false
     }
 
     fun resetModule(moduleId: String) {
@@ -243,6 +368,13 @@ class DarkroomModel(val session: EditSession) {
         const val WHITE_BALANCE = "whiteBalance"
         const val COLOR_CALIBRATION = "colorCalibration"
         const val COLOR_BALANCE_RGB = "colorBalanceRgb"
+        const val CROP = "crop"
+        private const val CROP_OPERATION = "crop"
+        private val CROP_EDGES = listOf(
+            ModuleLayouts.CROP_LEFT, ModuleLayouts.CROP_TOP, ModuleLayouts.CROP_RIGHT, ModuleLayouts.CROP_BOTTOM,
+        )
+        const val NOTE_LEGACY_CLIPPING =
+            "This photo also uses the deprecated \"crop and rotate\" (clipping) module. It is left unchanged and crops too."
 
         private val MODULES = listOf(
             Module(WHITE_BALANCE, "White balance", "temperature", ModuleLayouts.WHITE_BALANCE),
@@ -265,6 +397,7 @@ class DarkroomModel(val session: EditSession) {
                 listOf(ModuleLayouts.SHARPEN_RADIUS, ModuleLayouts.SHARPEN_AMOUNT, ModuleLayouts.SHARPEN_THRESHOLD),
             ),
             Module(ORIENTATION, "Orientation", "flip", listOf(ModuleLayouts.ORIENTATION)),
+            Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
         )
     }
 }

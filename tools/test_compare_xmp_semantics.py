@@ -255,6 +255,17 @@ class CompareEditsTest(unittest.TestCase):
                  {"operation": "sharpen", "params": str(sharpen), "priority": 0, "new": True, "modversion": 1}]
         self.assertTrue(compare_edits(before, after, edits)["equal"])
 
+    def test_new_crop_instance_has_blending_off(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        crop = self.root / "crop.bin"; crop.write_bytes(struct.pack("<ffffii", 0.1, 0.2, 0.9, 0.8, 0, 0))
+        none_blend = bytearray.fromhex(DEFAULT_BLEND_PARAMS); struct.pack_into("<i", none_blend, 4, 0)
+        edit = {"operation": "crop", "params": str(crop), "priority": 0, "new": True, "modversion": 3}
+        good = base + [self.item("crop", crop.read_bytes().hex(), 1, modversion="3", blend=none_blend.hex())]
+        lab = base + [self.item("crop", crop.read_bytes().hex(), 1, modversion="3")]
+        self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
+        self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
+
     def test_rejects_wrong_blend_state_wrong_order_and_missing_edits(self):
         base = [self.item("exposure", "0000803f", 0, modversion="7")]
         before = self.write("before.xmp", self.document(base, 1))

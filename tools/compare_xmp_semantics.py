@@ -252,7 +252,7 @@ DEFAULT_BLEND_VERSION = "14"
 
 
 RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb"}
-NO_BLEND_OPERATIONS = {"temperature"}
+NO_BLEND_OPERATIONS = {"temperature", "crop"}
 
 
 def default_blend_params(operation, colorspace=4):
@@ -272,7 +272,7 @@ def default_blend_params(operation, colorspace=4):
     return params.hex()
 
 
-EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip"}
+EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop"}
 
 
 def compare_edits(before, after, edits):

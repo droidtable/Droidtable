@@ -20,7 +20,7 @@ class DarkroomModelTest {
     @Test
     fun offersTheModulesInPipelineOrderWithTheirSliders() {
         val panels = model().panels()
-        assertEquals(listOf("White balance", "Exposure", "Color calibration", "Color balance rgb", "Local contrast", "Sharpen", "Orientation"), panels.map { it.title })
+        assertEquals(listOf("White balance", "Exposure", "Color calibration", "Color balance rgb", "Local contrast", "Sharpen", "Orientation", "Crop"), panels.map { it.title })
         assertEquals(listOf(3, 4, 33, 7, 3), listOf(panels[0], panels[1], panels[3], panels[4], panels[5]).map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
@@ -31,7 +31,7 @@ class DarkroomModelTest {
         // modules the history lacks show their defaults and can be switched on
         assertEquals(0.25f, panels[4].sliders[1].value, 0f)
         assertEquals(listOf(2f, 0.5f, 0.5f), panels[5].sliders.map { it.value })
-        assertEquals(listOf(false, true, false, true, true, true, false), panels.map { it.available })
+        assertEquals(listOf(false, true, false, true, true, true, false, true), panels.map { it.available })
         // white balance and color calibration have image-dependent defaults: only an existing instance is editable
         assertTrue(panels[0].notes.isEmpty())
     }
@@ -41,7 +41,7 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, true, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, false, false, false, true, false, false), panels.map { it.edited })
         assertEquals(1.2f, panels[5].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
@@ -69,9 +69,9 @@ class DarkroomModelTest {
     @Test
     fun modulesCanBeSwitchedOnAndOff() {
         val m = model()
-        assertEquals(listOf(false, true, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, true, false, false, false, false, false, false), m.panels().map { it.on })
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
-        assertEquals(listOf(false, true, false, false, false, true, false), m.panels().map { it.on })
+        assertEquals(listOf(false, true, false, false, false, true, false, false), m.panels().map { it.on })
         assertTrue(m.panels()[5].edited)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
         assertFalse(m.panels()[1].on)

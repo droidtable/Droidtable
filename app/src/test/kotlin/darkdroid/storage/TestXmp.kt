@@ -141,6 +141,17 @@ $indent</rdf:Description>
         modversion = 2, enabled = enabled,
     )
 
+    /** crop v3 (24 bytes): cx, cy, right cw, bottom ch, int ratio_n, int ratio_d. */
+    fun cropItem(
+        cx: Float = 0f, cy: Float = 0f, cw: Float = 1f, ch: Float = 1f, ratioN: Int = -1, ratioD: Int = -1,
+        enabled: Boolean = true,
+    ) = Item(
+        "crop", 0, java.nio.ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(cx).putFloat(cy).putFloat(cw).putFloat(ch).putInt(ratioN).putInt(ratioD).array()
+            .joinToString("") { "%02x".format(it) },
+        modversion = 3, enabled = enabled,
+    )
+
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
     /** darktable's "gzNN" + base64 deflate encoding of a blob. */

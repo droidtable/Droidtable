@@ -145,10 +145,27 @@ class SidecarModulesTest {
     }
 
     @Test
+    fun cropDefaultsAndIntegerRatioFields() {
+        // darktable 5.6.2 crop v3 default_params for a RAW and a JPEG (dumped): the uncropped box, ratio -1/-1.
+        val crop = ModuleLayouts.defaultParams("crop")!!
+        assertEquals("00000000" + "00000000" + "0000803f" + "0000803f" + "ffffffff" + "ffffffff", XmpCanonical.hex(crop))
+        assertArrayEquals(crop, ModuleLayouts.defaultParams("crop", raw = false))
+        assertTrue(ModuleLayouts.canAddAbsent("crop"))
+        assertEquals(-1f, ModuleLayouts.read(ModuleLayouts.CROP_RATIO_D, crop), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.CROP_BOTTOM, crop), 0f)
+        val written = ModuleLayouts.write(ModuleLayouts.CROP_RATIO_N, ModuleLayouts.write(ModuleLayouts.CROP_RATIO_D, crop, -3.4f), 2f)
+        val buffer = ByteBuffer.wrap(written).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(2, buffer.getInt(16))
+        assertEquals(-3, buffer.getInt(20))
+        assertEquals(0.25f, ModuleLayouts.read(ModuleLayouts.CROP_TOP, ModuleLayouts.write(ModuleLayouts.CROP_TOP, written, 0.25f)), 0f)
+    }
+
+    @Test
     fun defaultBlendFollowsTheModuleBlendColorspace() {
         fun colorspace(hex: String) = ByteBuffer.wrap(XmpCanonical.decodeBlob(hex)).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("temperature")))
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("temperature", sceneReferred = false)))
+        assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("crop")))
         listOf("exposure", "channelmixerrgb", "colorbalancergb").forEach {
             assertEquals(4, colorspace(ModuleLayouts.defaultBlendHex(it)))
             assertEquals(3, colorspace(ModuleLayouts.defaultBlendHex(it, sceneReferred = false)))
