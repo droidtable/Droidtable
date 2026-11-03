@@ -8,6 +8,7 @@ import darkdroid.storage.InstanceState
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.ImageOrientation
 import darkdroid.storage.OrientationAction
+import darkdroid.storage.SidecarEdit
 import darkdroid.storage.SidecarModules
 import darkdroid.storage.XmpFormatException
 
@@ -71,6 +72,9 @@ data class CropState(
     val editable: Boolean,
 )
 
+/** What a preview's frame depends on: the resolved orientation and the crop box it was rendered with. */
+data class CropFrameKey(val orientation: Int?, val box: CropBox)
+
 /**
  * What the darkroom shows and edits, on top of an [EditSession]. White balance and color calibration follow the
  * rules of [ColorCalibration]: only one of them adapts the white balance. Pure JVM logic; the Compose screens only
@@ -106,7 +110,10 @@ class DarkroomModel(val session: EditSession) {
         if (!session.canEdit(field)) return session.set(field, read(field))
         val current = resolvedOrientation() ?: return EditOutcome.OUT_OF_RANGE
         val outcome = set(field.id, ImageOrientation.apply(action, current).toFloat())
-        if (outcome == EditOutcome.APPLIED) transformCrop(action)
+        if (outcome == EditOutcome.APPLIED) {
+            transformCrop(action)
+            if (action == OrientationAction.ROTATE_CW || action == OrientationAction.ROTATE_CCW) cropFrameAspect = cropFrameAspect?.let { 1 / it }
+        }
         return outcome
     }
 
@@ -264,11 +271,34 @@ class DarkroomModel(val session: EditSession) {
      */
     var cropFrameAspect: Double? = null
 
+    /** What a preview render's frame depends on; taken when the render starts and passed to [cropRendered]. */
+    fun cropFrameKey(): CropFrameKey = CropFrameKey(resolvedOrientation(), renderedCropBox())
+
+    /**
+     * Learns [cropFrameAspect] from a finished preview of [width] x [height] pixels whose render started at [key]; a
+     * render that was overtaken by a rotation or a crop change is ignored.
+     */
+    fun cropRendered(key: CropFrameKey, width: Int, height: Int) {
+        if (key != cropFrameKey()) return
+        CropGeometry.frameAspect(width, height, key.box)?.let { cropFrameAspect = it }
+    }
+
     /** The crop box of the pending params (what the pipeline crops to while the module is on). */
     fun cropBox(): CropBox = CROP_EDGES.map(::read).let { CropBox.fromParams(it[0], it[1], it[2], it[3]) }
 
     /** The box the preview is rendered with: the crop box while crop is on, otherwise the whole image. */
     fun renderedCropBox(): CropBox = if (session.enabled(CROP_OPERATION) == true) cropBox() else CropBox.FULL
+
+    /**
+     * The pending edits with crop switched off, for the full-screen editor's view of the whole image; the pending edits
+     * themselves when crop is already off.
+     */
+    fun uncroppedEdits(): List<SidecarEdit> {
+        val edits = session.edits
+        if (session.enabled(CROP_OPERATION) != true) return edits
+        val params = ModuleLayouts.CROP.fold(ModuleLayouts.defaultParams(CROP_OPERATION)!!) { p, f -> ModuleLayouts.write(f, p, read(f)) }
+        return edits.filter { it.operation != CROP_OPERATION } + SidecarEdit(CROP_OPERATION, params, 0, enabled = false)
+    }
 
     private fun storedCropRatio(): Pair<Int, Int> =
         Math.round(read(ModuleLayouts.CROP_RATIO_D)) to Math.round(read(ModuleLayouts.CROP_RATIO_N))

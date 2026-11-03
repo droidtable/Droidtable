@@ -57,6 +57,9 @@ sealed interface DarkroomPreview {
     class Failed(val message: String) : DarkroomPreview
 }
 
+/** The open full-screen crop editor: its state and the whole image it is drawn on (`null` while that renders). */
+class CropEditing(val editor: CropEditor, val image: Bitmap?)
+
 /**
  * Step 5 prototype: a photo folder (Lighttable) and one open photo (Darkroom). The sidecar is found next to the RAW; a
  * RAW without one opens with the engine's defaults and gets its first sidecar on the first save. The edit logic lives in
@@ -94,6 +97,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     /** Snapshot of the module panels; replaced after every change so Compose notices. */
     var panels by mutableStateOf<List<ModulePanel>>(emptyList())
+        private set
+    /** The crop card's state; replaced together with [panels]. */
+    var cropState by mutableStateOf<CropState?>(null)
+        private set
+    /** The open full-screen crop editor, or null. */
+    var cropEditing by mutableStateOf<CropEditing?>(null)
         private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
@@ -223,6 +232,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         current = null
         model = null
         panels = emptyList()
+        cropState = null
+        cropEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
     }
@@ -244,7 +255,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         ?.let(ImageOrientation::fromExif)
                     model = opened
                     createsSidecar = result.createsSidecar
-                    panels = model!!.panels()
+                    showPanels(model!!)
                     scheduler.request()
                 }
                 is SessionOpenResult.Failed -> {
@@ -259,7 +270,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val outcome = m.set(fieldId, value)
         message = if (outcome == EditOutcome.APPLIED) null else "This control cannot be used for this photo ($outcome)."
-        panels = m.panels()
+        showPanels(m)
         scheduler.request()
     }
 
@@ -268,7 +279,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val outcome = if (action == null) m.autoOrientation() else m.transform(action)
         message = if (outcome == EditOutcome.APPLIED) null else "The orientation cannot be changed for this photo ($outcome)."
-        panels = m.panels()
+        showPanels(m)
         scheduler.request()
     }
 
@@ -276,28 +287,97 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val outcome = m.setModuleOn(moduleId, on)
         message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
-        panels = m.panels()
+        showPanels(m)
         scheduler.request()
     }
 
     fun selectPage(moduleId: String, page: String) {
         val m = model ?: return
         m.selectPage(moduleId, page)
-        panels = m.panels()
+        showPanels(m)
     }
 
     fun resetModule(moduleId: String) {
         val m = model ?: return
         m.resetModule(moduleId)
-        panels = m.panels()
+        showPanels(m)
         scheduler.request()
     }
 
     fun resetAll() {
         val m = model ?: return
         m.resetAll()
-        panels = m.panels()
+        showPanels(m)
         scheduler.request()
+    }
+
+    private fun showPanels(m: DarkroomModel) {
+        panels = m.panels()
+        cropState = m.cropState()
+    }
+
+    private fun cropOutcome(m: DarkroomModel, outcome: EditOutcome) {
+        message = if (outcome == EditOutcome.APPLIED) null else "The crop cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The crop card's aspect dropdown. */
+    fun setCropAspect(index: Int) {
+        val m = model ?: return
+        cropOutcome(m, m.setCropAspect(index))
+    }
+
+    fun toggleCropPortrait() {
+        val m = model ?: return
+        cropOutcome(m, m.toggleCropPortrait())
+    }
+
+    /** A crop margin slider, 0..1. */
+    fun setCropMargin(edge: CropGeometry.Edge, margin: Float) {
+        val m = model ?: return
+        cropOutcome(m, m.setCropMargin(edge, margin))
+    }
+
+    /**
+     * "Edit crop": opens the full-screen editor. It shows the whole image: the current preview when crop is off,
+     * otherwise one render with crop switched off ([DarkroomModel.uncroppedEdits]).
+     */
+    fun openCropEditor() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editor = m.openCropEditor() ?: run { message = "The crop cannot be edited until the preview is shown."; return }
+        val ready = preview as? DarkroomPreview.Ready
+        if (m.renderedCropBox().full && ready != null) {
+            cropEditing = CropEditing(editor, ready.bitmap)
+            return
+        }
+        val editing = CropEditing(editor, null)
+        cropEditing = editing
+        val edits = m.uncroppedEdits()
+        viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { render(photo, m, edits) }) {
+                is DarkroomPreview.Ready -> if (cropEditing === editing) cropEditing = CropEditing(editor, result.bitmap)
+                is DarkroomPreview.Failed -> if (cropEditing === editing) {
+                    cropEditing = null
+                    message = "Cannot show the whole image: ${result.message}"
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** The editor's check button. */
+    fun acceptCropEditor() {
+        val m = model ?: return
+        val editing = cropEditing ?: return
+        cropEditing = null
+        cropOutcome(m, m.acceptCropEditor(editing.editor))
+    }
+
+    /** The editor's X button and the back gesture: nothing changes. */
+    fun cancelCropEditor() {
+        cropEditing = null
     }
 
     /** Called by [scheduler] on the main thread; the edits are copied here so the render sees one consistent state. */
@@ -305,11 +385,18 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val photo = current ?: return
         val edits = m.session.edits.toList()
+        val frameKey = m.cropFrameKey()
         if (preview !is DarkroomPreview.Ready) preview = DarkroomPreview.Rendering
         rendering = true
         try {
             val result = withContext(Dispatchers.IO) { render(photo, m, edits) }
-            if (model === m) preview = result
+            if (model === m) {
+                preview = result
+                if (result is DarkroomPreview.Ready) {
+                    m.cropRendered(frameKey, result.bitmap.width, result.bitmap.height)
+                    showPanels(m)
+                }
+            }
         } finally {
             rendering = false
         }
@@ -327,7 +414,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             }
             message = report.message
             if (report.published) createsSidecar = false
-            panels = m.panels()
+            showPanels(m)
             // The first save creates the XMP: the open photo must point at it before the next save.
             if (report.published) reloadListing()
             busy = false

@@ -99,6 +99,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.safeDrawingPadding()) {
             when {
+                model.cropEditing != null -> CropEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -451,6 +452,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (!model.expanded.isOpen(panel.id)) return@Column
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+            if (panel.id == DarkroomModel.CROP) CropControls(model)
             if (panel.pages.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     panel.pages.forEach { p ->

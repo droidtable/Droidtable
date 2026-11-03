@@ -174,6 +174,49 @@ class CropModelTest {
     }
 
     @Test
+    fun theEditorSeesTheWholeImage() {
+        val off = model(TestXmp.cropItem(0.1f, 0.2f, 0.7f, 0.9f, enabled = false))
+        off.set("sharpenAmount", 1f)
+        assertEquals(off.session.edits.map { it.operation }, off.uncroppedEdits().map { it.operation })
+        val on = model(TestXmp.cropItem(0.1f, 0.2f, 0.7f, 0.9f, ratioN = 2, ratioD = 3))
+        on.set("sharpenAmount", 1f)
+        on.setCropMargin(Edge.LEFT, 0.15f)
+        val edits = on.uncroppedEdits()
+        assertEquals(listOf("sharpen", "crop"), edits.map { it.operation })
+        val crop = edits.last()
+        assertFalse(crop.enabled)
+        val b = ByteBuffer.wrap(crop.params).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0.15f, b.getFloat(0), 1e-6f) // the pending box is kept for after the editor
+        assertEquals(3, b.getInt(20))
+        assertTrue(on.cropEdit()!!.on) // the session is unchanged
+    }
+
+    @Test
+    fun thePreviewSizeGivesTheFrameUnlessTheRenderWasOvertaken() {
+        val m = model(TestXmp.flipItem(0), TestXmp.cropItem(0.0f, 0.0f, 0.5f, 1.0f, ratioN = 0, ratioD = 0), frame = null)
+        m.imageOrientation = 0
+        assertFalse(m.cropState().editable)
+        val key = m.cropFrameKey()
+        // a 500 x 1000 preview of the left half: the uncropped frame is 1000 x 1000
+        m.cropRendered(key, 500, 1000)
+        assertEquals(1.0, m.cropFrameAspect!!, 1e-9)
+        assertTrue(m.cropState().editable)
+        // a render started before a crop change does not update the frame
+        val stale = m.cropFrameKey()
+        m.setCropMargin(Edge.RIGHT, 0.25f)
+        m.cropRendered(stale, 100, 1000)
+        assertEquals(1.0, m.cropFrameAspect!!, 1e-9)
+        // rotating swaps the frame at once, and a render started before it is ignored
+        val beforeRotate = m.cropFrameKey()
+        val wide = model(TestXmp.flipItem(0), frame = 1.5).also { it.imageOrientation = 0 }
+        assertEquals(EditOutcome.APPLIED, wide.transform(OrientationAction.ROTATE_CW))
+        assertEquals(1 / 1.5, wide.cropFrameAspect!!, 1e-9)
+        assertEquals(EditOutcome.APPLIED, m.transform(OrientationAction.ROTATE_CCW))
+        m.cropRendered(beforeRotate, 100, 1000)
+        assertEquals(1.0, m.cropFrameAspect!!, 1e-9)
+    }
+
+    @Test
     fun anEnabledLegacyClippingModuleGetsANote() {
         val clipping = TestXmp.Item("clipping", 0, "00".repeat(56), modversion = 5)
         assertEquals(listOf(DarkroomModel.NOTE_LEGACY_CLIPPING), model(clipping).cropPanel().notes)
