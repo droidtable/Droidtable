@@ -235,7 +235,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         busy = true
         message = null
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { SessionOpener(store, engineFor(photo)).open(chosen.sidecarLocation(photo)) }
+            val result = withContext(Dispatchers.IO) { SessionOpener(store, PhotoFolder.isRaw(photo.raw.name), engineFor(photo)).open(chosen.sidecarLocation(photo)) }
             busy = false
             when (result) {
                 is SessionOpenResult.Ready -> {

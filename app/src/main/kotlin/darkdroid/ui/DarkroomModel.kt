@@ -114,6 +114,7 @@ class DarkroomModel(val session: EditSession) {
         if (!session.canEdit(ModuleLayouts.WB_PRESET)) return emptyList()
         return ColorCalibration.warnings(
             catActive, session.enabled(ModuleLayouts.WB_PRESET.operation), Math.round(read(ModuleLayouts.WB_PRESET)),
+            session.raw, ModuleLayouts.WHITE_BALANCE.map(::read),
         )
     }
 

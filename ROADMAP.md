@@ -870,8 +870,7 @@ Consequences to plan (not decided yet):
   explicit orientation are not yet checked on the phone.
 - [x] Collapsible modules (2026-11-02): every module card starts collapsed (also for each newly opened photo); tapping
   the module name expands or collapses its controls. Purely visual (`ExpandedModules`, JVM-tested): the on/off switch
-  and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [ ] Not yet looked at
-  on the phone.
+  and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [x] Owner check on the phone (2026-11-02): works as expected.
 - [ ] Undo/redo backed by native history.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of
@@ -879,6 +878,18 @@ Consequences to plan (not decided yet):
   session unchanged. The full listing is retained; saves and exports refresh it. Non-RAW thumbnails use Android's
   sampled decoder, with a format placeholder when unavailable. JVM/Robolectric coverage and UI gaps are in
   `docs/test-coverage.md`; no native processing changes.
+- [x] Base modules on non-RAW images (2026-11-04): a JPEG's history lacks exposure, white balance and color
+  calibration, and the app had no defaults to add them, so their switches were locked. Desktop darktable 5.6.2 leaves
+  all three off on a JPEG; enabling one starts from neutral defaults that do not depend on the camera (exposure 0 EV;
+  white balance 1/1/1 "as shot"; color calibration CAT16, illuminant D 5003 K). These defaults were dumped from
+  darktable for a JPEG in both workflows. The app now uses them for non-RAW images only (`ModuleLayouts.defaultParams(op,
+  raw = false)`) with darktable's default blend: scene/display RGB, or none for white balance. RAW keeps its rule:
+  camera-dependent modules missing from the history stay locked. As on desktop, a JPEG shows no "white balance
+  missing" warning; "applied twice" appears only when white balance coefficients differ from 1. Desktop instead
+  compares them with the D65 coefficients from its preset database, which are 1/1/1 unless a matching camera
+  preset exists. Proof: `tools\Test-HostJpegModules.ps1` passes in both workflows. Each edit's sidecar is accepted by
+  the oracle and changes the pixels, and desktop reload is pixel-identical. The RAW host proofs pass unchanged.
+  [ ] Not yet checked on the phone.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
   options (disk storage pattern `$(FILE_FOLDER)/darktable_exported/$(FILE_NAME)`, conflict handling unique /

@@ -194,7 +194,7 @@ class EngineDebugActivity : Activity() {
     private fun openSession(raw: File, xmp: File, delta: Float, workflow: Workflow): EditSession? {
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
         val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"), workflow.value)
-        return when (val opened = SessionOpener(store, engine).open(FileSidecarLocation(xmp))) {
+        return when (val opened = SessionOpener(store, defaults = engine).open(FileSidecarLocation(xmp))) {
             is SessionOpenResult.Ready -> opened.session.also { it.adjustExposure(delta) }
             is SessionOpenResult.Failed -> {
                 Log.i(TAG, "session open failed: ${opened.message}")

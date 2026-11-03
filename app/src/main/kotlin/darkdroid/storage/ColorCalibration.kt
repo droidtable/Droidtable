@@ -96,9 +96,20 @@ object ColorCalibration {
     /**
      * The darkroom warnings about the dependency, like the desktop's: [catActive] is the CAT state, [wbOn]/[wbPreset]
      * describe white balance (`null` when the photo has no editable white balance).
+     *
+     * For a non-raw image ([raw] `false`) desktop darktable never reports white balance as missing (its default is
+     * off there), and reports it applied twice only when the coefficients differ from the D65 ones, which are 1/1/1
+     * without camera matrix ([wbCoefficients] red, green, blue).
      */
-    fun warnings(catActive: Boolean, wbOn: Boolean?, wbPreset: Int?): List<String> {
+    fun warnings(
+        catActive: Boolean,
+        wbOn: Boolean?,
+        wbPreset: Int?,
+        raw: Boolean = true,
+        wbCoefficients: List<Float> = emptyList(),
+    ): List<String> {
         if (!catActive || wbOn == null) return emptyList()
+        if (!raw) return if (wbOn && wbCoefficients.any { it != 1f }) listOf(WARNING_WB_TWICE) else emptyList()
         if (!wbOn) return listOf(WARNING_WB_MISSING)
         if (wbPreset != ModuleLayouts.WB_PRESET_D65 && wbPreset != ModuleLayouts.WB_PRESET_D65_LATE) return listOf(WARNING_WB_TWICE)
         return emptyList()

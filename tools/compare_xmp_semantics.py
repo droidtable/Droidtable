@@ -251,10 +251,18 @@ DEFAULT_BLEND_PARAMS = (
 DEFAULT_BLEND_VERSION = "14"
 
 
+RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb"}
+NO_BLEND_OPERATIONS = {"temperature"}
+
+
 def default_blend_params(operation, colorspace=4):
-    if operation != "colorbalancergb":
-        return DEFAULT_BLEND_PARAMS
+    """darktable blend.c default: Lab (2) for Lab modules, none (0) without blending, display/scene RGB (3/4)."""
     params = bytearray.fromhex(DEFAULT_BLEND_PARAMS)
+    if operation in NO_BLEND_OPERATIONS:
+        struct.pack_into("<i", params, 4, 0)
+        return params.hex()
+    if operation not in RGB_BLEND_OPERATIONS:
+        return DEFAULT_BLEND_PARAMS
     if colorspace not in (3, 4):
         raise XmpError("unexpected default RGB blend colorspace")
     struct.pack_into("<i", params, 4, colorspace)
@@ -302,7 +310,7 @@ def compare_edits(before, after, edits):
             appended.set(dt + "multi_priority", str(priority))
             appended.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
             colorspace = 4
-            if operation == "colorbalancergb":
+            if operation in RGB_BLEND_OPERATIONS:
                 actual_history = actual.find(f"./{dt}history/{rdf}Seq")
                 if actual_history is None or len(actual_history) <= len(history):
                     raise XmpError("missing new module history item")

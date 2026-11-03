@@ -1316,3 +1316,26 @@ of visibility in the filtered grid. Non-RAW inputs use the existing native impor
 this change does not modify darktable, the engine package or processing behavior. Android's sampled ImageDecoder
 supplies non-RAW thumbnails where supported; other formats show a placeholder. See `docs/test-coverage.md` for
 the JVM/Robolectric evidence and the remaining device/UI checks.
+
+### Base modules on non-RAW images (2026-11-04)
+
+The auto-applied history of a JPEG has no exposure, temperature or channelmixerrgb entry. The modules still have
+order slots. A probe that loaded the image in darktable 5.6.2 and dumped `default_params` and the default blend
+found the same values in the scene-referred (sigmoid) and display-referred (legacy) workflows:
+
+- exposure v7: `00000000000000000000000000004842000080c00000000001000000`. This is manual mode, black 0, 0 EV,
+  deflicker 50 % / -4 EV, camera bias compensation off, highlight preservation on.
+- temperature v4: `0000803f0000803f0000803f0000803f00000000`. The coefficients are 1/1/1/1 and the preset is
+  0 "as shot". `reload_defaults` forces as-shot for non-raw images.
+- channelmixerrgb v3: identity matrices, CAT16, illuminant D, x/y 0.3330/0.3330, 5003 K, gamut 1, clip on,
+  version 2.
+
+The defaults do not depend on the camera; the RAW defaults do. Default blend: colorspace 0 for temperature.
+Exposure and channelmixerrgb get colorspace 3 in display-referred and 4 in scene-referred, which adds the Jz
+boosts of -6.64385619. All three modules are off by default. The "white balance missing" warning requires
+`temperature->default_enabled`, which is false for non-raw images. The "applied twice" check compares white
+balance with the D65 coefficients from the camera preset database, which are 1/1/1 for a JPEG unless a matching
+make/model preset exists.
+
+The app copies these bytes for non-raw sessions only (`SidecarModules.kt`). The sidecar validator accepts these
+appends with that blend, and RAW behavior is unchanged.

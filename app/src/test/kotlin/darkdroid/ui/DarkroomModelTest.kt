@@ -223,6 +223,29 @@ class DarkroomModelTest {
         m.panel(id).sliders.filter { it.visible }.map { it.field.id }
 
     @Test
+    fun aJpegOffersItsAbsentBaseModulesAndWarnsLikeTheDesktop() {
+        val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.localContrastItem(0.25f)))), raw = false))
+        listOf(DarkroomModel.WHITE_BALANCE, "exposure", DarkroomModel.COLOR_CALIBRATION).forEach {
+            val panel = m.panel(it)
+            assertTrue(it, panel.available)
+            assertFalse(it, panel.on)
+        }
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 1f))
+        assertTrue(m.panel("exposure").on)
+        assertEquals(EditOutcome.APPLIED, m.set("wbRed", 1.2f))
+        assertFalse(m.catActive)
+        // color calibration on: its CAT locks white balance; a JPEG's white balance is off by default, not "missing"
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.COLOR_CALIBRATION, true))
+        assertTrue(m.catActive)
+        assertTrue(m.panel(DarkroomModel.WHITE_BALANCE).notes.contains(ColorCalibration.NOTE_WB_LOCKED))
+        assertEquals(listOf(ColorCalibration.WARNING_WB_TWICE), m.panel(DarkroomModel.COLOR_CALIBRATION).notes)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.WHITE_BALANCE, false))
+        assertEquals(emptyList<String>(), m.panel(DarkroomModel.COLOR_CALIBRATION).notes)
+        // a module the history lacked leaves no edit when switched off again
+        assertEquals(listOf("exposure", "channelmixerrgb"), m.session.edits.map { it.operation })
+    }
+
+    @Test
     fun whiteBalanceIsLockedWhileColorCalibrationAdapts() {
         val m = wbCc()
         assertTrue(m.catActive)

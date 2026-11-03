@@ -60,6 +60,20 @@ class SessionOpenerTest {
     }
 
     @Test
+    fun theImageKindReachesBothSessionsSoAJpegCanAddItsBaseModules() {
+        val existing = TestXmp.build(items = listOf(TestXmp.localContrastItem(0.25f)))
+        assertTrue(ready(opener.open(FakeLocation(existing))).session.raw)
+        val jpeg = SessionOpener(store, raw = false) { reply }
+        val fromSidecar = ready(jpeg.open(FakeLocation(existing))).session
+        assertFalse(fromSidecar.raw)
+        assertTrue(fromSidecar.canEdit(ModuleLayouts.WB_RED))
+        reply = EngineReply(EngineOutcome.SUCCESS, "", existing)
+        val fromDefault = ready(jpeg.open(FakeLocation(null))).session
+        assertFalse(fromDefault.raw)
+        assertTrue(fromDefault.canEdit(ModuleLayouts.EXPOSURE))
+    }
+
+    @Test
     fun malformedAndUnreadableSidecarsFailWithoutAskingTheEngine() {
         assertTrue(opener.open(FakeLocation("junk".toByteArray())) is SessionOpenResult.Failed)
         assertTrue(opener.open(FakeLocation(baseline).apply { failRead = true }) is SessionOpenResult.Failed)

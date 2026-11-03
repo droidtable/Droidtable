@@ -340,4 +340,65 @@ class EditSessionTest {
         val staged = TestXmp.build(items = items, currentHash = HASH_B)
         assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(defaultHistory, staged, edits))
     }
+
+    private val jpegHistory = TestXmp.build(items = listOf(TestXmp.localContrastItem(0.25f)))
+
+    @Test
+    fun aRawLacksTheCameraDependentDefaultsSoAbsentBaseModulesStayLocked() {
+        val s = EditSession(openedOf(jpegHistory))
+        listOf(ModuleLayouts.EXPOSURE, ModuleLayouts.WB_RED, ModuleLayouts.CC_TEMPERATURE).forEach {
+            assertFalse(s.canEdit(it))
+            assertEquals(EditOutcome.NO_SUCH_INSTANCE, s.set(it, 1.5f))
+        }
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, s.setEnabled("temperature", true))
+    }
+
+    @Test
+    fun aJpegStartsExposureWhiteBalanceAndCalibrationFromDesktopDefaults() {
+        val s = EditSession(openedOf(jpegHistory), raw = false)
+        assertFalse(s.raw)
+        listOf(ModuleLayouts.EXPOSURE, ModuleLayouts.WB_RED, ModuleLayouts.CC_TEMPERATURE).forEach { assertTrue(s.canEdit(it)) }
+        assertEquals(0f, s.value(ModuleLayouts.EXPOSURE)!!, 0f)
+        assertEquals(1f, s.value(ModuleLayouts.WB_RED)!!, 0f)
+        assertEquals(0f, s.value(ModuleLayouts.WB_PRESET)!!, 0f)
+        assertEquals(5003f, s.value(ModuleLayouts.CC_TEMPERATURE)!!, 0f)
+        assertEquals(1f, s.value(ModuleLayouts.CC_ADAPTATION)!!, 0f)
+        assertEquals(false, s.enabled("exposure"))
+        // switching on alone keeps the neutral defaults, like the desktop's power button
+        assertEquals(EditOutcome.APPLIED, s.setEnabled("temperature", true))
+        assertArrayEquals(ModuleLayouts.defaultParams("temperature", raw = false), s.edits.single().params)
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 1f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.WB_RED, 1.2f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_TEMPERATURE, 6500f))
+        val edits = s.edits
+        assertEquals(listOf("temperature", "exposure", "channelmixerrgb"), edits.map { it.operation })
+        assertTrue(edits.all { it.enabled })
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.EXPOSURE, edits[1].params), 0f)
+        assertEquals(1.2f, ModuleLayouts.read(ModuleLayouts.WB_RED, edits[0].params), 0f)
+        assertEquals(6500f, ModuleLayouts.read(ModuleLayouts.CC_TEMPERATURE, edits[2].params), 0f)
+        val versions = mapOf("temperature" to 4, "exposure" to 7, "channelmixerrgb" to 3)
+        fun newItem(e: SidecarEdit, blend: String) =
+            TestXmp.Item(e.operation, 0, hex(e.params), blend = blend, modversion = versions.getValue(e.operation))
+        listOf(true, false).forEach { scene ->
+            val staged = TestXmp.build(
+                items = listOf(TestXmp.localContrastItem(0.25f)) + edits.map { newItem(it, ModuleLayouts.defaultBlendHex(it.operation, scene)) },
+                currentHash = HASH_B,
+            )
+            assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(jpegHistory, staged, edits))
+        }
+        // white balance never blends: a Lab or RGB blend state on the new item is not what darktable writes
+        val wrongBlend = TestXmp.build(
+            items = listOf(TestXmp.localContrastItem(0.25f)) + edits.map { newItem(it, ModuleLayouts.DEFAULT_BLEND_HEX) },
+            currentHash = HASH_B,
+        )
+        assertTrue(SidecarValidator.validate(jpegHistory, wrongBlend, edits) is SidecarValidation.Rejected)
+    }
+
+    @Test
+    fun switchingOffAModuleAJpegHistoryLacksLeavesNoEdit() {
+        val s = EditSession(openedOf(jpegHistory), raw = false)
+        s.setEnabled("exposure", false)
+        assertTrue(s.edits.isEmpty())
+        assertEquals(false, s.enabled("exposure"))
+    }
 }

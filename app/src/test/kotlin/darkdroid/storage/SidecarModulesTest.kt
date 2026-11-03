@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.storage
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,6 +117,44 @@ class SidecarModulesTest {
         assertEquals(Illuminants.CAMERA.toFloat(), ModuleLayouts.read(ModuleLayouts.CC_ILLUMINANT, written), 0f)
         assertNull(ModuleLayouts.defaultParams("temperature"))
         assertNull(ModuleLayouts.defaultParams("channelmixerrgb"))
+        assertNull(ModuleLayouts.defaultParams("exposure"))
+    }
+
+    @Test
+    fun nonRawDefaultsAreTheBytesDesktopDarktableUsesForAJpeg() {
+        // Dumped from darktable 5.6.2's default_params for a JPEG, identical in both workflows.
+        assertEquals(
+            "00000000000000000000000000004842000080c00000000001000000",
+            XmpCanonical.hex(ModuleLayouts.defaultParams("exposure", raw = false)!!),
+        )
+        assertEquals(
+            "0000803f0000803f0000803f0000803f00000000",
+            XmpCanonical.hex(ModuleLayouts.defaultParams("temperature", raw = false)!!),
+        )
+        assertEquals(
+            "0000803f" + "00".repeat(16) + "0000803f" + "00".repeat(16) + "0000803f" + "00".repeat(76) +
+                "02000000020000000400000001000000fa7eaa3efa7eaa3e00589c450000803f0100000002000000",
+            XmpCanonical.hex(ModuleLayouts.defaultParams("channelmixerrgb", raw = false)!!),
+        )
+        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb").forEach {
+            assertTrue(it, ModuleLayouts.canAddAbsent(it))
+        }
+        assertFalse(ModuleLayouts.canAddAbsent("flip"))
+        assertNull(ModuleLayouts.defaultParams("flip", raw = false))
+        assertArrayEquals(ModuleLayouts.defaultParams("bilat"), ModuleLayouts.defaultParams("bilat", raw = false))
+    }
+
+    @Test
+    fun defaultBlendFollowsTheModuleBlendColorspace() {
+        fun colorspace(hex: String) = ByteBuffer.wrap(XmpCanonical.decodeBlob(hex)).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
+        assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("temperature")))
+        assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("temperature", sceneReferred = false)))
+        listOf("exposure", "channelmixerrgb", "colorbalancergb").forEach {
+            assertEquals(4, colorspace(ModuleLayouts.defaultBlendHex(it)))
+            assertEquals(3, colorspace(ModuleLayouts.defaultBlendHex(it, sceneReferred = false)))
+        }
+        assertEquals(2, colorspace(ModuleLayouts.defaultBlendHex("bilat")))
+        assertEquals(ModuleLayouts.DEFAULT_BLEND_HEX.length, ModuleLayouts.defaultBlendHex("temperature").length)
     }
 
     @Test

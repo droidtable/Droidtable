@@ -152,7 +152,7 @@ object SidecarValidator {
             } else {
                 // Only the base instance of a module with known defaults can be switched on, and in a custom order
                 // only when the order list already holds its entry.
-                if (edit.priority != 0 || ModuleLayouts.defaultParams(edit.operation) == null ||
+                if (edit.priority != 0 || !ModuleLayouts.canAddAbsent(edit.operation) ||
                     !SidecarModules.hasOrderSlot(description, edit.operation, edit.priority)
                 ) {
                     throw EditException("edited instance is not present")
@@ -187,7 +187,7 @@ object SidecarValidator {
 
     /** The native writer verifies the actual workflow; here only its two exact RGB defaults are allowed. */
     private fun newModuleBlend(operation: String, stagedDescription: Element, index: Int): String {
-        if (operation != "colorbalancergb") return ModuleLayouts.defaultBlendHex(operation)
+        if (operation !in ModuleLayouts.RGB_BLEND_OPERATIONS) return ModuleLayouts.defaultBlendHex(operation)
         val history = childElement(stagedDescription, XmpCanonical.DT_NS, "history")
             ?.let { childElement(it, XmpCanonical.RDF_NS, "Seq") }
         val item = history?.let { elements(it).getOrNull(index) } ?: throw EditException("missing new module history item")

@@ -416,6 +416,31 @@ PPM/PFM, EXR, HDR/RGBE, AVIF, HEIC/HEIF and JP2/J2K. Listing a format does not a
 rendering still uses the packaged darktable engine, and unsupported inputs retain its explicit failure path.
 Filters are session-only and initially show all RAWs; no image/sidecar is modified by filtering.
 
+## Base modules on non-RAW images (2026-11-04)
+
+JVM tests:
+
+| Test class | Test | What it covers |
+| --- | --- | --- |
+| `SidecarModulesTest` | `nonRawDefaultsAreTheBytesDesktopDarktableUsesForAJpeg` | The non-RAW defaults are the bytes desktop darktable uses for a JPEG. RAW defaults stay null. |
+| `SidecarModulesTest` | `defaultBlendFollowsTheModuleBlendColorspace` | The default blend uses each module's blend colorspace. |
+| `EditSessionTest` | `aJpegStartsExposureWhiteBalanceAndCalibrationFromDesktopDefaults` | A JPEG enables and edits the absent modules. The validator accepts the result in both workflows and rejects a Lab blend. |
+| `EditSessionTest` | `aRawLacksTheCameraDependentDefaultsSoAbsentBaseModulesStayLocked` | On a RAW, these modules stay locked when absent. |
+| `EditSessionTest` | `switchingOffAModuleAJpegHistoryLacksLeavesNoEdit` | Switching off a module absent from the history leaves no edit. |
+| `SessionOpenerTest` | `theImageKindReachesBothSessionsSoAJpegCanAddItsBaseModules` | The image kind reaches both sessions. |
+| `ColorCalibrationTest` | `aNonRawWarnsOnlyAboutCoefficientsThatDifferFromItsNeutralD65` | Non-RAW warnings. |
+| `DarkroomModelTest` | `aJpegOffersItsAbsentBaseModulesAndWarnsLikeTheDesktop` | Panels, the white balance lock, and the warnings. |
+
+Windows host: `tools\Test-HostJpegModules.ps1` uses a private JPEG exported from IMG_7894 and runs in the
+scene-referred and display-referred workflows. The modules start absent. The script switches each one on with
+defaults, then edits exposure +1 EV, the WB red and blue coefficients, and the color calibration temperature to
+6500 K. Each sidecar matches the oracle (`compare_xmp_semantics.py`, now with RGB/none default blends), each edit
+changes the pixels, and each preview is pixel-identical to desktop darktable-cli reloading the sidecar. The HQ
+render matches desktop, and the image stays unchanged. All checks pass in both workflows.
+
+RAW regression after the change: `Test-HostWhiteBalanceCalibration`, `Test-HostColorBalanceRgb` and
+`Test-HostModuleSwitch` pass. Still open: a device check of the JPEG Darkroom.
+
 ## Darkroom menubar and histogram (2026-10-30)
 
 `HistogramTest` (5, JVM): per-channel 256-bin counts from packed ARGB pixels (alpha ignored), logarithmic heights

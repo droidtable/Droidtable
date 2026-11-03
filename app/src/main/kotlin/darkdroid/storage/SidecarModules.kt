@@ -376,17 +376,34 @@ object ModuleLayouts {
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
      * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5; colorbalancergb neutral
-     * grading, fall-offs 1, gray fulcrums 0.1845, saturation formula UCS. `null` for others:
-     * white balance and color calibration take image-dependent defaults, so only an existing instance is edited.
+     * grading, fall-offs 1, gray fulcrums 0.1845, saturation formula UCS.
+     *
+     * With [raw] `false` (JPEG, PNG, TIFF, ...) also the modules a RAW history always holds, with the image-independent
+     * defaults desktop darktable 5.6.2 gives a non-raw image in both workflows: exposure manual 0 EV, black 0,
+     * deflicker 50 %/-4 EV, no bias compensation, highlight compensation on; white balance coefficients 1/1/1/1 "as
+     * shot"; color calibration identity mixer, CAT16 with illuminant D 5003 K (x = y = 0.333), gamut compression 1,
+     * clipping on, version 2. On a RAW they depend on the camera, so `null` there: only an existing instance is edited.
      */
-    fun defaultParams(operation: String): ByteArray? = when (operation) {
+    fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(1).putFloat(0.5f).putFloat(0.5f).putFloat(0.25f).putFloat(0.5f).array()
         "sharpen" -> ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putFloat(2f).putFloat(0.5f).putFloat(0.5f).array()
         "colorbalancergb" -> ByteBuffer.allocate(132).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(48, 1f).putFloat(56, 1f).putFloat(112, 0.1845f).putFloat(120, 0.1845f).putInt(128, 1).array()
+        "exposure" -> if (raw) null else ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(12, 50f).putFloat(16, -4f).putInt(24, 1).array()
+        "temperature" -> if (raw) null else ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(1f).putFloat(1f).putFloat(1f).putFloat(1f).putInt(0).array()
+        "channelmixerrgb" -> if (raw) null else ByteBuffer.allocate(160).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 1f).putFloat(20, 1f).putFloat(40, 1f)
+            .putInt(120, 2).putInt(124, 2).putInt(128, 4).putInt(132, 1)
+            .putFloat(136, 0.333f).putFloat(140, 0.333f).putFloat(144, 5003f).putFloat(148, 1f)
+            .putInt(152, 1).putInt(156, 2).array()
         else -> null
     }
+
+    /** Whether some image kind lets [operation] be switched on when its history lacks it. */
+    fun canAddAbsent(operation: String): Boolean = defaultParams(operation, raw = false) != null
 
     /** Native blend state (blendop_version 14, no mask) of a module switched on by its first edit. */
     const val DEFAULT_BLEND_VERSION = "14"
@@ -403,9 +420,24 @@ object ModuleLayouts {
         "000000000000000000000000000000000000000000000000000000000000000000000000" +
         "00000000000000000000000000000000ffffffff00000000"
 
-    /** RGB modules use workflow-dependent display/scene blending; Lab modules retain the existing defaults. */
+    /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
+    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb")
+
+    /** Modules without blending support (darktable stores blend colorspace "none" for them). */
+    val NO_BLEND_OPERATIONS = setOf("temperature")
+
+    /**
+     * darktable blend.c default per module: RGB modules use display (3) or scene (4) RGB blending by workflow,
+     * modules without blending colorspace none (0), Lab modules Lab (2). Desktop darktable 5.6.2 writes exactly these
+     * bytes for a JPEG (verified for bilat, colorbalancergb, exposure, channelmixerrgb and temperature, both workflows).
+     */
     fun defaultBlendHex(operation: String, sceneReferred: Boolean = true): String {
-        if (operation != "colorbalancergb") return DEFAULT_BLEND_HEX
+        if (operation in NO_BLEND_OPERATIONS) {
+            val bytes = XmpCanonical.decodeBlob(DEFAULT_BLEND_HEX)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, 0)
+            return XmpCanonical.hex(bytes)
+        }
+        if (operation !in RGB_BLEND_OPERATIONS) return DEFAULT_BLEND_HEX
         val bytes = XmpCanonical.decodeBlob(DEFAULT_BLEND_HEX)
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         buffer.putInt(4, if (sceneReferred) 4 else 3)

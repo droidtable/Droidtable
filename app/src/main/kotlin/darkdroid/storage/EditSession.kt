@@ -31,8 +31,10 @@ enum class EditOutcome {
  * A module that the opened history does not contain (sharpen or local contrast on a default history) is edited
  * from its documented default params; its first edit switches it on, and returning to the defaults removes the edit.
  * Only the base instance (priority 0) of a standard module order can be added, like in the engine.
+ * [raw] selects the defaults: a non-raw image (JPEG, ...) can also add exposure, white balance and color calibration,
+ * whose RAW defaults depend on the camera (see [ModuleLayouts.defaultParams]).
  */
-class EditSession(opened: OpenedSidecar) {
+class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     var opened: OpenedSidecar = opened
         private set
 
@@ -173,7 +175,7 @@ class EditSession(opened: OpenedSidecar) {
             is InstanceState.Disabled ->
                 state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
-                val defaults = ModuleLayouts.defaultParams(field.operation)
+                val defaults = ModuleLayouts.defaultParams(field.operation, raw)
                 val placeable = try { SidecarModules.hasOrderSlot(opened.bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
                 if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)

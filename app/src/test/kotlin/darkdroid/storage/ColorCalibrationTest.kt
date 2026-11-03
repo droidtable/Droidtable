@@ -109,4 +109,20 @@ class ColorCalibrationTest {
         assertEquals(emptyList<String>(), ColorCalibration.warnings(true, true, ModuleLayouts.WB_PRESET_D65))
         assertEquals(emptyList<String>(), ColorCalibration.warnings(true, true, ModuleLayouts.WB_PRESET_D65_LATE))
     }
+
+    @Test
+    fun aNonRawWarnsOnlyAboutCoefficientsThatDifferFromItsNeutralD65() {
+        val neutral = listOf(1f, 1f, 1f)
+        assertEquals(emptyList<String>(), ColorCalibration.warnings(true, false, 0, raw = false, wbCoefficients = neutral))
+        assertEquals(emptyList<String>(), ColorCalibration.warnings(true, true, 0, raw = false, wbCoefficients = neutral))
+        assertEquals(
+            listOf(ColorCalibration.WARNING_WB_TWICE),
+            ColorCalibration.warnings(true, true, 0, raw = false, wbCoefficients = listOf(1.2f, 1f, 1f)),
+        )
+        assertEquals(
+            emptyList<String>(),
+            ColorCalibration.warnings(true, false, 0, raw = false, wbCoefficients = listOf(1.2f, 1f, 1f)),
+        )
+        assertEquals(emptyList<String>(), ColorCalibration.warnings(false, true, 0, raw = false, wbCoefficients = listOf(2f, 1f, 1f)))
+    }
 }
