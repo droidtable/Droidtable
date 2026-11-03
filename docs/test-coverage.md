@@ -622,6 +622,22 @@ clockwise" immediately re-rendered the preview at 685x1024 with the sky on the r
 disposable files were removed; the original was not changed. The action-button version (five buttons, relative to the
 current state) is installed but not yet checked on the phone: it was locked when the check started.
 
+## Crop (2026-11-03)
+
+JVM: `CropGeometryTest` (12, desktop's crop geometry incl. the rotate/flip transform), `CropModelTest` (12, the
+darkroom model's crop controls, editor and preview-size handling), `CropViewportTest` (5, fitting and pixel/fraction
+mapping), plus `SidecarModulesTest`/`SidecarValidatorTest` for the crop layout, defaults and blend. The Compose
+card controls and the full-screen editor (`CropScreens.kt`) are not JVM-tested; their logic is in the tested
+`CropEditor`, `CropGeometry`, `CropViewport` and `DarkroomModel`.
+
+Native proof: `tools\Test-HostCrop.ps1` enables crop with a freehand box, edits it to 3:2 and portrait 2:3, rotates
+90° counter-clockwise and moves the crop like desktop, in one native session. Each candidate passes the XMP oracle,
+each preview changes and is pixel-identical (and equal in size) to desktop darktable reloading the sidecar, the HQ
+render too, and the rotated crop keeps the portrait crop's area turned sideways. Passed for the JPEG without sidecar
+and IMG_7894.CR2 with its sidecar, in sigmoid and legacy (`compatibility\local\host-crop\20261103T140232560Z`,
+`...140337388Z`, `...140706646Z`, `...141415604Z`). Regression with the dd.10 adapter:
+`Test-HostOrientation.ps1` (three RAWs) and `Test-HostJpegModules.ps1` pass. Phone: dd.10 APK installed; owner check open.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

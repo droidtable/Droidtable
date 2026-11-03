@@ -55,7 +55,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
-| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb and orientation are done; undo/redo, before/after, crop, more modules, masks, tablet checks are open | this file |
+| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb and orientation are done; crop is done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
 | 6 Optimize and maintain | Mostly open (incremental preview done) | this file |
 
 ### Open points (overview, 2026-11-02)
@@ -871,7 +871,11 @@ Consequences to plan (not decided yet):
 - [x] Collapsible modules (2026-11-02): every module card starts collapsed (also for each newly opened photo); tapping
   the module name expands or collapses its controls. Purely visual (`ExpandedModules`, JVM-tested): the on/off switch
   and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [x] Owner check on the phone (2026-11-02): works as expected.
-- [ ] Crop (planned 2026-11-03; desktop behavior read from `src/iop/crop.c` 5.6.2). Owner decisions (2026-11-03):
+- [x] Crop (2026-11-03; desktop behavior read from `src/iop/crop.c` 5.6.2). Implemented as planned below: model and
+  JVM tests (`f54b510`), card controls and full-screen editor (`2b2d367`), engine package dd.10 (adapter allow-list
+  only), native proof `tools\Test-HostCrop.ps1` passed for a JPEG and a RAW in both workflows (see
+  `docs/test-coverage.md`). Note: old proof runs under `compatibility\local` had filled drive D: (copied inputs,
+  ~33 GB, deleted; results kept); `Test-HostCrop.ps1` removes its copies. [ ] Owner check on the phone. Owner decisions (2026-11-03):
   switching crop on selects "original image" every time (desktop instead starts freehand and remembers the last
   choice); desktop's full list of 22 aspect presets, no custom entry; a portrait/landscape toggle next to the
   dropdown and in the editor; no straightening (that is `ashift`, later); editor shows a rule-of-thirds grid and a

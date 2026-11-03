@@ -1307,6 +1307,20 @@ disabled while Auto is set. The module edits only an existing flip item (no defa
 (`darkdroid-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
 protocol 4, `MAX_EDITS` 7. Enum parameters of the other modules are dropdown menus.
 
+## Crop (dd.10, 2026-11-03)
+
+`crop` v3 is 24 bytes: left, top, right, bottom as 0..1 fractions of crop's (already rotated) input, then
+`ratio_n`, `ratio_d` (0/0 freehand, 1/0 original image, negative `ratio_d` = portrait). The ratio only drives the
+GUI; the pipeline uses the box, so the app computes boxes that honor the ratio (`CropGeometry`, desktop's
+`_aspect_apply`, minimum size and clamping). Crop is absent from a default history and is appended with darktable's
+default params and blend (`0,0,1,1,-1,-1`; same for RAW and JPEG, both workflows). The card has the aspect dropdown,
+a portrait/landscape toggle, four margin sliders and "Edit crop"; the full-screen editor shows the uncropped image
+(the current preview when uncropped, otherwise one extra render with crop left out), a darkened outside, a
+rule-of-thirds grid and eight handles; ✓ commits one crop edit and switches crop on, ✕ / Back changes nothing. A
+rotate/flip moves an existing crop like `_crop_handle_flip`. Crop is editable once the uncropped frame's aspect is
+known from a rendered preview. Engine package dd.10 (`darkdroid-engine-5.6.2-dd.10-arm64-v8a.zip`, sha256
+`3dcd1fdaa2ddb882194ea7e86b5280e6f1505ad8993fd784a2cba9c3ca1a5362`; adapter capability bit 7, fork unchanged).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

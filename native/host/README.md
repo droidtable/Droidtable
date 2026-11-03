@@ -438,6 +438,19 @@ extra handling. `tools\Test-HostOrientation.ps1` applies orientation 6, 5, 3, 2,
 session on three fixtures, checks each candidate with the XMP oracle, and compares every preview and the HQ render
 pixel-for-pixel (and by size) with desktop darktable reloading the sidecar. Only an existing flip instance is edited.
 
+## Crop edits (dd.10, 2026-11-03)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `crop` (capability bit 7, `DD_EDIT_CAPABILITY_CROP`).
+The tag `darkdroid-5.6.2-dd.10` points at the same fork commit (`47407f5804`): only the adapter changed. Crop is absent
+from a default history, so the app adds it with `dd_host_set_module_state(..., enabled)` and then edits its v3 params
+(24 bytes: left, top, right, bottom as fractions of the uncropped image, then the ratio numerator and denominator;
+the ratio only drives the GUI, the pipeline uses the box). `tools\Test-HostCrop.ps1` enables crop with a freehand box,
+edits it to 3:2 and to portrait 2:3, rotates 90° counter-clockwise with flip and then moves the crop like desktop
+(`_crop_handle_flip`), in one native session; every candidate passes the XMP
+oracle (a new instance with darktable's default blend), every preview changes and is pixel-identical (and equal in
+size) to desktop darktable reloading the sidecar, and so is the final HQ render. Runs: the JPEG without sidecar and
+IMG_7894.CR2 with its sidecar, each in the sigmoid and legacy workflows (`compatibility\local\host-crop\`).
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

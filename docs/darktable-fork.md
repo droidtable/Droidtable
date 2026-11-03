@@ -265,3 +265,8 @@ and the save validator recognizes darktable's workflow-dependent RGB blend defau
 
 `darkdroid-5.6.2-dd.9` also points at `47407f5804`. The adapter adds `flip` to its edit allowlist and capability
 report (bit 6); the processing module is unchanged.
+
+## Crop edits (dd.10, 2026-11-03)
+
+`darkdroid-5.6.2-dd.10` also points at `47407f5804`. The adapter adds `crop` to its edit allowlist and capability
+report (bit 7); the processing module is unchanged.
