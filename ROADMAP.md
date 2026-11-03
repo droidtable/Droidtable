@@ -871,6 +871,33 @@ Consequences to plan (not decided yet):
 - [x] Collapsible modules (2026-11-02): every module card starts collapsed (also for each newly opened photo); tapping
   the module name expands or collapses its controls. Purely visual (`ExpandedModules`, JVM-tested): the on/off switch
   and Reset stay in the header, visible while collapsed, and edits/on-off state are unaffected. [x] Owner check on the phone (2026-11-02): works as expected.
+- [ ] Crop (planned 2026-11-03; desktop behavior read from `src/iop/crop.c` 5.6.2). Owner decisions (2026-11-03):
+  switching crop on selects "original image" every time (desktop instead starts freehand and remembers the last
+  choice); desktop's full list of 22 aspect presets, no custom entry; a portrait/landscape toggle next to the
+  dropdown and in the editor; no straightening (that is `ashift`, later); editor shows a rule-of-thirds grid and a
+  darkened outside, no zoom; the editor opens only through "Edit crop", which also switches the module on; a
+  sidecar with the deprecated `clipping` module enabled gets a note and `clipping` is left untouched.
+  - darktable model: `crop` v3 params `cx, cy, cw, ch` (left, top, **right**, **bottom** as 0..1 fractions of
+    crop's input) and `ratio_d, ratio_n` (aspect d:n; 0:0 freehand, 1:0 original image, negative d = portrait/
+    toggled; -1/-1 = "take the last GUI choice", a fresh desktop config gives freehand). Defaults are the image's
+    `usercrop` (0,0,1,1 except DNGs with a default user crop); the module is off and absent from a default history,
+    so it is appended like the JPEG base modules. Order: after `flip` (and lens/ashift), so crop coordinates refer
+    to the rotated image. While the module has focus desktop renders the full uncropped image (`commit_params`) and
+    applies the box on leaving. Rotating/flipping in `flip` transforms an existing crop (`_crop_handle_flip`).
+  - 1. Desktop dump: default params and default blend of `crop` for a RAW and a JPEG in both workflows (the
+    `dump_defaults` probe), so `defaultParams`/`defaultBlendHex`/the validator/the Python oracle can add it.
+  - 2. Model (JVM): `ModuleLayouts` fields for the four margins (shown like desktop: left, right as 100 % - cw, top,
+    bottom as 100 % - ch) and an aspect choice field with desktop's preset list plus a portrait/landscape toggle;
+    a pure `CropGeometry` class with desktop's rules: minimum size, clamping, applying an aspect to the box
+    (`_aspect_apply`), dragging a corner/edge handle or the whole box, and the rotate/flip transform. The
+    orientation buttons call that transform like desktop.
+  - 3. UI: the crop card has the aspect dropdown, the margin sliders and an "Edit crop" button. The button opens a
+    full-screen crop editor: the uncropped preview (rendered with crop switched off for that render only), a
+    rectangle with handles (corners and edge midpoints), darkened outside area, X (cancel: restore the previous
+    crop) and check (accept: one crop edit) at the top. Dragging only moves the overlay; no render until accepted.
+  - 4. Proof: `tools\Test-HostCrop.ps1` (freehand box, fixed aspect, portrait toggle, crop then rotate): exact
+    sidecar via the oracle, pixels change, desktop reload pixel-identical, both workflows, RAW and JPEG; plus JUnit
+    tests for every Kotlin class; then a phone check.
 - [ ] Undo/redo backed by native history.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of
@@ -889,7 +916,7 @@ Consequences to plan (not decided yet):
   compares them with the D65 coefficients from its preset database, which are 1/1/1 unless a matching camera
   preset exists. Proof: `tools\Test-HostJpegModules.ps1` passes in both workflows. Each edit's sidecar is accepted by
   the oracle and changes the pixels, and desktop reload is pixel-identical. The RAW host proofs pass unchanged.
-  [ ] Not yet checked on the phone.
+  [x] Owner check on the phone (2026-11-03): works as expected.
 - [x] Sidecar saving (on the phone through the UI, verified).
 - [x] Image export (2026-10-30): long-press a photo in the lighttable -> "Export…" -> a dialog with darktable's export
   options (disk storage pattern `$(FILE_FOLDER)/darktable_exported/$(FILE_NAME)`, conflict handling unique /
