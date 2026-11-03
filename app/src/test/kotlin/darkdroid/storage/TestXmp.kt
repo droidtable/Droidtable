@@ -152,6 +152,14 @@ $indent</rdf:Description>
         modversion = 3, enabled = enabled,
     )
 
+    /** highlights v4 (48 bytes): the RAW default (opposed, clip 1) with the given mode and clip. */
+    fun highlightsItem(mode: Int = 5, clip: Float = 1f, enabled: Boolean = true) = Item(
+        "highlights", 0, java.nio.ByteBuffer.allocate(48).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, mode).putFloat(4, 1f).putFloat(16, clip).putInt(24, 30).putInt(28, 6).putFloat(32, 0.4f)
+            .putFloat(36, 2f).array().joinToString("") { "%02x".format(it) },
+        modversion = 4, enabled = enabled,
+    )
+
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
     /** darktable's "gzNN" + base64 deflate encoding of a blob. */

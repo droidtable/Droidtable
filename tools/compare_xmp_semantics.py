@@ -253,13 +253,19 @@ DEFAULT_BLEND_VERSION = "14"
 
 RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb"}
 NO_BLEND_OPERATIONS = {"temperature", "crop"}
+# Modules whose blend_colorspace() is raw (highlights: default_colorspace without a pipe), in every workflow.
+RAW_BLEND_OPERATIONS = {"highlights"}
 
 
 def default_blend_params(operation, colorspace=4):
-    """darktable blend.c default: Lab (2) for Lab modules, none (0) without blending, display/scene RGB (3/4)."""
+    """darktable blend.c default: Lab (2) for Lab modules, none (0) without blending, raw (1) for raw modules,
+    display/scene RGB (3/4)."""
     params = bytearray.fromhex(DEFAULT_BLEND_PARAMS)
     if operation in NO_BLEND_OPERATIONS:
         struct.pack_into("<i", params, 4, 0)
+        return params.hex()
+    if operation in RAW_BLEND_OPERATIONS:
+        struct.pack_into("<i", params, 4, 1)
         return params.hex()
     if operation not in RGB_BLEND_OPERATIONS:
         return DEFAULT_BLEND_PARAMS
@@ -272,7 +278,8 @@ def default_blend_params(operation, colorspace=4):
     return params.hex()
 
 
-EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop"}
+EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
+                       "highlights"}
 
 
 def compare_edits(before, after, edits):

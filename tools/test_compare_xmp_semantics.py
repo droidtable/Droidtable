@@ -266,6 +266,18 @@ class CompareEditsTest(unittest.TestCase):
         self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
         self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
 
+    def test_new_highlights_instance_blends_in_raw(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        highlights = self.root / "highlights.bin"
+        highlights.write_bytes(struct.pack("<ifffffiiffif", 0, 1, 0, 0, 0.9, 0, 30, 6, 0.4, 2, 0, 0))
+        raw_blend = bytearray.fromhex(DEFAULT_BLEND_PARAMS); struct.pack_into("<i", raw_blend, 4, 1)
+        edit = {"operation": "highlights", "params": str(highlights), "priority": 0, "new": True, "modversion": 4}
+        good = base + [self.item("highlights", highlights.read_bytes().hex(), 1, modversion="4", blend=raw_blend.hex())]
+        lab = base + [self.item("highlights", highlights.read_bytes().hex(), 1, modversion="4")]
+        self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
+        self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
+
     def test_rejects_wrong_blend_state_wrong_order_and_missing_edits(self):
         base = [self.item("exposure", "0000803f", 0, modversion="7")]
         before = self.write("before.xmp", self.document(base, 1))

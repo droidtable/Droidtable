@@ -495,6 +495,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                             choices.forEachIndexed { i, label ->
                                 val v = s.field.choiceValue(i)
+                                if (v in s.hiddenChoices) return@forEachIndexed
                                 DropdownMenuItem(
                                     text = { Text(label) }, enabled = v !in s.field.unselectable,
                                     onClick = { open = false; model.setSlider(s.field.id, v.toFloat()) },

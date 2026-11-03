@@ -500,7 +500,7 @@ static gboolean supported_edit_operation(const char *operation)
   return operation && (!strcmp(operation, "exposure") || !strcmp(operation, "bilat") || !strcmp(operation, "sharpen")
                        || !strcmp(operation, "temperature") || !strcmp(operation, "channelmixerrgb")
                        || !strcmp(operation, "colorbalancergb") || !strcmp(operation, "flip")
-                       || !strcmp(operation, "crop"));
+                       || !strcmp(operation, "crop") || !strcmp(operation, "highlights"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -595,6 +595,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_ORIENTATION;
     else if(!strcmp(module->op, "crop"))
       report->editable_modules |= DD_EDIT_CAPABILITY_CROP;
+    else if(!strcmp(module->op, "highlights"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_HIGHLIGHTS;
   }
   return result(error, DD_OK, "Reported validated darktable history");
 }

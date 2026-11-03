@@ -251,6 +251,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             when (result) {
                 is SessionOpenResult.Ready -> {
                     val opened = DarkroomModel(result.session)
+                    opened.xTrans = DarkroomModel.isXTrans(photo.raw.name)
                     opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
                         ?.let(ImageOrientation::fromExif)
                     model = opened

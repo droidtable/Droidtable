@@ -288,8 +288,10 @@ class EditSessionTest {
     fun noMoreModulesThanOneSaveCanCarry() {
         val s = EditSession(openedOf(TestXmp.build(items = listOf(
             TestXmp.whiteBalanceItem(), TestXmp.exposureItem(0f), TestXmp.colorCalibrationItem(),
-            TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1), TestXmp.flipItem()))))
+            TestXmp.localContrastItem(0.5f), TestXmp.localContrastItem(0.5f, priority = 1), TestXmp.flipItem(),
+            TestXmp.highlightsItem()))))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.WB_RED, 2.5f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.HIGHLIGHTS_CLIP, 0.9f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 1f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CC_GAMUT, 2f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.LOCAL_CONTRAST_DETAIL, 1f))

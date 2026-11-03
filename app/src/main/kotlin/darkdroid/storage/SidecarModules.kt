@@ -389,10 +389,79 @@ object ModuleLayouts {
     )
     val CROP = listOf(CROP_LEFT, CROP_TOP, CROP_RIGHT, CROP_BOTTOM, CROP_RATIO_N, CROP_RATIO_D)
 
+    /**
+     * Highlight reconstruction (highlights v4, 48 bytes): mode, the unused blendL/blendC, strength, clip, noise_level,
+     * iterations, scales, candidating, combine, recovery and solid_color. Controls, order, ranges and visibility
+     * follow darktable 5.6.2 highlights.c `gui_init`/`gui_changed`; the mode and recovery menus list desktop's order.
+     */
+    const val HL_CLIP_MODE = 0
+    const val HL_OPPOSED_MODE = 5
+    const val HL_SEGMENTS_MODE = 4
+    const val HL_LAPLACIAN_MODE = 3
+    private val hlSegments: ((Field) -> Float) -> Boolean = { it(HIGHLIGHTS_MODE).toInt() == HL_SEGMENTS_MODE }
+    private val hlRebuild: ((Field) -> Float) -> Boolean = { hlSegments(it) && it(HIGHLIGHTS_RECOVERY).toInt() != 0 }
+    private val hlLaplacian: ((Field) -> Float) -> Boolean = { it(HIGHLIGHTS_MODE).toInt() == HL_LAPLACIAN_MODE }
+    val HIGHLIGHTS_MODE = Field(
+        "highlights", 4, 48, 0, id = "hlMode", label = "Method", min = 0f, max = 5f, neutral = 5f,
+        choices = listOf(
+            "Inpaint opposed", "Reconstruct in LCh", "Clip highlights", "Segmentation based", "Guided laplacians",
+            "Reconstruct color",
+        ),
+        values = listOf(HL_OPPOSED_MODE, 1, HL_CLIP_MODE, HL_SEGMENTS_MODE, HL_LAPLACIAN_MODE, 2),
+    )
+    val HIGHLIGHTS_CLIP = Field(
+        "highlights", 4, 48, 16, id = "hlClip", label = "Clipping threshold", min = 0f, max = 2f, neutral = 1f,
+    )
+    val HIGHLIGHTS_COMBINE = Field(
+        "highlights", 4, 48, 36, id = "hlCombine", label = "Combine segments", min = 0f, max = 8f, neutral = 2f,
+        decimals = 0, shownWhen = hlSegments,
+    )
+    val HIGHLIGHTS_CANDIDATING = Field(
+        "highlights", 4, 48, 32, id = "hlCandidating", label = "Candidating", min = 0f, max = 1f, neutral = 0.4f,
+        decimals = 0, displayScale = 100f, shownWhen = hlSegments,
+    )
+    val HIGHLIGHTS_RECOVERY = Field(
+        "highlights", 4, 48, 40, id = "hlRecovery", label = "Rebuild", min = 0f, max = 6f, neutral = 0f,
+        choices = listOf(
+            "Off", "Generic", "Flat generic", "Small segments", "Large segments", "Flat small segments",
+            "Flat large segments",
+        ),
+        values = listOf(0, 5, 6, 1, 2, 3, 4), shownWhen = hlSegments,
+    )
+    val HIGHLIGHTS_STRENGTH = Field(
+        "highlights", 4, 48, 12, id = "hlStrength", label = "Strength", min = 0f, max = 1f, neutral = 0f,
+        decimals = 0, displayScale = 100f, shownWhen = hlRebuild,
+    )
+    val HIGHLIGHTS_NOISE = Field(
+        "highlights", 4, 48, 20, id = "hlNoise", label = "Noise level", min = 0f, max = 0.5f, neutral = 0f,
+        decimals = 4, shownWhen = { hlLaplacian(it) || hlRebuild(it) },
+    )
+    val HIGHLIGHTS_ITERATIONS = Field(
+        "highlights", 4, 48, 24, id = "hlIterations", label = "Iterations", min = 1f, max = 256f, neutral = 30f,
+        decimals = 0, integer = true, shownWhen = hlLaplacian,
+    )
+    val HIGHLIGHTS_SOLID_COLOR = Field(
+        "highlights", 4, 48, 44, id = "hlSolidColor", label = "Inpaint a flat color", min = 0f, max = 1f, neutral = 0f,
+        decimals = 0, displayScale = 100f, shownWhen = hlLaplacian,
+    )
+    val HIGHLIGHTS_SCALES = Field(
+        "highlights", 4, 48, 28, id = "hlScales", label = "Diameter of reconstruction", min = 0f, max = 11f,
+        neutral = 6f,
+        choices = listOf(
+            "2 px", "4 px", "8 px", "16 px", "32 px", "64 px", "128 px (slow)", "256 px (slow)", "512 px (very slow)",
+            "1024 px (very slow)", "2048 px (insanely slow)", "4096 px (insanely slow)",
+        ),
+        shownWhen = hlLaplacian,
+    )
+    val HIGHLIGHTS = listOf(
+        HIGHLIGHTS_MODE, HIGHLIGHTS_CLIP, HIGHLIGHTS_COMBINE, HIGHLIGHTS_CANDIDATING, HIGHLIGHTS_RECOVERY,
+        HIGHLIGHTS_STRENGTH, HIGHLIGHTS_NOISE, HIGHLIGHTS_ITERATIONS, HIGHLIGHTS_SOLID_COLOR, HIGHLIGHTS_SCALES,
+    )
+
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -407,6 +476,10 @@ object ModuleLayouts {
      *
      * Crop's default is the full image with ratio -1/-1 for RAW and JPEG in both workflows (the image's `usercrop`,
      * which only some DNGs set; such a DNG's history is not checked here).
+     *
+     * Highlight reconstruction on a non-raw image: clip mode, clip 1, iterations 30, scales 6 (128 px), candidating
+     * 0.4, combine 2, rest 0 (blendL 1), as desktop writes in both workflows. A RAW's history always holds it (opposed,
+     * with a camera-dependent clip), so `null` there.
      */
     fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
@@ -425,6 +498,9 @@ object ModuleLayouts {
             .putInt(152, 1).putInt(156, 2).array()
         "crop" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0f).putFloat(0f).putFloat(1f).putFloat(1f).putInt(-1).putInt(-1).array()
+        "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
+            .putFloat(32, 0.4f).putFloat(36, 2f).array()
         else -> null
     }
 
@@ -452,15 +528,24 @@ object ModuleLayouts {
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop")
 
+    /** Modules blending in the raw colorspace (highlights' default colorspace without a pipe), in both workflows. */
+    val RAW_BLEND_OPERATIONS = setOf("highlights")
+
     /**
      * darktable blend.c default per module: RGB modules use display (3) or scene (4) RGB blending by workflow,
-     * modules without blending colorspace none (0), Lab modules Lab (2). Desktop darktable 5.6.2 writes exactly these
-     * bytes for a JPEG (verified for bilat, colorbalancergb, exposure, channelmixerrgb and temperature, both workflows).
+     * modules without blending colorspace none (0), raw modules raw (1), Lab modules Lab (2). Desktop darktable 5.6.2
+     * writes exactly these bytes for a JPEG (verified for bilat, colorbalancergb, exposure, channelmixerrgb,
+     * temperature and highlights, both workflows).
      */
     fun defaultBlendHex(operation: String, sceneReferred: Boolean = true): String {
-        if (operation in NO_BLEND_OPERATIONS) {
+        val fixed = when (operation) {
+            in NO_BLEND_OPERATIONS -> 0
+            in RAW_BLEND_OPERATIONS -> 1
+            else -> null
+        }
+        if (fixed != null) {
             val bytes = XmpCanonical.decodeBlob(DEFAULT_BLEND_HEX)
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, 0)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, fixed)
             return XmpCanonical.hex(bytes)
         }
         if (operation !in RGB_BLEND_OPERATIONS) return DEFAULT_BLEND_HEX

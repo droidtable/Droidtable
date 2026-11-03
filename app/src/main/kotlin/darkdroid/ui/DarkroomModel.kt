@@ -18,6 +18,8 @@ class SliderModel(
     val enabled: Boolean,
     /** `false` for controls darktable hides: the other mode's sliders, dependent CAT controls, other tabs. */
     val visible: Boolean = true,
+    /** Enum values of [field]'s choices this photo does not offer (darktable lists them only for some sensors). */
+    val hiddenChoices: Set<Int> = emptySet(),
 ) {
     /** The slider's range: darktable's soft range, widened to the value and kept inside the hard range. */
     val range: ClosedFloatingPointRange<Float>
@@ -98,6 +100,22 @@ class DarkroomModel(val session: EditSession) {
      */
     var imageOrientation: Int? = null
 
+    /**
+     * Whether the RAW is assumed to have an X-Trans sensor (a Fujifilm `.raf`; see [isXTrans]). darktable does not
+     * offer guided laplacians highlight reconstruction there.
+     */
+    var xTrans: Boolean = false
+
+    /**
+     * Enum values darktable's highlights.c `reload_defaults` leaves out of the method menu: a non-raw image only has
+     * "clip highlights" (its pipeline always clips), an X-Trans RAW has no guided laplacians.
+     */
+    private fun hiddenChoices(f: ModuleLayouts.Field): Set<Int> = when {
+        f != ModuleLayouts.HIGHLIGHTS_MODE -> emptySet()
+        !session.raw -> f.values!!.filter { it != ModuleLayouts.HL_CLIP_MODE }.toSet()
+        xTrans -> setOf(ModuleLayouts.HL_LAPLACIAN_MODE)
+        else -> emptySet()
+    }
     private fun resolvedOrientation(): Int? =
         Math.round(read(ModuleLayouts.ORIENTATION)).let { if (it == ImageOrientation.AUTO) imageOrientation else it }
 
@@ -168,8 +186,9 @@ class DarkroomModel(val session: EditSession) {
                 }
                 val locked = m.id == WHITE_BALANCE && cat
                 val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
-                    f.shownWhen?.invoke(::read) != false
-                SliderModel(f, value, editable && !locked, visible)
+                    f.shownWhen?.invoke(::read) != false &&
+                    (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
+                SliderModel(f, value, editable && !locked, visible, hiddenChoices(f))
             }
             val editable = m.fields.any { session.canEdit(it) }
             val notes = when {
@@ -180,6 +199,7 @@ class DarkroomModel(val session: EditSession) {
                 m.id == ORIENTATION && resolvedOrientation() == null ->
                     listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
                 m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
+                m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
                 else -> emptyList()
             }
             ModulePanel(
@@ -218,7 +238,7 @@ class DarkroomModel(val session: EditSession) {
         val target = when {
             choices != null -> {
                 val v = field.coerceChoice(value)
-                if (v in field.unselectable) return EditOutcome.OUT_OF_RANGE
+                if (v in field.unselectable || v in hiddenChoices(field)) return EditOutcome.OUT_OF_RANGE
                 v.toFloat()
             }
             else -> value.coerceIn(field.min, field.max)
@@ -399,6 +419,12 @@ class DarkroomModel(val session: EditSession) {
         const val COLOR_CALIBRATION = "colorCalibration"
         const val COLOR_BALANCE_RGB = "colorBalanceRgb"
         const val CROP = "crop"
+        const val HIGHLIGHTS = "highlights"
+        const val NOTE_HIGHLIGHTS_NON_RAW =
+            "Only \"clip highlights\" is available for non-raw images; darktable always clips them."
+
+        /** Fujifilm RAFs are taken as X-Trans (most are; the few Bayer RAFs then just lack guided laplacians). */
+        fun isXTrans(fileName: String): Boolean = fileName.endsWith(".raf", ignoreCase = true)
         private const val CROP_OPERATION = "crop"
         private val CROP_EDGES = listOf(
             ModuleLayouts.CROP_LEFT, ModuleLayouts.CROP_TOP, ModuleLayouts.CROP_RIGHT, ModuleLayouts.CROP_BOTTOM,
@@ -408,6 +434,7 @@ class DarkroomModel(val session: EditSession) {
 
         private val MODULES = listOf(
             Module(WHITE_BALANCE, "White balance", "temperature", ModuleLayouts.WHITE_BALANCE),
+            Module(HIGHLIGHTS, "Highlight reconstruction", "highlights", ModuleLayouts.HIGHLIGHTS),
             Module("exposure", "Exposure", "exposure", listOf(
                     ModuleLayouts.EXPOSURE, ModuleLayouts.EXPOSURE_BLACK,
                     ModuleLayouts.EXPOSURE_COMPENSATE_BIAS, ModuleLayouts.EXPOSURE_COMPENSATE_HILITE,
