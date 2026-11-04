@@ -55,6 +55,7 @@ Run from the repository root in Windows PowerShell.
 | Purpose | Command |
 | --- | --- |
 | Engine package into the APK (`darkdroid.enginePackage` in `local.properties`) | `.\gradlew.bat assembleDebug` |
+| Build the newest debug APK, install it on the Fairphone and start it (`-SkipBuild`, `-NoLaunch`) | `.\tools\Install-AppOnPhone.ps1` |
 | Kotlin unit tests (required for all new Kotlin code, see below) | `.\gradlew.bat testDebugUnitTest` |
 | Engine vs desktop, x86, all fixtures | `.\tools\Test-EngineHostAdapter.ps1` |
 | Host adapter suite on the desktop build | `.\tools\Test-HostAdapter.ps1` |
