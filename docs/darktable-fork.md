@@ -270,3 +270,8 @@ report (bit 6); the processing module is unchanged.
 
 `darkdroid-5.6.2-dd.10` also points at `47407f5804`. The adapter adds `crop` to its edit allowlist and capability
 report (bit 7); the processing module is unchanged.
+
+## Highlight reconstruction edits (dd.11, 2026-11-03)
+
+`darkdroid-5.6.2-dd.11` also points at `47407f5804`. The adapter adds `highlights` to its edit allowlist and
+capability report (bit 8); the processing module is unchanged.

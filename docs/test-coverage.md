@@ -101,7 +101,7 @@ Instance counts appear in parentheses.
 | graduated density | `graduatednd` | — not tested | — |  |
 | grain | `grain` | — not tested | — |  |
 | haze removal | `hazeremoval` | — not tested | — |  |
-| highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
+| highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
 | highpass | `highpass` | — not tested | — |  |
 | hot pixels | `hotpixels` | — not tested | — |  |
 | invert | `invert` | — not tested | — | deprecated in darktable |
@@ -638,6 +638,24 @@ and IMG_7894.CR2 with its sidecar, in sigmoid and legacy (`compatibility\local\h
 `...140337388Z`, `...140706646Z`, `...141415604Z`). Regression with the dd.10 adapter:
 `Test-HostOrientation.ps1` (three RAWs) and `Test-HostJpegModules.ps1` pass. Phone: dd.10 APK installed; owner check open.
 
+## Highlight reconstruction (2026-11-03)
+
+JVM: `HighlightsTest` (6: the dumped non-raw defaults and v4 layout, the RAW blend colorspace in both workflows,
+desktop's per-method control visibility, the X-Trans method list, a JPEG's clip-only new instance accepted by the save
+validator, and a RAW lacking the module staying locked), plus the shifted `DarkroomModelTest` panel checks and
+nine-module saves in `EditSessionTest`/`ColorBalanceRgbTest`. The dropdown's hidden entries are Compose UI (not
+JVM-tested); which entries are hidden is decided by the tested `DarkroomModel`. The Python oracle test
+`test_new_highlights_instance_blends_in_raw` covers the new-instance blend.
+
+Native proof (dd.11 adapter): `tools\Test-HostHighlights.ps1` steps a RAW's default instance through clip, LCh,
+color, segmentation (recovery, strength), guided laplacians (noise, iterations, scales, flat color) and opposed,
+lowering the clipping threshold each step (IMG_7894 has few clipped pixels: with clip 1 the opposed, segmentation and
+laplacian renders equal the opened image, on desktop as well); on a JPEG it enables a new clip-mode instance. Each
+candidate passes the XMP oracle, each preview changes and is pixel-identical to desktop darktable reloading the
+sidecar, and the HQ render too. Passed: IMG_7894.CR2 with its sidecar in sigmoid and legacy, sample1.cr2 without
+sidecar, and the JPEG in both workflows (`compatibility\local\host-highlights\20261103T150153187Z`, `...150531685Z`,
+`...150955656Z`, `...151358787Z`, `...151446323Z`). Regression with the dd.11 adapter: `Test-HostCrop.ps1`,
+`Test-HostJpegModules.ps1` and `Test-HostOrientation.ps1` pass. Phone: dd.11 APK installed; owner check open.
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

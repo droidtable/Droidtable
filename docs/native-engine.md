@@ -1321,6 +1321,20 @@ rotate/flip moves an existing crop like `_crop_handle_flip`. Crop is editable on
 known from a rendered preview. Engine package dd.10 (`darkdroid-engine-5.6.2-dd.10-arm64-v8a.zip`, sha256
 `3dcd1fdaa2ddb882194ea7e86b5280e6f1505ad8993fd784a2cba9c3ca1a5362`; adapter capability bit 7, fork unchanged).
 
+## Highlight reconstruction (dd.11, 2026-11-03)
+
+`highlights` v4 is 48 bytes: `mode` (int), `blendL`/`blendC` (unused, 1 and 0), `strength`, `clip`, `noise_level`,
+`iterations` (int), `scales` (int), `candidating`, `combine`, `recovery` (int), `solid_color`. Desktop defaults
+(dumped): RAW `mode` 5 (inpaint opposed), on by default; non-raw `mode` 0 (clip), off; all other values are equal
+(clip 1, iterations 30, scales 6, candidating 0.4, combine 2). The default blend is darktable's default with the RAW
+blend colorspace, in both workflows. The card shows the method dropdown and the clipping threshold, plus the
+controls desktop's `gui_changed` shows per method (segmentation: combine, candidating, rebuild; strength and noise
+once rebuild is on; guided laplacians: noise, iterations, flat color, diameter). Non-raw images offer only clip,
+because `commit_params` forces clip for them, and get a new instance; RAWs edit their existing instance; `.raf`
+files hide guided laplacians (X-Trans). `MAX_EDITS` is 9. Engine package dd.11
+(`darkdroid-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
+`ca6a1529a86837026d921efb661efb751e3f4a2b8d5ebd3855b58690f8001ce9`; adapter capability bit 8, fork unchanged).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

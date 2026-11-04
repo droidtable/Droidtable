@@ -451,6 +451,17 @@ oracle (a new instance with darktable's default blend), every preview changes an
 size) to desktop darktable reloading the sidecar, and so is the final HQ render. Runs: the JPEG without sidecar and
 IMG_7894.CR2 with its sidecar, each in the sigmoid and legacy workflows (`compatibility\local\host-crop\`).
 
+## Highlight reconstruction edits (dd.11, 2026-11-03)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `highlights` (capability bit 8,
+`DD_EDIT_CAPABILITY_HIGHLIGHTS`). The tag `darkdroid-5.6.2-dd.11` points at the same fork commit (`47407f5804`): only
+the adapter changed. Params are v4 (48 bytes: mode, two unused floats, strength, clip, noise level, iterations,
+scales, candidating, combine, recovery, solid color). A RAW edits its default instance; a non-raw image gets a new
+clip-mode instance with darktable's default blend in the RAW colorspace. `tools\Test-HostHighlights.ps1` steps a RAW
+through clip, LCh, color, segmentation (recovery, strength), guided laplacians and opposed in one native session, and
+enables the module on a JPEG; every candidate passes the XMP oracle, every preview changes and is pixel-identical to
+desktop darktable reloading the sidecar, and so is the final HQ render (`compatibility\local\host-highlights\`).
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

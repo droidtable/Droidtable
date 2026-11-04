@@ -55,7 +55,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
-| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb and orientation are done; crop is done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
+| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb, orientation and highlight reconstruction are done; crop and highlight reconstruction are done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
 | 6 Optimize and maintain | Mostly open (incremental preview done) | this file |
 
 ### Open points (overview, 2026-11-02)
@@ -902,6 +902,21 @@ Consequences to plan (not decided yet):
   - 4. Proof: `tools\Test-HostCrop.ps1` (freehand box, fixed aspect, portrait toggle, crop then rotate): exact
     sidecar via the oracle, pixels change, desktop reload pixel-identical, both workflows, RAW and JPEG; plus JUnit
     tests for every Kotlin class; then a phone check.
+- [x] Highlight reconstruction (2026-11-03; desktop behavior read from `src/iop/highlights.c` 5.6.2). All desktop
+  methods and controls: method, clipping threshold, and per method the controls desktop shows (segmentation:
+  combine, candidating, rebuild/recovery with strength and noise; guided laplacians: noise, iterations, inpaint a
+  flat color, diameter of reconstruction). JVM tests (`HighlightsTest`), engine package dd.11 (adapter allow-list
+  only), native proof `tools\Test-HostHighlights.ps1` passed (see `docs/test-coverage.md`). [ ] Owner check on the
+  phone. Decisions (2026-11-03):
+  - RAWs edit their existing instance (desktop enables it by default with inpaint opposed; the RAW defaults depend on
+    the sensor, so a RAW whose history lacks it cannot add it). Non-raw images get a new instance in clip mode with
+    darktable's dumped non-raw defaults; only "clip highlights" is offered there because darktable's
+    `commit_params` forces clip for every non-raw image, and a note says so.
+  - The method list hides guided laplacians for X-Trans like desktop. The app knows the sensor only from the file
+    name, so `.raf` counts as X-Trans (a Bayer RAF then just misses that method). Monochrome/sRAW/linear RAWs, which
+    desktop restricts further, show all methods; darktable then processes them its own way (e.g. opposed for linear).
+  - A new instance uses darktable's default blend with the RAW blend colorspace (`highlights` runs on raw data), the
+    same in both workflows. `MAX_EDITS` is 9 so one save can carry every darkroom module.
 - [ ] Undo/redo backed by native history.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of
