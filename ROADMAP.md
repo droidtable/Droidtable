@@ -55,7 +55,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
-| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb, orientation and highlight reconstruction are done; crop and highlight reconstruction are done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
+| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb, orientation, highlight reconstruction and rotation (rotate and perspective) are done; crop, highlight reconstruction and rotation are done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
 | 6 Optimize and maintain | Mostly open (incremental preview done) | this file |
 
 ### Open points (overview, 2026-11-02)
@@ -933,6 +933,28 @@ Consequences to plan (not decided yet):
   - Like desktop, tapping the selected group shows the active modules. The selection is remembered (desktop's
     `plugins/darkroom/groups`); the first default is "color", desktop's default. A remembered group that is not shown
     falls back to the active modules. Out of scope: desktop's quick access panel and module search.
+- [x] Rotate and perspective, rotation part (2026-11-05; desktop behavior read from `src/iop/ashift.c` 5.6.2). The
+  card shows the rotation slider (+-10 degrees soft range, +-180 typed), desktop's "automatic cropping" dropdown (off,
+  largest area, original format) and an "Edit rotation" button. The button opens a full-screen editor like crop's:
+  the user draws a line with two end dots along something that should be horizontal or vertical (desktop's right
+  drag), the top bar has X, a Line/Preview toggle (the preview shows the rotated, cropped result) and the check mark,
+  which applies the rotation. JVM tests (`AshiftGeometryTest`, `AshiftModelTest`, `RotateEditorTest`, shifted
+  `DarkroomModelTest`/`EditSessionTest`/`ColorBalanceRgbTest`), engine package dd.12 (adapter allow-list only),
+  native proof `tools\Test-HostAshift.ps1` passed (see `docs/test-coverage.md`). [ ] Owner check on the phone,
+  including that the slider stays smooth (every change reruns the crop fit). Decisions (2026-11-05):
+  - darktable stores the automatic-crop margins in the params (`cl`/`cr`/`ct`/`cb`), computed by the GUI, not by
+    processing. The app ports desktop's `_homography`, `crop_fitness` and the simplex fit to Kotlin
+    (`AshiftGeometry`) and checks them against golden values from desktop's C code compiled verbatim. Like desktop it
+    reruns the fit on every change; if the fit fails it keeps the full image, sets cropping to off and says so.
+  - The fit needs the module's input size. The app learns the aspect from rendered previews (by the inverse of the
+    current ashift mapping when ashift is active) and fits in a frame with a 1000 px long edge; the margins are
+    relative, so they match desktop's to float precision.
+  - Every image gets a new instance (darktable never enables ashift by default), with no blending like crop. The
+    lens model is "specific" with ashift's own defaults 28 mm / crop factor 1, where desktop reads the EXIF focal
+    length and crop factor; rotation only does not use them, so the pixels are the same (a sidecar then differs from
+    desktop's only in those two floats).
+  - `MAX_EDITS` is 10 so one save can carry every darkroom module.
+  - Perspective (lens shift, shear, the structure detection and the fit buttons) is deferred to its own step.
 - [ ] Undo/redo backed by native history.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of

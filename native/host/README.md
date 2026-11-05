@@ -462,6 +462,16 @@ through clip, LCh, color, segmentation (recovery, strength), guided laplacians a
 enables the module on a JPEG; every candidate passes the XMP oracle, every preview changes and is pixel-identical to
 desktop darktable reloading the sidecar, and so is the final HQ render (`compatibility\local\host-highlights\`).
 
+## Rotate and perspective edits (dd.12, 2026-11-05)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `ashift` (capability bit 9,
+`DD_EDIT_CAPABILITY_ASHIFT`). The tag `darkdroid-5.6.2-dd.12` points at the same fork commit (`47407f5804`): only the
+adapter changed. Params are v5 (892 bytes; the app edits rotation, the automatic cropping mode and the crop margins
+it fits like desktop's GUI). Every image gets a new instance without blending. `tools\Test-HostAshift.ps1` enables
+the module and steps it through largest area, original format, a negative angle and cropping off in one native
+session; every candidate passes the XMP oracle, every preview changes and is pixel-identical to desktop darktable
+reloading the sidecar, and so is the final HQ render (`compatibility\local\host-ashift\`).
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

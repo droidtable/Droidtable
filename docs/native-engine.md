@@ -1335,6 +1335,19 @@ files hide guided laplacians (X-Trans). `MAX_EDITS` is 9. Engine package dd.11
 (`darkdroid-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
 `ca6a1529a86837026d921efb661efb751e3f4a2b8d5ebd3855b58690f8001ce9`; adapter capability bit 8, fork unchanged).
 
+## Rotate and perspective, rotation (dd.12, 2026-11-05)
+
+`ashift` v5 is 892 bytes: `rotation`, `lensshift_v`, `lensshift_h`, `shear`, `f_length`, `crop_factor`,
+`orthocorr`, `aspect` (floats), `mode` and `cropmode` (ints), the crop margins `cl`, `cr`, `ct`, `cb`, then line and
+structure data the app leaves zero. Defaults: everything 0 except f_length 28, crop factor 1, orthocorr 100, aspect 1,
+cropmode 1 (largest area), cl/ct 0 and cr/cb 1; desktop never enables the module by default, so every image gets a new
+instance, with no blending (like crop). The margins are not computed by processing: desktop's GUI fits them
+(`do_crop`) and stores them in the params. The app ports that fit (`AshiftGeometry`: `_homography`, `crop_fitness`,
+the simplex) and checks it against golden values from desktop's C code; the input aspect is learned from rendered
+previews. The full-screen editor draws a straightening line like desktop's right drag. Engine package dd.12
+(`darkdroid-engine-5.6.2-dd.12-arm64-v8a.zip`, sha256
+`924ea7798eafab032dd2b9ff6b7c7a5ada6eb58672ce087a9bff85d6c4e50fb8`; adapter capability bit 9, fork unchanged).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

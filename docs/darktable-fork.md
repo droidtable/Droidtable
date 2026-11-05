@@ -275,3 +275,8 @@ report (bit 7); the processing module is unchanged.
 
 `darkdroid-5.6.2-dd.11` also points at `47407f5804`. The adapter adds `highlights` to its edit allowlist and
 capability report (bit 8); the processing module is unchanged.
+
+## Rotate and perspective edits (dd.12, 2026-11-05)
+
+`darkdroid-5.6.2-dd.12` also points at `47407f5804`. The adapter adds `ashift` to its edit allowlist and capability
+report (bit 9); the processing module is unchanged.

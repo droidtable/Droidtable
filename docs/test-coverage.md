@@ -52,7 +52,7 @@ Instance counts appear in parentheses.
 | Module | Operation | Status | RAW files (active instances) | Notes |
 | --- | --- | --- | --- | --- |
 | AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
-| rotate and perspective | `ashift` | — not tested | — |  |
+| rotate and perspective | `ashift` | ✅ tested | IMG_7894.CR2, jpeg7894.jpg | edits proven: rotation with every automatic cropping mode |
 | contrast equalizer | `atrous` | — not tested | — |  |
 | base curve | `basecurve` | — not tested | — |  |
 | basic adjustments | `basicadj` | — not tested | — | deprecated in darktable |
@@ -190,7 +190,8 @@ old sidecars.
 | Geometry | orientation (flip, auto) | ✅ | all | |
 | Geometry | lens correction via Lensfun database | ✅ | IMG_8136.CR2 | needs `share\lensfun` |
 | Geometry | lens correction via embedded metadata | — | — | Canon CR2 has none; needs e.g. DNG/Sony/Fuji |
-| Geometry | rotate and perspective, liquify | — | — | not exercised yet |
+| Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective not exercised yet |
+| Geometry | liquify | — | — | not exercised yet |
 | Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
 | Input | other Bayer brands, X-Trans, LibRaw-decoded formats (e.g. CR3), DNG | — | — | planned in fixtures.json |
 | Input | JPEG/TIFF/HEIF input | — | — | not exercised yet |
@@ -666,6 +667,25 @@ orders reduced to the app's modules, the default per workflow, custom lists, rea
 (the remembered group) and `DarkroomModelTest` (each panel's operation, the cached order). Not JVM-tested: the
 Compose icon row and the icons drawn on a Canvas from desktop's cairo coordinates (Compose UI); their state comes from
 the tested classes. No engine change. Phone: owner check passed (2026-11-05).
+
+## Rotate and perspective, rotation (2026-11-05)
+
+JVM: `AshiftGeometryTest` (homography, fit frame, crop fitness and the automatic crop against golden values from
+desktop darktable 5.6.2's C code compiled verbatim, including portrait, 170 degrees and a lens-shifted case),
+`AshiftModelTest` (10: golden margins from the slider, mode locking, the orientation swap, the failing fit falling back
+to full margins and cropping off, input learning by inverse mapping, editor edits and accept, RAW and JPEG defaults)
+and `RotateEditorTest` (8: drawing, clamping to the image, short lines, horizontal/vertical straightening, quarter turns,
+mirroring, the preview without a line), plus ten-module saves in `EditSessionTest`/`ColorBalanceRgbTest`. The editor canvas and its gestures are
+Compose UI (not JVM-tested); their logic is in the tested `RotateEditor`. The Python oracle test
+`test_new_ashift_instance_has_no_blending` covers the new instance's blend.
+
+Native proof (dd.12 adapter): `tools\Test-HostAshift.ps1` enables a new instance (rotation 3.5, largest area), then
+original format, -7 degrees and cropping off, with desktop's fitted margins. Each candidate passes the XMP oracle, each
+preview changes and is pixel-identical to desktop darktable reloading the sidecar, and the HQ render too. Passed:
+IMG_7894.CR2 without sidecar in sigmoid and legacy, and the JPEG in both workflows
+(`compatibility\local\host-ashift\20261105T105745632Z`, `...110253053Z`, `...110117333Z`, `...110209744Z`).
+Regression with the dd.12 adapter: `Test-HostCrop.ps1`, `Test-HostHighlights.ps1`, `Test-HostJpegModules.ps1` and
+`Test-HostOrientation.ps1` pass. Phone: dd.12 APK installed; owner check open.
 
 ## RAW without sidecar, Windows host (2026-10-28)
 
