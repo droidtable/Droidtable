@@ -63,6 +63,8 @@ class ModulePanel(
     val canTransform: Boolean = true,
     /** darktable's operation name (`bilat` for local contrast, ...). */
     val operation: String = id,
+    /** Rotate and perspective only: whether "Edit" (the full-screen straightening editor) can open. */
+    val canStraighten: Boolean = false,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
@@ -78,8 +80,11 @@ data class CropState(
     val editable: Boolean,
 )
 
-/** What a preview's frame depends on: the resolved orientation and the crop box it was rendered with. */
-data class CropFrameKey(val orientation: Int?, val box: CropBox)
+/**
+ * What a preview's frame depends on: the resolved orientation, the crop box and the rotate and perspective params it was
+ * rendered with ([ashift] `null` while that module is off).
+ */
+data class CropFrameKey(val orientation: Int?, val box: CropBox, val ashift: AshiftGeometry.Params? = null)
 
 /**
  * What the darkroom shows and edits, on top of an [EditSession]. White balance and color calibration follow the
@@ -188,7 +193,7 @@ class DarkroomModel(val session: EditSession) {
                     ModuleLayouts.CC_CHROMA -> hueChroma!![1]
                     else -> read(f)
                 }
-                val locked = m.id == WHITE_BALANCE && cat
+                val locked = (m.id == WHITE_BALANCE && cat) || (m.id == ASHIFT && ashiftInputAspect == null)
                 val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
                     f.shownWhen?.invoke(::read) != false &&
                     (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
@@ -204,12 +209,13 @@ class DarkroomModel(val session: EditSession) {
                     listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
                 m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
                 m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
+                m.id == ASHIFT -> ashiftNotes()
                 else -> emptyList()
             }
             ModulePanel(
                 m.id, m.title, sliders, m.operation in pending, session.enabled(m.operation) ?: false,
                 notes, m.pages, page, editable, canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
-                operation = m.operation,
+                operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
             )
         }
     }
@@ -266,6 +272,7 @@ class DarkroomModel(val session: EditSession) {
             if (outcome == EditOutcome.APPLIED) session.set(ModuleLayouts.WB_PRESET, ModuleLayouts.WB_PRESET_USER.toFloat())
             return outcome
         }
+        if (module.id == ASHIFT) return setAshift(field, target)
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -299,7 +306,120 @@ class DarkroomModel(val session: EditSession) {
             val (d, n) = cropRatio()
             if (storedCropRatio() != (d to n)) return writeCropRatio(d, n)
         }
+        if (moduleId == ASHIFT) refreshFrameAspect()
         return outcome
+    }
+
+    /**
+     * Width / height of rotate and perspective's input (the photo before orientation), learned from previews; constant
+     * for a photo. `null` until a preview is known; ashift's controls stay locked until then, as automatic cropping
+     * needs it.
+     */
+    var ashiftInputAspect: Double? = null
+        private set
+
+    /** A message for the user that is not tied to an outcome ("automatic cropping failed"); read once by [takeNotice]. */
+    private var notice: String? = null
+
+    fun takeNotice(): String? = notice.also { notice = null }
+
+    /** The pending ashift params the geometry needs, with `commit_params`' lens model. */
+    fun ashiftParams(): AshiftGeometry.Params {
+        val (f, o, a) = AshiftGeometry.lensModel(
+            Math.round(read(ModuleLayouts.ASHIFT_MODE)), read(ModuleLayouts.ASHIFT_F_LENGTH),
+            read(ModuleLayouts.ASHIFT_CROP_FACTOR), read(ModuleLayouts.ASHIFT_ORTHOCORR), read(ModuleLayouts.ASHIFT_ASPECT),
+        )
+        return AshiftGeometry.Params(
+            read(ModuleLayouts.ASHIFT_ROTATION), read(ModuleLayouts.ASHIFT_LENSSHIFT_V), read(ModuleLayouts.ASHIFT_LENSSHIFT_H),
+            read(ModuleLayouts.ASHIFT_SHEAR), read(ModuleLayouts.ASHIFT_CL), read(ModuleLayouts.ASHIFT_CR),
+            read(ModuleLayouts.ASHIFT_CT), read(ModuleLayouts.ASHIFT_CB), f, o, a,
+        )
+    }
+
+    /** The ashift params the preview is rendered with; `null` while the module is off. */
+    fun renderedAshift(): AshiftGeometry.Params? =
+        if (session.enabled(ASHIFT_OPERATION) == true) ashiftParams() else null
+
+    /**
+     * A rotate and perspective control. Like desktop's `gui_changed`, every change runs automatic cropping (`do_crop`)
+     * and writes its margins; when the fit fails the margins are reset, cropping is switched off and [takeNotice]
+     * reports "automatic cropping failed".
+     */
+    private fun setAshift(field: ModuleLayouts.Field, target: Float): EditOutcome {
+        if (!session.canEdit(field)) return session.set(field, target)
+        val input = ashiftInputAspect ?: return EditOutcome.OUT_OF_RANGE
+        val outcome = session.set(field, target)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        val (w, h) = AshiftGeometry.fitFrame(input)
+        val margins = AshiftGeometry.autoCrop(ashiftParams(), Math.round(read(ModuleLayouts.ASHIFT_CROPMODE)), w, h)
+        if (margins == null) {
+            session.set(ModuleLayouts.ASHIFT_CROPMODE, ModuleLayouts.ASHIFT_CROP_OFF.toFloat())
+            notice = NOTE_AUTOCROP_FAILED
+        }
+        val m = margins ?: AshiftGeometry.Margins.FULL
+        session.set(ModuleLayouts.ASHIFT_CL, m.cl)
+        session.set(ModuleLayouts.ASHIFT_CR, m.cr)
+        session.set(ModuleLayouts.ASHIFT_CT, m.ct)
+        session.set(ModuleLayouts.ASHIFT_CB, m.cb)
+        refreshFrameAspect()
+        return EditOutcome.APPLIED
+    }
+
+    /** Crop's frame derived from the known input aspect after an ashift change, before the next preview shows it. */
+    private fun refreshFrameAspect() {
+        val input = ashiftInputAspect ?: return
+        val o = resolvedOrientation() ?: return
+        val out = renderedAshift()?.let { AshiftGeometry.outputAspect(it, input) } ?: input
+        cropFrameAspect = if (o and ImageOrientation.SWAP_XY != 0) 1 / out else out
+    }
+
+    private fun ashiftNotes(): List<String> {
+        val notes = ArrayList<String>()
+        if (ashiftInputAspect == null) notes += NOTE_ASHIFT_WAITING
+        else if (resolvedOrientation() == null) notes += NOTE_ASHIFT_NO_ORIENTATION
+        val p = ashiftParams()
+        if (p.lensShiftV != 0f || p.lensShiftH != 0f || p.shear != 0f) notes += NOTE_ASHIFT_PERSPECTIVE
+        return notes
+    }
+
+    private fun canStraighten(): Boolean =
+        session.canEdit(ModuleLayouts.ASHIFT_ROTATION) && ashiftInputAspect != null && resolvedOrientation() != null
+
+    /** Opens the straightening editor; `null` while ashift cannot be edited or the image's geometry is unknown. */
+    fun openRotateEditor(): RotateEditor? {
+        if (!canStraighten()) return null
+        return RotateEditor(read(ModuleLayouts.ASHIFT_ROTATION), resolvedOrientation()!!)
+    }
+
+    /** The straightening editor's image: crop off and, while ashift is on, its rotation at 0 without margins. */
+    private fun straightenParams(): AshiftGeometry.Params? =
+        renderedAshift()?.copy(rotation = 0f, cl = 0f, cr = 1f, ct = 0f, cb = 1f)
+
+    /** The edits the straightening editor's image is rendered with (see [straightenParams]). */
+    fun rotateEditorEdits(): List<SidecarEdit> {
+        val edits = uncroppedEdits()
+        if (straightenParams() == null) return edits
+        val fields = ModuleLayouts.ALL.filter { it.operation == ASHIFT_OPERATION }
+        var params = fields.fold(ModuleLayouts.defaultParams(ASHIFT_OPERATION, session.raw)!!) { p, f -> ModuleLayouts.write(f, p, read(f)) }
+        params = ModuleLayouts.write(ModuleLayouts.ASHIFT_ROTATION, params, 0f)
+        for ((f, v) in ModuleLayouts.ASHIFT_MARGINS.zip(listOf(0f, 1f, 0f, 1f))) params = ModuleLayouts.write(f, params, v)
+        return edits.filter { it.operation != ASHIFT_OPERATION } + SidecarEdit(ASHIFT_OPERATION, params, 0, enabled = true)
+    }
+
+    /** The key of [rotateEditorEdits]' render, for [cropRendered]. */
+    fun rotateEditorKey(): CropFrameKey = CropFrameKey(resolvedOrientation(), CropBox.FULL, straightenParams())
+
+    /**
+     * The editor's check button with the new rotation [rotation] (`null`: no usable line, nothing changes). The rotation
+     * runs automatic cropping like the slider, and the module is switched on.
+     */
+    fun acceptRotateEditor(rotation: Float?): EditOutcome {
+        if (rotation == null) return EditOutcome.APPLIED
+        val outcome = set(ModuleLayouts.ASHIFT_ROTATION.id, rotation)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        val on = session.setEnabled(ASHIFT_OPERATION, true)
+        refreshFrameAspect()
+        return on
     }
 
     /**
@@ -309,15 +429,31 @@ class DarkroomModel(val session: EditSession) {
     var cropFrameAspect: Double? = null
 
     /** What a preview render's frame depends on; taken when the render starts and passed to [cropRendered]. */
-    fun cropFrameKey(): CropFrameKey = CropFrameKey(resolvedOrientation(), renderedCropBox())
+    fun cropFrameKey(): CropFrameKey = CropFrameKey(resolvedOrientation(), renderedCropBox(), renderedAshift())
 
     /**
      * Learns [cropFrameAspect] from a finished preview of [width] x [height] pixels whose render started at [key]; a
      * render that was overtaken by a rotation or a crop change is ignored.
      */
     fun cropRendered(key: CropFrameKey, width: Int, height: Int) {
+        learnAshiftInput(key, width, height)
         if (key != cropFrameKey()) return
         CropGeometry.frameAspect(width, height, key.box)?.let { cropFrameAspect = it }
+    }
+
+    /**
+     * Learns [ashiftInputAspect] from any finished render: its frame, un-rotated by the key's orientation and mapped back
+     * through its ashift params. A render without ashift (or with neutral params) measures it directly and wins over
+     * the inverse mapping's estimate.
+     */
+    private fun learnAshiftInput(key: CropFrameKey, width: Int, height: Int) {
+        val o = key.orientation ?: return
+        val direct = key.ashift == null || AshiftGeometry.isNeutral(key.ashift)
+        if (!direct && ashiftInputAspect != null) return
+        val frame = CropGeometry.frameAspect(width, height, key.box) ?: return
+        val out = if (o and ImageOrientation.SWAP_XY != 0) 1 / frame else frame
+        val input = if (direct) out else AshiftGeometry.inputAspect(key.ashift!!, out) ?: return
+        ashiftInputAspect = input
     }
 
     /** The crop box of the pending params (what the pipeline crops to while the module is on). */
@@ -421,11 +557,13 @@ class DarkroomModel(val session: EditSession) {
     fun resetModule(moduleId: String) {
         MODULES.firstOrNull { it.id == moduleId }?.let { session.discard(it.operation) }
         if (moduleId == COLOR_CALIBRATION) ccState = null
+        refreshFrameAspect()
     }
 
     fun resetAll() {
         session.reset()
         ccState = null
+        refreshFrameAspect()
     }
 
     val hasPendingEdits: Boolean get() = session.edits.isNotEmpty()
@@ -437,6 +575,13 @@ class DarkroomModel(val session: EditSession) {
         const val COLOR_BALANCE_RGB = "colorBalanceRgb"
         const val CROP = "crop"
         const val HIGHLIGHTS = "highlights"
+        const val ASHIFT = "ashift"
+        private const val ASHIFT_OPERATION = "ashift"
+        const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
+        const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
+        const val NOTE_ASHIFT_NO_ORIENTATION =
+            "This photo's own orientation could not be read, so the straightening editor cannot be used."
+        const val NOTE_ASHIFT_PERSPECTIVE = "The perspective correction of this photo is kept; only rotation can be edited here."
         const val NOTE_HIGHLIGHTS_NON_RAW =
             "Only \"clip highlights\" is available for non-raw images; darktable always clips them."
 
@@ -471,6 +616,7 @@ class DarkroomModel(val session: EditSession) {
                 listOf(ModuleLayouts.SHARPEN_RADIUS, ModuleLayouts.SHARPEN_AMOUNT, ModuleLayouts.SHARPEN_THRESHOLD),
             ),
             Module(ORIENTATION, "Orientation", "flip", listOf(ModuleLayouts.ORIENTATION)),
+            Module(ASHIFT, "Rotate and perspective", ASHIFT_OPERATION, listOf(ModuleLayouts.ASHIFT_ROTATION, ModuleLayouts.ASHIFT_CROPMODE)),
             Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
         )
     }

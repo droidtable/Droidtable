@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
@@ -103,6 +104,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
         Box(Modifier.safeDrawingPadding()) {
             when {
                 model.cropEditing != null -> CropEditorScreen(model)
+                model.rotateEditing != null -> RotateEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -539,7 +541,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     var enteringValue by remember(s.field.id) { mutableStateOf(false) }
                     Text(
                         s.text, style = MaterialTheme.typography.bodyMedium,
-                        modifier = if (s.field.operation == "colorbalancergb")
+                        modifier = if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift")
                             Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
                     )
                     if (enteringValue) ModuleValueDialog(
@@ -551,6 +553,9 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         valueRange = s.range, enabled = s.enabled,
                     )
                 }
+            }
+            if (panel.id == DarkroomModel.ASHIFT) {
+                FilledTonalButton(model::openRotateEditor, Modifier.fillMaxWidth(), enabled = panel.canStraighten) { Text("Edit rotation") }
             }
         }
     }

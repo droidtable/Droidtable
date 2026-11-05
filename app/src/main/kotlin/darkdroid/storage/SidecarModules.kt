@@ -458,10 +458,48 @@ object ModuleLayouts {
         HIGHLIGHTS_STRENGTH, HIGHLIGHTS_NOISE, HIGHLIGHTS_ITERATIONS, HIGHLIGHTS_SOLID_COLOR, HIGHLIGHTS_SCALES,
     )
 
+    /**
+     * Rotate and perspective (ashift v5, 892 bytes): rotation, the automatic cropping mode and the crop margins
+     * cl/cr/ct/cb it computes (darktable 5.6.2 ashift.c). Rotation's slider runs over the soft range +-10 degrees and
+     * takes typed values up to +-180. The margins are not controls: they are recomputed with every rotation or
+     * cropping-mode change, as desktop's `gui_changed` does.
+     */
+    const val ASHIFT_SIZE = 892
+    const val ASHIFT_CROP_OFF = 0
+    const val ASHIFT_CROP_LARGEST = 1
+    const val ASHIFT_CROP_ASPECT = 2
+    val ASHIFT_ROTATION = Field(
+        "ashift", 5, ASHIFT_SIZE, 0, id = "ashiftRotation", label = "Rotation", min = -180f, max = 180f, neutral = 0f,
+        softMin = -10f, softMax = 10f, decimals = 2,
+    )
+    val ASHIFT_CROPMODE = Field(
+        "ashift", 5, ASHIFT_SIZE, 36, id = "ashiftCropmode", label = "Automatic cropping", min = 0f, max = 2f,
+        neutral = ASHIFT_CROP_LARGEST.toFloat(), choices = listOf("Off", "Largest area", "Original format"),
+    )
+    val ASHIFT_CL = Field("ashift", 5, ASHIFT_SIZE, 40, id = "ashiftCl", label = "Left", min = 0f, max = 1f, neutral = 0f)
+    val ASHIFT_CR = Field("ashift", 5, ASHIFT_SIZE, 44, id = "ashiftCr", label = "Right", min = 0f, max = 1f, neutral = 1f)
+    val ASHIFT_CT = Field("ashift", 5, ASHIFT_SIZE, 48, id = "ashiftCt", label = "Top", min = 0f, max = 1f, neutral = 0f)
+    val ASHIFT_CB = Field("ashift", 5, ASHIFT_SIZE, 52, id = "ashiftCb", label = "Bottom", min = 0f, max = 1f, neutral = 1f)
+    /** Read only, for the automatic cropping math (the app does not edit perspective yet). */
+    val ASHIFT_LENSSHIFT_V = Field("ashift", 5, ASHIFT_SIZE, 4, id = "ashiftLensshiftV", label = "Lens shift (vertical)")
+    val ASHIFT_LENSSHIFT_H = Field("ashift", 5, ASHIFT_SIZE, 8, id = "ashiftLensshiftH", label = "Lens shift (horizontal)")
+    val ASHIFT_SHEAR = Field("ashift", 5, ASHIFT_SIZE, 12, id = "ashiftShear", label = "Shear")
+    val ASHIFT_F_LENGTH = Field("ashift", 5, ASHIFT_SIZE, 16, id = "ashiftFLength", label = "Focal length")
+    val ASHIFT_CROP_FACTOR = Field("ashift", 5, ASHIFT_SIZE, 20, id = "ashiftCropFactor", label = "Crop factor")
+    val ASHIFT_ORTHOCORR = Field("ashift", 5, ASHIFT_SIZE, 24, id = "ashiftOrthocorr", label = "Lens dependence")
+    val ASHIFT_ASPECT = Field("ashift", 5, ASHIFT_SIZE, 28, id = "ashiftAspect", label = "Aspect adjust")
+    /** 0 generic (f 28 mm, no lens dependence, aspect 1), 1 specific (the four fields above). */
+    val ASHIFT_MODE = Field("ashift", 5, ASHIFT_SIZE, 32, id = "ashiftMode", label = "Lens model", integer = true)
+    private val ASHIFT_READ_ONLY = listOf(
+        ASHIFT_LENSSHIFT_V, ASHIFT_LENSSHIFT_H, ASHIFT_SHEAR, ASHIFT_F_LENGTH, ASHIFT_CROP_FACTOR, ASHIFT_ORTHOCORR,
+        ASHIFT_ASPECT, ASHIFT_MODE,
+    )
+    val ASHIFT_MARGINS = listOf(ASHIFT_CL, ASHIFT_CR, ASHIFT_CT, ASHIFT_CB)
+    val ASHIFT = listOf(ASHIFT_ROTATION, ASHIFT_CROPMODE) + ASHIFT_MARGINS
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -480,6 +518,11 @@ object ModuleLayouts {
      * Highlight reconstruction on a non-raw image: clip mode, clip 1, iterations 30, scales 6 (128 px), candidating
      * 0.4, combine 2, rest 0 (blendL 1), as desktop writes in both workflows. A RAW's history always holds it (opposed,
      * with a camera-dependent clip), so `null` there.
+     *
+     * Rotate and perspective for RAW and non-raw images in both workflows: generic mode, orthocorr 100, aspect 1,
+     * "largest area" cropping with full margins, no drawn lines. Desktop writes the image's EXIF focal length and crop
+     * factor; the app writes ashift's own defaults 28 mm / 1. Generic mode does not use them, so the pixels are the
+     * same; only the bytes differ (see docs/native-engine.md).
      */
     fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
@@ -501,6 +544,9 @@ object ModuleLayouts {
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
+        "ashift" -> ByteBuffer.allocate(ASHIFT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(16, 28f).putFloat(20, 1f).putFloat(24, 100f).putFloat(28, 1f).putInt(36, ASHIFT_CROP_LARGEST)
+            .putFloat(44, 1f).putFloat(52, 1f).array()
         else -> null
     }
 
@@ -526,7 +572,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift")
 
     /** Modules blending in the raw colorspace (highlights' default colorspace without a pipe), in both workflows. */
     val RAW_BLEND_OPERATIONS = setOf("highlights")

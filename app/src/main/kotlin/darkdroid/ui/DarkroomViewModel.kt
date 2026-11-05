@@ -60,6 +60,9 @@ sealed interface DarkroomPreview {
 /** The open full-screen crop editor: its state and the whole image it is drawn on (`null` while that renders). */
 class CropEditing(val editor: CropEditor, val image: Bitmap?)
 
+/** The open full-screen straightening editor and the level image it is drawn on (`null` while that renders). */
+class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
+
 /**
  * Step 5 prototype: a photo folder (Lighttable) and one open photo (Darkroom). The sidecar is found next to the RAW; a
  * RAW without one opens with the engine's defaults and gets its first sidecar on the first save. The edit logic lives in
@@ -103,6 +106,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open full-screen crop editor, or null. */
     var cropEditing by mutableStateOf<CropEditing?>(null)
+        private set
+    /** The open full-screen straightening editor, or null. */
+    var rotateEditing by mutableStateOf<RotateEditing?>(null)
         private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
@@ -255,6 +261,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         panels = emptyList()
         cropState = null
         cropEditing = null
+        rotateEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
     }
@@ -291,7 +298,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun setSlider(fieldId: String, value: Float) {
         val m = model ?: return
         val outcome = m.set(fieldId, value)
-        message = if (outcome == EditOutcome.APPLIED) null else "This control cannot be used for this photo ($outcome)."
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "This control cannot be used for this photo ($outcome)."
         showPanels(m)
         scheduler.request()
     }
@@ -400,6 +407,49 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The editor's X button and the back gesture: nothing changes. */
     fun cancelCropEditor() {
         cropEditing = null
+    }
+
+    /**
+     * "Edit" on the rotate and perspective card: opens the straightening editor on one render with crop off and
+     * ashift's rotation at 0 ([DarkroomModel.rotateEditorEdits]).
+     */
+    fun openRotateEditor() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editor = m.openRotateEditor() ?: run { message = "Rotation cannot be edited until the preview is shown."; return }
+        val editing = RotateEditing(editor, null)
+        rotateEditing = editing
+        val edits = m.rotateEditorEdits()
+        val key = m.rotateEditorKey()
+        viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { render(photo, m, edits) }) {
+                is DarkroomPreview.Ready -> {
+                    if (model === m) m.cropRendered(key, result.bitmap.width, result.bitmap.height)
+                    if (rotateEditing === editing) rotateEditing = RotateEditing(editor, result.bitmap)
+                }
+                is DarkroomPreview.Failed -> if (rotateEditing === editing) {
+                    rotateEditing = null
+                    message = "Cannot show the level image: ${result.message}"
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** The editor's check button; [widthPx] x [heightPx] is the image's size on screen. */
+    fun acceptRotateEditor(widthPx: Float, heightPx: Float) {
+        val m = model ?: return
+        val editing = rotateEditing ?: return
+        rotateEditing = null
+        val outcome = m.acceptRotateEditor(editing.editor.result(widthPx, heightPx))
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The rotation cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The editor's X button and the back gesture: nothing changes. */
+    fun cancelRotateEditor() {
+        rotateEditing = null
     }
 
     /** Called by [scheduler] on the main thread; the edits are copied here so the render sees one consistent state. */

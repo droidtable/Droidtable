@@ -33,7 +33,7 @@ class HighlightsTest {
     @Test
     fun layoutAndNonRawDefaultsMatchDesktop() {
         assertTrue("highlights" in EngineProtocol.EDITABLE_OPERATIONS)
-        assertEquals(9, EngineProtocol.MAX_EDITS)
+        assertEquals(10, EngineProtocol.MAX_EDITS)
         // darktable 5.6.2 highlights v4 default_params for a JPEG, both workflows (dumped)
         val jpeg = ModuleLayouts.defaultParams("highlights", raw = false)!!
         assertEquals(

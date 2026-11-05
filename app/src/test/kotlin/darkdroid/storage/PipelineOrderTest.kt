@@ -9,13 +9,16 @@ class PipelineOrderTest {
     private fun sorted(positions: Map<String, Int>) = positions.entries.sortedBy { it.value }.map { it.key }
 
     private val v50 = listOf(
-        "temperature", "highlights", "flip", "exposure", "crop", "channelmixerrgb", "sharpen", "colorbalancergb", "bilat",
+        "temperature", "highlights", "ashift", "flip", "exposure", "crop", "channelmixerrgb", "sharpen", "colorbalancergb", "bilat",
     )
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
-            listOf("temperature", "highlights", "exposure", "flip", "crop", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen"),
+            listOf(
+                "temperature", "highlights", "exposure", "ashift", "flip", "crop", "channelmixerrgb", "colorbalancergb", "bilat",
+                "sharpen",
+            ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
         listOf(PipelineOrder.V30, PipelineOrder.V30_JPG, PipelineOrder.V50, PipelineOrder.V50_JPG).forEach {
@@ -36,7 +39,10 @@ class PipelineOrderTest {
     fun aCustomOrderFollowsItsListAndPutsMissingOperationsFirst() {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
-            listOf("channelmixerrgb", "temperature", "highlights", "sharpen", "exposure", "flip", "crop", "colorbalancergb", "bilat"),
+            listOf(
+                "ashift", "channelmixerrgb", "temperature", "highlights", "sharpen", "exposure", "flip", "crop", "colorbalancergb",
+                "bilat",
+            ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },
         )
         val missing = sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, "rawprepare,0", false))
