@@ -8,6 +8,8 @@ import darkdroid.storage.InstanceState
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.ImageOrientation
 import darkdroid.storage.OrientationAction
+import darkdroid.storage.OpenedSidecar
+import darkdroid.storage.PipelineOrder
 import darkdroid.storage.SidecarEdit
 import darkdroid.storage.SidecarModules
 import darkdroid.storage.XmpFormatException
@@ -59,6 +61,8 @@ class ModulePanel(
     val editable: Boolean = sliders.any { it.enabled },
     /** Orientation only: whether rotate and flip can be applied (the current orientation is known). */
     val canTransform: Boolean = true,
+    /** darktable's operation name (`bilat` for local contrast, ...). */
+    val operation: String = id,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
@@ -205,8 +209,21 @@ class DarkroomModel(val session: EditSession) {
             ModulePanel(
                 m.id, m.title, sliders, m.operation in pending, session.enabled(m.operation) ?: false,
                 notes, m.pages, page, editable, canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
+                operation = m.operation,
             )
         }
+    }
+
+    private var orderCache: Triple<OpenedSidecar, Boolean, Map<String, Int>>? = null
+
+    /**
+     * The opened sidecar's pixelpipe positions of the app's operations (see [PipelineOrder]); [displayReferred]: the
+     * photo's workflow, for a sidecar without an order. Parsed once per opened sidecar.
+     */
+    fun pipelineOrder(displayReferred: Boolean): Map<String, Int> {
+        val opened = session.opened
+        orderCache?.let { if (it.first === opened && it.second == displayReferred) return it.third }
+        return PipelineOrder.of(opened.bytes, displayReferred).also { orderCache = Triple(opened, displayReferred, it) }
     }
 
     private fun presetNote(): String {

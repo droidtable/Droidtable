@@ -28,9 +28,12 @@ enum class Workflow(val value: String, val description: String, val shortName: S
     }
 }
 
-/** The app settings of the Lighttable's settings dialog. */
+/** The app settings of the Lighttable's settings dialog, and the darkroom's remembered state. */
 interface AppSettingsStore {
     var workflow: Workflow
+
+    /** The selected module group's name, like darktable's `plugins/darkroom/groups`; `null`: never chosen. */
+    var moduleGroup: String?
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -41,7 +44,14 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putString(WORKFLOW, value.value).apply()
         }
 
+    override var moduleGroup: String?
+        get() = runCatching { preferences.getString(MODULE_GROUP, null) }.getOrNull()
+        set(value) {
+            preferences.edit().putString(MODULE_GROUP, value).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
+        const val MODULE_GROUP = "moduleGroup"
     }
 }

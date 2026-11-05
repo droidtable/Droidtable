@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+/**
+ * Where the app's modules sit in a photo's pixelpipe, from the sidecar's `iop_order_version` and `iop_order_list`
+ * (darktable 5.6.2 iop_order.c). Only the relative order of the operations the app edits is kept: the built-in
+ * tables are reduced to them, in the order of darktable's `legacy_order`, `v30_order`, `v30_jpg_order`, `v50_order`
+ * and `v50_jpg_order` arrays (the array position decides, the JPG tables repeat some float values).
+ * Positions grow along the pipe; a bigger one is processed later.
+ */
+object PipelineOrder {
+    const val CUSTOM = 0
+    const val LEGACY = 1
+    const val V30 = 2
+    const val V30_JPG = 3
+    const val V50 = 4
+    const val V50_JPG = 5
+
+    private val LEGACY_OPS = listOf(
+        "temperature", "highlights", "exposure", "flip", "crop", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen",
+    )
+    private val V30_OPS = listOf(
+        "temperature", "highlights", "flip", "exposure", "crop", "channelmixerrgb", "sharpen", "colorbalancergb", "bilat",
+    )
+
+    /** The operations of the built-in order [version] (1..5), first processed first; `null` for any other value. */
+    fun builtIn(version: Int): List<String>? = when (version) {
+        LEGACY -> LEGACY_OPS
+        V30, V30_JPG, V50, V50_JPG -> V30_OPS
+        else -> null
+    }
+
+    /**
+     * darktable's `_ioppr_get_default_iop_order_version`: legacy for the display-referred workflow, v5.0 otherwise
+     * (its JPG check tests `DT_IMAGE_HDR`, so a JPEG also gets v5.0; both give the app's modules the same order).
+     */
+    fun defaultVersion(displayReferred: Boolean): Int = if (displayReferred) LEGACY else V50
+
+    /**
+     * Positions of the app's operations. A custom order (0) uses its list: the first instance of an operation decides,
+     * and an operation the list lacks goes before the pipe start, in v5.0 order. A missing, unknown or unreadable
+     * version uses [defaultVersion].
+     */
+    fun positions(version: Int?, list: String?, displayReferred: Boolean): Map<String, Int> {
+        if (version == CUSTOM && list != null) {
+            val listed = list.split(',').chunked(2).filter { it.size == 2 }.map { it[0].trim() }
+            val result = HashMap<String, Int>()
+            listed.forEachIndexed { i, op -> result.putIfAbsent(op, i) }
+            V30_OPS.forEachIndexed { i, op -> result.putIfAbsent(op, i - V30_OPS.size) }
+            return result
+        }
+        val ops = version?.let(::builtIn) ?: builtIn(defaultVersion(displayReferred))!!
+        return ops.withIndex().associate { it.value to it.index }
+    }
+
+    /** [positions] of a sidecar; an unreadable one uses the default order. */
+    fun of(sidecar: ByteArray, displayReferred: Boolean): Map<String, Int> {
+        val description = runCatching { XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar)) }.getOrNull()
+            ?: return positions(null, null, displayReferred)
+        val version = description.getAttributeNS(XmpCanonical.DT_NS, "iop_order_version").trim().toIntOrNull()
+        val list = description.getAttributeNS(XmpCanonical.DT_NS, "iop_order_list").takeIf { it.isNotEmpty() }
+        return positions(version, list, displayReferred)
+    }
+}

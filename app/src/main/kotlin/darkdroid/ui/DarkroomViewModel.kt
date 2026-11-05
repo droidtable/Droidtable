@@ -162,6 +162,27 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     var darkroomPanels by mutableStateOf(DarkroomPanels())
         private set
 
+    /** The remembered module group's name (see [ModuleGroups]); kept across photos and app starts. */
+    private var moduleGroup by mutableStateOf(settingsStore.moduleGroup)
+
+    /** darktable's module groups for the chosen workflow that hold one of the app's modules. */
+    val moduleGroups: List<ModuleGroup> get() = ModuleGroups.shown(workflow, panels.map { it.operation })
+
+    val selectedGroup: ModuleGroup get() = ModuleGroups.resolve(moduleGroup, moduleGroups, workflow)
+
+    /** The selected group's module cards, the last in the photo's pixelpipe on top. */
+    val groupPanels: List<ModulePanel>
+        get() {
+            val m = model ?: return emptyList()
+            return ModuleGroups.visible(panels, selectedGroup, m.pipelineOrder(photoWorkflow == Workflow.DISPLAY_REFERRED))
+        }
+
+    fun selectGroup(group: ModuleGroup) {
+        val next = ModuleGroups.tapped(selectedGroup, group)
+        moduleGroup = next.name
+        settingsStore.moduleGroup = next.name
+    }
+
     fun toggleHistogram() {
         darkroomPanels = darkroomPanels.toggleHistogram()
     }

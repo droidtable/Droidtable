@@ -37,6 +37,22 @@ class DarkroomModelTest {
     }
 
     @Test
+    fun panelsNameTheirOperationAndThePipelineOrderComesFromTheSidecar() {
+        val m = model(order = "1")
+        assertEquals(
+            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop"),
+            m.panels().map { it.operation },
+        )
+        val order = m.pipelineOrder(displayReferred = false)
+        assertTrue(order.getValue("exposure") < order.getValue("flip"))
+        assertTrue(order.getValue("bilat") < order.getValue("sharpen"))
+        val v50 = model(order = "4").pipelineOrder(displayReferred = true)
+        assertTrue(v50.getValue("flip") < v50.getValue("exposure"))
+        assertTrue(v50.getValue("sharpen") < v50.getValue("colorbalancergb"))
+        assertTrue(m.pipelineOrder(false) === m.pipelineOrder(false))
+    }
+
+    @Test
     fun movingASliderMarksOnlyItsModuleAsEdited() {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))

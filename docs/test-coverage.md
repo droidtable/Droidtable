@@ -656,6 +656,17 @@ sidecar, and the HQ render too. Passed: IMG_7894.CR2 with its sidecar in sigmoid
 sidecar, and the JPEG in both workflows (`compatibility\local\host-highlights\20261103T150153187Z`, `...150531685Z`,
 `...150955656Z`, `...151358787Z`, `...151446323Z`). Regression with the dd.11 adapter: `Test-HostCrop.ps1`,
 `Test-HostJpegModules.ps1` and `Test-HostOrientation.ps1` pass. Phone: dd.11 APK installed; owner check open.
+
+## Module groups (2026-11-04)
+
+JVM: `ModuleGroupsTest` (6: desktop's two presets word for word with the workflow's tone mapper, the app's modules in
+the same groups in both, hidden empty groups, the default "color" and the fallback to "active modules", tapping the
+selected group, and the pipeline sorting with the last module on top), `PipelineOrderTest` (4: desktop's built-in
+orders reduced to the app's modules, the default per workflow, custom lists, reading the sidecar), `WorkflowTest`
+(the remembered group) and `DarkroomModelTest` (each panel's operation, the cached order). Not JVM-tested: the
+Compose icon row and the icons drawn on a Canvas from desktop's cairo coordinates (Compose UI); their state comes from
+the tested classes. No engine change.
+
 ## RAW without sidecar, Windows host (2026-10-28)
 
 `tools\Test-HostNoSidecar.ps1` (each fixture RAW copied alone into a folder): the engine's default sidecar equals the

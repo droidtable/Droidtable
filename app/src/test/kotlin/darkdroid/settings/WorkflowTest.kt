@@ -56,4 +56,13 @@ class WorkflowTest {
         preferences.edit().putInt("workflow", 3).commit()
         assertEquals(Workflow.SIGMOID, store.workflow)
     }
+
+    @Test
+    fun theModuleGroupIsRememberedAndADamagedValueIsForgotten() {
+        assertNull(store.moduleGroup)
+        store.moduleGroup = "correct"
+        assertEquals("correct", PreferencesAppSettingsStore(preferences).moduleGroup)
+        preferences.edit().putInt("moduleGroup", 2).commit()
+        assertNull(store.moduleGroup)
+    }
 }

@@ -917,6 +917,22 @@ Consequences to plan (not decided yet):
     desktop restricts further, show all methods; darktable then processes them its own way (e.g. opposed for linear).
   - A new instance uses darktable's default blend with the RAW blend colorspace (`highlights` runs on raw data), the
     same in both workflows. `MAX_EDITS` is 9 so one save can carry every darkroom module.
+- [x] Module groups (2026-11-04; desktop behavior read from `src/libs/modulegroups.c`, `src/dtgtk/paint.c` and
+  `src/common/iop_order.c` 5.6.2). The darkroom shows desktop's group buttons above the module cards: "active
+  modules" (the modules switched on) and the named groups of desktop's built-in presets, with desktop's icons drawn
+  from its cairo code. JVM tests (`ModuleGroupsTest`, `PipelineOrderTest`, `WorkflowTest`, `DarkroomModelTest`).
+  [ ] Owner check on the phone. Decisions (2026-11-04):
+  - The preset follows the app's workflow: display-referred uses "workflow: display-referred", every other workflow
+    "workflow: scene-referred" with its own tone mapper in "base" (desktop does not switch presets by itself). The
+    app's modules land in the same groups in both: base (white balance, highlights, exposure, local contrast,
+    orientation, crop), color (color calibration, color balance rgb), correct (sharpen). Groups without an app module
+    (effect) are hidden.
+  - Inside a group the cards are in the photo's pipeline order with the last module on top, like desktop's right
+    panel. The order comes from the sidecar's `iop_order_version`/`iop_order_list`; a missing one uses desktop's
+    default (legacy for display-referred, v5.0 otherwise).
+  - Like desktop, tapping the selected group shows the active modules. The selection is remembered (desktop's
+    `plugins/darkroom/groups`); the first default is "color", desktop's default. A remembered group that is not shown
+    falls back to the active modules. Out of scope: desktop's quick access panel and module search.
 - [ ] Undo/redo backed by native history.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of

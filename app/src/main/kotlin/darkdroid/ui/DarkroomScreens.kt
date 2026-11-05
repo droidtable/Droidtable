@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -40,6 +41,8 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -416,8 +419,32 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
 private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (model.createsSidecar) Text("No XMP next to this photo yet; the first save creates it.", style = MaterialTheme.typography.labelMedium)
-        model.panels.forEach { panel -> ModuleCard(panel, model) }
+        ModuleGroupRow(model)
+        val groupPanels = model.groupPanels
+        if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
+        groupPanels.forEach { panel -> ModuleCard(panel, model) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
+    }
+}
+
+/** darktable's module-group buttons; tapping the selected group shows the active modules, like on desktop. */
+@Composable
+private fun ModuleGroupRow(model: DarkroomViewModel) {
+    val selected = model.selectedGroup
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            model.moduleGroups.forEach { group ->
+                IconToggleButton(
+                    checked = group.name == selected.name,
+                    onCheckedChange = { model.selectGroup(group) },
+                    modifier = Modifier.semantics { contentDescription = "Module group: ${group.name}" },
+                ) {
+                    val color = if (group.name == selected.name) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    ModuleGroupIconImage(group.icon, color, Modifier.size(26.dp))
+                }
+            }
+        }
+        Text(selected.name, style = MaterialTheme.typography.labelMedium)
     }
 }
 
