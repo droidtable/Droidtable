@@ -921,7 +921,7 @@ Consequences to plan (not decided yet):
   `src/common/iop_order.c` 5.6.2). The darkroom shows desktop's group buttons above the module cards: "active
   modules" (the modules switched on) and the named groups of desktop's built-in presets, with desktop's icons drawn
   from its cairo code. JVM tests (`ModuleGroupsTest`, `PipelineOrderTest`, `WorkflowTest`, `DarkroomModelTest`).
-  [ ] Owner check on the phone. Decisions (2026-11-04):
+  Owner check on the phone passed (2026-11-05). Decisions (2026-11-04):
   - The preset follows the app's workflow: display-referred uses "workflow: display-referred", every other workflow
     "workflow: scene-referred" with its own tone mapper in "base" (desktop does not switch presets by itself). The
     app's modules land in the same groups in both: base (white balance, highlights, exposure, local contrast,

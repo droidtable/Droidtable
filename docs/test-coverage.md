@@ -665,7 +665,7 @@ selected group, and the pipeline sorting with the last module on top), `Pipeline
 orders reduced to the app's modules, the default per workflow, custom lists, reading the sidecar), `WorkflowTest`
 (the remembered group) and `DarkroomModelTest` (each panel's operation, the cached order). Not JVM-tested: the
 Compose icon row and the icons drawn on a Canvas from desktop's cairo coordinates (Compose UI); their state comes from
-the tested classes. No engine change.
+the tested classes. No engine change. Phone: owner check passed (2026-11-05).
 
 ## RAW without sidecar, Windows host (2026-10-28)
 
