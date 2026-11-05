@@ -278,6 +278,19 @@ class CompareEditsTest(unittest.TestCase):
         self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
         self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
 
+    def test_new_ashift_instance_has_no_blending(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        ashift = self.root / "ashift.bin"
+        params = bytearray(892)
+        struct.pack_into("<8f2i4f", params, 0, 2, 0, 0, 0, 28, 1, 100, 1, 0, 1, 0.03, 0.97, 0.04, 0.96)
+        ashift.write_bytes(bytes(params))
+        none_blend = bytearray.fromhex(DEFAULT_BLEND_PARAMS); struct.pack_into("<i", none_blend, 4, 0)
+        edit = {"operation": "ashift", "params": str(ashift), "priority": 0, "new": True, "modversion": 5}
+        good = base + [self.item("ashift", params.hex(), 1, modversion="5", blend=none_blend.hex())]
+        lab = base + [self.item("ashift", params.hex(), 1, modversion="5")]
+        self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
+        self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
     def test_rejects_wrong_blend_state_wrong_order_and_missing_edits(self):
         base = [self.item("exposure", "0000803f", 0, modversion="7")]
         before = self.write("before.xmp", self.document(base, 1))
