@@ -109,4 +109,60 @@ class RotateEditorTest {
         e.togglePreview()
         assertFalse(e.rotatedPreview)
     }
+
+    @Test
+    fun aLevelLineDrawnInThePreviewKeepsTheRotation() {
+        val e = RotateEditor(2f, 0)
+        e.togglePreview()
+        line(e, Point(0.2f, 0.5f), Point(0.8f, 0.5f), 1000f, 1000f)
+        // the display was turned by the old rotation, so a level line on it is already straight
+        assertEquals(2f, e.result(1000f, 1000f)!!, 1e-4f)
+        assertEquals(-2f, e.displayTurn(1000f, 1000f), 1e-4f)
+    }
+
+    @Test
+    fun thePreviewTurnStaysFrozenWhileTheFingerIsDown() {
+        val e = RotateEditor(2f, 0)
+        e.togglePreview()
+        e.press(Point(0.1f, 0.4f), 1000f, 1000f, 24f)
+        e.drag(Point(0.9f, 0.6f))
+        assertEquals(-2f, e.displayTurn(1000f, 1000f), 0f)
+        // the dragged end is shown under the finger
+        val shown = e.shown(e.end!!, 1000f, 1000f)
+        assertEquals(0.9f, shown.x, 1e-5f)
+        assertEquals(0.6f, shown.y, 1e-5f)
+        e.release()
+        // released, the image turns until the line is level
+        val r = e.result(1000f, 1000f)!!
+        assertEquals(-r, e.displayTurn(1000f, 1000f), 1e-5f)
+        val a = e.shown(e.start!!, 1000f, 1000f)
+        val b = e.shown(e.end!!, 1000f, 1000f)
+        assertEquals(a.y, b.y, 1e-5f)
+    }
+
+    @Test
+    fun aDotShownInThePreviewCanBeDragged() {
+        val e = RotateEditor(0f, 0)
+        line(e, Point(0.1f, 0.45f), Point(0.9f, 0.5f), 1000f, 1000f)
+        val start = e.start
+        e.togglePreview()
+        val a = e.shown(e.start!!, 1000f, 1000f)
+        val b = e.shown(e.end!!, 1000f, 1000f)
+        assertEquals(a.y, b.y, 1e-5f) // the preview shows the line level
+        e.press(b, 1000f, 1000f, 24f)
+        e.drag(Point(b.x, b.y + 0.05f)) // 50 px down on screen
+        e.release()
+        assertEquals(start, e.start)
+        val length = (b.x - a.x) * 1000f
+        val expected = tilt + Math.toDegrees(kotlin.math.atan2(50.0, length.toDouble())).toFloat()
+        assertEquals(expected, e.result(1000f, 1000f)!!, 1e-3f)
+    }
+
+    @Test
+    fun viewAShowsTheLineWhereItWasDrawn() {
+        val e = RotateEditor(5f, 0)
+        line(e, Point(0.1f, 0.4f), Point(0.9f, 0.5f), 1000f, 500f)
+        assertEquals(0f, e.displayTurn(1000f, 500f), 0f)
+        assertEquals(Point(0.9f, 0.5f), e.shown(e.end!!, 1000f, 500f))
+    }
 }

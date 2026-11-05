@@ -674,8 +674,9 @@ JVM: `AshiftGeometryTest` (homography, fit frame, crop fitness and the automatic
 desktop darktable 5.6.2's C code compiled verbatim, including portrait, 170 degrees and a lens-shifted case),
 `AshiftModelTest` (10: golden margins from the slider, mode locking, the orientation swap, the failing fit falling back
 to full margins and cropping off, input learning by inverse mapping, editor edits and accept, RAW and JPEG defaults)
-and `RotateEditorTest` (8: drawing, clamping to the image, short lines, horizontal/vertical straightening, quarter turns,
-mirroring, the preview without a line), plus ten-module saves in `EditSessionTest`/`ColorBalanceRgbTest`. The editor canvas and its gestures are
+and `RotateEditorTest` (12: drawing, clamping to the image, short lines, horizontal/vertical straightening, quarter turns,
+mirroring, the preview without a line, and editing in the preview: a level line keeps the rotation, the turn stays
+frozen during a gesture, a shown dot can be dragged), plus ten-module saves in `EditSessionTest`/`ColorBalanceRgbTest`. The editor canvas and its gestures are
 Compose UI (not JVM-tested); their logic is in the tested `RotateEditor`. The Python oracle test
 `test_new_ashift_instance_has_no_blending` covers the new instance's blend.
 

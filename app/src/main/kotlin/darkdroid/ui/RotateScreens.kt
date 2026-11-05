@@ -49,7 +49,8 @@ import androidx.compose.ui.unit.sp
 /**
  * The level image (ashift's rotation 0, no crop) with a fixed grid. In view A the user draws a line along something
  * that should be horizontal or vertical and drags its end dots; view B shows the image turned by the resulting
- * rotation. X and the back gesture cancel, the check button applies the rotation.
+ * rotation, and the line can be drawn and dragged there too. X and the back gesture cancel, the check button applies
+ * the rotation.
  */
 @Composable
 fun RotateEditorScreen(model: DarkroomViewModel) {
@@ -84,7 +85,8 @@ fun RotateEditorScreen(model: DarkroomViewModel) {
             }
         }
         Text(
-            if (editor.rotatedPreview) "Preview of the rotated image." else "Draw a line along a horizontal or vertical edge.",
+            if (editor.rotatedPreview) "Preview of the rotated image. Draw or drag the line to adjust it."
+            else "Draw a line along a horizontal or vertical edge.",
             Modifier.padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -116,7 +118,7 @@ private fun RotateCanvas(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val v = viewport()
-                if (!v.usable || editor.rotatedPreview) return@awaitEachGesture
+                if (!v.usable) return@awaitEachGesture
                 fun point(o: Offset) = RotateEditor.Point(v.fractionX(o.x), v.fractionY(o.y))
                 editor.press(point(down.position), v.width, v.height, touchPx)
                 down.consume()
@@ -136,7 +138,7 @@ private fun RotateCanvas(
         if (!v.usable) return@Canvas
         val centre = Offset(v.left + v.width / 2, v.top + v.height / 2)
         clipRect(v.left, v.top, v.left + v.width, v.top + v.height) {
-            val turn = if (editor.rotatedPreview) editor.previewRotation(v.width, v.height) else 0f
+            val turn = editor.displayTurn(v.width, v.height)
             rotate(turn, pivot = centre) {
                 drawImage(
                     image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()),
@@ -155,17 +157,17 @@ private fun RotateCanvas(
             if (y >= v.top && y <= v.top + v.height) drawLine(grid, Offset(v.left, y), Offset(v.left + v.width, y), linePx / 2)
             y += gridPx
         }
-        if (!editor.rotatedPreview) {
-            val a = editor.start
-            val b = editor.end
-            if (a != null && b != null) {
-                val pa = Offset(v.pixelX(a.x), v.pixelY(a.y))
-                val pb = Offset(v.pixelX(b.x), v.pixelY(b.y))
-                val colour = if (editor.lengthPx(v.width, v.height) < RotateEditor.MIN_LINE_PX) Color.Gray else Color.Yellow
-                drawLine(colour, pa, pb, linePx)
-                drawCircle(colour, dotPx, pa)
-                drawCircle(colour, dotPx, pb)
-            }
+        val a = editor.start
+        val b = editor.end
+        if (a != null && b != null) {
+            val sa = editor.shown(a, v.width, v.height)
+            val sb = editor.shown(b, v.width, v.height)
+            val pa = Offset(v.pixelX(sa.x), v.pixelY(sa.y))
+            val pb = Offset(v.pixelX(sb.x), v.pixelY(sb.y))
+            val colour = if (editor.lengthPx(v.width, v.height) < RotateEditor.MIN_LINE_PX) Color.Gray else Color.Yellow
+            drawLine(colour, pa, pb, linePx)
+            drawCircle(colour, dotPx, pa)
+            drawCircle(colour, dotPx, pb)
         }
     }
 }

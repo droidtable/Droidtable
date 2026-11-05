@@ -938,7 +938,9 @@ Consequences to plan (not decided yet):
   largest area, original format) and an "Edit rotation" button. The button opens a full-screen editor like crop's:
   the user draws a line with two end dots along something that should be horizontal or vertical (desktop's right
   drag), the top bar has X, a Line/Preview toggle (the preview shows the rotated, cropped result) and the check mark,
-  which applies the rotation. JVM tests (`AshiftGeometryTest`, `AshiftModelTest`, `RotateEditorTest`, shifted
+  which applies the rotation. The line can also be drawn and dragged in the preview (2026-11-05, owner request): it
+  turns with the image, the turn stays frozen while a finger is down, and on release the image turns until the line
+  is level, like desktop's right drag on an already rotated image. JVM tests (`AshiftGeometryTest`, `AshiftModelTest`, `RotateEditorTest`, shifted
   `DarkroomModelTest`/`EditSessionTest`/`ColorBalanceRgbTest`), engine package dd.12 (adapter allow-list only),
   native proof `tools\Test-HostAshift.ps1` passed (see `docs/test-coverage.md`). [ ] Owner check on the phone,
   including that the slider stays smooth (every change reruns the crop fit). Decisions (2026-11-05):
