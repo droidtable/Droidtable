@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -215,6 +216,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     val panels = model.darkroomPanels
     val image: @Composable (Modifier) -> Unit = { modifier -> PreviewArea(model, modifier) }
     val controls: @Composable (Modifier) -> Unit = { modifier -> ControlPanel(model, modifier) }
+    val historyPanel: @Composable (Modifier) -> Unit = { modifier -> HistoryPanel(model, modifier) }
     Column(Modifier.fillMaxSize()) {
         DarkroomMenuBar(model)
         HorizontalDivider()
@@ -223,13 +225,15 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 image(Modifier.weight(1f).fillMaxHeight())
                 if (panels.modules) controls(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
+                else if (panels.history) historyPanel(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 image(Modifier.weight(1f).fillMaxWidth())
-                if (panels.modules) {
+                if (panels.modules || panels.history) {
                     HorizontalDivider()
-                    controls(Modifier.weight(1.3f).fillMaxWidth())
+                    if (panels.modules) controls(Modifier.weight(1.3f).fillMaxWidth())
+                    else historyPanel(Modifier.weight(1.3f).fillMaxWidth())
                 }
             }
         }
@@ -240,7 +244,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     }
 }
 
-/** Top bar of the Darkroom: the histogram switch on the left; save and the module panel switch on the right. */
+/** Top bar of the Darkroom: the histogram switch on the left; save, history and the module panel on the right. */
 @Composable
 private fun DarkroomMenuBar(model: DarkroomViewModel) {
     val panels = model.darkroomPanels
@@ -250,9 +254,10 @@ private fun DarkroomMenuBar(model: DarkroomViewModel) {
     ) {
         MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(model::save, enabled = !model.busy && model.panels.any { it.edited }) {
+            IconButton(model::save, enabled = !model.busy && model.canSave) {
                 Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
             }
+            MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
             MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
         }
     }
@@ -426,6 +431,42 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
         if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
         groupPanels.forEach { panel -> ModuleCard(panel, model) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
+    }
+}
+
+/**
+ * The history panel, shown instead of the module panel: the saved steps read from the sidecar's history, then the
+ * pending edit steps. Tapping a row moves to that step and marks it current: the steps after it are undone, tapping
+ * a later row again redoes them.
+ */
+@Composable
+private fun HistoryPanel(model: DarkroomViewModel, modifier: Modifier) {
+    val steps = model.historySteps
+    Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("History", style = MaterialTheme.typography.titleMedium)
+        Text("Tap an older step to undo the steps after it.", style = MaterialTheme.typography.labelMedium)
+        if (steps.none { !it.saved }) Text("No edits yet.", style = MaterialTheme.typography.labelMedium)
+        steps.forEachIndexed { index, step ->
+            val colors = if (step.current) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            else CardDefaults.cardColors()
+            Card(
+                colors = colors,
+                modifier = Modifier.fillMaxWidth().clickable { model.selectHistoryStep(index) }.semantics {
+                    contentDescription = "History step ${index + 1} of ${steps.size}: ${step.label}" + if (step.current) ", current" else ""
+                },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        step.label, Modifier.weight(1f),
+                        style = if (step.current) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    )
+                    if (step.current) Text("current", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
     }
 }
 

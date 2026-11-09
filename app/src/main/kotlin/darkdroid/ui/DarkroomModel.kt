@@ -11,6 +11,7 @@ import darkdroid.storage.OrientationAction
 import darkdroid.storage.OpenedSidecar
 import darkdroid.storage.PipelineOrder
 import darkdroid.storage.SidecarEdit
+import darkdroid.storage.SidecarHistoryItem
 import darkdroid.storage.SidecarModules
 import darkdroid.storage.XmpFormatException
 
@@ -69,6 +70,9 @@ class ModulePanel(
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
 }
+
+/** One row of the history panel: a saved sidecar history step ([saved]) or a pending edit step. */
+data class HistoryStep(val label: String, val operation: String?, val saved: Boolean, val current: Boolean)
 
 /** The crop card: the box, the dropdown index, the portrait toggle and the margins (0..1 from each image border). */
 data class CropState(
@@ -210,6 +214,7 @@ class DarkroomModel(val session: EditSession) {
                 m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
                 m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
                 m.id == ASHIFT -> ashiftNotes()
+                m.id == LENS -> lensNotes()
                 else -> emptyList()
             }
             ModulePanel(
@@ -273,6 +278,13 @@ class DarkroomModel(val session: EditSession) {
             return outcome
         }
         if (module.id == ASHIFT) return setAshift(field, target)
+        if (module.id == LENS) {
+            // the first lens edit marks the params as user-set, so desktop's gui_update keeps them
+            // instead of re-running the EXIF/Lensfun autodetection over them
+            val outcome = setPlain(module, field, target)
+            if (outcome == EditOutcome.APPLIED) session.set(ModuleLayouts.LENS_HAS_BEEN_SET, 1f)
+            return outcome
+        }
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -288,7 +300,12 @@ class DarkroomModel(val session: EditSession) {
             }
             return EditOutcome.APPLIED
         }
-        if (choices == null) return session.set(field, target)
+        return setPlain(module, field, target)
+    }
+
+    /** The plain field write: an enum change also resets the fields it shares with the other modes to their defaults. */
+    private fun setPlain(module: Module, field: ModuleLayouts.Field, target: Float): EditOutcome {
+        if (field.choices == null) return session.set(field, target)
         val mode = Math.round(target)
         val previous = session.value(field)?.let { Math.round(it) }
         val outcome = session.set(field, target)
@@ -371,6 +388,16 @@ class DarkroomModel(val session: EditSession) {
         val o = resolvedOrientation() ?: return
         val out = renderedAshift()?.let { AshiftGeometry.outputAspect(it, input) } ?: input
         cropFrameAspect = if (o and ImageOrientation.SWAP_XY != 0) 1 / out else out
+    }
+
+    /** The lens card's read-only lines: the camera and lens strings of the existing instance, if any. */
+    private fun lensNotes(): List<String> {
+        val camera = session.stringValue(ModuleLayouts.LENS_CAMERA) ?: return emptyList()
+        val notes = ArrayList<String>()
+        if (camera.isNotEmpty()) notes += "Camera: $camera"
+        val lens = session.stringValue(ModuleLayouts.LENS_LENS) ?: ""
+        if (lens.isNotEmpty()) notes += "Lens: $lens"
+        return notes
     }
 
     private fun ashiftNotes(): List<String> {
@@ -549,7 +576,7 @@ class DarkroomModel(val session: EditSession) {
     }
 
     private fun legacyClippingActive(): Boolean = try {
-        SidecarModules.instanceState(session.opened.bytes, "clipping", 0) is InstanceState.Active
+        SidecarModules.instanceState(session.baseline.bytes, "clipping", 0) is InstanceState.Active
     } catch (e: XmpFormatException) {
         false
     }
@@ -568,6 +595,72 @@ class DarkroomModel(val session: EditSession) {
 
     val hasPendingEdits: Boolean get() = session.edits.isNotEmpty()
 
+    /**
+     * Moves to history panel row [row] (0-based, see [historySteps]): a saved sidecar step rewinds the opened
+     * history to it (dropping the pending edits), a pending step moves the edit cursor (later steps undone, earlier
+     * undone ones restored). Returns `false` for an out-of-range row, changing nothing.
+     */
+    fun selectHistoryStep(row: Int): Boolean {
+        val savedCount = savedHistoryEnd()
+        val baseCount = if (savedCount == 0) 1 else 0
+        val ok = when {
+            row < 0 -> false
+            row < baseCount + savedCount -> session.selectSavedStep(row + 1 - baseCount)
+            else -> session.selectPendingStep(row - baseCount - savedCount + 1)
+        }
+        if (!ok) return false
+        ccState = null
+        refreshFrameAspect()
+        if (session.rewound) notice = "Rewound to an older history step; Save XMP keeps it."
+        return true
+    }
+
+    /**
+     * The history panel's rows, read from the opened sidecar plus the session's pending edits: one row per active
+     * sidecar history item (the saved steps), then one row per pending or undone edit in the order the modules were
+     * first changed. [HistoryStep.current] marks the state the preview shows.
+     */
+    fun historySteps(): List<HistoryStep> {
+        val saved = savedHistoryItems()
+        val base = if (saved.isEmpty()) listOf(HistoryStep(baseLabel(), null, true, false)) else emptyList()
+        val savedRows = saved.map { HistoryStep(savedLabel(it), it.operation, true, false) }
+        val savedCount = savedRows.size
+        val pendingRows = session.history.map { HistoryStep(stepLabel(it), it.operation, false, false) }
+        val rows = base + savedRows + pendingRows
+        // a pending step is current when one is applied; otherwise the active saved step (the cursor)
+        val current = if (session.historyIndex > 0) savedCount + session.historyIndex
+        else (session.activeSavedEnd + base.size).coerceAtLeast(1)
+        return rows.mapIndexed { i, r -> r.copy(current = i == current - 1) }
+    }
+
+    /** Whether a save would write something: pending edits or a rewound (truncated) history. */
+    val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.rewound
+
+    private fun savedHistoryEnd(): Int = try {
+        SidecarModules.history(session.opened.bytes).end
+    } catch (e: XmpFormatException) {
+        0
+    }
+
+    private fun savedHistoryItems(): List<SidecarHistoryItem> = try {
+        SidecarModules.history(session.opened.bytes).let { it.items.take(it.end) }
+    } catch (e: XmpFormatException) {
+        emptyList()
+    }
+
+    private fun baseLabel() = if (session.opened.existsOnDisk) "As opened" else "Default (no XMP yet)"
+
+    private fun savedLabel(item: SidecarHistoryItem): String {
+        val title = MODULES.firstOrNull { it.operation == item.operation }?.title ?: item.operation
+        val named = if (item.name.isNotEmpty()) "$title ${item.name}" else title
+        return if (item.enabled) named else "$named (off)"
+    }
+
+    private fun stepLabel(e: SidecarEdit): String {
+        val title = MODULES.firstOrNull { it.operation == e.operation }?.title ?: e.operation
+        return if (e.enabled) title else "$title (off)"
+    }
+
     companion object {
         const val ORIENTATION = "orientation"
         const val WHITE_BALANCE = "whiteBalance"
@@ -577,6 +670,8 @@ class DarkroomModel(val session: EditSession) {
         const val HIGHLIGHTS = "highlights"
         const val ASHIFT = "ashift"
         private const val ASHIFT_OPERATION = "ashift"
+        const val LENS = "lens"
+        private const val LENS_OPERATION = "lens"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
         const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
@@ -618,6 +713,7 @@ class DarkroomModel(val session: EditSession) {
             Module(ORIENTATION, "Orientation", "flip", listOf(ModuleLayouts.ORIENTATION)),
             Module(ASHIFT, "Rotate and perspective", ASHIFT_OPERATION, listOf(ModuleLayouts.ASHIFT_ROTATION, ModuleLayouts.ASHIFT_CROPMODE)),
             Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
+            Module(LENS, "Lens correction", LENS_OPERATION, ModuleLayouts.LENS),
         )
     }
 }

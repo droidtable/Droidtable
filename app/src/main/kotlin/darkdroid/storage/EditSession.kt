@@ -58,8 +58,90 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
     private val targets = LinkedHashMap<Pair<String, Int>, Target>()
 
+    /**
+     * The steps undone by [selectHistoryStep], in history order. [history] is the pending [edits] followed by these;
+     * a new edit clears them (the usual "new branch" rule), so [history] never holds more than [EngineProtocol.MAX_EDITS]
+     * steps.
+     */
+    private val undone = ArrayList<SidecarEdit>()
+
     /** The edits to replay, in the order the modules were first changed. At most [EngineProtocol.MAX_EDITS]. */
     val edits: List<SidecarEdit> get() = targets.values.mapNotNull { it.toEdit() }
+
+    /** All editing steps of this session: the pending [edits], then the undone ones. */
+    val history: List<SidecarEdit> get() = edits + undone
+
+    /** The current position in [history]: 0 is the opened sidecar, [history].size the latest state. */
+    val historyIndex: Int get() = edits.size
+
+    /**
+     * The active saved history step (the sidecar's `history_end` the session currently works on). [selectSavedStep]
+     * moves it; the steps after it are only removed when the next edit materializes the truncation or a save
+     * publishes it, so the history panel can jump back and forth freely meanwhile.
+     */
+    private var savedCursor: Int = savedEndOf(opened)
+
+    private var endCache: Pair<OpenedSidecar, Int>? = null
+    private var truncCache: Triple<OpenedSidecar, Int, ByteArray>? = null
+
+    private fun savedEndOf(sidecar: OpenedSidecar): Int {
+        endCache?.let { if (it.first === sidecar) return it.second }
+        val end = try {
+            SidecarModules.history(sidecar.bytes).end
+        } catch (e: XmpFormatException) {
+            0
+        }
+        endCache = sidecar to end
+        return end
+    }
+
+    /** The sidecar's full history step count (`history_end`). */
+    val savedEnd: Int get() = savedEndOf(opened)
+
+    /** The saved step the session is currently at (the cursor within the sidecar's history). */
+    val activeSavedEnd: Int get() = savedCursor
+
+    /** True when an older saved step is selected: the effective baseline is truncated and not saved yet. */
+    val rewound: Boolean get() = savedCursor < savedEnd
+
+    /** The opened sidecar truncated to the active saved step; the full one while [rewound] is false. */
+    private val effectiveBytes: ByteArray
+        get() {
+            if (savedCursor >= savedEnd) return opened.bytes
+            truncCache?.let { if (it.first === opened && it.second == savedCursor) return it.third }
+            val truncated = SidecarModules.truncateHistory(opened.bytes, savedCursor) ?: opened.bytes
+            truncCache = Triple(opened, savedCursor, truncated)
+            return truncated
+        }
+
+    /**
+     * The baseline the pending edits replay on: the opened sidecar, truncated to the active saved step when an
+     * older one is selected. Its stat and hash stay the opened file's, for the conflict check.
+     */
+    val baseline: OpenedSidecar
+        get() = if (!rewound) opened else OpenedSidecar(effectiveBytes, opened.stat, opened.sha256)
+
+    /**
+     * Selects saved sidecar step [end] (0 = empty history, [savedEnd] = the full sidecar): only the cursor moves.
+     * The pending edits are all undone but kept in [history], and the steps after [end] are only dropped from the
+     * baseline when the next edit is made or a save publishes the state. Returns `false` for an out-of-range step.
+     */
+    fun selectSavedStep(end: Int): Boolean {
+        if (end < 0 || end > savedEnd) return false
+        savedCursor = end
+        selectHistoryStep(0)
+        return true
+    }
+
+    /**
+     * Selects pending step [index] of [history]: back on the full sidecar baseline (a saved-step selection is
+     * cancelled) with the first [index] pending edits applied; later ones stay undone for redo.
+     */
+    fun selectPendingStep(index: Int): Boolean {
+        if (index < 0 || index > history.size) return false
+        savedCursor = savedEnd
+        return selectHistoryStep(index)
+    }
 
     /** The single edit, for callers that save one module at a time; `null` when there is none or several. */
     val edit: SidecarEdit? get() = edits.singleOrNull()
@@ -70,8 +152,22 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         return resolve(field, priority).let { (it as? Resolved.Found)?.target?.let { t -> ModuleLayouts.read(field, t.params) } }
     }
 
-    /** Sets [field] to [value] (absolute). */
+    /** Current string of a [ModuleLayouts.Field.string] field (lens' camera/lens), or `null` if the module cannot be edited. */
+    fun stringValue(field: ModuleLayouts.Field, priority: Int = 0): String? {
+        require(field.string) { "not a string field" }
+        targets[field.operation to priority]?.let { return ModuleLayouts.readString(field, it.params) }
+        return resolve(field, priority).let { (it as? Resolved.Found)?.target?.let { t -> ModuleLayouts.readString(field, t.params) } }
+    }
+
+    /** Sets [field] to [value] (absolute). A change to the edit list drops the undone steps and a pending rewind. */
     fun set(field: ModuleLayouts.Field, value: Float, priority: Int = 0): EditOutcome {
+        val before = edits
+        val outcome = applySet(field, value, priority)
+        if (outcome == EditOutcome.APPLIED && !sameEdits(before, edits)) onNewBranch()
+        return outcome
+    }
+
+    private fun applySet(field: ModuleLayouts.Field, value: Float, priority: Int): EditOutcome {
         require(value.isFinite()) { "value must be finite" }
         val key = field.operation to priority
         val existing = targets[key]
@@ -103,6 +199,27 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
     /** Switches a module instance on or off. A module that is not in the history can only be switched on. */
     fun setEnabled(operation: String, on: Boolean, priority: Int = 0): EditOutcome {
+        val before = edits
+        val outcome = applySetEnabled(operation, on, priority)
+        if (outcome == EditOutcome.APPLIED && !sameEdits(before, edits)) onNewBranch()
+        return outcome
+    }
+
+    /**
+     * The "new branch" rule of the history panel: the first real change after jumping back removes the revoked
+     * steps — the undone pending edits, and (by adopting the truncated baseline as the new opened sidecar) the
+     * saved steps after the selected one.
+     */
+    private fun onNewBranch() {
+        undone.clear()
+        if (rewound) {
+            opened = OpenedSidecar(effectiveBytes, opened.stat, opened.sha256)
+            savedCursor = savedEnd
+            truncCache = null
+        }
+    }
+
+    private fun applySetEnabled(operation: String, on: Boolean, priority: Int): EditOutcome {
         val key = operation to priority
         val existing = targets[key]
         val target = existing ?: when (val r = resolve(representative(operation), priority)) {
@@ -143,17 +260,58 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** Drops the pending edit of one module instance (its sliders return to the opened values). */
     fun discard(operation: String, priority: Int = 0) {
         targets.remove(operation to priority)
+        undone.removeAll { it.operation == operation && it.priority == priority }
     }
 
-    /** Drops all pending edits. */
+    /** Drops all pending edits and a saved-step selection: back to the opened sidecar. Both stay in [history]. */
     fun reset() {
-        targets.clear()
+        selectSavedStep(savedEnd)
     }
+
+    /**
+     * Moves the editing state to step [index] of [history] (0 = the opened sidecar): the steps after it are undone,
+     * the steps before it stay. Going forward again restores previously undone steps (redo). Returns `false` for an
+     * out-of-range index, changing nothing.
+     */
+    fun selectHistoryStep(index: Int): Boolean {
+        val all = history
+        if (index < 0 || index > all.size) return false
+        restore(all.take(index))
+        undone.clear()
+        undone.addAll(all.drop(index))
+        return true
+    }
+
+    /** Rebuilds the pending targets from [list], keeping their order. */
+    private fun restore(list: List<SidecarEdit>) {
+        targets.clear()
+        for (e in list) {
+            when (val r = resolve(representative(e.operation), e.priority)) {
+                is Resolved.Found -> {
+                    val t = r.target
+                    t.params = e.params.copyOf()
+                    t.explicit = e.enabled
+                    targets[e.operation to e.priority] = t
+                }
+                is Resolved.Failed -> Unit
+            }
+        }
+    }
+
+    private fun sameEdits(a: List<SidecarEdit>, b: List<SidecarEdit>): Boolean =
+        a.size == b.size && a.zip(b).all { (x, y) ->
+            x.operation == y.operation && x.priority == y.priority && x.enabled == y.enabled &&
+                x.params.contentEquals(y.params)
+        }
 
     /** Continues from the sidecar that a verified save just published; the pending edits are now part of it. */
     fun rebase(published: OpenedSidecar) {
         opened = published
         targets.clear()
+        undone.clear()
+        savedCursor = savedEnd
+        endCache = null
+        truncCache = null
     }
 
     private sealed class Resolved {
@@ -165,8 +323,9 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         (resolve(field, priority) as? Resolved.Failed)?.outcome ?: EditOutcome.NO_SUCH_INSTANCE
 
     private fun resolve(field: ModuleLayouts.Field, priority: Int): Resolved {
+        val bytes = effectiveBytes
         val state = try {
-            SidecarModules.instanceState(opened.bytes, field.operation, priority)
+            SidecarModules.instanceState(bytes, field.operation, priority)
         } catch (e: XmpFormatException) {
             return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
@@ -176,7 +335,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
                 state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = ModuleLayouts.defaultParams(field.operation, raw)
-                val placeable = try { SidecarModules.hasOrderSlot(opened.bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
+                val placeable = try { SidecarModules.hasOrderSlot(bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
                 if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
                 } else {

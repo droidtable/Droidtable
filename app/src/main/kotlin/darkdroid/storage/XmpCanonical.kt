@@ -9,6 +9,10 @@ import java.util.Base64
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
 import org.w3c.dom.CDATASection
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -71,6 +75,16 @@ internal object XmpCanonical {
         if (document.doctype != null) throw XmpFormatException("DTD declarations are not supported")
         versionedDescription(document)
         return document
+    }
+
+    /** Serializes [document] back to XMP bytes (used to rewind the history stack of an opened sidecar). */
+    fun serialize(document: Document): ByteArray {
+        val transformer = TransformerFactory.newInstance().newTransformer()
+        transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no")
+        transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8")
+        val out = ByteArrayOutputStream()
+        transformer.transform(DOMSource(document), StreamResult(out))
+        return out.toByteArray()
     }
 
     /** The single `rdf:Description` carrying `darktable:xmp_version="5"`. */

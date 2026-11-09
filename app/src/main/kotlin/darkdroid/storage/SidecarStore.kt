@@ -154,10 +154,12 @@ class SidecarStore(
         staged: ByteArray,
         edits: List<SidecarEdit>,
         rawName: String? = null,
+        baselineChanged: Boolean = false,
     ): SaveResult {
-        if (edits.isEmpty()) return SaveResult.NoChanges
+        // A rewound (truncated) history is a change of the baseline itself and must be published even without edits.
+        if (edits.isEmpty() && !baselineChanged) return SaveResult.NoChanges
 
-        val validation = SidecarValidator.validate(opened.bytes, staged, edits, rawName)
+        val validation = SidecarValidator.validate(opened.bytes, staged, edits, rawName, adoptStagedHash = baselineChanged)
         if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
 
         conflict(location, opened)?.let { return SaveResult.Conflict(it) }

@@ -61,8 +61,18 @@ object SidecarValidator {
     fun validate(opened: ByteArray, staged: ByteArray, edit: SidecarEdit?, rawName: String? = null): SidecarValidation =
         validate(opened, staged, listOfNotNull(edit), rawName)
 
-    /** [edits] in the order the engine applies them; empty means the staged file must equal the opened one. */
-    fun validate(opened: ByteArray, staged: ByteArray, edits: List<SidecarEdit>, rawName: String? = null): SidecarValidation {
+    /**
+     * [edits] in the order the engine applies them; empty means the staged file must equal the opened one.
+     * [adoptStagedHash] allows a native current-hash update without edits; the save flow sets it when the opened
+     * baseline itself was rewound to an older history step.
+     */
+    fun validate(
+        opened: ByteArray,
+        staged: ByteArray,
+        edits: List<SidecarEdit>,
+        rawName: String? = null,
+        adoptStagedHash: Boolean = false,
+    ): SidecarValidation {
         val openedDocument = try {
             XmpCanonical.parse(opened)
         } catch (e: XmpFormatException) {
@@ -74,7 +84,11 @@ object SidecarValidator {
             return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
         }
         try {
-            val expected = if (edits.isEmpty()) openedDocument else applyEdits(openedDocument, stagedDocument, edits)
+            val expected = when {
+                edits.isNotEmpty() -> applyEdits(openedDocument, stagedDocument, edits)
+                adoptStagedHash -> adoptStagedHash(openedDocument, stagedDocument)
+                else -> openedDocument
+            }
             if (rawName != null) alignDerivedFrom(expected, rawName)
             val paths = XmpCanonical.differences(
                 XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument),
@@ -94,6 +108,19 @@ object SidecarValidator {
             // Only the staged file's native hash is read while building the expectation.
             return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
         }
+    }
+
+    /**
+     * A native write always recomputes the current-history hash, also when only the history was rewound (no edits):
+     * adopt the staged one after checking its shape, like [applyEdits] does.
+     */
+    private fun adoptStagedHash(opened: org.w3c.dom.Document, staged: org.w3c.dom.Document): org.w3c.dom.Document {
+        val dt = XmpCanonical.DT_NS
+        val stagedHash = XmpCanonical.versionedDescription(staged).getAttributeNS(dt, "history_current_hash")
+        if (stagedHash.isNotEmpty() && XmpCanonical.payloadSize(stagedHash) == 16) {
+            XmpCanonical.versionedDescription(opened).setAttributeNS(dt, "darktable:history_current_hash", stagedHash)
+        }
+        return opened
     }
 
     private class EditException(message: String) : Exception(message)

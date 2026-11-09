@@ -105,7 +105,7 @@ Instance counts appear in parentheses.
 | highpass | `highpass` | — not tested | — |  |
 | hot pixels | `hotpixels` | — not tested | — |  |
 | invert | `invert` | — not tested | — | deprecated in darktable |
-| lens correction | `lens` | ✅ tested | IMG_8136.CR2 |  |
+| lens correction | `lens` | ✅ tested | IMG_8136.CR2 | edits proven: scale, TCA override, manual vignette, method switch |
 | levels | `levels` | — not tested | — | deprecated in darktable |
 | liquify | `liquify` | — not tested | — |  |
 | lowlight vision | `lowlight` | — not tested | — |  |
@@ -188,7 +188,7 @@ old sidecars.
 | History | XMP v5 | ✅ | all | other XMP versions are rejected |
 | Geometry | crop | ✅ | IMG_8136.CR2 | |
 | Geometry | orientation (flip, auto) | ✅ | all | |
-| Geometry | lens correction via Lensfun database | ✅ | IMG_8136.CR2 | needs `share\lensfun` |
+| Geometry | lens correction via Lensfun database | ✅ | IMG_8136.CR2 | needs `share\lensfun`; edits proven (see "Lens correction" below) |
 | Geometry | lens correction via embedded metadata | — | — | Canon CR2 has none; needs e.g. DNG/Sony/Fuji |
 | Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective not exercised yet |
 | Geometry | liquify | — | — | not exercised yet |
@@ -687,6 +687,21 @@ IMG_7894.CR2 without sidecar in sigmoid and legacy, and the JPEG in both workflo
 (`compatibility\local\host-ashift\20261105T105745632Z`, `...110253053Z`, `...110117333Z`, `...110209744Z`).
 Regression with the dd.12 adapter: `Test-HostCrop.ps1`, `Test-HostHighlights.ps1`, `Test-HostJpegModules.ps1` and
 `Test-HostOrientation.ps1` pass. Phone: dd.12 APK installed; owner check open.
+
+## Lens correction (2026-11-12)
+
+JVM: `LensPanelTest` (8: the card with camera/lens notes, per-method control visibility like desktop's
+`gui_changed`, the TCA sliders with the override, the method switch, `has_been_set` on the first edit, RAW locked
+without an instance vs. JPEG adding it with the neutral defaults, `lens` in `EDITABLE_OPERATIONS`), plus the v10
+layout, string fields, defaults and blend in `SidecarModulesTest`, a validator parity case in `SidecarValidatorTest`,
+the 11-module save in `EditSessionTest`/`ColorBalanceRgbTest` and the pipeline position in `PipelineOrderTest`. The
+Compose card is not JVM-tested; its logic is in the tested `DarkroomModel`.
+
+Native proof (dd.13 adapter): `tools\Test-HostLens.ps1` edits the existing lens instance of IMG_8136.CR2 (with its
+sidecar) through autoscale, TCA override with red/blue shifts, a manual vignette and the only-vignette method. Each
+candidate passes the XMP oracle, each preview changes and is pixel-identical to desktop darktable reloading the
+sidecar, and the HQ render too. Pending the host run (`compatibility\local\host-lens\\`); engine package dd.13 and
+the pin update follow it. Phone: owner check open.
 
 ## RAW without sidecar, Windows host (2026-10-28)
 

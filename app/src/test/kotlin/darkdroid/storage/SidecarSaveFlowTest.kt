@@ -197,6 +197,35 @@ class SidecarSaveFlowTest {
     }
 
     @Test
+    fun aRewoundHistoryStepIsPublishedEvenWithoutPendingEdits() {
+        val location = FakeLocation(original)
+        val s = session(location)
+        assertTrue(s.selectSavedStep(1))
+        assertTrue(s.rewound)
+        assertTrue(s.edits.isEmpty())
+        assertEquals(1, SidecarModules.history(s.baseline.bytes).end)
+        assertEquals(2, SidecarModules.history(s.opened.bytes).end) // not removed until published
+        // the engine rewrites the truncated baseline with a fresh current-hash
+        stagerBehavior = { o, edits ->
+            assertTrue(edits.isEmpty())
+            assertEquals(1, SidecarModules.history(o.bytes).end)
+            StageResult.Staged(TestXmp.build(items = baseline.take(1), currentHash = HASH_B))
+        }
+        val report = flow.save(location, s)
+        assertEquals(report.message, SaveKind.PUBLISHED, report.kind)
+        assertEquals(1, SidecarModules.history(location.content!!).end)
+        assertEquals(listOf("exposure"), SidecarModules.history(location.content!!).items.map { it.operation })
+        // the session continues from the published truncated sidecar
+        assertFalse(s.rewound)
+        assertEquals(1, SidecarModules.history(s.opened.bytes).end)
+        assertEquals(0f, s.exposure()!!, 0f)
+        // saving again without changes writes nothing
+        stagerCalls = 0
+        assertEquals(SaveKind.NO_CHANGES, flow.save(location, s).kind)
+        assertEquals(0, stagerCalls)
+    }
+
+    @Test
     fun severalModulesAreSavedInOneVerifiedPublish() {
         val location = FakeLocation(original)
         val s = session(location)

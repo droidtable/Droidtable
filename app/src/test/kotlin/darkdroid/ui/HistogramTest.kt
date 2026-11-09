@@ -64,4 +64,18 @@ class HistogramTest {
         assertTrue(both.histogram && both.modules)
         assertEquals(DarkroomPanels(histogram = false, modules = true), both.toggleHistogram())
     }
+
+    @Test
+    fun modulesAndHistoryReplaceEachOther() {
+        val start = DarkroomPanels()
+        assertFalse(start.history)
+        val history = start.toggleHistory()
+        assertTrue(history.history)
+        assertFalse(history.modules)
+        val modules = history.toggleModules()
+        assertTrue(modules.modules)
+        assertFalse(modules.history)
+        assertEquals(DarkroomPanels(history = true), modules.toggleHistory())
+        assertEquals(DarkroomPanels(), history.toggleHistory())
+    }
 }

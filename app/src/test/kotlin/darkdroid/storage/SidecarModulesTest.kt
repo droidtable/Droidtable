@@ -189,4 +189,79 @@ class SidecarModulesTest {
     fun derivedFieldsAreNotStored() {
         ModuleLayouts.read(ModuleLayouts.CC_HUE, ByteArray(160))
     }
+
+    @Test
+    fun lensLayoutMatchesTheV10StructAndThe8136Fixture() {
+        // docs/IMG_8136.CR2.xmp's lens item, decoded: darktable 5.6.2 lens.cc dt_iop_lens_params_t, 356 bytes
+        val inst = instance(TestXmp.build(items = listOf(TestXmp.lensItem())), op = "lens")!!
+        assertEquals(10, inst.modversion)
+        assertEquals(356, inst.params.size)
+        assertTrue(ModuleLayouts.supports(ModuleLayouts.LENS_METHOD, inst))
+        assertFalse(ModuleLayouts.supports(ModuleLayouts.LENS_METHOD, ModuleInstance("lens", 0, 9, ByteArray(356))))
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_METHOD, inst.params), 0f)
+        assertEquals(7f, ModuleLayouts.read(ModuleLayouts.LENS_MODFLAGS, inst.params), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_INVERSE, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE, inst.params), 0f)
+        assertEquals(24f, ModuleLayouts.read(ModuleLayouts.LENS_FOCAL, inst.params), 0f)
+        assertEquals(8f, ModuleLayouts.read(ModuleLayouts.LENS_APERTURE, inst.params), 0f)
+        assertEquals(2.625f, ModuleLayouts.read(ModuleLayouts.LENS_DISTANCE, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_TARGET_GEOM, inst.params), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_TCA_OVERRIDE, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_TCA_R, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_TCA_B, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_COR_DIST, inst.params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE_MD, inst.params), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_HAS_BEEN_SET, inst.params), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_V_STRENGTH, inst.params), 0f)
+        assertEquals(0.5f, ModuleLayouts.read(ModuleLayouts.LENS_V_RADIUS, inst.params), 0f)
+        assertEquals("Canon EOS M5", ModuleLayouts.readString(ModuleLayouts.LENS_CAMERA, inst.params))
+        assertEquals("Canon EF-M 15-45mm f/3.5-6.3 IS STM", ModuleLayouts.readString(ModuleLayouts.LENS_LENS, inst.params))
+        // writes touch only their own bytes, strings included
+        val w = ModuleLayouts.write(ModuleLayouts.LENS_SCALE, inst.params, 1.5f)
+        assertEquals(1.5f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE, w), 0f)
+        assertEquals("Canon EOS M5", ModuleLayouts.readString(ModuleLayouts.LENS_CAMERA, w))
+        assertArrayEquals(inst.params.copyOfRange(0, 12), w.copyOfRange(0, 12))
+        val ws = ModuleLayouts.writeString(ModuleLayouts.LENS_CAMERA, inst.params, "X")
+        assertEquals("X", ModuleLayouts.readString(ModuleLayouts.LENS_CAMERA, ws))
+        assertEquals(0.toByte(), ws[37]) // zero-terminated
+        assertEquals(0.toByte(), ws[36 + 127]) // zero-padded to the full 128 bytes
+        assertEquals("Canon EF-M 15-45mm f/3.5-6.3 IS STM", ModuleLayouts.readString(ModuleLayouts.LENS_LENS, ws))
+        // the corrections enum coerces to the nearest of its bitmask values
+        assertEquals(6, ModuleLayouts.LENS_MODFLAGS.coerceChoice(6.4f))
+        assertEquals(7, ModuleLayouts.LENS_MODFLAGS.coerceChoice(6.6f))
+        assertEquals(5, ModuleLayouts.LENS_MODFLAGS.coerceChoice(4.6f))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun numericReadRejectsStringFields() {
+        ModuleLayouts.read(ModuleLayouts.LENS_CAMERA, ByteArray(356))
+    }
+
+    @Test
+    fun lensDefaultsAndBlendFollowDesktop() {
+        // on a RAW the defaults are camera-dependent: only an existing instance is edited
+        assertNull(ModuleLayouts.defaultParams("lens"))
+        // on a JPEG: the neutral Lensfun-method defaults, has_been_set on so desktop keeps the app's params
+        val jpeg = ModuleLayouts.defaultParams("lens", raw = false)!!
+        assertEquals(356, jpeg.size)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_METHOD, jpeg), 0f)
+        assertEquals(7f, ModuleLayouts.read(ModuleLayouts.LENS_MODFLAGS, jpeg), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_INVERSE, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE, jpeg), 0f)
+        assertEquals(1000f, ModuleLayouts.read(ModuleLayouts.LENS_DISTANCE, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_TARGET_GEOM, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_TCA_R, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_COR_DIST, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE_MD, jpeg), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_HAS_BEEN_SET, jpeg), 0f)
+        assertEquals(0f, ModuleLayouts.read(ModuleLayouts.LENS_V_STRENGTH, jpeg), 0f)
+        assertEquals(0.5f, ModuleLayouts.read(ModuleLayouts.LENS_V_RADIUS, jpeg), 0f)
+        assertEquals("", ModuleLayouts.readString(ModuleLayouts.LENS_CAMERA, jpeg))
+        assertEquals("", ModuleLayouts.readString(ModuleLayouts.LENS_LENS, jpeg))
+        assertTrue(ModuleLayouts.canAddAbsent("lens"))
+        // lens has no blending support: darktable stores blend colorspace "none" (as IMG_8136.CR2.xmp's lens item does)
+        val colorspace = ByteBuffer.wrap(XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("lens")))
+            .order(ByteOrder.LITTLE_ENDIAN).getInt(4)
+        assertEquals(0, colorspace)
+    }
 }

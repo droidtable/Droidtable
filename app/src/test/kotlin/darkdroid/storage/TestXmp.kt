@@ -40,6 +40,7 @@ object TestXmp {
         indent: String = "  ",
         extraDescriptionAttributes: String = "",
         orderVersion: String? = "4",
+        masks: List<Pair<Int, Int>> = emptyList(),
     ): ByteArray {
         val lis = items.mapIndexed { index, item ->
             val a = listOf(
@@ -53,6 +54,13 @@ object TestXmp {
             "$indent$indent$indent<rdf:li ${(if (attributeOrderReversed) a.reversed() else a).joinToString(" ")}/>"
         }.joinToString("\n")
         val rightsXml = rights.joinToString("\n") { "$indent$indent$indent<rdf:li xml:lang=\"x-default\">$it</rdf:li>" }
+        val masksXml = if (masks.isEmpty()) "" else buildString {
+            append("$indent$indent<darktable:masks_history><rdf:Seq>\n")
+            masks.forEach { (num, id) ->
+                append("$indent$indent$indent<rdf:li darktable:mask_num=\"$num\" darktable:mask_id=\"$id\" darktable:mask_points=\"0011\"/>\n")
+            }
+            append("$indent$indent</rdf:Seq></darktable:masks_history>\n")
+        }
         val hash = currentHash?.let { "darktable:history_current_hash=\"$it\"" } ?: ""
         val order = orderVersion?.let { "darktable:iop_order_version=\"$it\"" } ?: ""
         val text = """<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
@@ -66,7 +74,7 @@ $indent$indent</rdf:Alt></dc:rights>
 $indent$indent<darktable:history><rdf:Seq>
 $lis
 $indent$indent</rdf:Seq></darktable:history>
-$indent</rdf:Description>
+$masksXml$indent</rdf:Description>
 </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>
@@ -159,6 +167,29 @@ $indent</rdf:Description>
             .putFloat(36, 2f).array().joinToString("") { "%02x".format(it) },
         modversion = 4, enabled = enabled,
     )
+
+    /** lens v10 (356 bytes): the neutral Lensfun-method instance like docs/IMG_8136.CR2.xmp's, with camera/lens set. */
+    fun lensItem(
+        method: Int = 1, modflags: Int = 7, scale: Float = 1f, focal: Float = 24f, aperture: Float = 8f,
+        distance: Float = 2.625f, targetGeom: Int = 1, tcaOverride: Int = 0, tcaR: Float = 1f, tcaB: Float = 1f,
+        vStrength: Float = 0f, camera: String = "Canon EOS M5", lens: String = "Canon EF-M 15-45mm f/3.5-6.3 IS STM",
+        enabled: Boolean = true,
+    ): Item {
+        val p = java.nio.ByteBuffer.allocate(356).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        p.putInt(0, method).putInt(4, modflags).putInt(8, 0)
+        p.putFloat(12, scale).putFloat(16, 1.613f).putFloat(20, focal).putFloat(24, aperture).putFloat(28, distance)
+        p.putInt(32, targetGeom)
+        fun str(off: Int, s: String) {
+            val b = s.toByteArray(Charsets.UTF_8).copyOf(128)
+            System.arraycopy(b, 0, p.array(), off, 128)
+        }
+        str(36, camera); str(164, lens)
+        p.putInt(292, tcaOverride).putFloat(296, tcaR).putFloat(300, tcaB)
+        p.putFloat(304, 1f).putFloat(308, 1f).putFloat(312, 1f).putFloat(316, 1f).putFloat(320, 1f)
+        p.putInt(324, 0).putFloat(328, 1f).putInt(332, 0)
+        p.putFloat(336, vStrength).putFloat(340, 0.5f).putFloat(344, 0.5f)
+        return Item("lens", 0, p.array().joinToString("") { "%02x".format(it) }, modversion = 10, enabled = enabled)
+    }
 
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 

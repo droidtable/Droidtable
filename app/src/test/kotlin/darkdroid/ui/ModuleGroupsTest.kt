@@ -10,6 +10,7 @@ import org.junit.Test
 class ModuleGroupsTest {
     private val appOps = listOf(
         "temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop",
+        "lens",
     )
 
     private fun panel(op: String, on: Boolean = false) = ModulePanel(op, op, emptyList(), false, on, operation = op)
@@ -39,7 +40,7 @@ class ModuleGroupsTest {
             val groups = ModuleGroups.preset(w).associate { it.name to appOps.filter(it.operations::contains) }
             assertEquals(listOf("highlights", "exposure", "temperature", "bilat", "flip", "crop").sorted(), groups["base"]!!.sorted())
             assertEquals(listOf("channelmixerrgb", "colorbalancergb"), groups["color"])
-            assertEquals(listOf("sharpen"), groups["correct"])
+            assertEquals(listOf("sharpen", "lens"), groups["correct"])
             assertEquals(emptyList<String>(), groups["effect"])
         }
     }

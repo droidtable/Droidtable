@@ -1348,6 +1348,27 @@ previews. The full-screen editor draws a straightening line like desktop's right
 (`darkdroid-engine-5.6.2-dd.12-arm64-v8a.zip`, sha256
 `924ea7798eafab032dd2b9ff6b7c7a5ada6eb58672ce087a9bff85d6c4e50fb8`; adapter capability bit 9, fork unchanged).
 
+## Lens correction (dd.13, 2026-11-12)
+
+`lens` v10 is 356 bytes (introspected from `src/iop/lens.cc` `dt_iop_lens_params_t`, little-endian): the int enums
+`method` (0 embedded metadata, 1 Lensfun, 2 only manual vignette), `modify_flags` (a corrections bitmask: TCA 1,
+vignetting 2, distortion 4), `inverse`, `target_geom`, `md_version`; the floats `scale`, `crop`, `focal`, `aperture`,
+`distance`, `tca_r`, `tca_b`, the embedded-metadata fine-tunes `cor_dist_ft`/`cor_vig_ft`/`cor_ca_r_ft`/`cor_ca_b_ft`,
+`scale_md_v1`, `scale_md`, and the vignette trio `v_strength`/`v_radius`/`v_steepness`; the gboolean `tca_override`,
+`has_been_set`; and the fixed 128-byte strings `camera`@36 and `lens`@164. The layout was verified against the
+decoded lens item of `docs/IMG_8136.CR2.xmp` (Lensfun method, Canon EOS M5, EF-M 15-45mm). The app edits the
+desktop's GUI controls (per-method visibility follows `gui_changed`: Lensfun controls in Lensfun mode, the
+fine-tunes in embedded-metadata mode, the TCA sliders only with the override on, the corrections dropdown never in
+only-vignette mode, the manual vignette always) and shows camera/lens read-only; the first edit sets `has_been_set`
+so desktop's `gui_update` keeps the params instead of re-running the EXIF/Lensfun autodetection. Lens has no blending
+support (`IOP_FLAGS_SUPPORTS_BLENDING` is not set), so its default blend colorspace is none (0), as the fixture's
+blendop shows. On a RAW without a lens instance the module stays locked (the defaults are camera-dependent); a
+non-raw image gets a new instance with neutral Lensfun-method defaults. The adapter allow-list and capability bit
+10 were added without a fork change; engine package dd.13 is built and pinned like dd.12 after
+`tools\Test-HostLens.ps1` passes on the host (the script edits IMG_8136's existing lens instance through scale, TCA
+override, manual vignette and the only-vignette method; every candidate passes the XMP oracle, every preview changes
+and is pixel-identical to desktop reloading the candidate, and so is the HQ render).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

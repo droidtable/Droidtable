@@ -472,6 +472,20 @@ the module and steps it through largest area, original format, a negative angle 
 session; every candidate passes the XMP oracle, every preview changes and is pixel-identical to desktop darktable
 reloading the sidecar, and so is the final HQ render (`compatibility\local\host-ashift\`).
 
+## Lens correction edits (dd.13, 2026-11-12)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `lens` (capability bit 10,
+`DD_EDIT_CAPABILITY_LENS`). Like dd.12 the tag points at the same fork commit (`47407f5804`): only the adapter
+changed. Params are opaque v10 bytes (356 bytes; the app edits the method, corrections, mode, scale, focal length,
+aperture, distance, target geometry, TCA override and red/blue, the embedded-metadata fine-tunes and image scale, and
+the manual vignette trio; the camera/lens strings stay as the sidecar holds them). Lens has no blending support, so a
+new instance gets blend colorspace "none" like crop. A RAW whose history lacks lens stays locked (its defaults are
+camera-dependent); a non-raw image gets a new instance with neutral Lensfun-method defaults.
+`tools\Test-HostLens.ps1` edits the existing lens instance of IMG_8136.CR2 with its sidecar through scale, TCA
+override, manual vignette and the only-vignette method in one native session; every candidate passes the XMP oracle,
+every preview changes and is pixel-identical to desktop darktable reloading the sidecar, and so is the final HQ
+render (`compatibility\local\host-lens\`).
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

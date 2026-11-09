@@ -10,6 +10,19 @@ class ModuleInstance(val operation: String, val priority: Int, val modversion: I
     val params: ByteArray = params.copyOf()
 }
 
+/** One item of the sidecar's history stack, in file order. */
+class SidecarHistoryItem(
+    val num: Int,
+    val operation: String,
+    val priority: Int,
+    val name: String,
+    val enabled: Boolean,
+    val modversion: Int?,
+)
+
+/** The sidecar's history stack: [end] is `darktable:history_end` (the active item count), [items] all items in the file. */
+class SidecarHistory(val end: Int, val items: List<SidecarHistoryItem>)
+
 /** Where a module instance stands in the opened history. */
 sealed class InstanceState {
     class Active(val instance: ModuleInstance) : InstanceState()
@@ -31,17 +44,9 @@ object SidecarModules {
         val document = XmpCanonical.parse(sidecar)
         val dt = XmpCanonical.DT_NS
         val description = XmpCanonical.versionedDescription(document)
-        val history = description.getElementsByTagNameNS(XmpCanonical.RDF_NS, "Seq").let { seqs ->
-            (0 until seqs.length).map { seqs.item(it) as Element }
-                .firstOrNull { (it.parentNode as? Element)?.let { p -> p.namespaceURI == dt && p.localName == "history" } == true }
-        } ?: return InstanceState.Absent
+        val history = childSeq(description, "history") ?: return InstanceState.Absent
         val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: return InstanceState.Absent
-        val items = mutableListOf<Element>()
-        var node = history.firstChild
-        while (node != null) {
-            if (node is Element) items += node
-            node = node.nextSibling
-        }
+        val items = elements(history)
         val last = items.take(end).lastOrNull {
             it.getAttributeNS(dt, "operation") == operation && it.getAttributeNS(dt, "multi_priority").toIntOrNull() == priority
         } ?: return InstanceState.Absent
@@ -64,6 +69,69 @@ object SidecarModules {
     fun hasOrderSlot(sidecar: ByteArray, operation: String, priority: Int): Boolean =
         hasOrderSlot(XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar)), operation, priority)
 
+    /** The history stack of [sidecar]: all items in file order plus `history_end` (the active item count). */
+    fun history(sidecar: ByteArray): SidecarHistory {
+        val dt = XmpCanonical.DT_NS
+        val description = XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar))
+        val seq = childSeq(description, "history") ?: return SidecarHistory(0, emptyList())
+        val items = elements(seq).mapIndexed { i, li ->
+            SidecarHistoryItem(
+                li.getAttributeNS(dt, "num").toIntOrNull() ?: i,
+                li.getAttributeNS(dt, "operation"),
+                li.getAttributeNS(dt, "multi_priority").toIntOrNull() ?: 0,
+                li.getAttributeNS(dt, "multi_name"),
+                li.getAttributeNS(dt, "enabled") == "1",
+                li.getAttributeNS(dt, "modversion").toIntOrNull(),
+            )
+        }
+        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: items.size
+        return SidecarHistory(end, items)
+    }
+
+    /**
+     * Truncates the history stack to [end] active items, like darktable's history truncate (ctrl+click on a history
+     * entry): history items with `num >= end` and the masks that belong to them (`mask_num >= end`) are removed and
+     * `history_end` is set to [end]. Returns `null` when [end] is out of range or beyond the current `history_end`.
+     */
+    fun truncateHistory(sidecar: ByteArray, end: Int): ByteArray? {
+        val document = XmpCanonical.parse(sidecar)
+        val dt = XmpCanonical.DT_NS
+        val description = XmpCanonical.versionedDescription(document)
+        val seq = childSeq(description, "history") ?: return null
+        val items = elements(seq)
+        if (end < 0 || end > items.size) return null
+        val currentEnd = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: items.size
+        if (end > currentEnd) return null
+        elements(seq).forEachIndexed { i, li ->
+            if ((li.getAttributeNS(dt, "num").toIntOrNull() ?: i) >= end) seq.removeChild(li)
+        }
+        description.setAttributeNS(dt, "darktable:history_end", end.toString())
+        childSeq(description, "masks_history")?.let { masks ->
+            elements(masks).forEach { li ->
+                val maskNum = li.getAttributeNS(dt, "mask_num").toIntOrNull() ?: Int.MAX_VALUE
+                if (maskNum >= end) masks.removeChild(li)
+            }
+        }
+        return XmpCanonical.serialize(document)
+    }
+
+    /** The `rdf:Seq` child of the description's `darktable:[localName]` element. */
+    private fun childSeq(description: Element, localName: String): Element? =
+        description.getElementsByTagNameNS(XmpCanonical.RDF_NS, "Seq").let { seqs ->
+            (0 until seqs.length).map { seqs.item(it) as Element }
+                .firstOrNull { (it.parentNode as? Element)?.let { p -> p.namespaceURI == XmpCanonical.DT_NS && p.localName == localName } == true }
+        }
+
+    private fun elements(parent: Element): List<Element> {
+        val out = mutableListOf<Element>()
+        var node = parent.firstChild
+        while (node != null) {
+            if (node is Element) out += node
+            node = node.nextSibling
+        }
+        return out
+    }
+
     fun hasOrderSlot(description: Element, operation: String, priority: Int): Boolean {
         val version = description.getAttributeNS(XmpCanonical.DT_NS, "iop_order_version").toIntOrNull() ?: return false
         if (version != 0) return true
@@ -74,8 +142,9 @@ object SidecarModules {
 
 /**
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
- * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes) and channelmixerrgb
- * v3 (160 bytes), colorbalancergb v5 (132 bytes). Anything else is not editable.
+ * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
+ * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
+ * ashift v5 (892 bytes) and lens v10 (356 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -120,6 +189,9 @@ object ModuleLayouts {
         val iconChoices: Boolean = false,
         /** A 32-bit integer without a choice list (crop's aspect ratio terms); edits round to the nearest integer. */
         val integer: Boolean = false,
+        /** A fixed-length, zero-terminated UTF-8 string of [stringLength] bytes (lens' camera/lens); read-only display. */
+        val string: Boolean = false,
+        val stringLength: Int = 0,
     ) {
         /** The enum value of choice [index]. */
         fun choiceValue(index: Int): Int = values?.get(index) ?: index
@@ -496,10 +568,91 @@ object ModuleLayouts {
     )
     val ASHIFT_MARGINS = listOf(ASHIFT_CL, ASHIFT_CR, ASHIFT_CT, ASHIFT_CB)
     val ASHIFT = listOf(ASHIFT_ROTATION, ASHIFT_CROPMODE) + ASHIFT_MARGINS
+
+    /**
+     * Lens correction (lens v10, 356 bytes, darktable 5.6.2 lens.cc `dt_iop_lens_params_t`): the int enums method,
+     * modify_flags, inverse, target_geom and md_version, the floats scale, crop, focal, aperture, distance, tca_r/b,
+     * the embedded-metadata fine-tunes, scale_md_v1/scale_md, the vignette trio and the gboolean tca_override/has_been_set,
+     * and the fixed 128-byte strings camera and lens. The controls follow the desktop's `gui_init`/`gui_changed`:
+     * the Lensfun controls only in Lensfun mode, the fine-tunes only in embedded-metadata mode, the TCA sliders only
+     * with the TCA override on, the corrections dropdown never in only-vignette mode, and the manual vignette always.
+     * Camera and lens are shown read-only (the desktop picks them from the Lensfun database, which the app cannot
+     * list); `crop`, `md_version`, `scale_md_v1` and `has_been_set` are not controls (`has_been_set` is written by
+     * the darkroom on the first edit, see [darkdroid.ui.DarkroomModel]).
+     */
+    const val LENS_SIZE = 356
+    const val LENS_METHOD_EMBEDDED = 0
+    const val LENS_METHOD_LENSFUN = 1
+    const val LENS_METHOD_ONLYVIGNETTE = 2
+    private fun lens(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        mode: Int? = null, choices: List<String>? = null, values: List<Int>? = null, toggle: Boolean = false,
+        shownWhen: (((Field) -> Float) -> Boolean)? = null, decimals: Int = 3, displayScale: Float = 1f,
+    ) = Field(
+        "lens", 10, LENS_SIZE, offset, id, label, min, max, neutral, toggle = toggle, choices = choices, values = values,
+        mode = mode, shownWhen = shownWhen, decimals = decimals, displayScale = displayScale,
+    )
+
+    val LENS_METHOD = lens(
+        0, "lensMethod", "Correction method", 0f, 2f, LENS_METHOD_LENSFUN.toFloat(),
+        choices = listOf("embedded metadata", "Lensfun database", "only manual vignette"),
+    )
+    private val lensNotOnlyVignette: ((Field) -> Float) -> Boolean =
+        { Math.round(it(LENS_METHOD)) != LENS_METHOD_ONLYVIGNETTE }
+    private val lensTcaOn: ((Field) -> Float) -> Boolean = { Math.round(it(LENS_TCA_OVERRIDE)) == 1 }
+    val LENS_MODFLAGS = lens(
+        4, "lensModflags", "Corrections", 0f, 7f, 7f, shownWhen = lensNotOnlyVignette,
+        choices = listOf(
+            "none", "all", "distortion & TCA", "distortion & vignetting", "TCA & vignetting",
+            "only distortion", "only TCA", "only vignetting",
+        ),
+        values = listOf(0, 7, 5, 6, 3, 4, 1, 2),
+    )
+    val LENS_INVERSE = lens(
+        8, "lensInverse", "Mode", 0f, 1f, 0f, mode = LENS_METHOD_LENSFUN,
+        choices = listOf("correct", "distort"),
+    )
+    val LENS_SCALE = lens(12, "lensScale", "Scale", 0.1f, 2f, 1f, mode = LENS_METHOD_LENSFUN)
+    val LENS_FOCAL = lens(20, "lensFocal", "Focal length (mm)", 0f, 1000f, 0f, mode = LENS_METHOD_LENSFUN, decimals = 1)
+    val LENS_APERTURE = lens(24, "lensAperture", "Aperture (f-number)", 0f, 100f, 0f, mode = LENS_METHOD_LENSFUN, decimals = 1)
+    val LENS_DISTANCE = lens(28, "lensDistance", "Distance to subject (m)", 0f, 10000f, 1000f, mode = LENS_METHOD_LENSFUN)
+    val LENS_TARGET_GEOM = lens(
+        32, "lensTargetGeom", "Target geometry", 0f, 8f, 1f, mode = LENS_METHOD_LENSFUN,
+        choices = listOf(
+            "unknown", "rectilinear", "fisheye", "panoramic", "equirectangular", "orthographic", "stereographic",
+            "equisolid angle", "Thoby fisheye",
+        ),
+    )
+    val LENS_TCA_OVERRIDE = lens(292, "lensTcaOverride", "TCA override", 0f, 1f, 0f, mode = LENS_METHOD_LENSFUN, toggle = true)
+    val LENS_TCA_R = lens(
+        296, "lensTcaR", "TCA red", 0.99f, 1.01f, 1f, mode = LENS_METHOD_LENSFUN, shownWhen = lensTcaOn, decimals = 5,
+    )
+    val LENS_TCA_B = lens(
+        300, "lensTcaB", "TCA blue", 0.99f, 1.01f, 1f, mode = LENS_METHOD_LENSFUN, shownWhen = lensTcaOn, decimals = 5,
+    )
+    val LENS_COR_DIST = lens(304, "lensCorDist", "Distortion fine-tune", 0f, 2f, 1f, mode = LENS_METHOD_EMBEDDED)
+    val LENS_COR_VIG = lens(308, "lensCorVig", "Vignetting fine-tune", 0f, 2f, 1f, mode = LENS_METHOD_EMBEDDED)
+    val LENS_COR_CA_R = lens(312, "lensCorCaR", "TCA red fine-tune", 0f, 2f, 1f, mode = LENS_METHOD_EMBEDDED)
+    val LENS_COR_CA_B = lens(316, "lensCorCaB", "TCA blue fine-tune", 0f, 2f, 1f, mode = LENS_METHOD_EMBEDDED)
+    val LENS_SCALE_MD = lens(328, "lensScaleMd", "Image scale", 0.1f, 2f, 1f, mode = LENS_METHOD_EMBEDDED, decimals = 4)
+    val LENS_V_STRENGTH = lens(336, "lensVStrength", "Strength", 0f, 1f, 0f, decimals = 1, displayScale = 100f)
+    val LENS_V_RADIUS = lens(340, "lensVRadius", "Radius", 0f, 1f, 0.5f, decimals = 1, displayScale = 100f)
+    val LENS_V_STEEPNESS = lens(344, "lensVSteepness", "Steepness", 0f, 1f, 0.5f, decimals = 1, displayScale = 100f)
+    /** Written by the darkroom on the first lens edit, so desktop's `gui_update` keeps the params instead of re-running autodetection. */
+    val LENS_HAS_BEEN_SET = lens(332, "lensHasBeenSet", "Has been set", 0f, 1f, 0f, toggle = true)
+    /** Read-only display: the camera and lens strings of the existing instance. */
+    val LENS_CAMERA = Field("lens", 10, LENS_SIZE, 36, id = "lensCamera", label = "Camera", string = true, stringLength = 128)
+    val LENS_LENS = Field("lens", 10, LENS_SIZE, 164, id = "lensLens", label = "Lens", string = true, stringLength = 128)
+    val LENS = listOf(
+        LENS_METHOD, LENS_MODFLAGS, LENS_INVERSE, LENS_SCALE, LENS_FOCAL, LENS_APERTURE, LENS_DISTANCE,
+        LENS_TARGET_GEOM, LENS_TCA_OVERRIDE, LENS_TCA_R, LENS_TCA_B, LENS_COR_DIST, LENS_COR_VIG, LENS_COR_CA_R,
+        LENS_COR_CA_B, LENS_SCALE_MD, LENS_V_STRENGTH, LENS_V_RADIUS, LENS_V_STEEPNESS,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY +
+        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -523,6 +676,10 @@ object ModuleLayouts {
      * "largest area" cropping with full margins, no drawn lines. Desktop writes the image's EXIF focal length and crop
      * factor; the app writes ashift's own defaults 28 mm / 1. Generic mode does not use them, so the pixels are the
      * same; only the bytes differ (see docs/native-engine.md).
+     *
+     * Lens correction on a non-raw image: the neutral Lensfun-method defaults with empty camera/lens strings and
+     * `has_been_set` on (so desktop keeps the app's params instead of re-running its EXIF autodetection). On a RAW
+     * the defaults are camera-dependent, so `null` there: only an existing instance is edited.
      */
     fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
@@ -547,6 +704,16 @@ object ModuleLayouts {
         "ashift" -> ByteBuffer.allocate(ASHIFT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(16, 28f).putFloat(20, 1f).putFloat(24, 100f).putFloat(28, 1f).putInt(36, ASHIFT_CROP_LARGEST)
             .putFloat(44, 1f).putFloat(52, 1f).array()
+        // Lens correction on a non-raw image: the neutral Lensfun-method defaults (the camera/lens strings stay
+        // empty, so the engine applies no database correction until the desktop picks a lens). On a RAW they depend
+        // on the camera's EXIF, so `null` there: only an existing instance is edited.
+        "lens" -> if (raw) null else ByteBuffer.allocate(LENS_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, LENS_METHOD_LENSFUN).putInt(4, 7).putInt(8, 0)
+            .putFloat(12, 1f).putFloat(16, 1f).putFloat(28, 1000f).putInt(32, 1)
+            .putFloat(296, 1f).putFloat(300, 1f)
+            .putFloat(304, 1f).putFloat(308, 1f).putFloat(312, 1f).putFloat(316, 1f).putFloat(320, 1f)
+            .putFloat(328, 1f).putInt(332, 1)
+            .putFloat(340, 0.5f).putFloat(344, 0.5f).array()
         else -> null
     }
 
@@ -572,7 +739,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")
 
     /** Modules blending in the raw colorspace (highlights' default colorspace without a pipe), in both workflows. */
     val RAW_BLEND_OPERATIONS = setOf("highlights")
@@ -610,6 +777,7 @@ object ModuleLayouts {
 
     fun read(field: Field, params: ByteArray): Float {
         require(!field.derived) { "derived fields are not stored" }
+        require(!field.string) { "string fields are read with readString" }
         return ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
@@ -622,6 +790,7 @@ object ModuleLayouts {
     fun write(field: Field, params: ByteArray, value: Float): ByteArray {
         require(params.size == field.size) { "unexpected parameter size" }
         require(!field.derived) { "derived fields are not stored" }
+        require(!field.string) { "string fields are written with writeString" }
         val copy = params.copyOf()
         ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
@@ -631,6 +800,28 @@ object ModuleLayouts {
                 else -> it.putFloat(field.offset, value)
             }
         }
+        return copy
+    }
+
+    /** The string of a [Field.string] field: UTF-8 up to the first zero byte inside its [Field.stringLength] bytes. */
+    fun readString(field: Field, params: ByteArray): String {
+        require(field.string) { "not a string field" }
+        require(params.size == field.size) { "unexpected parameter size" }
+        val limit = field.offset + field.stringLength
+        var end = limit
+        for (i in field.offset until limit) {
+            if (params[i] == 0.toByte()) { end = i; break }
+        }
+        return params.decodeToString(field.offset, end)
+    }
+
+    /** Writes [value] into a [Field.string] field, truncated and zero-padded to its full [Field.stringLength]. */
+    fun writeString(field: Field, params: ByteArray, value: String): ByteArray {
+        require(field.string) { "not a string field" }
+        require(params.size == field.size) { "unexpected parameter size" }
+        val copy = params.copyOf()
+        val bytes = value.toByteArray(Charsets.UTF_8).copyOf(field.stringLength)
+        System.arraycopy(bytes, 0, copy, field.offset, field.stringLength)
         return copy
     }
 }

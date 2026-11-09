@@ -55,7 +55,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection; engine `5.6.2-dd.3` published as a pre-release | this file |
-| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb, orientation, highlight reconstruction and rotation (rotate and perspective) are done; crop, highlight reconstruction and rotation are done pending the owner's phone check; undo/redo, before/after, more modules, masks, tablet checks are open | this file |
+| 5 Small editor | In progress (2026-11-02): Lighttable, Darkroom, histogram/waveform/vectorscope, incremental preview, export, settings (workflow), and controls for exposure, local contrast, sharpen, white balance, color calibration, color balance rgb, orientation, highlight reconstruction and rotation (rotate and perspective) are done; crop, highlight reconstruction and rotation are done pending the owner's phone check; the history panel with undo/redo of the pending edits is done (2026-11-09) pending the owner's phone check; before/after, more modules, masks, tablet checks are open | this file |
 | 6 Optimize and maintain | Mostly open (incremental preview done) | this file |
 
 ### Open points (overview, 2026-11-02)
@@ -64,7 +64,7 @@ Product (Step 5):
 
 - Phone check of the orientation rotate/flip sequences and a save with an explicit orientation (Auto and the choice
   dropdowns were confirmed by the owner on 2026-11-02).
-- Undo/redo backed by native history; before/after view of the histogram/preview.
+- Before/after view of the histogram/preview. (Undo/redo of the pending edits done 2026-11-09, see Step 5.)
 - Crop, and the remaining modules ("every module can be added and switched on"): custom module orders for modules
   without an `iop_order_list` entry, a module list with search/groups, and a generic parameter UI driven by the
   engine's parameter description (every module so far has hand-written Kotlin layouts).
@@ -955,9 +955,21 @@ Consequences to plan (not decided yet):
     lens model is "specific" with ashift's own defaults 28 mm / crop factor 1, where desktop reads the EXIF focal
     length and crop factor; rotation only does not use them, so the pixels are the same (a sidecar then differs from
     desktop's only in those two floats).
-  - `MAX_EDITS` is 10 so one save can carry every darkroom module.
+  - `MAX_EDITS` is 11 so one save can carry every darkroom module.
   - Perspective (lens shift, shear, the structure detection and the fit buttons) is deferred to its own step.
-- [ ] Undo/redo backed by native history.
+- [x] Lens correction (2026-11-12; desktop behavior read from `src/iop/lens.cc` 5.6.2). The card shows the correction
+  method dropdown (embedded metadata / Lensfun database / only manual vignette), the corrections dropdown, and —
+  per method like desktop's `gui_changed` — the Lensfun controls (correct/distort mode, scale, focal length,
+  aperture, distance, target geometry, TCA override with red/blue), the embedded-metadata fine-tunes and image
+  scale, plus the always-on manual vignette trio. The camera and lens strings of the existing instance are shown
+  read-only (the desktop picks them from the Lensfun database, which the app cannot list). The first edit sets
+  `has_been_set`, so desktop keeps the params instead of re-running its autodetection. A RAW without a lens instance
+  stays locked (its defaults are camera-dependent); a JPEG gets one with neutral Lensfun-method defaults, no
+  blending. The module sits in the "correct" group (already mapped). JVM tests (`LensPanelTest`, lens layout,
+  defaults, string fields, blend and validator parity in `SidecarModulesTest`/`SidecarValidatorTest`, 11-module
+  saves, pipeline position in `PipelineOrderTest`), engine package dd.13 (adapter allow-list only), native proof
+  `tools\Test-HostLens.ps1` (pending the host run). [ ] Owner check on the phone.
+- [x] History panel and undo/redo (2026-11-09): a menubar button (history icon) replaces the module panel with the step list, read from the sidecar's history stack plus the pending edits — one row per active sidecar history item (`SidecarModules.history`), then one per edited module instance in the order first changed. Tapping any row only moves the cursor and marks it current — nothing is removed: a saved row selects that sidecar step (`EditSession.selectSavedStep`; the effective baseline is truncated in memory, items and masks with `num >= end` dropped, like darktable's history truncate), a pending row replays the edits up to it (later steps undone, later rows redo them). The revoked steps are removed only by the next real edit (`onNewBranch` adopts the truncated baseline and drops the undone pending steps) or by a save publishing the selected state. The tapped row is marked current; the preview re-renders after every selection (renders always use the session's opened bytes, so the engine session notices a rewind). A rewound history saves even without pending edits (`SidecarSaveFlow`/`SidecarStore` `baselineChanged`, validator adopts the native current-hash for the rewound baseline). JVM tests `EditSessionHistoryTest`, `SidecarHistoryTest`, `HistoryPanelTest`, panels exclusivity in `HistogramTest`, rewind save in `SidecarSaveFlowTest`/`SidecarValidatorTest`; 499 tests pass. [ ] Owner check on the phone.
 - [x] Lighttable filters (2026-11-03): Filter opens a live dialog with "Show non-Raw images" (off by default) and
   all / without / with XMP sidecars. Status means only the presence of `<image file name>.xmp`, not an analysis of
   its history. Filters combine, remain across photos/folders during this app session, and leave an open Darkroom

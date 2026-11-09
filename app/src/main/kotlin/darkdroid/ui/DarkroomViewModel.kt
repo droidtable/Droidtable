@@ -101,6 +101,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** Snapshot of the module panels; replaced after every change so Compose notices. */
     var panels by mutableStateOf<List<ModulePanel>>(emptyList())
         private set
+    /** Snapshot of the history panel's rows; replaced together with [panels]. */
+    var historySteps by mutableStateOf<List<HistoryStep>>(emptyList())
+        private set
+    /** Whether Save XMP would write something (pending edits or a rewound history). */
+    var canSave by mutableStateOf(false)
+        private set
     /** The crop card's state; replaced together with [panels]. */
     var cropState by mutableStateOf<CropState?>(null)
         private set
@@ -197,6 +203,23 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         darkroomPanels = darkroomPanels.toggleModules()
     }
 
+    /** Opens or closes the history panel; it replaces the module panel. */
+    fun toggleHistory() {
+        darkroomPanels = darkroomPanels.toggleHistory()
+    }
+
+    /**
+     * Moves to history panel row [row] (0-based): a saved sidecar step rewinds the history to it (undoing the later
+     * saved steps and the pending edits), a pending step undoes/redoes pending edits. The preview follows.
+     */
+    fun selectHistoryStep(row: Int) {
+        val m = model ?: return
+        if (!m.selectHistoryStep(row)) return
+        message = m.takeNotice()
+        showPanels(m)
+        scheduler.request()
+    }
+
     /** Tap on the scope panel: histogram, waveform, vectorscope, histogram, ... */
     fun nextScope() {
         darkroomPanels = darkroomPanels.nextScope()
@@ -259,6 +282,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         current = null
         model = null
         panels = emptyList()
+        historySteps = emptyList()
+        canSave = false
         cropState = null
         cropEditing = null
         rotateEditing = null
@@ -343,6 +368,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private fun showPanels(m: DarkroomModel) {
         panels = m.panels()
         cropState = m.cropState()
+        historySteps = m.historySteps()
+        canSave = m.hasChanges
     }
 
     private fun cropOutcome(m: DarkroomModel, outcome: EditOutcome) {
@@ -563,19 +590,18 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val started = System.nanoTime()
         // Own files per render: a render the UI stopped waiting for may still be writing its files.
         val previewFile = File.createTempFile("preview", ".png", previewDirectory)
-        // A RAW without sidecar renders from the engine's default sidecar, passed as a private copy.
-        val baseline = File.createTempFile("baseline", ".xmp", previewDirectory)
-        val sidecarUri = if (m.session.opened.existsOnDisk) Uri.parse(photo.sidecar?.uri) else {
-            baseline.writeBytes(m.session.opened.bytes)
-            Uri.fromFile(baseline)
-        }
+        // Always render from the session's baseline bytes (a private copy): a selected older history step changes
+        // them, and the engine's session reuse notices the new bytes and reopens the photo.
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val sidecarUri = Uri.fromFile(baselineFile)
         val request = try {
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
                 sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
             )
         } catch (e: Exception) {
-            baseline.delete()
+            baselineFile.delete()
             previewFile.delete()
             return DarkroomPreview.Failed("Cannot open the photo: ${e.message}")
         }
@@ -588,7 +614,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height))
         } finally {
             SafRequests.close(request)
-            baseline.delete()
+            baselineFile.delete()
             previewFile.delete()
         }
     }

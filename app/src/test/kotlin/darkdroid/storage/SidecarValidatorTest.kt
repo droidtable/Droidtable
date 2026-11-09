@@ -110,6 +110,16 @@ class SidecarValidatorTest {
     }
 
     @Test
+    fun lensEditIsAcceptedLikeTheOtherModules() {
+        val base = TestXmp.items() + TestXmp.lensItem()
+        val openedLens = TestXmp.build(items = base)
+        val edited = TestXmp.lensItem(scale = 1.5f)
+        val staged = TestXmp.build(items = base + edited, currentHash = HASH_B)
+        val edit = SidecarEdit("lens", TestXmp.hex(edited.params), 0)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(openedLens, staged, edit))
+    }
+
+    @Test
     fun editRequiresACompleteActiveHistory() {
         val partial = TestXmp.build(historyEnd = 1)
         val r = rejected(SidecarValidator.validate(partial, TestXmp.withEdit(), TestXmp.editOf()))
@@ -197,7 +207,7 @@ class SidecarValidatorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun editRejectsUnsupportedOperation() {
-        SidecarEdit("lens", byteArrayOf(1), 0)
+        SidecarEdit("denoiseprofile", byteArrayOf(1), 0)
     }
 
     @Test
@@ -315,5 +325,21 @@ class SidecarValidatorTest {
         assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(sharpenEdit, exposure))).reason)
         assertEquals(RejectReason.INVALID_EDIT, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(exposure, exposure))).reason)
         assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(defaultOpened, staged, listOf(exposure))).reason)
+    }
+
+    @Test
+    fun aRewoundHistoryWithoutEditsAcceptsTheNativeHashUpdateOnly() {
+        val items = listOf(TestXmp.exposureItem(0f), TestXmp.localContrastItem(0.5f))
+        val original = TestXmp.build(items = items)
+        // the app rewinds the opened baseline to step 1; the engine rewrites it with a fresh current-hash
+        val rewound = SidecarModules.truncateHistory(original, 1)!!
+        val staged = TestXmp.build(items = items.take(1), currentHash = HASH_B)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(rewound, staged, emptyList(), adoptStagedHash = true))
+        // without the rewound-baseline flag, a hash-only change is still unapproved
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, rejected(SidecarValidator.validate(rewound, staged, emptyList())).reason)
+        // and any other change on top of the rewind is still unapproved
+        val tampered = TestXmp.build(items = items.take(1) + TestXmp.localContrastItem(0.9f), currentHash = HASH_B)
+        val r = rejected(SidecarValidator.validate(rewound, tampered, emptyList(), adoptStagedHash = true))
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, r.reason)
     }
 }
