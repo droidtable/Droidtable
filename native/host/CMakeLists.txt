@@ -6,7 +6,9 @@ endif()
 find_package(ZLIB REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED IMPORTED_TARGET json-glib-1.0)
+pkg_check_modules(LENSFUN REQUIRED IMPORTED_TARGET lensfun)
 add_library(darkdroid_host SHARED "${CMAKE_CURRENT_LIST_DIR}/darkdroid_host.c"
+                                "${CMAKE_CURRENT_LIST_DIR}/darkdroid_lens_db.cc"
                                 "${CMAKE_CURRENT_LIST_DIR}/xmp_semantics.c")
 foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS)
   get_target_property(value darktable-cli ${property})
@@ -21,7 +23,7 @@ foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS)
 endforeach()
 target_compile_definitions(darkdroid_host PRIVATE DARKDROID_HOST_BUILD)
 target_include_directories(darkdroid_host PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
-target_link_libraries(darkdroid_host PRIVATE lib_darktable whereami ZLIB::ZLIB)
+target_link_libraries(darkdroid_host PRIVATE lib_darktable whereami ZLIB::ZLIB PkgConfig::LENSFUN)
 set_target_properties(darkdroid_host PROPERTIES
   C_STANDARD 11
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/darkdroid-host"

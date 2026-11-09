@@ -11,6 +11,7 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -65,6 +66,16 @@ class EngineService : Service() {
                 }
             }
         }
+
+        override fun sessionInfo(request: InfoRequest?, callback: IEngineCallback?) {
+            if (callback == null) return
+            val received = request
+            executor.execute {
+                serve(received?.requestId, listOf(received?.raw, received?.sidecar), callback) {
+                    handleInfo(received)
+                }
+            }
+        }
     }
 
     private fun serve(
@@ -94,6 +105,8 @@ class EngineService : Service() {
                     nativeCode = result.nativeCode
                     message = result.message
                     outputName = result.outputName
+                    lensFound = result.lensFound
+                    lensParams = result.lensParams
                 },
             )
         } catch (e: Exception) {
@@ -159,6 +172,36 @@ class EngineService : Service() {
             writesSidecar -> engine.handleSidecar(work)
             else -> engine.handle(work)
         }
+    }
+
+    /** A session info request has no output file; it is answered from the open preview session. */
+    private fun handleInfo(request: InfoRequest?): WorkResult {
+        val id = request?.requestId ?: ""
+        if (request == null || request.raw == null) {
+            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Request and raw are required")
+        }
+        val engine = try {
+            worker ?: createWorker().also { worker = it }
+        } catch (t: Throwable) {
+            return WorkResult(
+                id, EngineOutcome.STARTUP_ERROR,
+                message = "The native engine library cannot be loaded: $t. Reinstall the app built with the engine package.",
+            )
+        }
+        val work = WorkRequest(
+            protocolVersion = request.protocolVersion,
+            requestId = id,
+            rawExtension = request.rawExtension ?: "",
+            raw = ParcelFileDescriptor.AutoCloseInputStream(request.raw),
+            sidecar = request.sidecar?.let { ParcelFileDescriptor.AutoCloseInputStream(it) },
+            output = ByteArrayOutputStream(),
+            maxDimension = 0,
+            outputWritable = { true },
+            rawName = request.rawName ?: "",
+            sessionKey = request.sessionKey ?: "",
+            workflow = request.workflow ?: "",
+        )
+        return engine.handleSessionInfo(work)
     }
 
     /** `null` when a required field is missing or the setting keys and values do not pair up. */

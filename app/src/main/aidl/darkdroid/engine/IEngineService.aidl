@@ -3,6 +3,7 @@ package darkdroid.engine;
 
 import darkdroid.engine.ExportRequest;
 import darkdroid.engine.IEngineCallback;
+import darkdroid.engine.InfoRequest;
 import darkdroid.engine.RenderRequest;
 import darkdroid.engine.SidecarRequest;
 
@@ -28,4 +29,11 @@ interface IEngineService {
 
     /** Queues an image export into the request's output descriptor. Same result and death semantics as [render]. */
     oneway void exportImage(in ExportRequest request, IEngineCallback callback);
+
+    /**
+     * Queues a session info request (no output file), answered from the open preview session; today that is
+     * the lens correction defaults of the open image (EngineResult.lensFound / lensParams). Same result and
+     * death semantics as [render].
+     */
+    oneway void sessionInfo(in InfoRequest request, IEngineCallback callback);
 }

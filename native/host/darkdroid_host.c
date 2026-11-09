@@ -40,6 +40,7 @@ static enum { FRESH, READY, FINISHED } lifecycle;
 static dt_imgid_t active_id = NO_IMGID;
 static dd_image_handle active_handle, next_handle = 1;
 static char **initialization_arguments;
+static char *resource_directory;
 static char *active_raw_path, *active_sidecar_path;
 static gboolean active_sidecar_generated;
 static dt_develop_t active_develop;
@@ -878,6 +879,8 @@ dd_status dd_host_initialize(const dd_host_options *options, dd_error *error)
       int count = G_N_ELEMENTS(arguments) - 1;
       initialization_arguments = g_new0(char *, count + 1);
       for(int i = 0; i < count; ++i) initialization_arguments[i] = g_strdup(arguments[i]);
+      g_free(resource_directory);
+      resource_directory = g_strdup(options->resource_directory);
       /* dt_init mutates argv and retains its program-name pointer. */
       char **mutable_arguments = g_memdup2(initialization_arguments, (count + 1) * sizeof(char *));
       lifecycle = FINISHED;
@@ -1109,6 +1112,79 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
     status = result(error, DD_INVALID_ARGUMENT, "History report output is required");
   else
     status = fill_history_report(report, error);
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for lens defaults");
+  else if(!out)
+    status = result(error, DD_INVALID_ARGUMENT, "Lens defaults output is required");
+  else
+  {
+    dd_history_report report;
+    status = fill_history_report(&report, error);
+    if(status == DD_OK) status = initialize_edit_develop(&report, error);
+    if(status == DD_OK)
+    {
+      /* the full image record, EXIF included, like _dt_dev_load_raw does */
+      const dt_image_t *native_image = dt_image_cache_get(active_id, 'r');
+      if(native_image)
+      {
+        active_develop.image_storage = *native_image;
+        dt_image_cache_read_release(native_image);
+      }
+      dt_iop_module_t *lens = NULL;
+      for(GList *entry = active_develop.iop; entry; entry = entry->next)
+      {
+        dt_iop_module_t *module = entry->data;
+        if(!strcmp(module->op, "lens")) { lens = module; break; }
+      }
+      if(!lens)
+        status = result(error, DD_MISSING_MODULE, "The lens module is not loaded");
+      else
+      {
+        /* the module's reload_defaults: EXIF values plus the Lensfun database search, like the desktop */
+        dt_iop_reload_defaults(lens);
+        const uint8_t *params = (const uint8_t *)lens->default_params;
+        uint32_t size = (uint32_t)lens->params_size;
+        memset(out, 0, sizeof(*out));
+        out->struct_size = sizeof(*out);
+        out->modversion = (uint32_t)lens->so->version();
+        out->params_size = size < sizeof(out->params) ? size : (uint32_t)sizeof(out->params);
+        memcpy(out->params, params, out->params_size);
+        out->found = 0;
+        if(out->params_size == 356) /* lens v10 layout: method@0, camera[128]@36, lens[128]@164 */
+        {
+          uint32_t method = 0;
+          char camera[129] = { 0 }, lens_name[129] = { 0 };
+          memcpy(&method, out->params, sizeof(method));
+          memcpy(camera, out->params + 36, 128);
+          memcpy(lens_name, out->params + 164, 128);
+          if(method == 0) /* embedded metadata: the camera itself provides the correction data */
+            out->found = 1;
+          else if(camera[0] && lens_name[0])
+          {
+            /* the Lensfun database ships next to the darktable resources: <resources>/../lensfun/version_1 */
+            char *db_dir = resource_directory
+              ? g_build_filename(resource_directory, "..", "lensfun", "version_1", NULL) : NULL;
+            int match = db_dir ? dd_lensfun_db_match(db_dir, camera, lens_name) : -1;
+            g_free(db_dir);
+            if(match < 0)
+              status = result(error, DD_MISSING_RESOURCE, "The Lensfun database could not be queried");
+            else
+              out->found = (uint32_t)match;
+          }
+        }
+        if(status == DD_OK)
+          status = result(error, DD_OK, "Lens defaults computed");
+      }
+    }
+  }
   G_UNLOCK(engine);
   return status;
 }

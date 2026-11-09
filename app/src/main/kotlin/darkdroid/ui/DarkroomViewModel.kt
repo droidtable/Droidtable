@@ -36,9 +36,12 @@ import darkdroid.storage.PhotoItem
 import darkdroid.storage.PrefsFolderStore
 import darkdroid.storage.SafExportWriter
 import darkdroid.storage.SafPhotoFolder
+import darkdroid.storage.InstanceState
+import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
 import darkdroid.storage.SidecarEdit
+import darkdroid.storage.SidecarModules
 import darkdroid.storage.SidecarSaveFlow
 import darkdroid.storage.SidecarStore
 import darkdroid.storage.ThumbnailLoader
@@ -144,6 +147,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The workflow the open photo was opened with; its renders and saves keep using it. */
     private var photoWorkflow = workflow
+    /** Whether the engine was already asked for this photo's lens defaults (one search per photo). */
+    private var lensSearched = false
 
     fun showSettings() {
         settingsOpen = true
@@ -289,6 +294,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         rotateEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
+        lensSearched = false
     }
 
     fun open(photo: PhotoItem) {
@@ -307,6 +313,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     opened.xTrans = DarkroomModel.isXTrans(photo.raw.name)
                     opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
                         ?.let(ImageOrientation::fromExif)
+                    // a RAW without a lens instance can still get one: the engine searches its Lensfun
+                    // database when the module is switched on (dd_host_lens_defaults)
+                    opened.lensSearchable = result.session.raw &&
+                        SidecarModules.instanceState(result.session.opened.bytes, "lens", 0) is InstanceState.Absent
                     model = opened
                     createsSidecar = result.createsSidecar
                     showPanels(model!!)
@@ -340,9 +350,54 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun setModuleOn(moduleId: String, on: Boolean) {
         val m = model ?: return
         val outcome = m.setModuleOn(moduleId, on)
+        if (outcome == EditOutcome.NO_SUCH_INSTANCE && moduleId == DarkroomModel.LENS && on && m.lensSearchable && !lensSearched) {
+            // the sidecar has no lens settings: ask the engine for this photo's lens defaults
+            // (EXIF + Lensfun database search); nothing found leaves the module disabled
+            lensSearched = true
+            searchLensDefaults(m)
+            return
+        }
         message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
         showPanels(m)
         scheduler.request()
+    }
+
+    /** One engine request per photo: the lens module's defaults for the open image (dd_host_lens_defaults). */
+    private fun searchLensDefaults(m: DarkroomModel) {
+        val photo = current ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "The lens database could not be searched: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                val lensParams = result.lensParams
+                if (result.outcome == EngineOutcome.SUCCESS && result.lensFound && lensParams != null && lensParams.isNotEmpty()) {
+                    m.session.absentDefaults = mapOf("lens" to lensParams!!)
+                    m.setModuleOn(DarkroomModel.LENS, true)
+                    message = null
+                } else {
+                    m.lensSearchable = false
+                    message = "No lens correction was found for this camera and lens."
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
+        }
     }
 
     fun selectPage(moduleId: String, page: String) {

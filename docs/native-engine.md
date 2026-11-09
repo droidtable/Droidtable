@@ -1375,6 +1375,20 @@ existing lens instance through scale, TCA override, manual vignette and the only
 passes the XMP oracle, every preview changes and is pixel-identical to desktop reloading the candidate, and so is
 the HQ render.
 
+## Lens correction defaults from the engine (dd.14, 2026-11-09)
+
+A RAW whose sidecar has no lens instance can now get one with the photo's real defaults instead of staying
+locked: the new adapter call `dd_host_lens_defaults` runs the lens module's `reload_defaults` for the open
+image — EXIF values plus the Lensfun database search — and returns the v10 `default_params` (356 bytes) and a
+`found` flag (embedded metadata, or a database match for the camera+lens pair; the match itself is a small C++
+shim `darkdroid_lens_db.cc`, because Lensfun is a C++ API). The engine side exposes it as the `sessionInfo`
+binder request (protocol version 5) with `EngineResult.lensFound`/`lensParams`; the app asks once when the
+lens module is switched on and the history lacks it, uses the returned params as the new instance's baseline,
+and leaves the module disabled when nothing is found. Host proof: `darkdroid-build/evidence/dd14-lens-defaults-probe.log`
+(found=1 with the right camera/lens/focal for IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item
+is byte-identical to desktop's autodetected one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
+`LensPanelTest.engineLensDefaultsLetARawWithoutAnInstanceAddTheModule`.
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

@@ -120,6 +120,13 @@ class DarkroomModel(val session: EditSession) {
     var xTrans: Boolean = false
 
     /**
+     * Whether the lens card's switch works although the opened history has no lens instance: the engine can
+     * still be asked for this photo's lens defaults (its EXIF + Lensfun database search). Set by the view
+     * model when the photo is opened; cleared when the search finds nothing, which leaves the card disabled.
+     */
+    var lensSearchable: Boolean = false
+
+    /**
      * Enum values darktable's highlights.c `reload_defaults` leaves out of the method menu: a non-raw image only has
      * "clip highlights" (its pipeline always clips), an X-Trans RAW has no guided laplacians.
      */
@@ -203,7 +210,7 @@ class DarkroomModel(val session: EditSession) {
                     (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
                 SliderModel(f, value, editable && !locked, visible, hiddenChoices(f))
             }
-            val editable = m.fields.any { session.canEdit(it) }
+            val editable = m.fields.any { session.canEdit(it) } || (m.id == LENS && lensSearchable)
             val notes = when {
                 !editable -> emptyList()
                 m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings

@@ -59,6 +59,13 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private val targets = LinkedHashMap<Pair<String, Int>, Target>()
 
     /**
+     * Params for modules the opened history does not contain, supplied by the engine (today: the lens
+     * defaults after its EXIF + Lensfun database search, dd_host_lens_defaults). Without an entry an
+     * absent module falls back to [ModuleLayouts.defaultParams] or stays locked.
+     */
+    var absentDefaults: Map<String, ByteArray> = emptyMap()
+
+    /**
      * The steps undone by [selectHistoryStep], in history order. [history] is the pending [edits] followed by these;
      * a new edit clears them (the usual "new branch" rule), so [history] never holds more than [EngineProtocol.MAX_EDITS]
      * steps.
@@ -334,7 +341,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             is InstanceState.Disabled ->
                 state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
-                val defaults = ModuleLayouts.defaultParams(field.operation, raw)
+                val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw)
                 val placeable = try { SidecarModules.hasOrderSlot(bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
                 if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)

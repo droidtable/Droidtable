@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.engine;
+
+import android.os.ParcelFileDescriptor;
+
+/**
+ * Session information request (protocol version 5), no output file: the engine answers from its open
+ * preview session (same session semantics as RenderRequest.sessionKey). Today this carries the lens
+ * correction defaults of the open image (dd_host_lens_defaults: EXIF plus the Lensfun database search),
+ * delivered as EngineResult.lensFound / EngineResult.lensParams.
+ */
+parcelable InfoRequest {
+    int protocolVersion;
+    /** 1 to 64 characters of A-Z a-z 0-9 - _; unique per request. */
+    String requestId;
+    /** File name extension of the RAW (1 to 8 letters or digits); decoders select by it. */
+    String rawExtension;
+    /** Display name of the RAW; the engine stages the RAW under it so that darktable writes the real xmpMM:DerivedFrom. */
+    String rawName;
+    /** Readable. */
+    ParcelFileDescriptor raw;
+    /** Readable. The XMP sidecar in use. `null` opens the default history of a fresh import. */
+    ParcelFileDescriptor sidecar;
+    /**
+     * Non-empty: the interactive preview session of this image (for example its RAW URI): the engine keeps
+     * the image open while the key and the sidecar bytes stay the same.
+     */
+    String sessionKey;
+    /** darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. */
+    String workflow;
+}

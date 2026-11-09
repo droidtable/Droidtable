@@ -6,9 +6,11 @@ object EngineProtocol {
      * 2 adds module edits to renders (RenderRequest.edits) and the sidecar write
      * (IEngineService.writeSidecar). 3 adds the image export (IEngineService.exportImage, EngineResult.outputName).
      * 4 adds darktable's workflow preference to every request (`workflow`).
+     * 5 adds session info (IEngineService.sessionInfo, EngineResult.lensFound/lensParams) for the lens
+     * correction defaults of the open image.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 4
+    const val VERSION = 5
     const val MAX_DIMENSION = 32768
 
     /**

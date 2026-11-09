@@ -486,6 +486,20 @@ override, manual vignette and the only-vignette method in one native session; ev
 every preview changes and is pixel-identical to desktop darktable reloading the sidecar, and so is the final HQ
 render (`compatibility\local\host-lens\`).
 
+## Lens correction defaults (dd.14, 2026-11-09)
+
+`dd_host_lens_defaults(image, out, error)` returns what desktop darktable's lens module computes in its
+`reload_defaults` for the open image: it loads the full image record (EXIF) into the develop, runs
+`dt_iop_reload_defaults` on the lens module — which reads the EXIF camera/lens/focal/aperture/distance/crop
+and searches the Lensfun database (`share/lensfun/version_1`, found relative to the resource directory) —
+and reports the resulting `default_params` (v10, 356 bytes) plus `found`: 1 when a correction source exists
+(embedded metadata method, or a Lensfun database match for the camera+lens pair, queried by the C++ shim
+`darkdroid_lens_db.cc`), 0 when nothing was found. Proof: `evidence/dd14-lens-defaults-probe.*` — on
+IMG_7894.CR2 (with sidecar) and IMG_8136.CR2 (default history) it reports found=1, modversion=10, camera
+"Canon EOS M5", lens "Canon EF 50mm f/1.8 STM" / "Canon EF-M 15-45mm f/3.5-6.3 IS STM", and writing the
+returned params as a new enabled instance produces a sidecar whose lens item is byte-identical to the one
+desktop autodetected.
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

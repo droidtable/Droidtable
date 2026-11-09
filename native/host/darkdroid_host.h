@@ -99,6 +99,25 @@ typedef struct dd_history_report
   uint32_t editable_modules;
 } dd_history_report;
 
+/* Lens correction defaults of the open image: what desktop darktable's lens module computes in its
+ * reload_defaults — EXIF camera/lens/focal/aperture/distance/crop, the Lensfun database search for the
+ * camera+lens pair, and the embedded-metadata method when the camera provides correction data.
+ * found is 1 when a correction source exists (embedded metadata, or a Lensfun database match), 0 when
+ * nothing was found. params holds the module's default_params at [modversion]. */
+typedef struct dd_lens_defaults
+{
+  uint32_t struct_size;
+  uint32_t found;
+  uint32_t modversion;
+  uint32_t params_size;
+  uint8_t params[512];
+} dd_lens_defaults;
+
+/* Implemented in C++ (darkdroid_lens_db.cc; Lensfun is a C++ API): 1 when the Lensfun database in
+ * [db_directory] (the share/lensfun/version_1 directory) has a lens for [camera]+[lens_name] (the same
+ * search lens.cc reload_defaults runs), 0 when not, -1 on error. */
+int dd_lensfun_db_match(const char *db_directory, const char *camera, const char *lens_name);
+
 /* UTF-8 absolute paths; options are copied. One initialization per process.
  * Private directories must not exist. Calls are serialized internally.
  * An initialization failure requires a new process; reinitialization is unproven. */
@@ -119,6 +138,10 @@ DD_API dd_status dd_host_open(const char *raw, const char *sidecar,
 DD_API dd_status dd_host_get_history_report(dd_image_handle image,
                                             dd_history_report *report,
                                             dd_error *error);
+/* The lens correction defaults of the open image (see dd_lens_defaults): runs the module's
+ * reload_defaults, so the EXIF data and the Lensfun database search happen exactly like on the desktop.
+ * For a photo without any correction source, found is 0. */
+DD_API dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift) and lens correction (lens) are accepted; params are opaque native bytes

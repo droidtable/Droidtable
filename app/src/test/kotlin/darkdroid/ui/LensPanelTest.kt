@@ -119,4 +119,26 @@ class LensPanelTest {
         assertEquals(1.5f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE, params), 0f)
         assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_HAS_BEEN_SET, params), 0f)
     }
+
+    @Test
+    fun engineLensDefaultsLetARawWithoutAnInstanceAddTheModule() {
+        val m = model(listOf(TestXmp.exposureItem(0.5f)))
+        assertFalse(m.lens().available)
+        // the card's switch stays usable while the engine search is allowed
+        m.lensSearchable = true
+        assertTrue(m.lens().available)
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, m.setModuleOn(DarkroomModel.LENS, true))
+        // the engine's search result (dd_host_lens_defaults) arrives: it becomes the new instance's baseline
+        m.session.absentDefaults = mapOf("lens" to TestXmp.hex(TestXmp.lensItem().params))
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.LENS, true))
+        assertTrue(m.lens().on)
+        assertEquals(EditOutcome.APPLIED, m.set("lensScale", 1.5f))
+        val params = m.session.edits.single().params
+        assertEquals(356, params.size)
+        assertEquals(24f, ModuleLayouts.read(ModuleLayouts.LENS_FOCAL, params), 0f) // from the engine's defaults
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_METHOD, params), 0f)
+        assertEquals(1.5f, ModuleLayouts.read(ModuleLayouts.LENS_SCALE, params), 0f)
+        assertEquals(1f, ModuleLayouts.read(ModuleLayouts.LENS_HAS_BEEN_SET, params), 0f)
+        assertEquals(listOf("Camera: Canon EOS M5", "Lens: Canon EF-M 15-45mm f/3.5-6.3 IS STM"), m.lens().notes)
+    }
 }

@@ -92,10 +92,15 @@ static void redirect_output(void)
 #ifndef DARKDROID_NATIVE_RESULT_CLASS
 #define DARKDROID_NATIVE_RESULT_CLASS "darkdroid/engine/NativeResult"
 #endif
+#ifndef DARKDROID_NATIVE_LENS_RESULT_CLASS
+#define DARKDROID_NATIVE_LENS_RESULT_CLASS "darkdroid/engine/NativeLensResult"
+#endif
 
 static jclass result_class;
 static jmethodID result_constructor;
 static jmethodID named_result_constructor;
+static jclass lens_result_class;
+static jmethodID lens_result_constructor;
 
 static jobject make_result(JNIEnv *env, dd_status status, const dd_error *error, dd_image_handle handle)
 {
@@ -234,6 +239,34 @@ static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, 
   return result;
 }
 
+static jobject native_lens_defaults(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    dd_error error = { 0 };
+    dd_lens_defaults defaults;
+    memset(&defaults, 0, sizeof(defaults));
+    dd_status status = dd_host_lens_defaults((dd_image_handle)handle, &defaults, &error);
+    jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+    jbyteArray params = (*env)->NewByteArray(env, (jsize)defaults.params_size);
+    if(message && params)
+    {
+      if(defaults.params_size > 0)
+        (*env)->SetByteArrayRegion(env, params, 0, (jsize)defaults.params_size, (const jbyte *)defaults.params);
+      result = (*env)->NewObject(env, lens_result_class, lens_result_constructor, (jint)status,
+                                  (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                  (jint)(status == DD_OK ? 0 : error.native_code), message,
+                                  (jboolean)(defaults.found != 0), params);
+    }
+    if(message) (*env)->DeleteLocalRef(env, message);
+    if(params) (*env)->DeleteLocalRef(env, params);
+    if(!result) result = invalid_argument(env);
+  }
+  return result;
+}
+
 static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstring staging_path)
 {
   (void)type;
@@ -367,16 +400,21 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   if((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
   redirect_output();
   jclass local_result = (*env)->FindClass(env, DARKDROID_NATIVE_RESULT_CLASS);
+  jclass local_lens_result = (*env)->FindClass(env, DARKDROID_NATIVE_LENS_RESULT_CLASS);
   jclass engine = (*env)->FindClass(env, DARKDROID_NATIVE_ENGINE_CLASS);
-  if(!local_result || !engine) return JNI_ERR;
+  if(!local_result || !local_lens_result || !engine) return JNI_ERR;
   result_class = (*env)->NewGlobalRef(env, local_result);
+  lens_result_class = (*env)->NewGlobalRef(env, local_lens_result);
   result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;J)V");
   named_result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;JLjava/lang/String;)V");
-  if(!result_class || !result_constructor || !named_result_constructor) return JNI_ERR;
+  lens_result_constructor = (*env)->GetMethodID(env, lens_result_class, "<init>", "(IIILjava/lang/String;Z[B)V");
+  if(!result_class || !result_constructor || !named_result_constructor || !lens_result_class || !lens_result_constructor)
+    return JNI_ERR;
 
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
-      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200], workflow_signature[160];
+      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200],
+      workflow_signature[160], lens_defaults_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -388,6 +426,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
   snprintf(export_signature, sizeof(export_signature),
            "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;IIZDZZIILjava/lang/String;)%s", result);
+  snprintf(lens_defaults_signature, sizeof(lens_defaults_signature),
+           "(J)L%s;", DARKDROID_NATIVE_LENS_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -396,6 +436,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "setModuleParams", set_params_signature, (void *)native_set_module_params },
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
     { "setWorkflow", workflow_signature, (void *)native_set_workflow },
+    { "lensDefaults", lens_defaults_signature, (void *)native_lens_defaults },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

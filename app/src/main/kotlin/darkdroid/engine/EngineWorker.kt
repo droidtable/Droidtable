@@ -41,6 +41,10 @@ class WorkResult(
     val message: String = "",
     /** Export only: the expanded file name relative to the RAW's folder, `/`-separated. */
     val outputName: String = "",
+    /** Session info only: whether a lens correction source was found for the open image. */
+    val lensFound: Boolean = false,
+    /** Session info only: the lens module's default params for the open image, empty when not found. */
+    val lensParams: ByteArray? = null,
 )
 
 /**
@@ -100,7 +104,7 @@ class EngineWorker(
         val applied = HashMap<Pair<String, Int>, WorkEdit>()
     }
 
-    private enum class Kind { RENDER, SIDECAR, EXPORT }
+    private enum class Kind { RENDER, SIDECAR, EXPORT, INFO }
 
     fun handle(request: WorkRequest): WorkResult = serve(request, Kind.RENDER)
 
@@ -113,6 +117,44 @@ class EngineWorker(
      * staged under its real name, because the pattern's variables (`$(FILE_NAME)`, ...) are taken from it.
      */
     fun handleExport(request: WorkRequest): WorkResult = serve(request, Kind.EXPORT)
+
+    /**
+     * Session info without an output file, answered from the open preview session (dd_host_lens_defaults):
+     * [WorkResult.lensFound] and [WorkResult.lensParams] carry the lens correction defaults of the open image.
+     */
+    @Synchronized
+    fun handleSessionInfo(request: WorkRequest): WorkResult {
+        val id = request.requestId
+        if (request.protocolVersion != EngineProtocol.VERSION || !EngineProtocol.REQUEST_ID.matches(id) ||
+            !EngineProtocol.EXTENSION.matches(request.rawExtension) || request.sessionKey.isEmpty() ||
+            request.sessionKey.length > MAX_SESSION_KEY_LENGTH || request.workflow !in EngineProtocol.WORKFLOWS
+        ) {
+            return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid session info request")
+        }
+        if (unusable) {
+            return WorkResult(id, EngineOutcome.ENGINE_UNUSABLE, message = "The engine is restarting; retry.")
+        }
+        if (!initialized) initialize(id)?.let { return it }
+        val current = try {
+            ensureSession(request)
+        } catch (t: Throwable) {
+            closeSession()
+            throw t
+        }
+        return when (current) {
+            is Session -> {
+                faults.at("edit")
+                val defaults = bridge.lensDefaults(current.handle)
+                if (!defaults.ok) {
+                    WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
+                } else {
+                    WorkResult(id, EngineOutcome.SUCCESS, lensFound = defaults.found, lensParams = defaults.params)
+                }
+            }
+            is WorkResult -> current
+            else -> error("unreachable")
+        }
+    }
 
     @Synchronized
     private fun serve(request: WorkRequest, kind: Kind): WorkResult {
@@ -155,6 +197,7 @@ class EngineWorker(
                 Kind.SIDECAR -> File(directory, "candidate.xmp")
                 Kind.EXPORT -> File(directory, "export.out")
                 Kind.RENDER -> png
+                Kind.INFO -> File(directory, "unused")
             }
             return processStaged(request, kind, raw, sidecar, product)
         } finally {
@@ -196,6 +239,7 @@ class EngineWorker(
                 Kind.SIDECAR -> bridge.writeSidecar(opened.handle, product.path)
                 Kind.EXPORT -> bridge.export(opened.handle, product.path, request.export!!)
                 Kind.RENDER -> bridge.render(opened.handle, product.path, request.maxDimension)
+                Kind.INFO -> bridge.render(opened.handle, product.path, request.maxDimension)
             }
             if (!produced.ok) return nativeError(id, produced)
             outputName = produced.outputName
@@ -216,7 +260,11 @@ class EngineWorker(
         open.directory.deleteRecursively()
     }
 
-    private fun serveSession(request: WorkRequest): WorkResult {
+    /**
+     * Returns the open [Session] for [request] (reopening it when the session key, staged name, workflow or
+     * sidecar bytes changed, or — for renders — when edits were dropped), or the failure [WorkResult].
+     */
+    private fun ensureSession(request: WorkRequest): Any {
         val id = request.requestId
         val sidecarBytes = try {
             request.sidecar?.use { it.readBytes() }
@@ -227,20 +275,23 @@ class EngineWorker(
         }
         val name = stagedName(request)
         val wanted = request.edits.map { it.operation to it.priority }.toSet()
-        var current = session
+        val current = session
         if (current == null || current.key != request.sessionKey || current.rawName != name ||
             current.workflow != request.workflow || !current.sidecar.contentEquals(sidecarBytes) ||
             !wanted.containsAll(current.applied.keys)
         ) {
             closeSession()
-            current = when (val opened = openSession(request, name, sidecarBytes)) {
-                is Session -> opened
-                is WorkResult -> return opened
-                else -> error("unreachable")
-            }
-        } else {
-            request.raw.close()
+            return openSession(request, name, sidecarBytes)
         }
+        request.raw.close()
+        return current
+    }
+
+    private fun serveSession(request: WorkRequest): WorkResult {
+        val id = request.requestId
+        val ensured = ensureSession(request)
+        if (ensured !is Session) return ensured as WorkResult
+        val current = ensured
 
         val changed = request.edits.filter { edit ->
             val previous = current.applied[edit.operation to edit.priority]

@@ -16,4 +16,8 @@ parcelable EngineResult {
     String message;
     /** Export only: the expanded file name relative to the RAW's folder, '/'-separated, with extension. */
     String outputName;
+    /** Session info only: whether a lens correction source (embedded metadata or a Lensfun database match) was found. */
+    boolean lensFound;
+    /** Session info only: the lens module's default params for the open image (dd_host_lens_defaults), empty when not found. */
+    byte[] lensParams;
 }

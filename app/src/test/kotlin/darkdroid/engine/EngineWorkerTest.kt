@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,6 +78,14 @@ class EngineWorkerTest {
             calls += "preview:$handle:$maxDimension"
             if (renderStatus == 0) File(output).writeText("PREVIEW-DATA")
             return result(renderStatus, 7)
+        }
+
+        var lensDefaultsFound = false
+        var lensDefaultsParams = ByteArray(0)
+
+        override fun lensDefaults(handle: Long): NativeLensResult {
+            calls += "lensDefaults"
+            return NativeLensResult(0, 0, 0, "", lensDefaultsFound, lensDefaultsParams)
         }
 
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
@@ -485,6 +494,32 @@ class EngineWorkerTest {
         assertEquals(15, result.status)
         assertEquals(0, output.size())
         assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession() {
+        bridge.lensDefaultsFound = true
+        bridge.lensDefaultsParams = ByteArray(356) { 7 }
+        val first = worker.handleSessionInfo(request(id = "info-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, first.outcome)
+        assertTrue(first.lensFound)
+        assertArrayEquals(ByteArray(356) { 7 }, first.lensParams)
+        // the same session is reused, not reopened
+        val opens = bridge.calls.count { it == "open" }
+        val second = worker.handleSessionInfo(request(id = "info-2", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, second.outcome)
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // no session key: rejected before any staging
+        val invalid = worker.handleSessionInfo(request(id = "info-3", session = ""))
+        assertEquals(EngineOutcome.INVALID_REQUEST, invalid.outcome)
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // nothing found propagates as found=false with empty params
+        bridge.lensDefaultsFound = false
+        bridge.lensDefaultsParams = ByteArray(0)
+        val third = worker.handleSessionInfo(request(id = "info-4", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, third.outcome)
+        assertFalse(third.lensFound)
+        assertEquals(0, third.lensParams!!.size)
     }
 
     @Test

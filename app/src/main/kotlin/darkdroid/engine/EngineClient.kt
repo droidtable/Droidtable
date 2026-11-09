@@ -95,6 +95,13 @@ class EngineClient(context: Context) {
     fun exportImage(request: ExportRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
         submit(request.requestId, timeoutMillis) { it.exportImage(request, callback) }
 
+    /**
+     * Session info without an output file: the result's `lensFound`/`lensParams` carry the lens correction
+     * defaults of the open image. Same descriptor, timeout and death rules as [render].
+     */
+    fun sessionInfo(request: InfoRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
+        submit(request.requestId, timeoutMillis) { it.sessionInfo(request, callback) }
+
     private fun submit(
         requestId: String,
         timeoutMillis: Long,

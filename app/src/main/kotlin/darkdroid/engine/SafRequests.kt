@@ -61,6 +61,42 @@ object SafRequests {
     }
 
     /**
+     * Builds a session info request (no output file) from user-selected content URIs. Close with [closeInfo].
+     */
+    fun createInfo(
+        resolver: ContentResolver,
+        raw: Uri,
+        sidecar: Uri?,
+        sessionKey: String,
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+    ): InfoRequest {
+        val opened = mutableListOf<ParcelFileDescriptor>()
+        try {
+            fun open(uri: Uri, mode: String) =
+                (resolver.openFileDescriptor(uri, mode) ?: throw FileNotFoundException("Cannot open $uri"))
+                    .also { opened += it }
+            return InfoRequest().apply {
+                protocolVersion = EngineProtocol.VERSION
+                requestId = UUID.randomUUID().toString().replace("-", "").take(32)
+                val rawDisplayName = displayName(resolver, raw)
+                rawExtension = extensionOf(rawDisplayName)
+                rawName = rawDisplayName
+                this.raw = open(raw, "r")
+                this.sidecar = sidecar?.let { open(it, "r") }
+                this.sessionKey = sessionKey
+                this.workflow = workflow
+            }
+        } catch (t: Throwable) {
+            opened.forEach { it.close() }
+            throw t
+        }
+    }
+
+    fun closeInfo(request: InfoRequest) {
+        listOf(request.raw, request.sidecar).forEach { it?.close() }
+    }
+
+    /**
      * Builds a sidecar write. The engine reads [openedSidecar], a private copy of exactly the bytes
      * the store opened (so a concurrent change of the original cannot leak in), and writes the
      * candidate into the empty private [staging] file. Close with [close].

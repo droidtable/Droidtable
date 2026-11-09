@@ -19,6 +19,22 @@ class NativeResult(
     val ok: Boolean get() = status == 0
 }
 
+/**
+ * Result of the lens-defaults JNI call (dd_host_lens_defaults): the lens module's default params for the
+ * open image after its EXIF + Lensfun database search, and whether any correction source was found.
+ * Constructed from native code; keep the constructor signature in sync with darkdroid_jni.c.
+ */
+class NativeLensResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val found: Boolean,
+    val params: ByteArray,
+) {
+    val ok: Boolean get() = status == 0
+}
+
 /** dd_status values the worker interprets; keep in sync with darkdroid_host.h. */
 object NativeStatus {
     const val UNSUPPORTED_EDIT = 16
@@ -45,6 +61,9 @@ interface NativeBridge {
 
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
     fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
+
+    /** The lens module's defaults for the open image, with its EXIF + Lensfun database search (dd_host_lens_defaults). */
+    fun lensDefaults(handle: Long): NativeLensResult
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -94,6 +113,7 @@ object NativeLibrary {
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
+    @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -115,6 +135,8 @@ object NativeEngine : NativeBridge {
         NativeLibrary.renderPreview(handle, output, maxDimension)
     override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean) =
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
+
+    override fun lensDefaults(handle: Long) = NativeLibrary.lensDefaults(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

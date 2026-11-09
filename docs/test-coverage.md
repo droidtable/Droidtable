@@ -190,6 +190,7 @@ old sidecars.
 | Geometry | orientation (flip, auto) | ✅ | all | |
 | Geometry | lens correction via Lensfun database | ✅ | IMG_8136.CR2 | needs `share\lensfun`; edits proven (see "Lens correction" below) |
 | Geometry | lens correction via embedded metadata | — | — | Canon CR2 has none; needs e.g. DNG/Sony/Fuji |
+| Geometry | lens correction added on a RAW without an instance | ✅ | IMG_7894.CR2, IMG_8136.CR2 | engine `dd_host_lens_defaults` (EXIF + Lensfun DB search), found flag; not-found leaves the card disabled |
 | Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective not exercised yet |
 | Geometry | liquify | — | — | not exercised yet |
 | Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
