@@ -1384,10 +1384,15 @@ image — EXIF values plus the Lensfun database search — and returns the v10 `
 shim `darkdroid_lens_db.cc`, because Lensfun is a C++ API). The engine side exposes it as the `sessionInfo`
 binder request (protocol version 5) with `EngineResult.lensFound`/`lensParams`; the app asks once when the
 lens module is switched on and the history lacks it, uses the returned params as the new instance's baseline,
-and leaves the module disabled when nothing is found. Host proof: `darkdroid-build/evidence/dd14-lens-defaults-probe.log`
-(found=1 with the right camera/lens/focal for IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item
-is byte-identical to desktop's autodetected one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
-`LensPanelTest.engineLensDefaultsLetARawWithoutAnInstanceAddTheModule`.
+and leaves the module disabled when nothing is found. Engine package dd.14
+(`darkdroid-engine-5.6.2-dd.14-arm64-v8a.zip`, sha256
+`78910676cd0bec160da074bf319a3fc62fe65cf5756ec6b7fb32c151f3511354`; tag `darkdroid-5.6.2-dd.14` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.14). Host proof:
+`darkdroid-build/evidence/dd14-lens-defaults-probe.log` (found=1 with the right camera/lens/focal for
+IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item is byte-identical to desktop's autodetected
+one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
+`LensPanelTest.engineLensDefaultsLetARawWithoutAnInstanceAddTheModule` (513 tests pass).
 
 ## Lighttable image filters (2026-11-03)
 
