@@ -28,4 +28,11 @@ parcelable InfoRequest {
     String sessionKey;
     /** darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. */
     String workflow;
+    /**
+     * Session info variant: when non-null, an exposure-auto request instead of lens defaults — the pick
+     * rectangle in normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1).
+     */
+    double[] pickBox;
+    /** Target lightness L for the exposure-auto pick (50 is middle grey). */
+    double targetLightness;
 }

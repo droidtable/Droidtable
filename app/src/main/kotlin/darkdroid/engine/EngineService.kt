@@ -107,6 +107,7 @@ class EngineService : Service() {
                     outputName = result.outputName
                     lensFound = result.lensFound
                     lensParams = result.lensParams
+                    autoExposure = result.autoExposure
                 },
             )
         } catch (e: Exception) {
@@ -200,6 +201,8 @@ class EngineService : Service() {
             rawName = request.rawName ?: "",
             sessionKey = request.sessionKey ?: "",
             workflow = request.workflow ?: "",
+            pickBox = request.pickBox,
+            targetLightness = request.targetLightness,
         )
         return engine.handleSessionInfo(work)
     }

@@ -69,6 +69,8 @@ object SafRequests {
         sidecar: Uri?,
         sessionKey: String,
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+        pickBox: DoubleArray? = null,
+        targetLightness: Double = 50.0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -85,6 +87,8 @@ object SafRequests {
                 this.sidecar = sidecar?.let { open(it, "r") }
                 this.sessionKey = sessionKey
                 this.workflow = workflow
+                this.pickBox = pickBox
+                this.targetLightness = targetLightness
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

@@ -1394,6 +1394,22 @@ IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item is byte-identic
 one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
 `LensPanelTest.engineLensDefaultsLetARawWithoutAnInstanceAddTheModule` (513 tests pass).
 
+## Exposure auto from a picked region (dd.15, 2026-11-09)
+
+The exposure card's "Auto exposure" opens a region editor over the preview (like the crop editor; the
+view-to-image mapping is `ExposureAutoGeometry`, JVM-tested). OK sends the box through the `sessionInfo`
+request (protocol version 5, `InfoRequest.pickBox`/`targetLightness`) to `dd_host_exposure_auto`, which
+reproduces desktop's spot-CORRECT math: box mapped through the distort transforms to the exposure module's
+pipe input, one pipe run with the exposure module and later modules disabled (so the output is exactly the
+exposure input), mean RGB over the box, XYZ via the pipe input profile, `EV = log2(Y_target / Y_picked)` plus
+the bias compensations; the EV is applied through the normal edit path (`DarkroomModel.set("exposure", …)`).
+The GUI picker cannot be used headless (`darktable.lib` is NULL in engine-only builds), hence the direct
+sampling. Engine package dd.15 (`darkdroid-engine-5.6.2-dd.15-arm64-v8a.zip`, tag `darkdroid-5.6.2-dd.15` at
+the same fork commit). Proof: `darkdroid-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
+0.4,0.4,0.6,0.6 → ev=-0.459722; the resulting edit passes the XMP oracle, changes the preview (1.7M samples),
+and the desktop reload of the candidate is pixel-identical to the engine preview. JVM: 519 tests pass
+(`ExposureAutoGeometryTest`, `EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheAutoExposure`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

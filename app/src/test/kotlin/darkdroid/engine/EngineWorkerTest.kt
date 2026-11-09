@@ -88,6 +88,13 @@ class EngineWorkerTest {
             return NativeLensResult(0, 0, 0, "", lensDefaultsFound, lensDefaultsParams)
         }
 
+        var exposureAutoEv = 1.25
+
+        override fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult {
+            calls += "exposureAuto:${box.joinToString(",")}:$targetL"
+            return NativeValueResult(0, 0, 0, "", exposureAutoEv)
+        }
+
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}"
             enabledStates += enabled
@@ -152,10 +159,12 @@ class EngineWorkerTest {
         sidecar: String = "XMP",
         export: ExportOptions? = null,
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+        pickBox: DoubleArray? = null,
+        targetL: Double = 50.0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
-        sessionKey = session, export = export, workflow = workflow,
+        sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, targetLightness = targetL,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -520,6 +529,19 @@ class EngineWorkerTest {
         assertEquals(EngineOutcome.SUCCESS, third.outcome)
         assertFalse(third.lensFound)
         assertEquals(0, third.lensParams!!.size)
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheAutoExposure() {
+        bridge.exposureAutoEv = -0.75
+        val ok = worker.handleSessionInfo(request(id = "auto-1", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7), targetL = 50.0))
+        assertEquals(EngineOutcome.SUCCESS, ok.outcome)
+        assertEquals(-0.75, ok.autoExposure, 0.0)
+        assertTrue(bridge.calls.any { it.startsWith("exposureAuto:0.2,0.3,0.6,0.7:50.0") })
+        // an invalid box is rejected without touching the engine
+        val bad = worker.handleSessionInfo(request(id = "auto-2", session = "s1", pickBox = doubleArrayOf(0.9, 0.9, 0.1, 0.1)))
+        assertEquals(EngineOutcome.INVALID_REQUEST, bad.outcome)
+        assertEquals(1, bridge.calls.count { it.startsWith("exposureAuto") })
     }
 
     @Test

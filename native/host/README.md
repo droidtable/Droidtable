@@ -500,6 +500,20 @@ IMG_7894.CR2 (with sidecar) and IMG_8136.CR2 (default history) it reports found=
 returned params as a new enabled instance produces a sidecar whose lens item is byte-identical to the one
 desktop autodetected.
 
+## Exposure auto from a picked region (dd.15, 2026-11-09)
+
+`dd_host_exposure_auto(image, box, target_l, ev_out, error)` reproduces what desktop darktable's exposure
+module does when its spot picker is in CORRECT mode over a dragged region: the box (normalized to the
+displayed preview, x0 y0 x1 y1) is mapped through the distort transforms to the exposure module's pipe input
+coordinates, the pipe runs once with the exposure module and everything after it disabled so its output is
+exactly the exposure input, the box's mean RGB there is converted to XYZ with the pipe input profile, and
+`EV = log2(Y_target / Y_picked)` (target L, 50 = middle grey), including the camera-exposure and
+highlight-preservation bias compensations when they are on. The GUI picker itself cannot be used headless
+(`darktable.lib` is NULL in engine-only builds), hence the direct sampling. Proof:
+`evidence/dd15-exposure-auto-proof/` and `evidence/dd15-exposure-auto-probe.log` — IMG_8136.CR2, box
+0.4,0.4,0.6,0.6 gives ev=-0.459722; applying it as an exposure edit passes the XMP oracle, changes the preview,
+and is pixel-identical to desktop darktable reloading the candidate.
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

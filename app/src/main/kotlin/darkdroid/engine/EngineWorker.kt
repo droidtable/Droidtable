@@ -27,6 +27,10 @@ class WorkRequest(
     val export: ExportOptions? = null,
     /** darktable's `plugins/darkroom/workflow`, one of [EngineProtocol.WORKFLOWS]; set before the RAW is opened. */
     val workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+    /** Session info only: a pick rectangle normalized to the displayed preview (x0, y0, x1, y1); `null` asks for lens defaults. */
+    val pickBox: DoubleArray? = null,
+    /** Session info only: the target lightness L for an exposure-auto pick. */
+    val targetLightness: Double = 50.0,
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
@@ -45,6 +49,8 @@ class WorkResult(
     val lensFound: Boolean = false,
     /** Session info only: the lens module's default params for the open image, empty when not found. */
     val lensParams: ByteArray? = null,
+    /** Session info only: the exposure-auto EV for the request's pick box; NaN when not requested. */
+    val autoExposure: Double = Double.NaN,
 )
 
 /**
@@ -144,11 +150,24 @@ class EngineWorker(
         return when (current) {
             is Session -> {
                 faults.at("edit")
-                val defaults = bridge.lensDefaults(current.handle)
-                if (!defaults.ok) {
-                    WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
+                val box = request.pickBox
+                if (box != null) {
+                    if (box.size != 4 || box.any { it < 0.0 || it > 1.0 } || box[2] <= box[0] || box[3] <= box[1]) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid pick box")
+                    }
+                    val auto = bridge.exposureAuto(current.handle, box, request.targetLightness)
+                    if (!auto.ok) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, auto.status, auto.stage, auto.nativeCode, auto.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, autoExposure = auto.value)
+                    }
                 } else {
-                    WorkResult(id, EngineOutcome.SUCCESS, lensFound = defaults.found, lensParams = defaults.params)
+                    val defaults = bridge.lensDefaults(current.handle)
+                    if (!defaults.ok) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, lensFound = defaults.found, lensParams = defaults.params)
+                    }
                 }
             }
             is WorkResult -> current

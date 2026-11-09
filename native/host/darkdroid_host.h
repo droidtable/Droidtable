@@ -142,6 +142,14 @@ DD_API dd_status dd_host_get_history_report(dd_image_handle image,
  * reload_defaults, so the EXIF data and the Lensfun database search happen exactly like on the desktop.
  * For a photo without any correction source, found is 0. */
 DD_API dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error);
+/* The exposure (EV) that desktop darktable's exposure module computes in spot CORRECT mode for a picked
+ * region: [box] is the rectangle in normalized coordinates of the displayed preview (x0, y0, x1, y1 in
+ * 0..1), [target_l] the target lightness L (50 is middle grey). The region is sampled at the exposure
+ * module's pipe input exactly like the desktop color picker (mean RGB over the box, converted to XYZ with
+ * the pipe input profile; EV = log2(Y_target / Y_picked)), including the camera-exposure and
+ * highlight-preservation bias compensations when they are switched on. */
+DD_API dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], double target_l,
+                                       double *ev_out, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift) and lens correction (lens) are accepted; params are opaque native bytes

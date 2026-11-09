@@ -20,6 +20,20 @@ class NativeResult(
 }
 
 /**
+ * Result of a JNI call that returns one double (dd_host_exposure_auto). Constructed from native code;
+ * keep the constructor signature in sync with darkdroid_jni.c.
+ */
+class NativeValueResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val value: Double,
+) {
+    val ok: Boolean get() = status == 0
+}
+
+/**
  * Result of the lens-defaults JNI call (dd_host_lens_defaults): the lens module's default params for the
  * open image after its EXIF + Lensfun database search, and whether any correction source was found.
  * Constructed from native code; keep the constructor signature in sync with darkdroid_jni.c.
@@ -64,6 +78,12 @@ interface NativeBridge {
 
     /** The lens module's defaults for the open image, with its EXIF + Lensfun database search (dd_host_lens_defaults). */
     fun lensDefaults(handle: Long): NativeLensResult
+
+    /**
+     * The exposure (EV) desktop's spot CORRECT computes for a picked region (dd_host_exposure_auto):
+     * [box] normalized to the displayed preview (x0, y0, x1, y1), [targetL] the target lightness.
+     */
+    fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -114,6 +134,7 @@ object NativeLibrary {
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
+    @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -137,6 +158,9 @@ object NativeEngine : NativeBridge {
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
 
     override fun lensDefaults(handle: Long) = NativeLibrary.lensDefaults(handle)
+
+    override fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double) =
+        NativeLibrary.exposureAuto(handle, box, targetL)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

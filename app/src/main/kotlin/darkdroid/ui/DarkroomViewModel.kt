@@ -119,6 +119,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The open full-screen straightening editor, or null. */
     var rotateEditing by mutableStateOf<RotateEditing?>(null)
         private set
+    /** The open exposure-auto region editor, drawn on the current preview bitmap, or null. */
+    var exposureAuto by mutableStateOf<Bitmap?>(null)
+        private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
     /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
@@ -292,6 +295,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         cropState = null
         cropEditing = null
         rotateEditing = null
+        exposureAuto = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -514,6 +518,59 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = "Cannot show the level image: ${result.message}"
                 }
                 else -> Unit
+            }
+        }
+    }
+
+    /**
+     * "Auto exposure" on the exposure card: opens the region editor on the current preview, like desktop's
+     * spot picker. The check button ([acceptExposureAuto]) asks the engine for the exposure EV of the picked
+     * region (dd_host_exposure_auto) and applies it through the normal edit path.
+     */
+    fun openExposureAutoEditor() {
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The auto exposure needs the preview first."; return }
+        exposureAuto = ready.bitmap
+    }
+
+    /** The region editor's X button and the back gesture: nothing changes. */
+    fun cancelExposureAuto() {
+        exposureAuto = null
+    }
+
+    /** The region editor's check button with the picked region [box] (normalized to the displayed preview). */
+    fun acceptExposureAuto(box: DoubleArray) {
+        val m = model ?: return
+        val photo = current ?: return
+        exposureAuto = null
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "Cannot pick the region: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                if (result.outcome == EngineOutcome.SUCCESS && !result.autoExposure.isNaN()) {
+                    val outcome = m.set("exposure", result.autoExposure.toFloat())
+                    message = if (outcome == EditOutcome.APPLIED) null else "The auto exposure could not be applied ($outcome)."
+                } else {
+                    message = "The auto exposure failed: ${result.outcome}: ${result.message}"
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
             }
         }
     }
