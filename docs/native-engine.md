@@ -1364,10 +1364,16 @@ so desktop's `gui_update` keeps the params instead of re-running the EXIF/Lensfu
 support (`IOP_FLAGS_SUPPORTS_BLENDING` is not set), so its default blend colorspace is none (0), as the fixture's
 blendop shows. On a RAW without a lens instance the module stays locked (the defaults are camera-dependent); a
 non-raw image gets a new instance with neutral Lensfun-method defaults. The adapter allow-list and capability bit
-10 were added without a fork change; engine package dd.13 is built and pinned like dd.12 after
-`tools\Test-HostLens.ps1` passes on the host (the script edits IMG_8136's existing lens instance through scale, TCA
-override, manual vignette and the only-vignette method; every candidate passes the XMP oracle, every preview changes
-and is pixel-identical to desktop reloading the candidate, and so is the HQ render).
+10 were added without a fork change. Engine package dd.13
+(`darkdroid-engine-5.6.2-dd.13-arm64-v8a.zip`, sha256
+`df941aeb8dfe205949e96ebf6dc04c49d926fb022706d7e98ba23f41bd3bea93`; tag `darkdroid-5.6.2-dd.13` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.13). Host proof
+`tools\Test-HostLens.ps1` passed on IMG_8136.CR2 with its sidecar in sigmoid and legacy
+(`compatibility\local\host-lens\20261109T113216377Z`, `...20261109T123736962Z-legacy`): the script edits the
+existing lens instance through scale, TCA override, manual vignette and the only-vignette method; every candidate
+passes the XMP oracle, every preview changes and is pixel-identical to desktop reloading the candidate, and so is
+the HQ render.
 
 ## Lighttable image filters (2026-11-03)
 

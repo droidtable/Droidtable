@@ -700,8 +700,9 @@ Compose card is not JVM-tested; its logic is in the tested `DarkroomModel`.
 Native proof (dd.13 adapter): `tools\Test-HostLens.ps1` edits the existing lens instance of IMG_8136.CR2 (with its
 sidecar) through autoscale, TCA override with red/blue shifts, a manual vignette and the only-vignette method. Each
 candidate passes the XMP oracle, each preview changes and is pixel-identical to desktop darktable reloading the
-sidecar, and the HQ render too. Pending the host run (`compatibility\local\host-lens\\`); engine package dd.13 and
-the pin update follow it. Phone: owner check open.
+sidecar, and the HQ render too. Passed in sigmoid and legacy (`compatibility\local\host-lens\20261109T113216377Z`,
+`...20261109T123736962Z-legacy`); engine package dd.13 published as a pre-release (sha256
+`df941aeb8dfe205949e96ebf6dc04c49d926fb022706d7e98ba23f41bd3bea93`) and pinned. Phone: owner check open.
 
 ## RAW without sidecar, Windows host (2026-10-28)
 
