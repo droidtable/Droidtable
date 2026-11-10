@@ -1404,8 +1404,10 @@ pipe input, one pipe run with the exposure module and later modules disabled (so
 exposure input), mean RGB over the box, XYZ via the pipe input profile, `EV = log2(Y_target / Y_picked)` plus
 the bias compensations; the EV is applied through the normal edit path (`DarkroomModel.set("exposure", …)`).
 The GUI picker cannot be used headless (`darktable.lib` is NULL in engine-only builds), hence the direct
-sampling. Engine package dd.15 (`darkdroid-engine-5.6.2-dd.15-arm64-v8a.zip`, tag `darkdroid-5.6.2-dd.15` at
-the same fork commit). Proof: `darkdroid-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
+sampling. Engine package dd.15 (`darkdroid-engine-5.6.2-dd.15-arm64-v8a.zip`, sha256
+`b3808132efa7c15e288d65a98b4f814703860c91bd5a852b99cfcc53dada7953`; tag `darkdroid-5.6.2-dd.15` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.15). Proof: `darkdroid-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
 0.4,0.4,0.6,0.6 → ev=-0.459722; the resulting edit passes the XMP oracle, changes the preview (1.7M samples),
 and the desktop reload of the candidate is pixel-identical to the engine preview. JVM: 519 tests pass
 (`ExposureAutoGeometryTest`, `EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheAutoExposure`).
