@@ -107,6 +107,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
                 model.cropEditing != null -> CropEditorScreen(model)
                 model.rotateEditing != null -> RotateEditorScreen(model)
                 model.autoPick != null -> AutoPickEditorScreen(model)
+                model.vignetteEditing != null -> VignetteEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -608,6 +609,9 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             }
             if (panel.id == DarkroomModel.ASHIFT) {
                 FilledTonalButton(model::openRotateEditor, Modifier.fillMaxWidth(), enabled = panel.canStraighten) { Text("Edit rotation") }
+            }
+            if (panel.id == DarkroomModel.VIGNETTE) {
+                FilledTonalButton(model::openVignetteEditor, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit vignette") }
             }
         }
     }

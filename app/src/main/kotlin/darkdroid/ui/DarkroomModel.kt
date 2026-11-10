@@ -582,6 +582,28 @@ class DarkroomModel(val session: EditSession) {
         return session.setEnabled(CROP_OPERATION, true)
     }
 
+    /** The vignette overlay editor's params; `null` while the module cannot be edited. */
+    fun vignetteParams(): VignetteGeometry.Params? {
+        if (!session.canEdit(ModuleLayouts.VIGNETTE_SCALE)) return null
+        return VignetteGeometry.Params(
+            read(ModuleLayouts.VIGNETTE_SCALE), read(ModuleLayouts.VIGNETTE_FALLOFF),
+            read(ModuleLayouts.VIGNETTE_CENTER_X), read(ModuleLayouts.VIGNETTE_CENTER_Y),
+            read(ModuleLayouts.VIGNETTE_AUTORATIO) >= 0.5f, read(ModuleLayouts.VIGNETTE_WHRATIO),
+        )
+    }
+
+    /** The overlay editor's check button: the dragged values as one vignette edit. */
+    fun acceptVignetteEditor(p: VignetteGeometry.Params): EditOutcome {
+        for ((f, v) in listOf(
+            ModuleLayouts.VIGNETTE_SCALE to p.scale, ModuleLayouts.VIGNETTE_FALLOFF to p.falloff,
+            ModuleLayouts.VIGNETTE_CENTER_X to p.centerX, ModuleLayouts.VIGNETTE_CENTER_Y to p.centerY,
+        )) {
+            val outcome = set(f.id, v)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
     private fun legacyClippingActive(): Boolean = try {
         SidecarModules.instanceState(session.baseline.bytes, "clipping", 0) is InstanceState.Active
     } catch (e: XmpFormatException) {

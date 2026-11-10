@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.ui
+
+import darkdroid.storage.EditOutcome
+import darkdroid.storage.EditSession
+import darkdroid.storage.ModuleLayouts
+import darkdroid.storage.TestXmp
+import darkdroid.storage.openedOf
+import kotlin.math.abs
+import org.junit.Assert.*
+import org.junit.Test
+
+class VignetteGeometryTest {
+    private val p = VignetteGeometry.Params(scale = 80f, falloff = 50f, centerX = 0f, centerY = 0f, autoratio = true, whratio = 1f)
+    // a 2000x1000 preview in a 1000x1000 view fits to 1000x500 centered
+    private val viewW = 1000f; private val viewH = 1000f
+    private val imageW = 2000; private val imageH = 1000
+
+    @Test
+    fun viewAndImageCoordinatesRoundTripThroughTheFit() {
+        val fit = ViewTransform.fit(viewW, viewH, imageW, imageH)
+        assertEquals(1000f, fit.width, 0.001f)
+        assertEquals(500f, fit.height, 0.001f)
+        val (vx, vy) = VignetteGeometry.imageToView(1000f, 500f, viewW, viewH, imageW, imageH)
+        assertEquals(500f, vx, 0.001f) // image center -> view center
+        assertEquals(500f, vy, 0.001f)
+        val (ix, iy) = VignetteGeometry.viewToImage(vx, vy, viewW, viewH, imageW, imageH)!!
+        assertEquals(1000f, ix, 0.001f)
+        assertEquals(500f, iy, 0.001f)
+        // a degenerate view maps to null
+        assertNull(VignetteGeometry.viewToImage(0f, 0f, 0f, 0f, imageW, imageH))
+    }
+
+    @Test
+    fun centerMapsLikeDesktopVignetteOverlay() {
+        val (cx, cy) = VignetteGeometry.centerPx(p, imageW, imageH)
+        assertEquals(1000f, cx, 0.001f) // center 0,0 -> image center
+        assertEquals(500f, cy, 0.001f)
+        val corner = VignetteGeometry.centerPx(p.copy(centerX = 1f, centerY = -1f), imageW, imageH)
+        assertEquals(2000f, corner.first, 0.001f)
+        assertEquals(0f, corner.second, 0.001f)
+    }
+
+    @Test
+    fun semiAxesFollowTheDesktopFormulasWithAndWithoutWhratio() {
+        // autoratio: semi-axes are scale/200 and (scale+falloff)/200 of the sides
+        val (inner, outer) = VignetteGeometry.semiAxes(p, imageW, imageH)
+        assertEquals(80f * 0.005f * 2000, inner.first, 0.001f)
+        assertEquals(80f * 0.005f * 1000, inner.second, 0.001f)
+        assertEquals((80f + 50f) * 0.005f * 2000, outer.first, 0.001f)
+        assertEquals((80f + 50f) * 0.005f * 1000, outer.second, 0.001f)
+        // autoratio off, landscape, whratio 0.5: w and fx scale by whratio, h and fy by the side factor
+        val fixed = VignetteGeometry.semiAxes(p.copy(autoratio = false, whratio = 0.5f), imageW, imageH)
+        assertEquals(inner.first * 0.5f, fixed.first.first, 0.001f)
+        assertEquals(inner.second * 2f, fixed.first.second, 0.001f)
+        assertEquals(outer.first * 0.5f, fixed.second.first, 0.001f)
+        assertEquals(outer.second * 2f, fixed.second.second, 0.001f)
+    }
+
+    @Test
+    fun handlesSitOnCenterAndRingCardinalPointsInViewCoordinates() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        assertEquals(9, hs.size) // center + 4 inner + 4 outer
+        assertEquals(VignetteGeometry.Handle.CENTER, hs[0].handle)
+        assertEquals(500f, hs[0].x, 0.01f)
+        assertEquals(500f, hs[0].y, 0.01f)
+        // inner right handle: image x = center + 80*0.005*2000 = 1000+800 -> view 500 + 800*0.5 = 900
+        val innerRight = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
+        assertEquals(900f, innerRight.x, 0.01f)
+        assertEquals(500f, innerRight.y, 0.01f)
+        // outer top handle: image y = 500 - 130*0.005*1000 = 500-650 -> view 500 - 650*0.5 = 175
+        val outerTop = hs.first { it.handle == VignetteGeometry.Handle.OUTER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
+        assertEquals(175f, outerTop.y, 0.01f)
+    }
+
+    @Test
+    fun handleAtFindsTheNearestHandleWithinToleranceOnly() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        val center = hs.first { it.handle == VignetteGeometry.Handle.CENTER }
+        assertEquals(center, VignetteGeometry.handleAt(center.x + 5f, center.y - 5f, hs))
+        assertNull(VignetteGeometry.handleAt(0f, 0f, hs)) // far from every handle
+        assertNull(VignetteGeometry.handleAt(center.x + 100f, center.y, hs))
+    }
+
+    @Test
+    fun draggingTheCenterMovesItClampedToMinusOneOne() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        val center = hs.first { it.handle == VignetteGeometry.Handle.CENTER }
+        // drag to the image's right edge (view x = 1000 -> image x = 2000)
+        val moved = VignetteGeometry.dragTo(center, 2000f, 500f, p, imageW, imageH)
+        assertEquals(1f, moved.centerX, 0.001f)
+        assertEquals(0f, moved.centerY, 0.001f)
+        // beyond the edge clamps
+        val clamped = VignetteGeometry.dragTo(center, 9999f, -50f, p, imageW, imageH)
+        assertEquals(1f, clamped.centerX, 0.001f)
+        assertEquals(-1f, clamped.centerY, 0.001f)
+    }
+
+    @Test
+    fun draggingAnInnerHandleSetsTheScaleFromItsAxisAndClamps() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        val innerRight = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
+        // image x 1500 -> (1500-1000)/2000 = 0.25 -> scale 50
+        val r = VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH)
+        assertEquals(50f, r.scale, 0.001f)
+        assertEquals(50f, r.falloff, 0.001f) // untouched
+        // clamped to 0..200
+        assertEquals(0f, VignetteGeometry.dragTo(innerRight, 0f, 500f, p, imageW, imageH).scale, 0.001f)
+        assertEquals(200f, VignetteGeometry.dragTo(innerRight, 5000f, 500f, p, imageW, imageH).scale, 0.001f)
+        // a vertical inner handle reads the y axis: image y 750 -> (500-750)/1000 = -0.25 -> clamped to 0
+        val innerTop = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
+        assertEquals(0f, VignetteGeometry.dragTo(innerTop, 1000f, 750f, p, imageW, imageH).scale, 0.001f)
+        // image y 250 -> (500-250)/1000 = 0.25 -> scale 50
+        assertEquals(50f, VignetteGeometry.dragTo(innerTop, 1000f, 250f, p, imageW, imageH).scale, 0.001f)
+    }
+
+    @Test
+    fun draggingAnOuterHandleSetsTheFalloffRelativeToTheScaleAndClamps() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        val outerRight = hs.first { it.handle == VignetteGeometry.Handle.OUTER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
+        // image x 1800 -> 0.4 -> total 80 -> falloff 80-80 = 0
+        assertEquals(0f, VignetteGeometry.dragTo(outerRight, 1800f, 500f, p, imageW, imageH).falloff, 0.001f)
+        // image x 1900 -> 0.45 -> total 90 -> falloff 10
+        assertEquals(10f, VignetteGeometry.dragTo(outerRight, 1900f, 500f, p, imageW, imageH).falloff, 0.001f)
+        // cannot exceed 200 - scale
+        assertEquals(120f, VignetteGeometry.dragTo(outerRight, 9000f, 500f, p, imageW, imageH).falloff, 0.001f)
+        assertEquals(80f, VignetteGeometry.dragTo(outerRight, 9000f, 500f, p, imageW, imageH).scale, 0.001f)
+    }
+
+    @Test
+    fun theModelExposesAndAcceptsTheOverlayParamsAsOneEdit() {
+        val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f))))))
+        val params = m.vignetteParams()!!
+        assertEquals(80f, params.scale, 0f)
+        assertEquals(50f, params.falloff, 0f)
+        assertEquals(0f, params.centerX, 0f)
+        assertTrue(params.autoratio.not()) // default autoratio is off
+        assertEquals(1f, params.whratio, 0f)
+        val dragged = params.copy(scale = 120f, falloff = 90f, centerX = 0.25f, centerY = -0.5f)
+        assertEquals(EditOutcome.APPLIED, m.acceptVignetteEditor(dragged))
+        assertEquals(listOf("vignette"), m.session.edits.map { it.operation })
+        val edit = m.session.edits.single()
+        assertEquals(120f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_SCALE, edit.params), 0f)
+        assertEquals(90f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_FALLOFF, edit.params), 0f)
+        assertEquals(0.25f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_CENTER_X, edit.params), 0f)
+        assertEquals(-0.5f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_CENTER_Y, edit.params), 0f)
+        // a wrong-version instance is not editable
+        val broken = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(
+            TestXmp.exposureItem(0f),
+            TestXmp.Item("vignette", 0, TestXmp.gz(ByteArray(44)), modversion = 3),
+        )))))
+        assertNull(broken.vignetteParams())
+        assertEquals(EditOutcome.UNSUPPORTED_MODULE_VERSION, broken.acceptVignetteEditor(dragged))
+    }
+}

@@ -141,7 +141,7 @@ Instance counts appear in parentheses.
 | tone mapping | `tonemap` | — not tested | — | deprecated in darktable |
 | velvia | `velvia` | — not tested | — |  |
 | vibrance | `vibrance` | — not tested | — | deprecated in darktable |
-| vignetting | `vignette` | ✅ tested | all fixtures via the dd.17 host proof | all ten controls edited; XMP oracle + pixel-identical desktop reloads (`host-vignette` run), on-device dd.17 PASS |
+| vignetting | `vignette` | ✅ tested | all fixtures via the dd.17 host proof | all ten controls edited; XMP oracle + pixel-identical desktop reloads (`host-vignette` run), on-device dd.17 PASS; fall-off overlay editor math in `VignetteGeometryTest` (9) |
 | watermark | `watermark` | — not tested | — |  |
 | zone system | `zonesystem` | — not tested | — | deprecated in darktable |
 

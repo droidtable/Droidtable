@@ -70,6 +70,9 @@ class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
 /** The open region-pick auto editor: the parameter it measures and the preview bitmap it is drawn on. */
 class AutoPick(val fieldId: String, val bitmap: Bitmap)
 
+/** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
+class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
+
 /**
  * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
  * field id (one of EngineProtocol.PICK_TARGETS) to the region editor's hint text.
@@ -135,6 +138,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open region-pick auto editor, drawn on the current preview bitmap, or null. */
     var autoPick by mutableStateOf<AutoPick?>(null)
+        private set
+    /** The open vignette overlay editor, drawn on the current preview bitmap, or null. */
+    var vignetteEditing by mutableStateOf<VignetteEditing?>(null)
         private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
@@ -310,6 +316,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         cropEditing = null
         rotateEditing = null
         autoPick = null
+        vignetteEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -591,6 +598,35 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 baselineFile.delete()
             }
         }
+    }
+
+    /**
+     * "Edit vignette" on the vignette card: opens the overlay editor on the current preview, like desktop's
+     * vignette overlay. The check button ([acceptVignetteEditor]) applies the dragged fall-off start, radius
+     * and center through the normal edit path.
+     */
+    fun openVignetteEditor() {
+        val m = model ?: return
+        val params = m.vignetteParams()
+            ?: run { message = "The vignette cannot be edited for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The vignette editor needs the preview first."; return }
+        vignetteEditing = VignetteEditing(ready.bitmap, params)
+    }
+
+    /** The vignette editor's X button and the back gesture: nothing changes. */
+    fun cancelVignetteEditor() {
+        vignetteEditing = null
+    }
+
+    /** The vignette editor's check button with the dragged [params]. */
+    fun acceptVignetteEditor(params: VignetteGeometry.Params) {
+        val m = model ?: return
+        vignetteEditing = null
+        val outcome = m.acceptVignetteEditor(params)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The vignette could not be changed ($outcome)."
+        showPanels(m)
+        scheduler.request()
     }
 
     /** The editor's check button; [widthPx] x [heightPx] is the image's size on screen. */

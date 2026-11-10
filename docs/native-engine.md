@@ -1455,6 +1455,12 @@ device `evidence/dd17-android-engine-test.log` + `evidence/dd17-android-app-test
 all fixtures tolerance=PASS). JVM: 526 tests, 0 failures (`VignetteTest`,
 `EngineWorkerTest.acceptsVignetteForPreviewAndSidecarWriting`).
 
+The vignette card also has an "Edit vignette" overlay editor (app-only, no engine change): the preview is shown
+fitted with the fall-off start and end ellipses drawn like desktop's vignette overlay (area outside shaded);
+dragging the crosshair sets the center, an inner-ring handle the fall-off start, an outer-ring handle the
+fall-off radius. All view/image mapping and the desktop whratio aspect factors are in `VignetteGeometry`
+(JVM-tested, `VignetteGeometryTest`); OK commits the four fields as one vignette edit through the normal path.
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
