@@ -515,11 +515,6 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         .semantics { stateDescription = if (model.expanded.isOpen(panel.id)) "Expanded" else "Collapsed" },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (panel.id == "exposure") {
-                        IconButton(onClick = { model.openExposureAutoEditor() }, enabled = panel.available) {
-                            Icon(painterResource(R.drawable.ic_pipette), "Auto exposure: pick a region")
-                        }
-                    }
                     if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }
@@ -586,11 +581,21 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     }
                 } else {
                     var enteringValue by remember(s.field.id) { mutableStateOf(false) }
-                    Text(
-                        s.text, style = MaterialTheme.typography.bodyMedium,
-                        modifier = if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift")
-                            Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            s.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
+                                // tap the value for precise numeric entry where it is allowed
+                                .then(
+                                    if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift")
+                                        Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
+                                ),
+                        )
+                        if (s.field.id == "exposure") {
+                            IconButton(onClick = { model.openExposureAutoEditor() }, enabled = s.enabled) {
+                                Icon(painterResource(R.drawable.ic_pipette), "Auto exposure: pick a region")
+                            }
+                        }
+                    }
                     if (enteringValue) ModuleValueDialog(
                         s, onSet = { model.setSlider(s.field.id, it); enteringValue = false },
                         onDismiss = { enteringValue = false },
