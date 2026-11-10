@@ -87,8 +87,12 @@ object VignetteGeometry {
         return ((x - ox) * imageW / fit.width) to ((y - oy) * imageH / fit.height)
     }
 
-    /** The overlay's handles in view coordinates: the center plus the four cardinal points of each ring. */
-    fun handles(p: Params, viewW: Float, viewH: Float, imageW: Int, imageH: Int): List<HandlePos> {
+    /**
+     * The overlay's handles in view coordinates: the center plus the four cardinal points of each ring.
+     * With [linked] off (the chain toggle), the outer ring loses its drag points: only the center and the
+     * inner ring stay grabbable.
+     */
+    fun handles(p: Params, viewW: Float, viewH: Float, imageW: Int, imageH: Int, linked: Boolean = true): List<HandlePos> {
         val (cx, cy) = centerPx(p, imageW, imageH)
         val (inner, outer) = semiAxes(p, imageW, imageH)
         val ring = mutableListOf<HandlePos>()
@@ -99,8 +103,10 @@ object VignetteGeometry {
         add(Handle.CENTER, Axis.X, cx, cy)
         for ((sx, sy) in listOf(1f to 0f, -1f to 0f)) add(Handle.INNER, Axis.X, cx + sx * inner.first, cy)
         for ((sx, sy) in listOf(0f to 1f, 0f to -1f)) add(Handle.INNER, Axis.Y, cx, cy + sy * inner.second)
-        for ((sx, sy) in listOf(1f to 0f, -1f to 0f)) add(Handle.OUTER, Axis.X, cx + sx * outer.first, cy)
-        for ((sx, sy) in listOf(0f to 1f, 0f to -1f)) add(Handle.OUTER, Axis.Y, cx, cy + sy * outer.second)
+        if (linked) {
+            for ((sx, sy) in listOf(1f to 0f, -1f to 0f)) add(Handle.OUTER, Axis.X, cx + sx * outer.first, cy)
+            for ((sx, sy) in listOf(0f to 1f, 0f to -1f)) add(Handle.OUTER, Axis.Y, cx, cy + sy * outer.second)
+        }
         return ring
     }
 
@@ -111,31 +117,45 @@ object VignetteGeometry {
 
     /**
      * Applies a drag of [grabbed] to the pointer position [ix], [iy] in image pixels: the center handle moves
-     * [Params.centerX]/[centerY] (clamped to -1..1), an inner ring handle sets [Params.scale] from the handle's
-     * axis (0..200 %), an outer ring handle sets [Params.falloff] so the outer edge follows the pointer
-     * (0..200 % minus the current scale).
+     * [Params.centerX]/[centerY] (clamped to -1..1), a ring handle sets [Params.scale] (inner) or
+     * [Params.falloff] (outer, so the outer edge follows the pointer) from the handle's axis. With [linked]
+     * off — only reachable for the inner ring, the outer ring has no handles then — an inner drag instead
+     * sets [Params.whratio] from the pointer's aspect around the center: the displayed ellipse's
+     * width/height aspect is whratio for whratio <= 1 and 1/(2-whratio) above 1 (vignette.c
+     * gui_post_expose with autoratio off).
      */
-    fun dragTo(grabbed: HandlePos, ix: Float, iy: Float, p: Params, imageW: Int, imageH: Int): Params {
+    fun dragTo(grabbed: HandlePos, ix: Float, iy: Float, p: Params, imageW: Int, imageH: Int, linked: Boolean = true): Params {
         val (cx, cy) = centerPx(p, imageW, imageH)
         return when (grabbed.handle) {
             Handle.CENTER -> p.copy(
                 centerX = (2f * ix / imageW - 1f).coerceIn(-1f, 1f),
                 centerY = (2f * iy / imageH - 1f).coerceIn(-1f, 1f),
             )
-            Handle.INNER, Handle.OUTER -> {
-                // Use the drawn radius at 200% to invert every aspect factor, even when scale is zero.
-                val (axes, _) = semiAxes(p.copy(scale = 200f, falloff = 0f), imageW, imageH)
-                val radius = if (grabbed.axis == Axis.X) axes.first else axes.second
-                // At manual ratio 0 or 2 this axis collapses and cannot control either radius.
-                if (radius == 0f) return p
-                val distance = if (grabbed.axis == Axis.X) abs(ix - cx) else abs(iy - cy)
-                val percent = 200f * distance / radius
-                if (grabbed.handle == Handle.INNER) {
-                    p.copy(scale = percent.coerceIn(0f, 200f))
-                } else {
-                    p.copy(falloff = (percent - p.scale).coerceIn(0f, 200f - p.scale))
-                }
+            Handle.INNER -> if (!linked) {
+                val ax = abs(ix - cx)
+                val ay = abs(iy - cy)
+                val aspect = if (ay < 1e-6f) Float.POSITIVE_INFINITY else ax / ay
+                p.copy(whratio = (if (aspect <= 1f) aspect else 2f - 1f / aspect).coerceIn(0f, 2f))
+            } else {
+                ringDrag(grabbed, ix, iy, cx, cy, p, imageW, imageH, inner = true)
             }
+            Handle.OUTER -> ringDrag(grabbed, ix, iy, cx, cy, p, imageW, imageH, inner = false)
+        }
+    }
+
+    /** A linked ring drag: inverts the drawn radius at 200 % so every aspect factor cancels out. */
+    private fun ringDrag(grabbed: HandlePos, ix: Float, iy: Float, cx: Float, cy: Float, p: Params, imageW: Int, imageH: Int, inner: Boolean): Params {
+        // Use the drawn radius at 200% to invert every aspect factor, even when scale is zero.
+        val (axes, _) = semiAxes(p.copy(scale = 200f, falloff = 0f), imageW, imageH)
+        val radius = if (grabbed.axis == Axis.X) axes.first else axes.second
+        // At manual ratio 0 or 2 this axis collapses and cannot control either radius.
+        if (radius == 0f) return p
+        val distance = if (grabbed.axis == Axis.X) abs(ix - cx) else abs(iy - cy)
+        val percent = 200f * distance / radius
+        return if (inner) {
+            p.copy(scale = percent.coerceIn(0f, 200f))
+        } else {
+            p.copy(falloff = (percent - p.scale).coerceIn(0f, 200f - p.scale))
         }
     }
 }

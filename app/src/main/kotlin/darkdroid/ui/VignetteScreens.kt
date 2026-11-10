@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +33,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
+import darkdroid.R
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +58,9 @@ fun VignetteEditorScreen(model: DarkroomViewModel) {
     var viewW by remember { mutableStateOf(0f) }
     var viewH by remember { mutableStateOf(0f) }
     var grabbed by remember { mutableStateOf<VignetteGeometry.HandlePos?>(null) }
+    // the chain toggle: on (default) each ring drives its own parameter; off, the outer ring loses its
+    // handles and the inner ring drives the width/height ratio (only meaningful with autoratio off)
+    var linked by remember(editing) { mutableStateOf(true) }
     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
@@ -65,6 +72,14 @@ fun VignetteEditorScreen(model: DarkroomViewModel) {
                 "Vignette: %.0f%% + %.0f%%".format(params.scale, params.falloff),
                 Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium,
             )
+            if (!params.autoratio) {
+                IconToggleButton(checked = linked, onCheckedChange = { linked = it }) {
+                    Icon(
+                        painterResource(R.drawable.ic_link), "Link the rings",
+                        tint = if (linked) Color.White else Color.Gray,
+                    )
+                }
+            }
             IconButton(onClick = { model.acceptVignetteEditor(params) }) {
                 Text("\u2713", color = Color.White, fontSize = 24.sp)
             }
@@ -78,14 +93,14 @@ fun VignetteEditorScreen(model: DarkroomViewModel) {
                         val down = awaitFirstDown()
                         if (!down.pressed) return@awaitEachGesture
                         val hit = VignetteGeometry.handleAt(down.position.x, down.position.y,
-                            VignetteGeometry.handles(params, viewW, viewH, bitmap.width, bitmap.height))
+                            VignetteGeometry.handles(params, viewW, viewH, bitmap.width, bitmap.height, linked))
                         grabbed = hit
                         if (hit != null) {
                             drag(down.id) { change ->
                                 if (!change.pressed) return@drag
                                 val img = VignetteGeometry.viewToImage(change.position.x, change.position.y, viewW, viewH, bitmap.width, bitmap.height)
                                     ?: return@drag
-                                params = VignetteGeometry.dragTo(hit, img.first, img.second, params, bitmap.width, bitmap.height)
+                                params = VignetteGeometry.dragTo(hit, img.first, img.second, params, bitmap.width, bitmap.height, linked)
                             }
                         }
                         grabbed = null
@@ -119,7 +134,7 @@ fun VignetteEditorScreen(model: DarkroomViewModel) {
                 drawLine(Color.White, Offset(cx - 10.dp.toPx(), cy), Offset(cx + 10.dp.toPx(), cy), 2.dp.toPx())
                 drawLine(Color.White, Offset(cx, cy - 10.dp.toPx()), Offset(cx, cy + 10.dp.toPx()), 2.dp.toPx())
                 // the handles; the grabbed one is drawn larger
-                for (h in VignetteGeometry.handles(params, size.width, size.height, bitmap.width, bitmap.height)) {
+                for (h in VignetteGeometry.handles(params, size.width, size.height, bitmap.width, bitmap.height, linked)) {
                     val active = grabbed != null && grabbed!!.handle == h.handle && grabbed!!.axis == h.axis
                     drawCircle(Color.White, if (active) 9.dp.toPx() else 6.dp.toPx(), Offset(h.x, h.y))
                 }

@@ -592,11 +592,12 @@ class DarkroomModel(val session: EditSession) {
         )
     }
 
-    /** The overlay editor's check button: the dragged values as one vignette edit. */
+    /** The overlay editor's check button: the dragged values (incl. the width/height ratio) as one vignette edit. */
     fun acceptVignetteEditor(p: VignetteGeometry.Params): EditOutcome {
         for ((f, v) in listOf(
             ModuleLayouts.VIGNETTE_SCALE to p.scale, ModuleLayouts.VIGNETTE_FALLOFF to p.falloff,
             ModuleLayouts.VIGNETTE_CENTER_X to p.centerX, ModuleLayouts.VIGNETTE_CENTER_Y to p.centerY,
+            ModuleLayouts.VIGNETTE_WHRATIO to p.whratio,
         )) {
             val outcome = set(f.id, v)
             if (outcome != EditOutcome.APPLIED) return outcome

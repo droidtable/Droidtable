@@ -216,6 +216,35 @@ class VignetteGeometryTest {
     }
 
     @Test
+    fun unlinkedModeDropsTheOuterHandlesAndDrivesWhratioFromTheInnerRing() {
+        // linked (default): 9 handles, outer ring present
+        assertEquals(9, VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = true).size)
+        assertTrue(VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = true).any { it.handle == VignetteGeometry.Handle.OUTER })
+        // unlinked: only center + 4 inner handles
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = false)
+        assertEquals(5, hs.size)
+        assertTrue(hs.none { it.handle == VignetteGeometry.Handle.OUTER })
+        // the outer right handle (view x = 500 + 1300*0.5 = 1150) is gone when unlinked
+        assertNull(VignetteGeometry.handleAt(1150f, 500f, VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = false)))
+        assertEquals(VignetteGeometry.Handle.OUTER, VignetteGeometry.handleAt(1150f, 500f, VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = true))!!.handle)
+        // an unlinked inner drag sets whratio from the pointer aspect, not the scale
+        val innerRight = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
+        // purely horizontal drag -> aspect infinity -> whratio 2 (max height/width share)
+        assertEquals(2f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = false).whratio, 0.001f)
+        assertEquals(80f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = false).scale, 0.001f) // scale untouched
+        // purely vertical drag -> aspect 0 -> whratio 0
+        val innerTop = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
+        assertEquals(0f, VignetteGeometry.dragTo(innerTop, 1000f, 250f, p, imageW, imageH, linked = false).whratio, 0.001f)
+        // diagonal: |dx| = 400, |dy| = 200 -> aspect 2 -> whratio = 2 - 1/2 = 1.5
+        assertEquals(1.5f, VignetteGeometry.dragTo(innerRight, 1400f, 700f, p, imageW, imageH, linked = false).whratio, 0.001f)
+        // aspect 0.5 -> whratio 0.5 (round trip through the desktop overlay formula)
+        assertEquals(0.5f, VignetteGeometry.dragTo(innerTop, 1200f, 900f, p, imageW, imageH, linked = false).whratio, 0.001f)
+        // linked drags still drive scale/falloff
+        assertEquals(50f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = true).scale, 0.001f)
+        assertEquals(1f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = true).whratio, 0.001f)
+    }
+
+    @Test
     fun theModelExposesAndAcceptsTheOverlayParamsAsOneEdit() {
         val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f))))))
         val params = m.vignetteParams()!!
@@ -224,7 +253,7 @@ class VignetteGeometryTest {
         assertEquals(0f, params.centerX, 0f)
         assertTrue(params.autoratio.not()) // default autoratio is off
         assertEquals(1f, params.whratio, 0f)
-        val dragged = params.copy(scale = 120f, falloff = 90f, centerX = 0.25f, centerY = -0.5f)
+        val dragged = params.copy(scale = 120f, falloff = 90f, centerX = 0.25f, centerY = -0.5f, whratio = 1.5f)
         assertEquals(EditOutcome.APPLIED, m.acceptVignetteEditor(dragged))
         assertEquals(listOf("vignette"), m.session.edits.map { it.operation })
         val edit = m.session.edits.single()
@@ -232,6 +261,7 @@ class VignetteGeometryTest {
         assertEquals(90f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_FALLOFF, edit.params), 0f)
         assertEquals(0.25f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_CENTER_X, edit.params), 0f)
         assertEquals(-0.5f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_CENTER_Y, edit.params), 0f)
+        assertEquals(1.5f, ModuleLayouts.read(ModuleLayouts.VIGNETTE_WHRATIO, edit.params), 0f)
         // a wrong-version instance is not editable
         val broken = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(
             TestXmp.exposureItem(0f),
