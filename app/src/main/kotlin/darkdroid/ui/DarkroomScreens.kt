@@ -515,6 +515,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         .semantics { stateDescription = if (model.expanded.isOpen(panel.id)) "Expanded" else "Collapsed" },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (panel.id == "exposure") {
+                        IconButton(onClick = { model.openExposureAutoEditor() }, enabled = panel.available) {
+                            Icon(painterResource(R.drawable.ic_pipette), "Auto exposure: pick a region")
+                        }
+                    }
                     if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }
@@ -524,11 +529,6 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
             if (panel.id == DarkroomModel.CROP) CropControls(model)
-            if (panel.id == "exposure") {
-                FilledTonalButton({ model.openExposureAutoEditor() }, Modifier.fillMaxWidth(), enabled = panel.available) {
-                    Text("Auto exposure: pick a region")
-                }
-            }
             if (panel.pages.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     panel.pages.forEach { p ->
