@@ -1436,6 +1436,25 @@ still ev=-0.459722 (refactor regression check), white fulcrum -1.981039 EV, gray
 all three fixtures tolerance=PASS. JVM: 520 tests, 0 failures
 (`EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheColorBalanceFulcrums`).
 
+## Vignette module (dd.17, 2026-11-10)
+
+The darkroom gets darktable's vignette module (`vignette` v4, 44 bytes) in the effect group, with the ten desktop
+controls: fall-off start/radius (%), brightness, saturation, center x/y, automatic ratio, width/height ratio,
+shape and the dithering dropdown. `unbound` has no desktop widget and stays at its default. A first edit switches
+the module on with the introspected defaults; `EngineProtocol.EDITABLE_OPERATIONS` gains `vignette` (MAX_EDITS 12)
+and the host adapter reports capability bit 11 (`DD_EDIT_CAPABILITY_VIGNETTE`). Since vignette works in RGB
+(`default_colorspace` is `IOP_CS_RGB`), the safe-save validator accepts exactly the two native default blends
+(display RGB 3 / scene RGB 4 with the Jz/Cz boost), like exposure and color calibration. Engine package dd.17
+(`darkdroid-engine-5.6.2-dd.17-arm64-v8a.zip`, sha256
+`434ad2edda8c49fa9d7394df0e9ba539f16b21d3b37f21986d9d20af543c2046`; tag `darkdroid-5.6.2-dd.17` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.17). Proof:
+`compatibility/local/host-vignette/20261110T125016672Z` (`tools/Test-HostVignette.ps1`: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures) and on
+device `evidence/dd17-android-engine-test.log` + `evidence/dd17-android-app-test.log` (dd.17 package and APK,
+all fixtures tolerance=PASS). JVM: 526 tests, 0 failures (`VignetteTest`,
+`EngineWorkerTest.acceptsVignetteForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

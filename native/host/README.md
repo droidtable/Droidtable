@@ -539,3 +539,18 @@ adding the module to each fixture and then editing it repeatedly in the same pre
 oracle checks the exact requested history, including defaults for the first new instance and preservation of the
 fixtures' masks and custom order. Each incremental preview and the final HQ render are compared pixel-for-pixel
 with desktop darktable reloading the corresponding sidecar; an unchanged repeat and the input hashes are checked.
+
+## Vignette edits (dd.17, 2026-11-10)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `vignette` (v4, 44 bytes); the capability report adds
+`DD_EDIT_CAPABILITY_VIGNETTE` (bit 11). The processing module is already in the engine and needs no fork change
+(tag `darkdroid-5.6.2-dd.17` points at the same fork commit `47407f5804`). Darkdroid edits the ten desktop controls
+(scale, fall-off radius, brightness, saturation, center x/y, automatic ratio, width/height ratio, shape, dithering);
+`unbound` has no desktop widget and stays at its default. A new base instance gets the introspected defaults
+(80/50 % fall-off, -0.5 brightness/saturation, centered, shape 1, no dithering, unbound) and, because vignette
+works in RGB, the workflow-dependent default blend (display/scene RGB).
+
+`tools\Test-HostVignette.ps1` edits all parameter groups step by step in one native session per fixture: every
+candidate passes the XMP oracle (`compare_xmp_semantics.py`), each incremental preview changes pixels and is
+pixel-identical to desktop darktable reloading the candidate, the final HQ render matches, an unchanged repeat is
+identical and the inputs are untouched. The probe reports `editable=4095` (all 12 capability bits).
