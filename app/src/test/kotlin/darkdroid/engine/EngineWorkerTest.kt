@@ -95,6 +95,13 @@ class EngineWorkerTest {
             return NativeValueResult(0, 0, 0, "", exposureAutoEv)
         }
 
+        var colorBalanceValue = 0.5
+
+        override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult {
+            calls += "colorBalanceAuto:${box.joinToString(",")}:$fulcrum"
+            return NativeValueResult(0, 0, 0, "", colorBalanceValue)
+        }
+
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}"
             enabledStates += enabled
@@ -160,11 +167,13 @@ class EngineWorkerTest {
         export: ExportOptions? = null,
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
         pickBox: DoubleArray? = null,
+        pickTarget: String? = null,
         targetL: Double = 50.0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
-        sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, targetLightness = targetL,
+        sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
+        targetLightness = targetL,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -534,14 +543,49 @@ class EngineWorkerTest {
     @Test
     fun sessionInfoWithAPickBoxAnswersWithTheAutoExposure() {
         bridge.exposureAutoEv = -0.75
-        val ok = worker.handleSessionInfo(request(id = "auto-1", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7), targetL = 50.0))
+        val ok = worker.handleSessionInfo(
+            request(id = "auto-1", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7),
+                pickTarget = EngineProtocol.PICK_EXPOSURE, targetL = 50.0),
+        )
         assertEquals(EngineOutcome.SUCCESS, ok.outcome)
-        assertEquals(-0.75, ok.autoExposure, 0.0)
+        assertEquals(-0.75, ok.autoValue, 0.0)
         assertTrue(bridge.calls.any { it.startsWith("exposureAuto:0.2,0.3,0.6,0.7:50.0") })
         // an invalid box is rejected without touching the engine
-        val bad = worker.handleSessionInfo(request(id = "auto-2", session = "s1", pickBox = doubleArrayOf(0.9, 0.9, 0.1, 0.1)))
+        val bad = worker.handleSessionInfo(
+            request(id = "auto-2", session = "s1", pickBox = doubleArrayOf(0.9, 0.9, 0.1, 0.1),
+                pickTarget = EngineProtocol.PICK_EXPOSURE),
+        )
         assertEquals(EngineOutcome.INVALID_REQUEST, bad.outcome)
+        // a pick box without a target (or with an unknown one) is rejected without touching the engine
+        val noTarget = worker.handleSessionInfo(request(id = "auto-3", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7)))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noTarget.outcome)
+        val unknownTarget = worker.handleSessionInfo(
+            request(id = "auto-4", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7), pickTarget = "cbBogus"),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, unknownTarget.outcome)
         assertEquals(1, bridge.calls.count { it.startsWith("exposureAuto") })
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheColorBalanceFulcrums() {
+        bridge.colorBalanceValue = 3.5
+        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+        val white = worker.handleSessionInfo(
+            request(id = "cb-1", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM),
+        )
+        assertEquals(EngineOutcome.SUCCESS, white.outcome)
+        assertEquals(3.5, white.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("colorBalanceAuto:0.1,0.1,0.4,0.4:$CB_FULCRUM_WHITE"))
+        val gray = worker.handleSessionInfo(
+            request(id = "cb-2", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_CB_GRAY_FULCRUM),
+        )
+        assertEquals(EngineOutcome.SUCCESS, gray.outcome)
+        assertEquals(3.5, gray.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("colorBalanceAuto:0.1,0.1,0.4,0.4:$CB_FULCRUM_GRAY"))
+        // a target without a pick box is rejected without touching the engine
+        val noBox = worker.handleSessionInfo(request(id = "cb-3", session = "s1", pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noBox.outcome)
+        assertEquals(2, bridge.calls.count { it.startsWith("colorBalanceAuto") })
     }
 
     @Test

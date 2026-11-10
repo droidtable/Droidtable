@@ -8,9 +8,23 @@ object EngineProtocol {
      * 4 adds darktable's workflow preference to every request (`workflow`).
      * 5 adds session info (IEngineService.sessionInfo, EngineResult.lensFound/lensParams) for the lens
      * correction defaults of the open image.
+     * 6 adds the pick target to session info (InfoRequest.pickTarget) and renames the pick result
+     * (EngineResult.autoValue), so a pick box can also measure the color balance rgb mask fulcrums.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 5
+    const val VERSION = 6
+
+    /**
+     * Values of InfoRequest.pickTarget: the parameter a pick box is measured for. `exposure` is the
+     * exposure EV (dd_host_exposure_auto, target lightness InfoRequest.targetLightness); the two
+     * color balance rgb mask fulcrums are dd_host_color_balance_auto (white fulcrum EV, contrast
+     * gray fulcrum 0..1). The field ids match ModuleLayouts so the value applies through the normal
+     * edit path.
+     */
+    const val PICK_EXPOSURE = "exposure"
+    const val PICK_CB_WHITE_FULCRUM = "cbWhiteFulcrum"
+    const val PICK_CB_GRAY_FULCRUM = "cbGrayFulcrum"
+    val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM)
     const val MAX_DIMENSION = 32768
 
     /**

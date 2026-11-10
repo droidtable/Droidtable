@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import darkdroid.engine.AndroidSidecarEngine
 import darkdroid.engine.EngineClient
 import darkdroid.engine.EngineOutcome
+import darkdroid.engine.EngineProtocol
 import darkdroid.engine.EngineResult
 import darkdroid.engine.SafRequests
 import darkdroid.export.EngineExport
@@ -65,6 +66,19 @@ class CropEditing(val editor: CropEditor, val image: Bitmap?)
 
 /** The open full-screen straightening editor and the level image it is drawn on (`null` while that renders). */
 class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
+
+/** The open region-pick auto editor: the parameter it measures and the preview bitmap it is drawn on. */
+class AutoPick(val fieldId: String, val bitmap: Bitmap)
+
+/**
+ * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
+ * field id (one of EngineProtocol.PICK_TARGETS) to the region editor's hint text.
+ */
+val AUTO_PICK_HINTS: Map<String, String> = mapOf(
+    EngineProtocol.PICK_EXPOSURE to "Drag a region to measure; it is set to middle grey (L 50)",
+    EngineProtocol.PICK_CB_WHITE_FULCRUM to "Drag a region to measure; it is set as the white point",
+    EngineProtocol.PICK_CB_GRAY_FULCRUM to "Drag a region to measure; it is set as the contrast grey point",
+)
 
 /**
  * Step 5 prototype: a photo folder (Lighttable) and one open photo (Darkroom). The sidecar is found next to the RAW; a
@@ -119,8 +133,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The open full-screen straightening editor, or null. */
     var rotateEditing by mutableStateOf<RotateEditing?>(null)
         private set
-    /** The open exposure-auto region editor, drawn on the current preview bitmap, or null. */
-    var exposureAuto by mutableStateOf<Bitmap?>(null)
+    /** The open region-pick auto editor, drawn on the current preview bitmap, or null. */
+    var autoPick by mutableStateOf<AutoPick?>(null)
         private set
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
@@ -295,7 +309,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         cropState = null
         cropEditing = null
         rotateEditing = null
-        exposureAuto = null
+        autoPick = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -523,26 +537,30 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * "Auto exposure" on the exposure card: opens the region editor on the current preview, like desktop's
-     * spot picker. The check button ([acceptExposureAuto]) asks the engine for the exposure EV of the picked
-     * region (dd_host_exposure_auto) and applies it through the normal edit path.
+     * The pipette button of a parameter with the region-pick auto computation ([fieldId], one of
+     * [EngineProtocol.PICK_TARGETS], see [AUTO_PICK_HINTS]): opens the region editor on the current
+     * preview, like desktop's spot picker. The check button ([acceptAutoPick]) asks the engine for the
+     * value of the picked region (dd_host_exposure_auto / dd_host_color_balance_auto) and applies it
+     * through the normal edit path.
      */
-    fun openExposureAutoEditor() {
+    fun openAutoPickEditor(fieldId: String) {
+        if (fieldId !in EngineProtocol.PICK_TARGETS) return
         val ready = preview as? DarkroomPreview.Ready
-            ?: run { message = "The auto exposure needs the preview first."; return }
-        exposureAuto = ready.bitmap
+            ?: run { message = "The auto computation needs the preview first."; return }
+        autoPick = AutoPick(fieldId, ready.bitmap)
     }
 
     /** The region editor's X button and the back gesture: nothing changes. */
-    fun cancelExposureAuto() {
-        exposureAuto = null
+    fun cancelAutoPick() {
+        autoPick = null
     }
 
     /** The region editor's check button with the picked region [box] (normalized to the displayed preview). */
-    fun acceptExposureAuto(box: DoubleArray) {
+    fun acceptAutoPick(box: DoubleArray) {
         val m = model ?: return
         val photo = current ?: return
-        exposureAuto = null
+        val pick = autoPick ?: return
+        autoPick = null
         val app = getApplication<Application>()
         viewModelScope.launch {
             val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
@@ -550,7 +568,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val request = try {
                 SafRequests.createInfo(
                     app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box,
+                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box, pickTarget = pick.fieldId,
                 )
             } catch (e: Exception) {
                 baselineFile.delete()
@@ -560,11 +578,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             try {
                 val result = await(client.sessionInfo(request))
                 if (model !== m) return@launch
-                if (result.outcome == EngineOutcome.SUCCESS && !result.autoExposure.isNaN()) {
-                    val outcome = m.set("exposure", result.autoExposure.toFloat())
-                    message = if (outcome == EditOutcome.APPLIED) null else "The auto exposure could not be applied ($outcome)."
+                if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) {
+                    val outcome = m.set(pick.fieldId, result.autoValue.toFloat())
+                    message = if (outcome == EditOutcome.APPLIED) null else "The auto value could not be applied ($outcome)."
                 } else {
-                    message = "The auto exposure failed: ${result.outcome}: ${result.message}"
+                    message = "The auto computation failed: ${result.outcome}: ${result.message}"
                 }
                 showPanels(m)
                 scheduler.request()

@@ -49,6 +49,10 @@ class NativeLensResult(
     val ok: Boolean get() = status == 0
 }
 
+/** Fulcrum selectors for [NativeBridge.colorBalanceAuto]; keep in sync with DD_CB_FULCRUM_* in darkdroid_host.h. */
+const val CB_FULCRUM_WHITE = 0
+const val CB_FULCRUM_GRAY = 1
+
 /** dd_status values the worker interprets; keep in sync with darkdroid_host.h. */
 object NativeStatus {
     const val UNSUPPORTED_EDIT = 16
@@ -84,6 +88,13 @@ interface NativeBridge {
      * [box] normalized to the displayed preview (x0, y0, x1, y1), [targetL] the target lightness.
      */
     fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
+
+    /**
+     * The color balance rgb mask fulcrum a picked region implies (dd_host_color_balance_auto):
+     * [box] normalized to the displayed preview (x0, y0, x1, y1), [fulcrum] [CB_FULCRUM_WHITE] for the
+     * white fulcrum (EV) or [CB_FULCRUM_GRAY] for the contrast gray fulcrum (0..1).
+     */
+    fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -135,6 +146,7 @@ object NativeLibrary {
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
     @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
+    @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -161,6 +173,9 @@ object NativeEngine : NativeBridge {
 
     override fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double) =
         NativeLibrary.exposureAuto(handle, box, targetL)
+
+    override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int) =
+        NativeLibrary.colorBalanceAuto(handle, box, fulcrum)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

@@ -301,6 +301,35 @@ static jobject native_exposure_auto(JNIEnv *env, jclass type, jlong handle, jdou
   return result;
 }
 
+static jobject native_color_balance_auto(JNIEnv *env, jclass type, jlong handle, jdoubleArray box, jint fulcrum)
+{
+  (void)type;
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    jdouble *elements = box ? (*env)->GetDoubleArrayElements(env, box, NULL) : NULL;
+    if(!elements || (*env)->GetArrayLength(env, box) != 4)
+      result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      double value = 0.0;
+      dd_status status = dd_host_color_balance_auto((dd_image_handle)handle, elements, (int32_t)fulcrum, &value, &error);
+      (*env)->ReleaseDoubleArrayElements(env, box, elements, JNI_ABORT);
+      jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+      if(message)
+      {
+        result = (*env)->NewObject(env, value_result_class, value_result_constructor, (jint)status,
+                                    (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                    (jint)(status == DD_OK ? 0 : error.native_code), message, (jdouble)value);
+        (*env)->DeleteLocalRef(env, message);
+      }
+      if(!result) result = invalid_argument(env);
+    }
+  }
+  return result;
+}
+
 static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstring staging_path)
 {
   (void)type;
@@ -452,7 +481,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
       shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200],
-      workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160];
+      workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
+      color_balance_auto_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -468,6 +498,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            "(J)L%s;", DARKDROID_NATIVE_LENS_RESULT_CLASS);
   snprintf(exposure_auto_signature, sizeof(exposure_auto_signature),
            "(J[DD)L%s;", DARKDROID_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(color_balance_auto_signature, sizeof(color_balance_auto_signature),
+           "(J[DI)L%s;", DARKDROID_NATIVE_VALUE_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -478,6 +510,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "setWorkflow", workflow_signature, (void *)native_set_workflow },
     { "lensDefaults", lens_defaults_signature, (void *)native_lens_defaults },
     { "exposureAuto", exposure_auto_signature, (void *)native_exposure_auto },
+    { "colorBalanceAuto", color_balance_auto_signature, (void *)native_color_balance_auto },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

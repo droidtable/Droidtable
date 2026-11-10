@@ -1134,40 +1134,35 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
 #define dd_exposure2white(x) exp2f(-(x))
 #define dd_white2exposure(x) (-log2f(fmaxf(1e-20f, (x))))
 
-/* Computes the spot-CORRECT exposure of a picked region like desktop's _auto_set_exposure: the box
- * (normalized to the displayed preview) is mapped back to the exposure module's pipe input through the
- * distort transforms, the pipe runs once with the color picker faked active, and the module's picked
- * color gives EV = log2(Y_target / Y_picked) plus the bias compensations. */
-dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], double target_l,
-                                double *ev_out, dd_error *error)
+/* colorbalancergb.c v5 params layout (132 bytes), as ModuleLayouts.COLOR_BALANCE_RGB mirrors it. */
+#define DD_CB_PARAMS_SIZE 132
+#define DD_CB_OFF_WHITE_FULCRUM (13 * 4)
+
+/* Shared pick-box sampling for the region-based auto computations (exposure, color balance rgb): the box
+ * (normalized to the displayed preview) is mapped back through the distort transforms to [op]'s pipe
+ * input, the pipe runs once with that module and everything after it disabled, and the box's mean there
+ * is what desktop's color picker would read at the module's input. The engine lock must be held.
+ * On success [module_out] is the module and [mean_rgb] the box's mean linear RGB at its input. */
+static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const double box[4],
+                                   dt_iop_module_t **module_out, dt_aligned_pixel_t mean_rgb, dd_error *error)
 {
-  G_LOCK(engine);
   dd_status status = DD_OK;
-  if(lifecycle != READY || !active_id || !image || image != active_handle)
-    status = result(error, DD_INVALID_STATE, "Open image handle required for exposure auto");
-  else if(!box || !ev_out)
-    status = result(error, DD_INVALID_ARGUMENT, "Pick box and output are required");
-  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
-    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
-  else if(!preview.ready)
+  if(!preview.ready)
     status = create_preview(0, error);
   if(status != DD_OK)
-  {
-    G_UNLOCK(engine);
     return status;
-  }
 
   dt_iop_module_t *module = NULL;
   for(GList *entry = preview.dev.iop; entry; entry = entry->next)
   {
     dt_iop_module_t *candidate = entry->data;
-    if(!strcmp(candidate->op, "exposure") && candidate->instance == 0) { module = candidate; break; }
-    if(!strcmp(candidate->op, "exposure") && !module) module = candidate;
+    if(!strcmp(candidate->op, op) && candidate->instance == 0) { module = candidate; break; }
+    if(!strcmp(candidate->op, op) && !module) module = candidate;
   }
   if(!module)
-    status = result(error, DD_MISSING_MODULE, "The exposure module is not loaded");
-  else if(module->params_size != DD_EXP_PARAMS_SIZE)
-    status = result(error, DD_UNSUPPORTED_MODULE_VERSION, "Unsupported exposure params size");
+    status = result(error, DD_MISSING_MODULE, "The %s module is not loaded", op);
+  else if(module->params_size != params_size)
+    status = result(error, DD_UNSUPPORTED_MODULE_VERSION, "Unsupported %s params size", op);
   else
   {
     /* one plain run first, so the pipe has its processed dimensions */
@@ -1179,7 +1174,7 @@ dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], doub
     if(status == DD_OK)
     {
       /* Map the box like the desktop picker does: displayed-preview-normalized -> pipe input ->
-       * exposure-module coordinates at the pipe's current scale. */
+       * module coordinates at the pipe's current scale. */
       float corners[8];
       const float corners_norm[8] = {
         (float)box[0], (float)box[1], (float)box[2], (float)box[1],
@@ -1217,8 +1212,8 @@ dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], doub
           box_px[3] = (int)roundf(0.5f * (ys[2] + ys[3]));
         }
 
-        /* Run the pipe with the exposure module and everything after it disabled, so its output is
-         * exactly the exposure module's input; then average the box there (what the picker would do). */
+        /* Run the pipe with the module and everything after it disabled, so its output is
+         * exactly the module's input; then average the box there (what the picker would do). */
         GList *disabled = NULL;
         for(GList *node = preview.pipe.nodes; node; node = node->next)
         {
@@ -1235,7 +1230,7 @@ dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], doub
         status = process_preview(1024, &pixels, &width, &height, error);
         const float *backbuf = (const float *)preview.pipe.backbuf;
         if(status == DD_OK && (!backbuf || width < 1 || height < 1))
-          status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "No pixels at the exposure input");
+          status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "No pixels at the module input");
         if(status == DD_OK)
         {
           int x0 = CLAMP(box_px[0], 0, width - 1), y0 = CLAMP(box_px[1], 0, height - 1);
@@ -1253,33 +1248,12 @@ dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], doub
             status = result(error, DD_DECODE_FAILED, "The pick box contains no pixels");
           else
           {
-            dt_aligned_pixel_t rgb = { (float)(sum[0] / count), (float)(sum[1] / count), (float)(sum[2] / count), 0.0f };
-            const dt_iop_order_iccprofile_info_t *input_profile = dt_ioppr_get_pipe_input_profile_info(&preview.pipe);
-            if(!input_profile)
-              status = result(error, DD_MISSING_RESOURCE, "No pipe input profile for the pick");
-            else
-            {
-              dt_aligned_pixel_t XYZ;
-              dot_product(rgb, input_profile->matrix_in, XYZ);
-              dt_aligned_pixel_t Lch_target = { (float)target_l, 0.0f, 0.0f, 0.0f };
-              dt_aligned_pixel_t Lab_target, XYZ_target;
-              dt_LCH_2_Lab(Lch_target, Lab_target);
-              dt_Lab_to_XYZ(Lab_target, XYZ_target);
-
-              float white = XYZ[1] / XYZ_target[1];
-              float expo = -dd_white2exposure(white);
-              const uint8_t *params = (const uint8_t *)module->params;
-              int comp_bias, comp_hl;
-              memcpy(&comp_bias, params + DD_EXP_OFF_COMP_BIAS, 4);
-              memcpy(&comp_hl, params + DD_EXP_OFF_COMP_HL, 4);
-              if(comp_bias && preview.dev.image_storage.exif_exposure_bias != DT_EXIF_TAG_UNINITIALIZED)
-                expo -= CLAMP(preview.dev.image_storage.exif_exposure_bias, -5.0f, 5.0f);
-              if(comp_hl && preview.dev.image_storage.exif_highlight_preservation > 0.0f)
-                expo += CLAMP(preview.dev.image_storage.exif_highlight_preservation, -1.0f, 4.0f);
-              white = dd_exposure2white(-expo);
-              *ev_out = dd_white2exposure(white);
-              status = result(error, DD_OK, "Exposure auto computed");
-            }
+            mean_rgb[0] = (float)(sum[0] / count);
+            mean_rgb[1] = (float)(sum[1] / count);
+            mean_rgb[2] = (float)(sum[2] / count);
+            mean_rgb[3] = 0.0f;
+            *module_out = module;
+            status = result(error, DD_OK, "Pick box sampled");
           }
         }
         g_free(pixels);
@@ -1288,6 +1262,106 @@ dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], doub
         g_list_free(disabled);
         preview.pipe.status = DT_DEV_PIXELPIPE_DIRTY;
       }
+    }
+  }
+  return status;
+}
+
+/* The picked box's mean RGB converted to XYZ with the pipe input profile, like the desktop picker. */
+static dd_status pick_box_mean_xyz(const dt_aligned_pixel_t rgb, dt_aligned_pixel_t XYZ_out, dd_error *error)
+{
+  const dt_iop_order_iccprofile_info_t *input_profile = dt_ioppr_get_pipe_input_profile_info(&preview.pipe);
+  if(!input_profile)
+    return result(error, DD_MISSING_RESOURCE, "No pipe input profile for the pick");
+  dot_product(rgb, input_profile->matrix_in, XYZ_out);
+  return DD_OK;
+}
+
+/* Computes the spot-CORRECT exposure of a picked region like desktop's _auto_set_exposure: the box
+ * (normalized to the displayed preview) is sampled at the exposure module's pipe input (see
+ * pick_box_mean_rgb), and the picked color gives EV = log2(Y_target / Y_picked) plus the bias
+ * compensations. */
+dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], double target_l,
+                                double *ev_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for exposure auto");
+  else if(!box || !ev_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Pick box and output are required");
+  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
+    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
+  else
+  {
+    dt_iop_module_t *module = NULL;
+    dt_aligned_pixel_t rgb, XYZ;
+    status = pick_box_mean_rgb("exposure", DD_EXP_PARAMS_SIZE, box, &module, rgb, error);
+    if(status == DD_OK)
+      status = pick_box_mean_xyz(rgb, XYZ, error);
+    if(status == DD_OK)
+    {
+      dt_aligned_pixel_t Lch_target = { (float)target_l, 0.0f, 0.0f, 0.0f };
+      dt_aligned_pixel_t Lab_target, XYZ_target;
+      dt_LCH_2_Lab(Lch_target, Lab_target);
+      dt_Lab_to_XYZ(Lab_target, XYZ_target);
+
+      float white = XYZ[1] / XYZ_target[1];
+      float expo = -dd_white2exposure(white);
+      const uint8_t *params = (const uint8_t *)module->params;
+      int comp_bias, comp_hl;
+      memcpy(&comp_bias, params + DD_EXP_OFF_COMP_BIAS, 4);
+      memcpy(&comp_hl, params + DD_EXP_OFF_COMP_HL, 4);
+      if(comp_bias && preview.dev.image_storage.exif_exposure_bias != DT_EXIF_TAG_UNINITIALIZED)
+        expo -= CLAMP(preview.dev.image_storage.exif_exposure_bias, -5.0f, 5.0f);
+      if(comp_hl && preview.dev.image_storage.exif_highlight_preservation > 0.0f)
+        expo += CLAMP(preview.dev.image_storage.exif_highlight_preservation, -1.0f, 4.0f);
+      white = dd_exposure2white(-expo);
+      *ev_out = dd_white2exposure(white);
+      status = result(error, DD_OK, "Exposure auto computed");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* Computes the color balance rgb mask fulcrums of a picked region, sampled at the colorbalancergb
+ * module's pipe input like dd_host_exposure_auto does for the exposure module: DD_CB_FULCRUM_WHITE
+ * gives the white fulcrum in EV (log2 of the region's luminance Y, so the picked region becomes the
+ * white point 2^EV), DD_CB_FULCRUM_GRAY the contrast gray fulcrum (the region's Y relative to the
+ * module's current white fulcrum, a 0..1 fraction). */
+dd_status dd_host_color_balance_auto(dd_image_handle image, const double box[4], int32_t fulcrum,
+                                     double *value_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for color balance auto");
+  else if(!box || !value_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Pick box and output are required");
+  else if(fulcrum != DD_CB_FULCRUM_WHITE && fulcrum != DD_CB_FULCRUM_GRAY)
+    status = result(error, DD_INVALID_ARGUMENT, "Unknown fulcrum selector");
+  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
+    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
+  else
+  {
+    dt_iop_module_t *module = NULL;
+    dt_aligned_pixel_t rgb, XYZ;
+    status = pick_box_mean_rgb("colorbalancergb", DD_CB_PARAMS_SIZE, box, &module, rgb, error);
+    if(status == DD_OK)
+      status = pick_box_mean_xyz(rgb, XYZ, error);
+    if(status == DD_OK)
+    {
+      const float y = XYZ[1];
+      if(fulcrum == DD_CB_FULCRUM_WHITE)
+        *value_out = log2(fmax(1e-20, (double)y));
+      else
+      {
+        float white_fulcrum = 0.0f;
+        memcpy(&white_fulcrum, (const uint8_t *)module->params + DD_CB_OFF_WHITE_FULCRUM, 4);
+        *value_out = (double)y / (double)exp2f(white_fulcrum);
+      }
+      status = result(error, DD_OK, "Color balance auto computed");
     }
   }
   G_UNLOCK(engine);

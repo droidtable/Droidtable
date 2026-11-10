@@ -29,6 +29,8 @@ class WorkRequest(
     val workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
     /** Session info only: a pick rectangle normalized to the displayed preview (x0, y0, x1, y1); `null` asks for lens defaults. */
     val pickBox: DoubleArray? = null,
+    /** Session info only: the parameter the pick box is measured for (one of EngineProtocol.PICK_TARGETS); required when [pickBox] is set. */
+    val pickTarget: String? = null,
     /** Session info only: the target lightness L for an exposure-auto pick. */
     val targetLightness: Double = 50.0,
 )
@@ -49,8 +51,8 @@ class WorkResult(
     val lensFound: Boolean = false,
     /** Session info only: the lens module's default params for the open image, empty when not found. */
     val lensParams: ByteArray? = null,
-    /** Session info only: the exposure-auto EV for the request's pick box; NaN when not requested. */
-    val autoExposure: Double = Double.NaN,
+    /** Session info only: the region-based auto value for the request's pick box and [WorkRequest.pickTarget]; NaN when not requested. */
+    val autoValue: Double = Double.NaN,
 )
 
 /**
@@ -125,8 +127,10 @@ class EngineWorker(
     fun handleExport(request: WorkRequest): WorkResult = serve(request, Kind.EXPORT)
 
     /**
-     * Session info without an output file, answered from the open preview session (dd_host_lens_defaults):
-     * [WorkResult.lensFound] and [WorkResult.lensParams] carry the lens correction defaults of the open image.
+     * Session info without an output file, answered from the open preview session. Without a pick box:
+     * [WorkResult.lensFound] and [WorkResult.lensParams] carry the lens correction defaults of the open
+     * image (dd_host_lens_defaults). With [WorkRequest.pickBox]: [WorkResult.autoValue] carries the
+     * region-based auto value for [WorkRequest.pickTarget] (dd_host_exposure_auto / dd_host_color_balance_auto).
      */
     @Synchronized
     fun handleSessionInfo(request: WorkRequest): WorkResult {
@@ -155,12 +159,19 @@ class EngineWorker(
                     if (box.size != 4 || box.any { it < 0.0 || it > 1.0 } || box[2] <= box[0] || box[3] <= box[1]) {
                         return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid pick box")
                     }
-                    val auto = bridge.exposureAuto(current.handle, box, request.targetLightness)
+                    val auto = when (request.pickTarget) {
+                        EngineProtocol.PICK_EXPOSURE -> bridge.exposureAuto(current.handle, box, request.targetLightness)
+                        EngineProtocol.PICK_CB_WHITE_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_WHITE)
+                        EngineProtocol.PICK_CB_GRAY_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_GRAY)
+                        else -> return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Unknown pick target: ${request.pickTarget}")
+                    }
                     if (!auto.ok) {
                         WorkResult(id, EngineOutcome.NATIVE_ERROR, auto.status, auto.stage, auto.nativeCode, auto.message)
                     } else {
-                        WorkResult(id, EngineOutcome.SUCCESS, autoExposure = auto.value)
+                        WorkResult(id, EngineOutcome.SUCCESS, autoValue = auto.value)
                     }
+                } else if (request.pickTarget != null) {
+                    return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "A pick target needs a pick box")
                 } else {
                     val defaults = bridge.lensDefaults(current.handle)
                     if (!defaults.ok) {

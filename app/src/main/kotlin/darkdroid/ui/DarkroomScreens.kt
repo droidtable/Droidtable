@@ -106,7 +106,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
             when {
                 model.cropEditing != null -> CropEditorScreen(model)
                 model.rotateEditing != null -> RotateEditorScreen(model)
-                model.exposureAuto != null -> ExposureAutoEditorScreen(model)
+                model.autoPick != null -> AutoPickEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -590,9 +590,9 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                                         Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
                                 ),
                         )
-                        if (s.field.id == "exposure") {
-                            IconButton(onClick = { model.openExposureAutoEditor() }, enabled = s.enabled) {
-                                Icon(painterResource(R.drawable.ic_pipette), "Auto exposure: pick a region")
+                        if (s.field.id in AUTO_PICK_HINTS) {
+                            IconButton(onClick = { model.openAutoPickEditor(s.field.id) }, enabled = s.enabled) {
+                                Icon(painterResource(R.drawable.ic_pipette), "Auto ${s.field.label}: pick a region")
                             }
                         }
                     }

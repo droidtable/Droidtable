@@ -70,6 +70,7 @@ object SafRequests {
         sessionKey: String,
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
         pickBox: DoubleArray? = null,
+        pickTarget: String? = null,
         targetLightness: Double = 50.0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
@@ -88,6 +89,7 @@ object SafRequests {
                 this.sessionKey = sessionKey
                 this.workflow = workflow
                 this.pickBox = pickBox
+                this.pickTarget = pickTarget
                 this.targetLightness = targetLightness
             }
         } catch (t: Throwable) {

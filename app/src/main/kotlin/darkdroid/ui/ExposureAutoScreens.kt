@@ -36,16 +36,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
- * The full-screen region editor of the exposure card's "Auto exposure" button, like desktop's spot picker box.
- * The preview is shown fitted into the view; the user drags a rectangle over it. X and the back gesture cancel,
- * the check button asks the engine for the region's exposure (DarkroomViewModel.acceptExposureAuto). Compose UI
- * cannot run as a JVM test, so the view-to-image mapping sits in ExposureAutoGeometry (ExposureAutoGeometryTest).
+ * The full-screen region editor of the pipette ("auto") buttons — the exposure card's "Auto exposure" and the
+ * color balance rgb mask fulcrums — like desktop's spot picker box. The preview is shown fitted into the view;
+ * the user drags a rectangle over it. X and the back gesture cancel, the check button asks the engine for the
+ * region's value for the picked parameter (DarkroomViewModel.acceptAutoPick). Compose UI cannot run as a JVM
+ * test, so the view-to-image mapping sits in ExposureAutoGeometry (ExposureAutoGeometryTest).
  */
 
 @Composable
-fun ExposureAutoEditorScreen(model: DarkroomViewModel) {
-    val bitmap = model.exposureAuto ?: return
-    BackHandler { model.cancelExposureAuto() }
+fun AutoPickEditorScreen(model: DarkroomViewModel) {
+    val pick = model.autoPick ?: return
+    val bitmap = pick.bitmap
+    BackHandler { model.cancelAutoPick() }
     var viewW by remember { mutableStateOf(0f) }
     var viewH by remember { mutableStateOf(0f) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
@@ -86,14 +88,14 @@ fun ExposureAutoEditorScreen(model: DarkroomViewModel) {
             }
         }
         Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(8.dp)) {
-            IconButton(onClick = { model.cancelExposureAuto() }) {
+            IconButton(onClick = { model.cancelAutoPick() }) {
                 Icon(painterResource(android.R.drawable.ic_menu_close_clear_cancel), "Cancel")
             }
             Text(
-                "Drag a region to measure; it is set to middle grey (L 50)",
+                AUTO_PICK_HINTS[pick.fieldId] ?: "Drag a region to measure",
                 Modifier.weight(1f).padding(top = 12.dp), fontSize = 14.sp,
             )
-            TextButton(onClick = { box?.let(model::acceptExposureAuto) }, enabled = box != null) { Text("OK") }
+            TextButton(onClick = { box?.let(model::acceptAutoPick) }, enabled = box != null) { Text("OK") }
         }
     }
 }

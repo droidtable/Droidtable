@@ -4,10 +4,11 @@ package darkdroid.engine;
 import android.os.ParcelFileDescriptor;
 
 /**
- * Session information request (protocol version 5), no output file: the engine answers from its open
- * preview session (same session semantics as RenderRequest.sessionKey). Today this carries the lens
- * correction defaults of the open image (dd_host_lens_defaults: EXIF plus the Lensfun database search),
- * delivered as EngineResult.lensFound / EngineResult.lensParams.
+ * Session information request (protocol version 6), no output file: the engine answers from its open
+ * preview session (same session semantics as RenderRequest.sessionKey). Without a pick box this carries
+ * the lens correction defaults of the open image (dd_host_lens_defaults: EXIF plus the Lensfun database
+ * search), delivered as EngineResult.lensFound / EngineResult.lensParams. With a pick box it asks for
+ * a region-based auto computation (see pickTarget), delivered as EngineResult.autoValue.
  */
 parcelable InfoRequest {
     int protocolVersion;
@@ -29,10 +30,16 @@ parcelable InfoRequest {
     /** darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. */
     String workflow;
     /**
-     * Session info variant: when non-null, an exposure-auto request instead of lens defaults — the pick
-     * rectangle in normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1).
+     * Session info variant: when non-null, a region-based auto computation instead of lens defaults — the
+     * pick rectangle in normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1).
      */
     double[] pickBox;
+    /**
+     * The parameter the pick box is measured for (required when pickBox is non-null): "exposure" for the
+     * exposure EV (dd_host_exposure_auto), "cbWhiteFulcrum" / "cbGrayFulcrum" for the color balance rgb
+     * mask fulcrums (dd_host_color_balance_auto).
+     */
+    String pickTarget;
     /** Target lightness L for the exposure-auto pick (50 is middle grey). */
     double targetLightness;
 }

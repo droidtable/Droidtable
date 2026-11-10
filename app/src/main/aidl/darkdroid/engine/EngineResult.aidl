@@ -20,6 +20,9 @@ parcelable EngineResult {
     boolean lensFound;
     /** Session info only: the lens module's default params for the open image (dd_host_lens_defaults), empty when not found. */
     byte[] lensParams;
-    /** Session info only: the exposure-auto EV for the requested pick box (dd_host_exposure_auto), NaN when not requested. */
-    double autoExposure;
+    /**
+     * Session info only: the region-based auto value for the requested pick box and pick target
+     * (dd_host_exposure_auto / dd_host_color_balance_auto), NaN when not requested.
+     */
+    double autoValue;
 }

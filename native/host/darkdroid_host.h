@@ -150,6 +150,17 @@ DD_API dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *
  * highlight-preservation bias compensations when they are switched on. */
 DD_API dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4], double target_l,
                                        double *ev_out, dd_error *error);
+/* Fulcrum selectors for dd_host_color_balance_auto. */
+#define DD_CB_FULCRUM_WHITE 0
+#define DD_CB_FULCRUM_GRAY 1
+/* The color balance rgb mask fulcrums of a picked region, sampled at the colorbalancergb module's pipe
+ * input exactly like dd_host_exposure_auto samples for the exposure module: [box] is the rectangle in
+ * normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1). [fulcrum] selects the
+ * parameter: DD_CB_FULCRUM_WHITE gives the white fulcrum in EV (log2 of the region's luminance Y at the
+ * module's input, so the picked region becomes the white point 2^EV), DD_CB_FULCRUM_GRAY the contrast
+ * gray fulcrum (the region's Y relative to the module's current white fulcrum, a 0..1 fraction). */
+DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double box[4], int32_t fulcrum,
+                                             double *value_out, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift) and lens correction (lens) are accepted; params are opaque native bytes
