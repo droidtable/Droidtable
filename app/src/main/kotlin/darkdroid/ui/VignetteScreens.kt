@@ -8,15 +8,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +31,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -58,70 +56,74 @@ fun VignetteEditorScreen(model: DarkroomViewModel) {
     var grabbed by remember { mutableStateOf<VignetteGeometry.HandlePos?>(null) }
     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Canvas(
-            Modifier.fillMaxSize().onSizeChanged {
-                viewW = it.width.toFloat(); viewH = it.height.toFloat()
-            }.pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    if (!down.pressed) return@awaitEachGesture
-                    val hit = VignetteGeometry.handleAt(down.position.x, down.position.y,
-                        VignetteGeometry.handles(params, viewW, viewH, bitmap.width, bitmap.height))
-                    grabbed = hit
-                    if (hit != null) {
-                        drag(down.id) { change ->
-                            if (!change.pressed) return@drag
-                            val img = VignetteGeometry.viewToImage(change.position.x, change.position.y, viewW, viewH, bitmap.width, bitmap.height)
-                                ?: return@drag
-                            params = VignetteGeometry.dragTo(hit, img.first, img.second, params, bitmap.width, bitmap.height)
-                        }
-                    }
-                    grabbed = null
-                }
-            },
-        ) {
-            val fit = ViewTransform.fit(size.width, size.height, bitmap.width, bitmap.height)
-            val originX = (size.width - fit.width) / 2f
-            val originY = (size.height - fit.height) / 2f
-            drawImage(imageBitmap, dstOffset = IntOffset(originX.toInt(), originY.toInt()), dstSize = IntSize(fit.width.toInt(), fit.height.toInt()))
-
-            val centerImg = VignetteGeometry.centerPx(params, bitmap.width, bitmap.height)
-            val (innerImg, outerImg) = VignetteGeometry.semiAxes(params, bitmap.width, bitmap.height)
-            val (cx, cy) = VignetteGeometry.imageToView(centerImg.first, centerImg.second, size.width, size.height, bitmap.width, bitmap.height)
-            val sx = fit.width / bitmap.width
-            val sy = fit.height / bitmap.height
-            val innerV = (innerImg.first * sx) to (innerImg.second * sy)
-            val outerV = (outerImg.first * sx) to (outerImg.second * sy)
-
-            // shade outside the outer ellipse
-            val shade = Path().apply {
-                fillType = PathFillType.EvenOdd
-                addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-                addOval(androidx.compose.ui.geometry.Rect(cx - outerV.first, cy - outerV.second, cx + outerV.first, cy + outerV.second))
-            }
-            drawPath(shade, Color.Black.copy(alpha = 0.45f))
-            // the two rings
-            drawOval(Color.White, Offset(cx - innerV.first, cy - innerV.second), androidx.compose.ui.geometry.Size(innerV.first * 2, innerV.second * 2), style = Stroke(2.dp.toPx()))
-            drawOval(Color.White.copy(alpha = 0.8f), Offset(cx - outerV.first, cy - outerV.second), androidx.compose.ui.geometry.Size(outerV.first * 2, outerV.second * 2), style = Stroke(2.dp.toPx()))
-            // the center crosshair
-            drawLine(Color.White, Offset(cx - 10.dp.toPx(), cy), Offset(cx + 10.dp.toPx(), cy), 2.dp.toPx())
-            drawLine(Color.White, Offset(cx, cy - 10.dp.toPx()), Offset(cx, cy + 10.dp.toPx()), 2.dp.toPx())
-            // the handles; the grabbed one is drawn larger
-            for (h in VignetteGeometry.handles(params, size.width, size.height, bitmap.width, bitmap.height)) {
-                val active = grabbed != null && grabbed!!.handle == h.handle && grabbed!!.axis == h.axis
-                drawCircle(Color.White, if (active) 9.dp.toPx() else 6.dp.toPx(), Offset(h.x, h.y))
-            }
-        }
-        Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(8.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { model.cancelVignetteEditor() }) {
-                Icon(painterResource(android.R.drawable.ic_menu_close_clear_cancel), "Cancel")
+                Text("\u2715", color = Color.White, fontSize = 22.sp)
             }
             Text(
-                "Drag a ring for fall-off start/radius, the crosshair for the center",
-                Modifier.weight(1f).padding(top = 12.dp), fontSize = 14.sp,
+                "Vignette: %.0f%% + %.0f%%".format(params.scale, params.falloff),
+                Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium,
             )
-            TextButton(onClick = { model.acceptVignetteEditor(params) }) { Text("OK") }
+            IconButton(onClick = { model.acceptVignetteEditor(params) }) {
+                Text("\u2713", color = Color.White, fontSize = 24.sp)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Canvas(
+                Modifier.fillMaxSize().onSizeChanged {
+                    viewW = it.width.toFloat(); viewH = it.height.toFloat()
+                }.pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        if (!down.pressed) return@awaitEachGesture
+                        val hit = VignetteGeometry.handleAt(down.position.x, down.position.y,
+                            VignetteGeometry.handles(params, viewW, viewH, bitmap.width, bitmap.height))
+                        grabbed = hit
+                        if (hit != null) {
+                            drag(down.id) { change ->
+                                if (!change.pressed) return@drag
+                                val img = VignetteGeometry.viewToImage(change.position.x, change.position.y, viewW, viewH, bitmap.width, bitmap.height)
+                                    ?: return@drag
+                                params = VignetteGeometry.dragTo(hit, img.first, img.second, params, bitmap.width, bitmap.height)
+                            }
+                        }
+                        grabbed = null
+                    }
+                },
+            ) {
+                val fit = ViewTransform.fit(size.width, size.height, bitmap.width, bitmap.height)
+                val originX = (size.width - fit.width) / 2f
+                val originY = (size.height - fit.height) / 2f
+                drawImage(imageBitmap, dstOffset = IntOffset(originX.toInt(), originY.toInt()), dstSize = IntSize(fit.width.toInt(), fit.height.toInt()))
+    
+                val centerImg = VignetteGeometry.centerPx(params, bitmap.width, bitmap.height)
+                val (innerImg, outerImg) = VignetteGeometry.semiAxes(params, bitmap.width, bitmap.height)
+                val (cx, cy) = VignetteGeometry.imageToView(centerImg.first, centerImg.second, size.width, size.height, bitmap.width, bitmap.height)
+                val sx = fit.width / bitmap.width
+                val sy = fit.height / bitmap.height
+                val innerV = (innerImg.first * sx) to (innerImg.second * sy)
+                val outerV = (outerImg.first * sx) to (outerImg.second * sy)
+    
+                // shade outside the outer ellipse
+                val shade = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+                    addOval(androidx.compose.ui.geometry.Rect(cx - outerV.first, cy - outerV.second, cx + outerV.first, cy + outerV.second))
+                }
+                drawPath(shade, Color.Black.copy(alpha = 0.45f))
+                // the two rings
+                drawOval(Color.White, Offset(cx - innerV.first, cy - innerV.second), androidx.compose.ui.geometry.Size(innerV.first * 2, innerV.second * 2), style = Stroke(2.dp.toPx()))
+                drawOval(Color.White.copy(alpha = 0.8f), Offset(cx - outerV.first, cy - outerV.second), androidx.compose.ui.geometry.Size(outerV.first * 2, outerV.second * 2), style = Stroke(2.dp.toPx()))
+                // the center crosshair
+                drawLine(Color.White, Offset(cx - 10.dp.toPx(), cy), Offset(cx + 10.dp.toPx(), cy), 2.dp.toPx())
+                drawLine(Color.White, Offset(cx, cy - 10.dp.toPx()), Offset(cx, cy + 10.dp.toPx()), 2.dp.toPx())
+                // the handles; the grabbed one is drawn larger
+                for (h in VignetteGeometry.handles(params, size.width, size.height, bitmap.width, bitmap.height)) {
+                    val active = grabbed != null && grabbed!!.handle == h.handle && grabbed!!.axis == h.axis
+                    drawCircle(Color.White, if (active) 9.dp.toPx() else 6.dp.toPx(), Offset(h.x, h.y))
+                }
+            }
         }
     }
 }
