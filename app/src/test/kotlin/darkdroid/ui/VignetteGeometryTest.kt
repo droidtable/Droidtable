@@ -152,6 +152,70 @@ class VignetteGeometryTest {
     }
 
     @Test
+    fun ringDragsRoundTripAndFollowThePointerForEveryAspectMode() {
+        for ((w, h) in listOf(2000 to 1000, 683 to 1024, 1000 to 1000)) {
+            for (auto in listOf(false, true)) {
+                for (ratio in listOf(0.25f, 0.5f, 1f, 1.5f, 1.75f)) {
+                    val initial = p.copy(autoratio = auto, whratio = ratio, centerX = 0.2f, centerY = -0.3f)
+                    val handles = VignetteGeometry.handles(initial, viewW, viewH, w, h)
+                    for ((index, handle) in handles.withIndex()) {
+                        if (handle.handle == VignetteGeometry.Handle.CENTER) continue
+                        val label = "$w x $h auto=$auto ratio=$ratio handle=$handle"
+                        val (ix, iy) = VignetteGeometry.viewToImage(handle.x, handle.y, viewW, viewH, w, h)!!
+                        val unchanged = VignetteGeometry.dragTo(handle, ix, iy, initial, w, h)
+                        assertEquals(label, initial.scale, unchanged.scale, 0.001f)
+                        assertEquals(label, initial.falloff, unchanged.falloff, 0.001f)
+                        val target = if (handle.handle == VignetteGeometry.Handle.INNER) {
+                            initial.copy(scale = 100f)
+                        } else {
+                            initial.copy(falloff = 70f)
+                        }
+                        val targetHandle = VignetteGeometry.handles(target, viewW, viewH, w, h)[index]
+                        val (tx, ty) = VignetteGeometry.viewToImage(targetHandle.x, targetHandle.y, viewW, viewH, w, h)!!
+                        val moved = VignetteGeometry.dragTo(handle, tx, ty, initial, w, h)
+                        assertEquals(label, target.scale, moved.scale, 0.001f)
+                        assertEquals(label, target.falloff, moved.falloff, 0.001f)
+                        assertEquals(label, initial.centerX, moved.centerX, 0f)
+                        assertEquals(label, initial.centerY, moved.centerY, 0f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun portraitDefaultHorizontalDragInvertsTheDrawnRadiusEvenFromZeroScale() {
+        val initial = p.copy(autoratio = false)
+        val handle = VignetteGeometry.HandlePos(VignetteGeometry.Handle.INNER, VignetteGeometry.Axis.X, 0f, 0f)
+        val ix = 341.5f + 409.6f
+        assertEquals(80f, VignetteGeometry.dragTo(handle, ix, 512f, initial, 683, 1024).scale, 0.001f)
+        assertEquals(80f, VignetteGeometry.dragTo(handle, ix, 512f, initial.copy(scale = 0f), 683, 1024).scale, 0.001f)
+        val outer = handle.copy(handle = VignetteGeometry.Handle.OUTER)
+        assertEquals(80f, VignetteGeometry.dragTo(outer, ix, 512f, initial.copy(scale = 0f, falloff = 0f), 683, 1024).falloff, 0.001f)
+    }
+
+    @Test
+    fun collapsedManualAxesLeaveParamsUnchangedWhileTheOtherAxisStillWorks() {
+        for ((w, h) in listOf(2000 to 1000, 683 to 1024)) {
+            for (ratio in listOf(0f, 2f)) {
+                val initial = p.copy(autoratio = false, whratio = ratio)
+                val collapsed = if (ratio == 0f) VignetteGeometry.Axis.X else VignetteGeometry.Axis.Y
+                for (ring in listOf(VignetteGeometry.Handle.INNER, VignetteGeometry.Handle.OUTER)) {
+                    val handle = VignetteGeometry.HandlePos(ring, collapsed, 0f, 0f)
+                    assertEquals(initial, VignetteGeometry.dragTo(handle, 9999f, 9999f, initial, w, h))
+                    val otherAxis = if (collapsed == VignetteGeometry.Axis.X) VignetteGeometry.Axis.Y else VignetteGeometry.Axis.X
+                    val moved = VignetteGeometry.dragTo(handle.copy(axis = otherAxis), 9999f, 9999f, initial, w, h)
+                    if (ring == VignetteGeometry.Handle.INNER) {
+                        assertEquals(200f, moved.scale, 0f)
+                    } else {
+                        assertEquals(120f, moved.falloff, 0f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun theModelExposesAndAcceptsTheOverlayParamsAsOneEdit() {
         val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f))))))
         val params = m.vignetteParams()!!

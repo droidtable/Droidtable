@@ -122,14 +122,19 @@ object VignetteGeometry {
                 centerX = (2f * ix / imageW - 1f).coerceIn(-1f, 1f),
                 centerY = (2f * iy / imageH - 1f).coerceIn(-1f, 1f),
             )
-            Handle.INNER -> {
-                // the left/bottom handles sit at negative offsets, so the radius is the absolute axis distance
-                val d = if (grabbed.axis == Axis.X) abs(ix - cx) / imageW else abs(cy - iy) / imageH
-                p.copy(scale = (200f * d).coerceIn(0f, 200f))
-            }
-            Handle.OUTER -> {
-                val d = if (grabbed.axis == Axis.X) abs(ix - cx) / imageW else abs(cy - iy) / imageH
-                p.copy(falloff = (200f * d - p.scale).coerceIn(0f, 200f - p.scale))
+            Handle.INNER, Handle.OUTER -> {
+                // Use the drawn radius at 200% to invert every aspect factor, even when scale is zero.
+                val (axes, _) = semiAxes(p.copy(scale = 200f, falloff = 0f), imageW, imageH)
+                val radius = if (grabbed.axis == Axis.X) axes.first else axes.second
+                // At manual ratio 0 or 2 this axis collapses and cannot control either radius.
+                if (radius == 0f) return p
+                val distance = if (grabbed.axis == Axis.X) abs(ix - cx) else abs(iy - cy)
+                val percent = 200f * distance / radius
+                if (grabbed.handle == Handle.INNER) {
+                    p.copy(scale = percent.coerceIn(0f, 200f))
+                } else {
+                    p.copy(falloff = (percent - p.scale).coerceIn(0f, 200f - p.scale))
+                }
             }
         }
     }

@@ -1460,6 +1460,10 @@ fitted with the fall-off start and end ellipses drawn like desktop's vignette ov
 dragging the crosshair sets the center, an inner-ring handle the fall-off start, an outer-ring handle the
 fall-off radius. All view/image mapping and the desktop whratio aspect factors are in `VignetteGeometry`
 (JVM-tested, `VignetteGeometryTest`); OK commits the four fields as one vignette edit through the normal path.
+The ring drag inverse uses the same aspect-adjusted axes as the drawing (2026-11-10 fix): with automatic ratio
+off, touching a ring no longer changes its parameter just because the image or manual ratio is non-square.
+At manual ratio 0/2 the collapsed axis cannot change the radii; the other axis remains usable. Native processing
+and the drawn ellipses are unchanged.
 
 ## Lighttable image filters (2026-11-03)
 
