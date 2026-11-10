@@ -1289,9 +1289,9 @@ entry over its full hard range. Tabs are presentation state and do not cause edi
 Absent base instances use the introspected neutral defaults (fall-offs 1, gray fulcrums 0.1845, UCS formula) with the
 existing first-edit enable path. Existing v5 instances, including disabled ones, retain all parameters and native
 blend state; other versions/sizes remain explicitly unavailable. The masks tab configures the module's internal
-luminance weighting, not drawn/parametric blending masks. Desktop image color pickers, the luminance graph and
-checkerboard mask-preview controls are not implemented; they need separate preview/picker support and are not
-image-processing parameters.
+luminance weighting, not drawn/parametric blending masks. The two fulcrums' region-pick auto is implemented
+(dd.16, below); the luminance graph and checkerboard mask-preview controls are not implemented; they need
+separate preview/picker support and are not image-processing parameters.
 
 ## Orientation controls (dd.9, 2026-10-31)
 
@@ -1411,6 +1411,30 @@ https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.15).
 0.4,0.4,0.6,0.6 → ev=-0.459722; the resulting edit passes the XMP oracle, changes the preview (1.7M samples),
 and the desktop reload of the candidate is pixel-identical to the engine preview. JVM: 519 tests pass
 (`ExposureAutoGeometryTest`, `EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheAutoExposure`).
+
+## Color balance rgb fulcrum auto from a picked region (dd.16, 2026-11-10)
+
+The color balance rgb card's mask section gets the same pipette "auto" button as the exposure card on **White
+fulcrum (EV)** and **Contrast gray fulcrum (%)** — same icon (`ic_pipette`), same position next to the value —
+and it opens the same region editor (now `AutoPickEditorScreen`, over `DarkroomViewModel.autoPick`). OK sends
+the box with a pick target (protocol version 6: `InfoRequest.pickBox`/`pickTarget`, result
+`EngineResult.autoValue` instead of `autoExposure`) to the new `dd_host_color_balance_auto`, which samples the
+region at the colorbalancergb module's pipe input with the pick-box code shared with `dd_host_exposure_auto`
+(box mapped through the distort transforms, one pipe run with the module and later modules disabled, mean RGB
+over the box, XYZ via the pipe input profile) and returns `log2(Y)` for the white fulcrum (the picked region
+becomes the white point 2^EV) or `Y / 2^white_fulcrum` (the module's current white fulcrum, a 0..1 fraction) for
+the contrast gray fulcrum. The value applies through the normal edit path
+(`DarkroomModel.set(fieldId, …)`, so range clamping is unchanged). Engine package dd.16
+(`darkdroid-engine-5.6.2-dd.16-arm64-v8a.zip`, sha256
+`d653408d31f17b9f0d950018310f11fe21314b49f2a0b8ca7ec5506391ee8dca`; tag `darkdroid-5.6.2-dd.16` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.16). Proof:
+`darkdroid-build/evidence/dd16-color-balance-auto-probe.log` — IMG_8136.CR2 box 0.4,0.4,0.6,0.6 → exposure auto
+still ev=-0.459722 (refactor regression check), white fulcrum -1.981039 EV, gray fulcrum 0.253307
+(= 2^-1.981039 at white fulcrum 0), invalid fulcrum/box rejected; on device with the dd.16 package:
+`evidence/dd16-android-engine-test3.log` (smoke tool) and `evidence/dd16-android-app-test.log` (real app path),
+all three fixtures tolerance=PASS. JVM: 520 tests, 0 failures
+(`EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheColorBalanceFulcrums`).
 
 ## Lighttable image filters (2026-11-03)
 

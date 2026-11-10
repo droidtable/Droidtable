@@ -514,6 +514,19 @@ highlight-preservation bias compensations when they are on. The GUI picker itsel
 0.4,0.4,0.6,0.6 gives ev=-0.459722; applying it as an exposure edit passes the XMP oracle, changes the preview,
 and is pixel-identical to desktop darktable reloading the candidate.
 
+## Color balance rgb fulcrum auto from a picked region (dd.16, 2026-11-10)
+
+`dd_host_color_balance_auto(image, box, fulcrum, value_out, error)` samples a picked region at the
+colorbalancergb module's pipe input exactly like `dd_host_exposure_auto` does for the exposure module
+(shared helper: box mapped through the distort transforms to the module's input, one pipe run with the module
+and everything after it disabled, mean RGB over the box, XYZ via the pipe input profile). `fulcrum` is
+`DD_CB_FULCRUM_WHITE` or `DD_CB_FULCRUM_GRAY`: the white fulcrum comes out in EV as `log2(Y)` (the picked
+region becomes the white point 2^EV), the contrast gray fulcrum as `Y / 2^white_fulcrum` with the module's
+current white fulcrum (a 0..1 fraction). Proof: `evidence/dd16-color-balance-auto-probe.log` — IMG_8136.CR2,
+box 0.4,0.4,0.6,0.6 gives white fulcrum -1.981039 EV and gray fulcrum 0.253307, while the refactored
+`dd_host_exposure_auto` still returns ev=-0.459722 (the dd.15 proof value); invalid fulcrum or box is
+rejected with DD_INVALID_ARGUMENT.
+
 ## Color balance rgb edits (2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds

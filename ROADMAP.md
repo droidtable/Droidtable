@@ -68,8 +68,8 @@ Product (Step 5):
 - Crop, and the remaining modules ("every module can be added and switched on"): custom module orders for modules
   without an `iop_order_list` entry, a module list with search/groups, and a generic parameter UI driven by the
   engine's parameter description (every module so far has hand-written Kotlin layouts).
-- Masking (drawn/parametric blending) and the module's tone/color pickers (color balance rgb pickers, luminance graph,
-  mask preview) are not implemented.
+- Masking (drawn/parametric blending) and the module's tone/color pickers (color balance rgb luminance graph,
+  mask preview) are not implemented; the two mask fulcrums' region-pick auto is done (dd.16, like the exposure auto).
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
 - CR3 and other non-TIFF containers: no thumbnails and no EXIF orientation (rotate/flip disabled while Auto).
 - Sharpen and local contrast verified against desktop on the device; design questions listed in 5.0.

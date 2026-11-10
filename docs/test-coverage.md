@@ -192,6 +192,7 @@ old sidecars.
 | Geometry | lens correction via embedded metadata | — | — | Canon CR2 has none; needs e.g. DNG/Sony/Fuji |
 | Geometry | lens correction added on a RAW without an instance | ✅ | IMG_7894.CR2, IMG_8136.CR2 | engine `dd_host_lens_defaults` (EXIF + Lensfun DB search), found flag; not-found leaves the card disabled |
 | Exposure | auto exposure from a picked region | ✅ | IMG_8136.CR2 | engine `dd_host_exposure_auto` (spot-CORRECT math at the exposure input), oracle + desktop-reload pixel-identical |
+| Color | color balance rgb mask fulcrum auto from a picked region (white fulcrum EV, contrast gray fulcrum) | ✅ | IMG_8136.CR2 | engine `dd_host_color_balance_auto` (region sampled at the module's pipe input; `log2(Y)` / `Y/2^white_fulcrum`), dd.16 probe `evidence/dd16-color-balance-auto-probe.log`; on-device dd.16 package and app preview PASS |
 | Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective not exercised yet |
 | Geometry | liquify | — | — | not exercised yet |
 | Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
@@ -592,8 +593,9 @@ Python oracle; the copied RAW name is accounted for in DerivedFrom). The origina
 the disposable files were removed. Screenshots and pulled XMPs are private session artifacts.
 
 Not JVM-tested: Compose rendering of the tabs, section headings and `ModuleValueDialog`; the page selection,
-parameter values and numeric validation are in the tested model. Desktop image pickers, luminance graph and
-checkerboard mask previews are not implemented.
+parameter values and numeric validation are in the tested model. The mask fulcrums' region-pick auto is
+implemented (dd.16, same pipette flow as the exposure auto); the luminance graph and checkerboard mask
+previews are not implemented.
 
 ## Orientation and choice controls (2026-10-31)
 
