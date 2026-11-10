@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- A laboratory pipette: open top, narrow tube, tapered tip, one drop below. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Diagonal eyedropper silhouette for color sampling. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M10.6,2 L13.4,2 L13.4,4 L12.8,4 L12.8,15 L12.3,19 L11.7,19 L11.2,15 L11.2,4 L10.6,4 Z M12,20.4 m-1.1,0.6 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0 Z" />
+            android:fillColor="#FF000000"
+            android:pathData="M20.71,5.63L18.37,3.29a1,1 0,0 0,-1.41 0L14.13,6.12l-0.71,-0.71a1,1 0,0 0,-1.41 0l-0.71,0.71a1,1 0,0 0,0 1.41l0.71,0.71 -8.01,8.01a1,1 0,0 0,0 1.41l2.83,2.83a1,1 0,0 0,1.41 0l8.01,-8.01 0.71,0.71a1,1 0,0 0,1.41 0l0.71,-0.71a1,1 0,0 0,0 -1.41l-0.71,-0.71 2.83,-2.83a1,1 0,0 0,0 -1.41zM7.71,19.09l-1.41,-1.41 8.01,-8.01 1.41,1.41z" />
 </vector>
