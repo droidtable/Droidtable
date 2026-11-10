@@ -465,6 +465,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsVignetteForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("vignette", 0, 44)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:vignette:0:44"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("vignette", 0, 44)))).outcome)
+        assertEquals(listOf("open", "edit:7:vignette:0:44", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun anUnchangedEditStillRendersTheOpenedHistory() {
         bridge.setParamsStatus = NativeStatus.NO_CHANGES
         val result = worker.handle(request(edits = listOf(edit())))
@@ -594,7 +603,7 @@ class EngineWorkerTest {
             worker.handleSidecar(request()), // a sidecar write needs an edit
             worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
             worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
-            worker.handle(request(edits = listOf(edit("vignette")))),
+            worker.handle(request(edits = listOf(edit("grain")))),
             worker.handle(request(edits = listOf(edit(priority = -1)))),
             worker.handle(request(edits = listOf(edit(size = 0)))),
             worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),

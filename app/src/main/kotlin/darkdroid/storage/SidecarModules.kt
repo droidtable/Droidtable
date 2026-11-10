@@ -648,16 +648,49 @@ object ModuleLayouts {
         LENS_TARGET_GEOM, LENS_TCA_OVERRIDE, LENS_TCA_R, LENS_TCA_B, LENS_COR_DIST, LENS_COR_VIG, LENS_COR_CA_R,
         LENS_COR_CA_B, LENS_SCALE_MD, LENS_V_STRENGTH, LENS_V_RADIUS, LENS_V_STEEPNESS,
     )
+
+    /**
+     * Vignette (vignette v4, 44 bytes, darktable 5.6.2 vignette.c): fall-off start and radius in percent of the
+     * largest image dimension, brightness and saturation reduction strength, the vignette center in -1..1 around
+     * the image center, the automatic width/height ratio toggle with its manual ratio, the shape, and the dithering
+     * mode. `unbound` has no desktop widget and stays at its default (on).
+     */
+    val VIGNETTE_SCALE =
+        Field("vignette", 4, 44, 0, id = "vigScale", label = "Fall-off start (%)", min = 0f, max = 200f, neutral = 80f)
+    val VIGNETTE_FALLOFF =
+        Field("vignette", 4, 44, 4, id = "vigFalloff", label = "Fall-off radius (%)", min = 0f, max = 200f, neutral = 50f)
+    val VIGNETTE_BRIGHTNESS =
+        Field("vignette", 4, 44, 8, id = "vigBrightness", label = "Brightness", min = -1f, max = 1f, neutral = -0.5f)
+    val VIGNETTE_SATURATION =
+        Field("vignette", 4, 44, 12, id = "vigSaturation", label = "Saturation", min = -1f, max = 1f, neutral = -0.5f)
+    val VIGNETTE_CENTER_X =
+        Field("vignette", 4, 44, 16, id = "vigCenterX", label = "Horizontal center", min = -1f, max = 1f, neutral = 0f)
+    val VIGNETTE_CENTER_Y =
+        Field("vignette", 4, 44, 20, id = "vigCenterY", label = "Vertical center", min = -1f, max = 1f, neutral = 0f)
+    val VIGNETTE_AUTORATIO =
+        Field("vignette", 4, 44, 24, id = "vigAutoratio", label = "Automatic ratio", toggle = true, neutral = 0f)
+    val VIGNETTE_WHRATIO =
+        Field("vignette", 4, 44, 28, id = "vigWhratio", label = "Width/height ratio", min = 0f, max = 2f, neutral = 1f)
+    val VIGNETTE_SHAPE = Field("vignette", 4, 44, 32, id = "vigShape", label = "Shape", min = 0f, max = 5f, neutral = 1f)
+    val VIGNETTE_DITHERING = Field(
+        "vignette", 4, 44, 36, id = "vigDithering", label = "Dithering",
+        choices = listOf("off", "8-bit output", "16-bit output"), neutral = 0f,
+    )
+    val VIGNETTE = listOf(
+        VIGNETTE_SCALE, VIGNETTE_FALLOFF, VIGNETTE_BRIGHTNESS, VIGNETTE_SATURATION, VIGNETTE_CENTER_X, VIGNETTE_CENTER_Y,
+        VIGNETTE_AUTORATIO, VIGNETTE_WHRATIO, VIGNETTE_SHAPE, VIGNETTE_DITHERING,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY +
-        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS
+        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
      * edit): bilat mode 1, sigma 0.5/0.5, detail 0.25, midtone 0.5; sharpen 2.0/0.5/0.5; colorbalancergb neutral
-     * grading, fall-offs 1, gray fulcrums 0.1845, saturation formula UCS.
+     * grading, fall-offs 1, gray fulcrums 0.1845, saturation formula UCS; vignette 80/50 % fall-off, -0.5 brightness
+     * and saturation, centered, shape 1, no dithering, unbound.
      *
      * With [raw] `false` (JPEG, PNG, TIFF, ...) also the modules a RAW history always holds, with the image-independent
      * defaults desktop darktable 5.6.2 gives a non-raw image in both workflows: exposure manual 0 EV, black 0,
@@ -698,6 +731,9 @@ object ModuleLayouts {
             .putInt(152, 1).putInt(156, 2).array()
         "crop" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0f).putFloat(0f).putFloat(1f).putFloat(1f).putInt(-1).putInt(-1).array()
+        "vignette" -> ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 80f).putFloat(4, 50f).putFloat(8, -0.5f).putFloat(12, -0.5f)
+            .putFloat(28, 1f).putFloat(32, 1f).putInt(36, 0).putInt(40, 1).array()
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
@@ -736,7 +772,7 @@ object ModuleLayouts {
         "00000000000000000000000000000000ffffffff00000000"
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
-    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb")
+    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")

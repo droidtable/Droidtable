@@ -679,6 +679,7 @@ class DarkroomModel(val session: EditSession) {
         private const val ASHIFT_OPERATION = "ashift"
         const val LENS = "lens"
         private const val LENS_OPERATION = "lens"
+        const val VIGNETTE = "vignette"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
         const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
@@ -721,6 +722,7 @@ class DarkroomModel(val session: EditSession) {
             Module(ASHIFT, "Rotate and perspective", ASHIFT_OPERATION, listOf(ModuleLayouts.ASHIFT_ROTATION, ModuleLayouts.ASHIFT_CROPMODE)),
             Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
             Module(LENS, "Lens correction", LENS_OPERATION, ModuleLayouts.LENS),
+            Module(VIGNETTE, "Vignette", "vignette", ModuleLayouts.VIGNETTE),
         )
     }
 }
