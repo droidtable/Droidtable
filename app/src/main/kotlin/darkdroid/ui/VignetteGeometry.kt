@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.ui
 
+import kotlin.math.abs
+
 /**
  * The vignette overlay editor's pure math (JVM-tested in VignetteGeometryTest); the Compose screen in
  * VignetteScreens.kt only draws and wires. The editor shows the preview bitmap fitted into the view like
@@ -121,11 +123,12 @@ object VignetteGeometry {
                 centerY = (2f * iy / imageH - 1f).coerceIn(-1f, 1f),
             )
             Handle.INNER -> {
-                val d = if (grabbed.axis == Axis.X) (ix - cx) / imageW else (cy - iy) / imageH
+                // the left/bottom handles sit at negative offsets, so the radius is the absolute axis distance
+                val d = if (grabbed.axis == Axis.X) abs(ix - cx) / imageW else abs(cy - iy) / imageH
                 p.copy(scale = (200f * d).coerceIn(0f, 200f))
             }
             Handle.OUTER -> {
-                val d = if (grabbed.axis == Axis.X) (ix - cx) / imageW else (cy - iy) / imageH
+                val d = if (grabbed.axis == Axis.X) abs(ix - cx) / imageW else abs(cy - iy) / imageH
                 p.copy(falloff = (200f * d - p.scale).coerceIn(0f, 200f - p.scale))
             }
         }

@@ -104,14 +104,38 @@ class VignetteGeometryTest {
         val r = VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH)
         assertEquals(50f, r.scale, 0.001f)
         assertEquals(50f, r.falloff, 0.001f) // untouched
-        // clamped to 0..200
-        assertEquals(0f, VignetteGeometry.dragTo(innerRight, 0f, 500f, p, imageW, imageH).scale, 0.001f)
+        // the radius is the absolute axis distance: at the center it is 0, far out it clamps to 200
+        assertEquals(0f, VignetteGeometry.dragTo(innerRight, 1000f, 500f, p, imageW, imageH).scale, 0.001f)
+        assertEquals(100f, VignetteGeometry.dragTo(innerRight, 0f, 500f, p, imageW, imageH).scale, 0.001f)
         assertEquals(200f, VignetteGeometry.dragTo(innerRight, 5000f, 500f, p, imageW, imageH).scale, 0.001f)
-        // a vertical inner handle reads the y axis: image y 750 -> (500-750)/1000 = -0.25 -> clamped to 0
+        // a vertical inner handle reads the y axis with the absolute distance too
         val innerTop = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
-        assertEquals(0f, VignetteGeometry.dragTo(innerTop, 1000f, 750f, p, imageW, imageH).scale, 0.001f)
-        // image y 250 -> (500-250)/1000 = 0.25 -> scale 50
+        assertEquals(50f, VignetteGeometry.dragTo(innerTop, 1000f, 750f, p, imageW, imageH).scale, 0.001f)
+        // image y 250 -> |500-250|/1000 = 0.25 -> scale 50
         assertEquals(50f, VignetteGeometry.dragTo(innerTop, 1000f, 250f, p, imageW, imageH).scale, 0.001f)
+    }
+
+    @Test
+    fun theLeftAndBottomHandlesWorkToo() {
+        val hs = VignetteGeometry.handles(p, viewW, viewH, imageW, imageH)
+        // the left inner handle sits at image x = 1000-800 = 200 (view 100); dragging it left must grow the scale
+        val innerLeft = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x < 500f }
+        assertEquals(100f, innerLeft.x, 0.01f)
+        // |250-1000|/2000 = 0.375 -> scale 75
+        assertEquals(75f, VignetteGeometry.dragTo(innerLeft, 250f, 500f, p, imageW, imageH).scale, 0.001f)
+        // the bottom inner handle sits at image y = 500+400 = 900 (view 700); dragging down must grow the scale
+        val innerBottom = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y > 500f }
+        assertEquals(700f, innerBottom.y, 0.01f)
+        // |500-750|/1000 = 0.25 -> scale 50
+        assertEquals(50f, VignetteGeometry.dragTo(innerBottom, 1000f, 750f, p, imageW, imageH).scale, 0.001f)
+        // the left outer handle: image x 100 -> |100-1000|/2000 = 0.45 -> total 90 -> falloff 90-80 = 10
+        val outerLeft = hs.first { it.handle == VignetteGeometry.Handle.OUTER && it.axis == VignetteGeometry.Axis.X && it.x < 500f }
+        assertEquals(10f, VignetteGeometry.dragTo(outerLeft, 100f, 500f, p, imageW, imageH).falloff, 0.001f)
+        // the bottom outer handle: image y 950 -> |500-950|/1000 = 0.45 -> total 90 -> falloff 10
+        val outerBottom = hs.first { it.handle == VignetteGeometry.Handle.OUTER && it.axis == VignetteGeometry.Axis.Y && it.y > 500f }
+        assertEquals(10f, VignetteGeometry.dragTo(outerBottom, 1000f, 950f, p, imageW, imageH).falloff, 0.001f)
+        // inside the inner ring the falloff clamps to 0: image y 600 -> |500-600|/1000 = 0.1 -> total 20 -> falloff 0
+        assertEquals(0f, VignetteGeometry.dragTo(outerBottom, 1000f, 600f, p, imageW, imageH).falloff, 0.001f)
     }
 
     @Test
