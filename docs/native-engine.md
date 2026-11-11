@@ -1465,6 +1465,21 @@ off, touching a ring no longer changes its parameter just because the image or m
 At manual ratio 0/2 the collapsed axis cannot change the radii; the other axis remains usable. Native processing
 and the drawn ellipses are unchanged.
 
+### Tone equalizer "advanced" tab UI prototype (2026-11-11)
+
+App-only, no engine change (the engine does not accept `toneequal` edits yet). The advanced tab is drawn like
+desktop's `toneequal.c` (`area_draw`/`_init_drawing`) and bauhaus sliders, with darktable.css colors: a [-8, 0] EV
+graph with EV legends, black-to-white gradients on both axes, an 8x8 grid, the ground level, the compensated mask
+histogram (desktop's 512-bin [-10, +6] EV histogram remapped onto 256 graph bins, with the orange 5 %/95 % overflow
+warnings), the radial-basis curve (least squares of 8 gaussians through the 9 nodes, orange when the Cholesky solve
+fails) and the nodes with fill bars. Below: "curve smoothing" shown on desktop's log scale
+(`log_sqrt2(smoothing) - 1`, -2.33..1.67, soft -1..1) and the mask exposure/contrast compensation sliders with
+desktop's soft ranges (±4/±2 EV) and wand buttons. Deviation: desktop hides the histogram while the module is off;
+the prototype always shows it, because switching the module on currently fails the preview. Math is in
+`ToneEqualGeometry`/`BauhausSliderGeometry` (`ToneEqualGeometryTest`, `BauhausSliderTest`). The same change
+replaces the tone equalizer cards' negative padding, which Compose rejects (crash on expanding the module), with a
+`bleedHorizontally` layout modifier.
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

@@ -723,11 +723,11 @@ object ModuleLayouts {
     )
     val TE_CONTRAST_BOOST = Field(
         "toneequal", 2, 72, 52, id = "teContrastBoost", label = "Mask contrast compensation", min = -16f, max = 16f, neutral = 0f,
-        page = "advanced",
+        page = "advanced", softMin = -2f, softMax = 2f, decimals = 2,
     )
     val TE_EXPOSURE_BOOST = Field(
         "toneequal", 2, 72, 56, id = "teExposureBoost", label = "Mask exposure compensation", min = -16f, max = 16f, neutral = 0f,
-        page = "advanced",
+        page = "advanced", softMin = -4f, softMax = 4f, decimals = 2,
     )
     /** The two compensation sliders with the auto-adjust (magic wand) button in the UI. */
     val TONE_EQUAL_AUTO_FIELDS = setOf(TE_CONTRAST_BOOST.id, TE_EXPOSURE_BOOST.id)

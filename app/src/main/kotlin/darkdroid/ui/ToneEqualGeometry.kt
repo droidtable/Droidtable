@@ -9,17 +9,23 @@ import kotlin.math.sqrt
 
 /**
  * The tone equalizer graph's pure math (JVM-tested in ToneEqualGeometryTest). It mirrors darktable's
- * toneequal.c UI: a histogram of log2(luminance) in EV over [EV_MIN, EV_MAX], transformed by the mask
- * exposure/contrast compensation (luminance_mask.h: mask = linear_contrast(exp2(exposure_boost) * lum,
- * exp2(-4), exp2(contrast_boost))), with the nine 1-EV band handles at BAND_CENTERS. The preview pixels are
- * 8-bit sRGB; they are linearized before the luminance norm, so the EV axis matches desktop's (white = 0 EV)
- * closely enough for a UI guide.
+ * toneequal.c UI: the extended histogram of log2(luminance) in EV over [EV_MIN, EV_MAX] (desktop's
+ * TEMP_SAMPLES), transformed by the mask exposure/contrast compensation (luminance_mask.h: mask =
+ * linear_contrast(exp2(exposure_boost) * lum, exp2(-4), exp2(contrast_boost))), then remapped onto the graph's
+ * [-8, 0] EV range (UI_SAMPLES bins), plus the radial-basis curve through the nine 1-EV band nodes at
+ * BAND_CENTERS. The preview pixels are 8-bit sRGB; they are linearized before the luminance norm, so the EV axis
+ * matches desktop's (white = 0 EV) closely enough for a UI guide.
  */
 object ToneEqualGeometry {
 
-    const val BINS = 256
+    /** The extended histogram (TEMP_SAMPLES = 2 * UI_SAMPLES in toneequal.c) over [EV_MIN, EV_MAX]. */
+    const val BINS = 512
     const val EV_MIN = -10f
     const val EV_MAX = 6f
+    /** The graph's samples (UI_SAMPLES) and its x range, -8 .. 0 EV like desktop. */
+    const val UI_SAMPLES = 256
+    const val GRAPH_EV_MIN = -8f
+    const val GRAPH_EV_MAX = 0f
     /** CONTRAST_FULCRUM in toneequal.c: exp2(-4). */
     const val FULCRUM_EV = -4f
     /** The nine band centers in EV, -8 .. +0 (desktop labels the sliders "-8 EV" .. "+0 EV"). */
@@ -84,17 +90,147 @@ object ToneEqualGeometry {
 
     fun exp2(x: Float): Float = exp(x * 0.6931471805599453f)
 
-    /** X in the graph for an EV value. */
-    fun evToX(ev: Float, width: Float): Float = (ev - EV_MIN) / (EV_MAX - EV_MIN) * width
+    /**
+     * The graph histogram (UI_SAMPLES bins over [-8, 0] EV) from the extended one, exactly like
+     * compute_log_histogram_and_stats: every extended bin goes into one graph bin, clamped at both ends.
+     */
+    fun graphHistogram(extended: IntArray): IntArray {
+        val out = IntArray(UI_SAMPLES)
+        for (k in extended.indices) {
+            val ev = 16f * k / (BINS - 1) - 10f
+            val i = (((ev - GRAPH_EV_MIN) / (GRAPH_EV_MAX - GRAPH_EV_MIN)) * UI_SAMPLES).toInt().coerceIn(0, UI_SAMPLES - 1)
+            out[i] += extended[k]
+        }
+        return out
+    }
+
+    /**
+     * The 5 % and 95 % population positions in EV of the extended histogram, like desktop's "deciles". The graph
+     * shows an orange warning when the first is below -7.9 EV or the last above -0.1 EV (out of the nodes' range).
+     */
+    fun deciles(extended: IntArray): Pair<Float, Float> {
+        val total = extended.sum()
+        val first = (total * 0.05f).toInt()
+        val last = (total * (1f - 0.95f)).toInt()
+        var population = 0
+        var firstPos = 0
+        for (k in extended.indices) {
+            val prev = population
+            population += extended[k]
+            if (prev < first && first <= population) { firstPos = k; break }
+        }
+        population = 0
+        var lastPos = 0
+        for (k in extended.indices.reversed()) {
+            val prev = population
+            population += extended[k]
+            if (prev < last && last <= population) { lastPos = k; break }
+        }
+        return (16f * firstPos / (BINS - 1) - 10f) to (16f * lastPos / (BINS - 1) - 10f)
+    }
+
+    /** X in the graph for an EV value of the [-8, 0] EV range. */
+    fun evToX(ev: Float, width: Float): Float = (ev - GRAPH_EV_MIN) / (GRAPH_EV_MAX - GRAPH_EV_MIN) * width
 
     /** EV at x in the graph. */
-    fun xToEv(x: Float, width: Float): Float = EV_MIN + x / width * (EV_MAX - EV_MIN)
+    fun xToEv(x: Float, width: Float): Float = GRAPH_EV_MIN + x / width * (GRAPH_EV_MAX - GRAPH_EV_MIN)
 
-    /** A band slider value (-2..2 EV) from a vertical drag position inside the track. */
+    /** A band slider value (-2..2 EV) from a vertical drag position inside the graph. */
     fun bandValueFromY(y: Float, top: Float, height: Float): Float =
         ((1f - (y - top) / height) * (BAND_MAX - BAND_MIN) + BAND_MIN).coerceIn(BAND_MIN, BAND_MAX)
 
-    /** The handle's y for a band value inside the track. */
+    /** The node's y for a band value, like init_nodes_y: (0.5 - EV / 4) * height. */
     fun yFromBandValue(value: Float, top: Float, height: Float): Float =
         top + (1f - (value - BAND_MIN) / (BAND_MAX - BAND_MIN)) * height
+
+    /** The graph rectangle inside the canvas, in pixels. */
+    data class GraphFrame(val left: Float, val top: Float, val width: Float, val height: Float)
+
+    /**
+     * Where the graph sits inside a `width` x `height` canvas, after _init_drawing: the y gradient and padding on
+     * the left (line + 2 pad), the x legends above (line + 3 pad), the y legends (centered at sign + 3 pad right of
+     * the graph) on the right and the x gradient below (2 pad + line, plus a pad of margin).
+     */
+    fun graphFrame(width: Float, height: Float, line: Float, pad: Float, signWidth: Float, yLabelWidth: Float): GraphFrame {
+        val left = line + 2f * pad
+        val top = line + 3f * pad
+        val right = signWidth + 3f * pad + yLabelWidth / 2f + pad
+        val bottom = 2f * pad + line + pad
+        return GraphFrame(left, top, (width - left - right).coerceAtLeast(1f), (height - top - bottom).coerceAtLeast(1f))
+    }
+
+    /* --- the radial-basis curve, like toneequal.c's update_curve_lut --- */
+
+    /** centers_ops: the eight gaussian centers splitting [-8, 0] EV into seven even steps. */
+    val CENTERS_OPS = FloatArray(8) { -8f + it * 8f / 7f }
+
+    /** p->smoothing default (sqrt(2)). */
+    const val DEFAULT_SMOOTHING = 1.4142135f
+
+    fun gaussianDenom(sigma: Float): Float = 2f * sigma * sigma
+
+    fun gaussian(radius: Float, denom: Float): Float = exp(-radius * radius / denom)
+
+    /**
+     * The eight radial-basis weights through the nine nodes (band values in EV), like pseudo_solve on desktop's
+     * interpolation matrix: the least-squares solution of A x = exp2(bands) via the normal equations and a
+     * Cholesky decomposition. `null` when the decomposition fails (desktop draws the curve orange then).
+     */
+    fun solveFactors(bandsEv: List<Float>, sigma: Float): FloatArray? {
+        require(bandsEv.size == BAND_CENTERS.size)
+        val denom = gaussianDenom(sigma)
+        val m = BAND_CENTERS.size
+        val n = CENTERS_OPS.size
+        val a = Array(m) { i -> DoubleArray(n) { j -> gaussian(BAND_CENTERS[i] - CENTERS_OPS[j], denom).toDouble() } }
+        val y = DoubleArray(m) { exp2(bandsEv[it]).toDouble() }
+        // normal equations: (A^T A) x = A^T y
+        val ata = Array(n) { r -> DoubleArray(n) { c -> (0 until m).sumOf { a[it][r] * a[it][c] } } }
+        val aty = DoubleArray(n) { r -> (0 until m).sumOf { a[it][r] * y[it] } }
+        // Cholesky: ata = L L^T
+        val l = Array(n) { DoubleArray(n) }
+        for (i in 0 until n) {
+            for (j in 0..i) {
+                var sum = ata[i][j]
+                for (k in 0 until j) sum -= l[i][k] * l[j][k]
+                if (i == j) {
+                    if (sum <= 0.0 || sum.isNaN()) return null
+                    l[i][i] = kotlin.math.sqrt(sum)
+                } else {
+                    l[i][j] = sum / l[j][j]
+                }
+            }
+        }
+        val z = DoubleArray(n)
+        for (i in 0 until n) z[i] = (aty[i] - (0 until i).sumOf { l[i][it] * z[it] }) / l[i][i]
+        val x = DoubleArray(n)
+        for (i in n - 1 downTo 0) x[i] = (z[i] - (i + 1 until n).sumOf { l[it][i] * x[it] }) / l[i][i]
+        if (x.any { it.isNaN() || it.isInfinite() }) return null
+        return FloatArray(n) { x[it].toFloat() }
+    }
+
+    /** pixel_correction: the linear gain at an exposure (clamped to [-8, 0] EV), itself clamped to [0.25, 4]. */
+    fun pixelCorrection(ev: Float, factors: FloatArray, sigma: Float): Float {
+        val denom = gaussianDenom(sigma)
+        val expo = ev.coerceIn(GRAPH_EV_MIN, GRAPH_EV_MAX)
+        var result = 0f
+        for (i in CENTERS_OPS.indices) result += gaussian(expo - CENTERS_OPS[i], denom) * factors[i]
+        return result.coerceIn(0.25f, 4f)
+    }
+
+    /** compute_lut_correction(g, 0.5, 4): the curve's y as a fraction of the graph height, for UI_SAMPLES x steps. */
+    fun curveLut(factors: FloatArray, sigma: Float): FloatArray = FloatArray(UI_SAMPLES) { k ->
+        val x = 8f * k / (UI_SAMPLES - 1) - 8f
+        0.5f - log2(pixelCorrection(x, factors, sigma)) / 4f
+    }
+
+    /* --- the "curve smoothing" slider: desktop shows log_sqrt2(p->smoothing) - 1, not the stored value --- */
+
+    const val SMOOTHING_SLIDER_MIN = -2.33f
+    const val SMOOTHING_SLIDER_MAX = 1.67f
+    const val SMOOTHING_SLIDER_SOFT_MIN = -1f
+    const val SMOOTHING_SLIDER_SOFT_MAX = 1f
+
+    fun smoothingToSlider(smoothing: Float): Float = (kotlin.math.ln(smoothing) / kotlin.math.ln(DEFAULT_SMOOTHING)) - 1f
+
+    fun sliderToSmoothing(slider: Float): Float = DEFAULT_SMOOTHING.pow(1f + slider)
 }

@@ -30,7 +30,7 @@ class ToneEqualGeometryTest {
         val white = 0xFFFFFFFF.toInt()
         val grey = 0xFF808080.toInt() // ~0.216 linear -> L2 ~0.374 -> log2 ~ -1.42 EV
         val hist = ToneEqualGeometry.logEvHistograms(intArrayOf(white, grey))[1]
-        assertEquals(256, hist.size)
+        assertEquals(ToneEqualGeometry.BINS, hist.size)
         assertEquals(2, hist.sum())
         assertEquals(1, hist[ToneEqualGeometry.evToBin(kotlin.math.log2(kotlin.math.sqrt(3f)))])
         assertEquals(1, hist[ToneEqualGeometry.evToBin(-1.42f)])
@@ -67,12 +67,88 @@ class ToneEqualGeometryTest {
     }
 
     @Test
-    fun evXMappingRoundTrips() {
-        for (ev in listOf(-10f, -8f, -4f, 0f, 6f)) {
+    fun evXMappingRoundTripsOverTheGraphRange() {
+        for (ev in listOf(-8f, -6.5f, -4f, -1f, 0f)) {
             assertEquals(ev, ToneEqualGeometry.xToEv(ToneEqualGeometry.evToX(ev, 500f), 500f), 0.001f)
         }
-        assertEquals(0f, ToneEqualGeometry.evToX(-10f, 500f), 0.001f)
-        assertEquals(500f, ToneEqualGeometry.evToX(6f, 500f), 0.001f)
+        assertEquals(0f, ToneEqualGeometry.evToX(-8f, 500f), 0.001f)
+        assertEquals(250f, ToneEqualGeometry.evToX(-4f, 500f), 0.001f)
+        assertEquals(500f, ToneEqualGeometry.evToX(0f, 500f), 0.001f)
+    }
+
+    @Test
+    fun graphHistogramRemapsTheExtendedOneOntoMinus8To0Ev() {
+        val ext = IntArray(ToneEqualGeometry.BINS)
+        ext[ToneEqualGeometry.evToBin(-9.5f)] = 3 // below the graph: clamps into the first bin
+        ext[ToneEqualGeometry.evToBin(-4f)] = 5
+        ext[ToneEqualGeometry.evToBin(3f)] = 2 // above the graph: clamps into the last bin
+        val g = ToneEqualGeometry.graphHistogram(ext)
+        assertEquals(ToneEqualGeometry.UI_SAMPLES, g.size)
+        assertEquals(10, g.sum())
+        assertEquals(3, g[0])
+        assertEquals(2, g[ToneEqualGeometry.UI_SAMPLES - 1])
+        assertEquals(5, g[ToneEqualGeometry.UI_SAMPLES / 2])
+    }
+
+    @Test
+    fun decilesFindThe5And95PercentPositions() {
+        val ext = IntArray(ToneEqualGeometry.BINS)
+        ext[ToneEqualGeometry.evToBin(-9f)] = 10
+        ext[ToneEqualGeometry.evToBin(-4f)] = 80
+        ext[ToneEqualGeometry.evToBin(1f)] = 10
+        val (first, last) = ToneEqualGeometry.deciles(ext)
+        assertEquals(-9f, first, 0.05f)
+        assertEquals(1f, last, 0.05f)
+        assertTrue(first < -7.9f && last > -0.1f) // both overflow warnings would show
+        val mid = IntArray(ToneEqualGeometry.BINS).also { it[ToneEqualGeometry.evToBin(-4f)] = 100 }
+        val (f2, l2) = ToneEqualGeometry.deciles(mid)
+        assertEquals(-4f, f2, 0.05f)
+        assertEquals(-4f, l2, 0.05f)
+    }
+
+    @Test
+    fun neutralBandsGiveAFlatCurveOnTheGroundLevel() {
+        val factors = ToneEqualGeometry.solveFactors(List(9) { 0f }, ToneEqualGeometry.DEFAULT_SMOOTHING)!!
+        val lut = ToneEqualGeometry.curveLut(factors, ToneEqualGeometry.DEFAULT_SMOOTHING)
+        assertEquals(ToneEqualGeometry.UI_SAMPLES, lut.size)
+        lut.forEach { assertEquals(0.5f, it, 0.01f) }
+    }
+
+    @Test
+    fun theCurveFollowsTheNodes() {
+        val bands = listOf(0f, 0f, 0.5f, 1f, 1f, 0.5f, 0f, -0.5f, -1f)
+        val sigma = ToneEqualGeometry.DEFAULT_SMOOTHING
+        val factors = ToneEqualGeometry.solveFactors(bands, sigma)!!
+        // least squares through 9 nodes with 8 gaussians: close to every node, not exact
+        ToneEqualGeometry.BAND_CENTERS.forEachIndexed { i, ev ->
+            assertEquals(bands[i], kotlin.math.log2(ToneEqualGeometry.pixelCorrection(ev, factors, sigma)), 0.15f)
+        }
+        val lut = ToneEqualGeometry.curveLut(factors, sigma)
+        assertTrue(lut[ToneEqualGeometry.UI_SAMPLES * 4 / 8] < 0.4f) // +1 EV at -4 EV is above the ground level
+        assertTrue(lut.last() > 0.6f) // -1 EV at 0 EV is below it
+        // the correction is clamped to [-2, +2] EV, so the curve stays inside the graph
+        val extreme = ToneEqualGeometry.solveFactors(listOf(2f, -2f, 2f, -2f, 2f, -2f, 2f, -2f, 2f), 3f)
+        extreme?.let { f -> ToneEqualGeometry.curveLut(f, 3f).forEach { assertTrue(it in 0f..1f) } }
+    }
+
+    @Test
+    fun smoothingSliderShowsDesktopsLogScale() {
+        assertEquals(0f, ToneEqualGeometry.smoothingToSlider(ToneEqualGeometry.DEFAULT_SMOOTHING), 1e-5f)
+        assertEquals(1f, ToneEqualGeometry.smoothingToSlider(2f), 1e-5f) // sqrt2^2
+        assertEquals(-1f, ToneEqualGeometry.smoothingToSlider(1f), 1e-5f)
+        for (v in listOf(-2.33f, -1f, 0f, 0.5f, 1.67f)) {
+            assertEquals(v, ToneEqualGeometry.smoothingToSlider(ToneEqualGeometry.sliderToSmoothing(v)), 1e-4f)
+        }
+    }
+
+    @Test
+    fun graphFrameLeavesRoomForLegendsAndGradients() {
+        val f = ToneEqualGeometry.graphFrame(400f, 230f, line = 10f, pad = 4f, signWidth = 3f, yLabelWidth = 14f)
+        assertEquals(18f, f.left, 1e-4f) // line + 2 pad
+        assertEquals(22f, f.top, 1e-4f) // line + 3 pad
+        assertEquals(400f - 18f - (3f + 12f + 7f + 4f), f.width, 1e-4f)
+        assertEquals(230f - 22f - 22f, f.height, 1e-4f) // 2 pad + line + pad below
+        assertEquals(1f, ToneEqualGeometry.graphFrame(10f, 10f, 10f, 4f, 3f, 14f).width, 0f) // never collapses
     }
 
     @Test

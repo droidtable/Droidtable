@@ -534,9 +534,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 HorizontalDivider()
             }
             if (panel.id == DarkroomModel.TONE_EQUAL && panel.page == "advanced") {
-                // full-bleed: counteract the card's 12.dp padding so the graph spans the whole module area
-                ToneEqualGraph(panel, model, Modifier.padding(horizontal = (-12).dp).fillMaxWidth())
-                HorizontalDivider()
+                // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws
+                // the graph and its own darktable-style sliders, so the generic slider list below is skipped
+                ToneEqualAdvancedPage(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
             }
             val visibleSliders = panel.sliders.filter { it.visible }
             visibleSliders.forEachIndexed { index, s ->
@@ -616,7 +617,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         valueRange = s.range, enabled = s.enabled,
                         // the tone equalizer's sliders span the full module area width, like its graph
                         modifier = if (panel.id == DarkroomModel.TONE_EQUAL) {
-                            Modifier.padding(horizontal = (-12).dp).fillMaxWidth()
+                            Modifier.fillMaxWidth().bleedHorizontally(12.dp)
                         } else Modifier,
                     )
                 }
