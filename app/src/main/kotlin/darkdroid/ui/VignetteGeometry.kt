@@ -120,9 +120,8 @@ object VignetteGeometry {
      * [Params.centerX]/[centerY] (clamped to -1..1), a ring handle sets [Params.scale] (inner) or
      * [Params.falloff] (outer, so the outer edge follows the pointer) from the handle's axis. With [linked]
      * off — only reachable for the inner ring, the outer ring has no handles then — an inner drag instead
-     * sets [Params.whratio] from the pointer's aspect around the center: the displayed ellipse's
-     * width/height aspect is whratio for whratio <= 1 and 1/(2-whratio) above 1 (vignette.c
-     * gui_post_expose with autoratio off).
+     * reshapes the inner ellipse like desktop's vignette.c mouse_moved: the grabbed axis follows the pointer
+     * while the other axis keeps its length, solved into [Params.whratio] and [Params.scale] (see [ratioDrag]).
      */
     fun dragTo(grabbed: HandlePos, ix: Float, iy: Float, p: Params, imageW: Int, imageH: Int, linked: Boolean = true): Params {
         val (cx, cy) = centerPx(p, imageW, imageH)
@@ -132,15 +131,28 @@ object VignetteGeometry {
                 centerY = (2f * iy / imageH - 1f).coerceIn(-1f, 1f),
             )
             Handle.INNER -> if (!linked) {
-                val ax = abs(ix - cx)
-                val ay = abs(iy - cy)
-                val aspect = if (ay < 1e-6f) Float.POSITIVE_INFINITY else ax / ay
-                p.copy(whratio = (if (aspect <= 1f) aspect else 2f - 1f / aspect).coerceIn(0f, 2f))
+                ratioDrag(grabbed, ix, iy, cx, cy, p, imageW, imageH)
             } else {
                 ringDrag(grabbed, ix, iy, cx, cy, p, imageW, imageH, inner = true)
             }
             Handle.OUTER -> ringDrag(grabbed, ix, iy, cx, cy, p, imageW, imageH, inner = false)
         }
+    }
+
+    /**
+     * An unlinked inner drag. With autoratio off the inner semi-axes are `k*(whratio, 1)` for whratio <= 1
+     * and `k*(1, 2-whratio)` above, with `k = scale*0.005*longSide` (vignette.c process/gui_post_expose).
+     * So the new width/height aspect gives whratio (aspect for <= 1, 2-1/aspect above) and the longer
+     * semi-axis gives the scale. Lengths are floored at 0.1 px like desktop, so a collapsed axis stays finite.
+     */
+    private fun ratioDrag(grabbed: HandlePos, ix: Float, iy: Float, cx: Float, cy: Float, p: Params, imageW: Int, imageH: Int): Params {
+        val (inner, _) = semiAxes(p.copy(autoratio = false), imageW, imageH)
+        val w = maxOf(0.1f, if (grabbed.axis == Axis.X) abs(ix - cx) else inner.first)
+        val h = maxOf(0.1f, if (grabbed.axis == Axis.Y) abs(iy - cy) else inner.second)
+        val aspect = w / h
+        val whratio = if (aspect <= 1f) aspect else 2f - 1f / aspect
+        val scale = maxOf(w, h) / (0.005f * maxOf(imageW, imageH))
+        return p.copy(whratio = whratio.coerceIn(0f, 2f), scale = scale.coerceIn(0f, 200f))
     }
 
     /** A linked ring drag: inverts the drawn radius at 200 % so every aspect factor cancels out. */

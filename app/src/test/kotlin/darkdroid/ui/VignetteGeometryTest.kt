@@ -227,21 +227,56 @@ class VignetteGeometryTest {
         // the outer right handle (view x = 500 + 1300*0.5 = 1150) is gone when unlinked
         assertNull(VignetteGeometry.handleAt(1150f, 500f, VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = false)))
         assertEquals(VignetteGeometry.Handle.OUTER, VignetteGeometry.handleAt(1150f, 500f, VignetteGeometry.handles(p, viewW, viewH, imageW, imageH, linked = true))!!.handle)
-        // an unlinked inner drag sets whratio from the pointer aspect, not the scale
-        val innerRight = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
-        // purely horizontal drag -> aspect infinity -> whratio 2 (max height/width share)
-        assertEquals(2f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = false).whratio, 0.001f)
-        assertEquals(80f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = false).scale, 0.001f) // scale untouched
-        // purely vertical drag -> aspect 0 -> whratio 0
-        val innerTop = hs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
-        assertEquals(0f, VignetteGeometry.dragTo(innerTop, 1000f, 250f, p, imageW, imageH, linked = false).whratio, 0.001f)
-        // diagonal: |dx| = 400, |dy| = 200 -> aspect 2 -> whratio = 2 - 1/2 = 1.5
-        assertEquals(1.5f, VignetteGeometry.dragTo(innerRight, 1400f, 700f, p, imageW, imageH, linked = false).whratio, 0.001f)
-        // aspect 0.5 -> whratio 0.5 (round trip through the desktop overlay formula)
-        assertEquals(0.5f, VignetteGeometry.dragTo(innerTop, 1200f, 900f, p, imageW, imageH, linked = false).whratio, 0.001f)
+        // an unlinked inner drag reshapes the ellipse: the grabbed axis follows the pointer, the other keeps its length
+        val manual = p.copy(autoratio = false) // landscape whratio 1: inner semi-axes 800 x 800 image px
+        val mhs = VignetteGeometry.handles(manual, viewW, viewH, imageW, imageH, linked = false)
+        val innerRight = mhs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.X && it.x > 500f }
+        val innerTop = mhs.first { it.handle == VignetteGeometry.Handle.INNER && it.axis == VignetteGeometry.Axis.Y && it.y < 500f }
+        // narrower: w 400, h 800 -> aspect 0.5 -> whratio 0.5, scale unchanged (height is the long axis)
+        val narrow = VignetteGeometry.dragTo(innerRight, 1400f, 500f, manual, imageW, imageH, linked = false)
+        assertEquals(0.5f, narrow.whratio, 0.001f)
+        assertEquals(80f, narrow.scale, 0.001f)
+        // wider: w 1600, h 800 -> aspect 2 -> whratio 1.5, scale grows with the long axis to 160
+        val wide = VignetteGeometry.dragTo(innerRight, 2600f, 500f, manual, imageW, imageH, linked = false)
+        assertEquals(1.5f, wide.whratio, 0.001f)
+        assertEquals(160f, wide.scale, 0.001f)
+        // flatter: h 400, w 800 -> aspect 2 -> whratio 1.5, scale stays 80
+        val flat = VignetteGeometry.dragTo(innerTop, 1000f, 100f, manual, imageW, imageH, linked = false)
+        assertEquals(1.5f, flat.whratio, 0.001f)
+        assertEquals(80f, flat.scale, 0.001f)
+        // grabbing a handle without moving keeps the shape (the old pointer-aspect math jumped to 0 or 2 here)
+        val (hx, hy) = VignetteGeometry.viewToImage(innerRight.x, innerRight.y, viewW, viewH, imageW, imageH)!!
+        assertEquals(1f, VignetteGeometry.dragTo(innerRight, hx, hy, manual, imageW, imageH, linked = false).whratio, 0.001f)
         // linked drags still drive scale/falloff
         assertEquals(50f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = true).scale, 0.001f)
         assertEquals(1f, VignetteGeometry.dragTo(innerRight, 1500f, 500f, p, imageW, imageH, linked = true).whratio, 0.001f)
+    }
+
+    @Test
+    fun unlinkedDragsMoveOnlyTheGrabbedAxisForEveryOrientationAndRatio() {
+        for ((w, h) in listOf(2000 to 1000, 683 to 1024, 1000 to 1000)) {
+            for (ratio in listOf(0.25f, 0.5f, 1f, 1.5f, 1.75f)) {
+                val initial = p.copy(autoratio = false, whratio = ratio, scale = 60f, centerX = 0.2f, centerY = -0.3f)
+                val (cx, cy) = VignetteGeometry.centerPx(initial, w, h)
+                val (inner, _) = VignetteGeometry.semiAxes(initial, w, h)
+                for (axis in VignetteGeometry.Axis.values()) {
+                    val handle = VignetteGeometry.HandlePos(VignetteGeometry.Handle.INNER, axis, 0f, 0f)
+                    for (factor in listOf(1f, 0.6f, 1.4f)) {
+                        val label = "$w x $h ratio=$ratio axis=$axis factor=$factor"
+                        val (ix, iy) = if (axis == VignetteGeometry.Axis.X) (cx + inner.first * factor) to cy
+                                       else cx to (cy - inner.second * factor)
+                        val moved = VignetteGeometry.dragTo(handle, ix, iy, initial, w, h, linked = false)
+                        val (axes, _) = VignetteGeometry.semiAxes(moved, w, h)
+                        val expectW = if (axis == VignetteGeometry.Axis.X) inner.first * factor else inner.first
+                        val expectH = if (axis == VignetteGeometry.Axis.Y) inner.second * factor else inner.second
+                        assertEquals(label, expectW, axes.first, 0.01f)
+                        assertEquals(label, expectH, axes.second, 0.01f)
+                        assertEquals(label, initial.falloff, moved.falloff, 0f)
+                        if (factor == 1f) assertEquals(label, ratio, moved.whratio, 0.001f)
+                    }
+                }
+            }
+        }
     }
 
     @Test
