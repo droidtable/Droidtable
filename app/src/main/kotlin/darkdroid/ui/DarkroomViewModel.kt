@@ -179,10 +179,23 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** Whether the engine was already asked for this photo's lens defaults (one search per photo). */
     private var lensSearched = false
 
-    /** The magic-wand button of a tone equalizer compensation slider; the computation is not wired yet. */
+    /**
+     * The magic-wand button of a tone equalizer compensation slider: computes the value from the preview's
+     * log-luminance histogram (selected by the luminance-estimator dropdown) and applies it through the
+     * normal edit path (DarkroomModel.toneEqualAutoAdjust).
+     */
     fun autoAdjustToneEqual(fieldId: String) {
         if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return
-        message = "Auto adjust will be computed from the histogram once the UI is confirmed."
+        val m = model ?: return
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The auto adjust needs the preview first."; return }
+        val method = panels.firstOrNull { it.id == DarkroomModel.TONE_EQUAL }
+            ?.sliders?.firstOrNull { it.field == ModuleLayouts.TE_METHOD }?.value?.toInt()?.coerceIn(0, 2) ?: 1
+        val hist = ready.scopes.toneEqual[method]
+        val outcome = m.toneEqualAutoAdjust(fieldId, hist)
+        message = if (outcome == EditOutcome.APPLIED) null else "The auto adjust could not be applied ($outcome)."
+        showPanels(m)
+        scheduler.request()
     }
 
     fun showSettings() {

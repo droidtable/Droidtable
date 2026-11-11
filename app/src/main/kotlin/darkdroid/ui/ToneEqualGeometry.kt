@@ -90,6 +90,61 @@ object ToneEqualGeometry {
 
     fun exp2(x: Float): Float = exp(x * 0.6931471805599453f)
 
+    /* --- the wand buttons' auto-adjust, ported from toneequal.c auto_adjust_exposure/contrast_boost --- */
+
+    /**
+     * The raw (uncompensated) deciles in EV of [hist], recovered from the compensated histogram like desktop
+     * reverts the current transform: fd/ld are the compensated deciles, fdOld/ldOld the raw ones.
+     */
+    private fun rawDeciles(hist: IntArray, exposureBoostEv: Float, contrastBoostEv: Float): Pair<Float, Float> {
+        val (fd, ld) = deciles(applyCompensation(hist, exposureBoostEv, contrastBoostEv))
+        val e = exp2(exposureBoostEv)
+        val c = exp2(contrastBoostEv)
+        val f = exp2(FULCRUM_EV)
+        return (((exp2(fd) - f) / c + f) / e) to (((exp2(ld) - f) / c + f) / e)
+    }
+
+    /**
+     * The wand on "mask exposure compensation": centers the exposure distribution on the -4 EV fulcrum,
+     * spread over the [-7, -1] EV node range (auto_adjust_exposure_boost). [hist] is the raw log-luminance
+     * histogram of the preview.
+     */
+    fun autoExposureBoost(hist: IntArray, exposureBoostEv: Float, contrastBoostEv: Float): Float {
+        if (hist.sum() == 0) return exposureBoostEv
+        val (fdOld, ldOld) = rawDeciles(hist, exposureBoostEv, contrastBoostEv)
+        val f = exp2(FULCRUM_EV)
+        val s1 = f - exp2(-7f)
+        val s2 = exp2(-1f) - f
+        val mix = fdOld * s2 + ldOld * s1
+        if (mix <= 0f) return exposureBoostEv
+        return log2(f * (s1 + s2) / mix)
+    }
+
+    /**
+     * The wand on "mask contrast compensation": spreads 90 % of the histogram over [-7, -1] EV
+     * (auto_adjust_contrast_boost), including desktop's blur-filter heuristics for the EIGF/guided details
+     * modes. [details] is the preserve-details enum (2 = guided filter, 4 = EIGF).
+     */
+    fun autoContrastBoost(hist: IntArray, exposureBoostEv: Float, contrastBoostEv: Float, details: Int, feathering: Float): Float {
+        if (hist.sum() == 0) return contrastBoostEv
+        val (fdOld, ldOld) = rawDeciles(hist, exposureBoostEv, contrastBoostEv)
+        val f = exp2(FULCRUM_EV)
+        val s1 = f - exp2(-7f)
+        val s2 = exp2(-1f) - f
+        val mix = fdOld * s2 + ldOld * s1
+        val span = ldOld - fdOld
+        if (mix <= 0f || span <= 0f) return contrastBoostEv
+        var c = log2(mix / (f * span) / exp2(contrastBoostEv))
+        if (details == 4 && c > 0f) { // DT_TONEEQ_EIGF
+            val correction = -0.0276f + 0.01823f * feathering + (0.7566f - 1f) * c
+            if (feathering < 5f) c += correction
+            else if (feathering < 10f) c += correction * (2f - feathering / 5f)
+        } else if (details == 2 && c > 0f) { // DT_TONEEQ_GUIDED
+            c = 0.0235f + 1.1225f * c
+        }
+        return contrastBoostEv + c
+    }
+
     /**
      * The graph histogram (UI_SAMPLES bins over [-8, 0] EV) from the extended one, exactly like
      * compute_log_histogram_and_stats: every extended bin goes into one graph bin, clamped at both ends.

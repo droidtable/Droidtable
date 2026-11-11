@@ -582,6 +582,26 @@ class DarkroomModel(val session: EditSession) {
         return session.setEnabled(CROP_OPERATION, true)
     }
 
+    /**
+     * The wand button of a toneequal compensation slider: computes the auto-adjust value from the preview's
+     * raw log-luminance histogram [baseHist] (ToneEqualGeometry.autoExposureBoost/autoContrastBoost, ported
+     * from desktop's auto_adjust_*_boost) and applies it through the normal edit path.
+     */
+    fun toneEqualAutoAdjust(fieldId: String, baseHist: IntArray): EditOutcome {
+        if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return EditOutcome.NO_SUCH_INSTANCE
+        if (!session.canEdit(ModuleLayouts.TE_EXPOSURE_BOOST)) return EditOutcome.NO_SUCH_INSTANCE
+        val exposure = read(ModuleLayouts.TE_EXPOSURE_BOOST)
+        val contrast = read(ModuleLayouts.TE_CONTRAST_BOOST)
+        val newValue = if (fieldId == ModuleLayouts.TE_EXPOSURE_BOOST.id) {
+            ToneEqualGeometry.autoExposureBoost(baseHist, exposure, contrast)
+        } else {
+            ToneEqualGeometry.autoContrastBoost(
+                baseHist, exposure, contrast, Math.round(read(ModuleLayouts.TE_DETAILS)), read(ModuleLayouts.TE_FEATHERING),
+            )
+        }
+        return set(fieldId, newValue)
+    }
+
     /** The vignette overlay editor's params; `null` while the module cannot be edited. */
     fun vignetteParams(): VignetteGeometry.Params? {
         if (!session.canEdit(ModuleLayouts.VIGNETTE_SCALE)) return null

@@ -164,6 +164,59 @@ class ToneEqualGeometryTest {
     }
 
     @Test
+    fun autoExposureBoostCentersTheDecilesOnTheFulcrum() {
+        // half the population at -6 EV, half at -2 EV -> deciles (-6, -2)
+        val hist = IntArray(ToneEqualGeometry.BINS)
+        hist[ToneEqualGeometry.evToBin(-6f)] = 50
+        hist[ToneEqualGeometry.evToBin(-2f)] = 50
+        val eb = ToneEqualGeometry.autoExposureBoost(hist, 0f, 0f)
+        assertTrue(eb in -16f..16f)
+        // the compensated histogram shifts by exactly the boost
+        val (fd, ld) = ToneEqualGeometry.deciles(ToneEqualGeometry.applyCompensation(hist, eb, 0f))
+        assertEquals(-6f + eb, fd, 0.05f)
+        assertEquals(-2f + eb, ld, 0.05f)
+        // and its linear-domain mix now sits on the fulcrum: fd'*s2 + ld'*s1 = f*(s1+s2)
+        val f = ToneEqualGeometry.exp2(ToneEqualGeometry.FULCRUM_EV)
+        val s1 = f - ToneEqualGeometry.exp2(-7f)
+        val s2 = ToneEqualGeometry.exp2(-1f) - f
+        val mix = ToneEqualGeometry.exp2(fd) * s2 + ToneEqualGeometry.exp2(ld) * s1
+        assertEquals(f * (s1 + s2), mix, 0.02f * f * (s1 + s2))
+        // degenerate histogram: no change
+        assertEquals(0.0, ToneEqualGeometry.autoExposureBoost(IntArray(ToneEqualGeometry.BINS), 0f, 0f).toDouble(), 0.0)
+    }
+
+    @Test
+    fun autoContrastBoostMatchesThePortedFormulaAndSpreadsTheHistogram() {
+        val hist = IntArray(ToneEqualGeometry.BINS)
+        hist[ToneEqualGeometry.evToBin(-6f)] = 50
+        hist[ToneEqualGeometry.evToBin(-2f)] = 50
+        // with no current compensation the formula reduces to log2(mix / (f*span)) over the raw deciles
+        val f = ToneEqualGeometry.exp2(ToneEqualGeometry.FULCRUM_EV)
+        val s1 = f - ToneEqualGeometry.exp2(-7f)
+        val s2 = ToneEqualGeometry.exp2(-1f) - f
+        val (fdEv, ldEv) = ToneEqualGeometry.deciles(hist)
+        val fdOld = ToneEqualGeometry.exp2(fdEv)
+        val ldOld = ToneEqualGeometry.exp2(ldEv)
+        val mix = fdOld * s2 + ldOld * s1
+        val expected = kotlin.math.log2(mix / (f * (ldOld - fdOld)))
+        val cb = ToneEqualGeometry.autoContrastBoost(hist, 0f, 0f, details = 0, feathering = 1f)
+        assertEquals(expected, cb, 1e-4f)
+        assertTrue(cb in -16f..16f)
+        // applying the new contrast spreads the compensated deciles apart
+        val (fd0, ld0) = ToneEqualGeometry.deciles(ToneEqualGeometry.applyCompensation(hist, 0f, 0f))
+        val (fd1, ld1) = ToneEqualGeometry.deciles(ToneEqualGeometry.applyCompensation(hist, 0f, cb))
+        assertTrue((ld1 - fd1) > (ld0 - fd0))
+        // the EIGF heuristic reduces positive contrast for small feathering (details=4, feathering=1)
+        val cbEigf = ToneEqualGeometry.autoContrastBoost(hist, 0f, 0f, details = 4, feathering = 1f)
+        assertTrue(cbEigf < cb)
+        // guided mode scales positive contrast up (details=2)
+        val cbGuided = ToneEqualGeometry.autoContrastBoost(hist, 0f, 0f, details = 2, feathering = 1f)
+        assertTrue(cbGuided > cb)
+        // degenerate histogram: no change
+        assertEquals(0.0, ToneEqualGeometry.autoContrastBoost(IntArray(ToneEqualGeometry.BINS), 0f, 0f, 0, 1f).toDouble(), 0.0)
+    }
+
+    @Test
     fun toneEqualFieldsAreSplitIntoTheDesktopTabs() {
         assertEquals(listOf("simple", "advanced", "masking"), ModuleLayouts.TE_PAGES)
         val byPage = ModuleLayouts.TONE_EQUAL.groupBy { it.page }
