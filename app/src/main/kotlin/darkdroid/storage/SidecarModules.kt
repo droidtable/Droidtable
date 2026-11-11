@@ -687,8 +687,10 @@ object ModuleLayouts {
      * refinement, mask quantization, the mask contrast/exposure compensation sliders (each with an auto-adjust
      * wand button), and the preserve-details / luminance-estimator dropdowns and the diffusion iterations.
      */
+    /** Tone equalizer notebook tabs, as in desktop's gui_init. */
+    val TE_PAGES = listOf("simple", "advanced", "masking")
     private fun teBand(index: Int, id: String, label: String) =
-        Field("toneequal", 2, 72, 4 * index, id = id, label = label, min = -2f, max = 2f, neutral = 0f)
+        Field("toneequal", 2, 72, 4 * index, id = id, label = label, min = -2f, max = 2f, neutral = 0f, page = "simple")
 
     val TE_NOISE = teBand(0, "teNoise", "-8 EV")
     val TE_ULTRA_DEEP_BLACKS = teBand(1, "teUltraDeepBlacks", "-7 EV")
@@ -705,40 +707,46 @@ object ModuleLayouts {
     )
     val TE_BLENDING = Field(
         "toneequal", 2, 72, 36, id = "teBlending", label = "Smoothing diameter", min = 0.01f, max = 100f, neutral = 5f,
+        page = "masking",
     )
     val TE_SMOOTHING = Field(
         "toneequal", 2, 72, 40, id = "teSmoothing", label = "Curve smoothing", min = 0.01f, max = 100f,
-        neutral = 1.414213562f,
+        neutral = 1.414213562f, page = "advanced",
     )
     val TE_FEATHERING = Field(
         "toneequal", 2, 72, 44, id = "teFeathering", label = "Edges refinement", min = 0.01f, max = 10000f, neutral = 1f,
+        page = "masking",
     )
     val TE_QUANTIZATION = Field(
         "toneequal", 2, 72, 48, id = "teQuantization", label = "Mask quantization", min = 0f, max = 2f, neutral = 0f,
+        page = "masking",
     )
     val TE_CONTRAST_BOOST = Field(
         "toneequal", 2, 72, 52, id = "teContrastBoost", label = "Mask contrast compensation", min = -16f, max = 16f, neutral = 0f,
+        page = "advanced",
     )
     val TE_EXPOSURE_BOOST = Field(
         "toneequal", 2, 72, 56, id = "teExposureBoost", label = "Mask exposure compensation", min = -16f, max = 16f, neutral = 0f,
+        page = "advanced",
     )
     /** The two compensation sliders with the auto-adjust (magic wand) button in the UI. */
     val TONE_EQUAL_AUTO_FIELDS = setOf(TE_CONTRAST_BOOST.id, TE_EXPOSURE_BOOST.id)
     val TE_DETAILS = Field(
         "toneequal", 2, 72, 60, id = "teDetails", label = "Preserve details", neutral = 4f,
-        choices = listOf("no", "averaged guided filter", "guided filter", "averaged EIGF", "EIGF"),
+        choices = listOf("no", "averaged guided filter", "guided filter", "averaged EIGF", "EIGF"), page = "masking",
     )
     val TE_METHOD = Field(
         "toneequal", 2, 72, 64, id = "teMethod", label = "Luminance estimator", neutral = 1f,
-        choices = listOf("RGB sum", "RGB euclidean norm", "RGB power norm"),
+        choices = listOf("RGB sum", "RGB euclidean norm", "RGB power norm"), page = "masking",
     )
     val TE_ITERATIONS = Field(
         "toneequal", 2, 72, 68, id = "teIterations", label = "Filter diffusion", min = 1f, max = 20f, neutral = 1f,
-        integer = true,
+        integer = true, page = "masking",
     )
+    // List order is the display order inside a tab: simple bands, then advanced, then masking, like desktop.
     val TONE_EQUAL = TE_BANDS + listOf(
-        TE_BLENDING, TE_SMOOTHING, TE_FEATHERING, TE_QUANTIZATION, TE_CONTRAST_BOOST, TE_EXPOSURE_BOOST,
-        TE_DETAILS, TE_METHOD, TE_ITERATIONS,
+        TE_SMOOTHING, TE_EXPOSURE_BOOST, TE_CONTRAST_BOOST,
+        TE_METHOD, TE_DETAILS, TE_ITERATIONS, TE_BLENDING, TE_FEATHERING, TE_QUANTIZATION,
     )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +

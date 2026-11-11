@@ -26,11 +26,21 @@ class ScopeImage(val width: Int, val height: Int, val argb: IntArray) {
  * All scopes of one displayed preview, computed once per render from its 8-bit sRGB pixels. Like [Histogram] they show
  * what the screen shows; they do not read or change darktable's pipeline.
  */
-class Scopes(val histogram: Histogram, val waveform: ScopeImage, val vectorscope: ScopeImage, val vectorscopeRange: Float) {
+class Scopes(
+    val histogram: Histogram,
+    val waveform: ScopeImage,
+    val vectorscope: ScopeImage,
+    val vectorscopeRange: Float,
+    /** Log2(luminance) histograms per luminance-estimator method, for the tone equalizer graph. */
+    val toneEqual: Array<IntArray>,
+) {
     companion object {
         fun of(argb: IntArray, width: Int, height: Int): Scopes {
             val vectorscope = Vectorscope.of(argb)
-            return Scopes(Histogram.of(argb), Waveform.of(argb, width, height), vectorscope.image, vectorscope.range)
+            return Scopes(
+                Histogram.of(argb), Waveform.of(argb, width, height), vectorscope.image, vectorscope.range,
+                ToneEqualGeometry.logEvHistograms(argb),
+            )
         }
     }
 }

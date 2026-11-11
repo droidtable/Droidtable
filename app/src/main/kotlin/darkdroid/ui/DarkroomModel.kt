@@ -747,7 +747,7 @@ class DarkroomModel(val session: EditSession) {
             Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
             Module(LENS, "Lens correction", LENS_OPERATION, ModuleLayouts.LENS),
             Module(VIGNETTE, "Vignette", "vignette", ModuleLayouts.VIGNETTE),
-            Module(TONE_EQUAL, "Tone equalizer", "toneequal", ModuleLayouts.TONE_EQUAL),
+            Module(TONE_EQUAL, "Tone equalizer", "toneequal", ModuleLayouts.TONE_EQUAL, ModuleLayouts.TE_PAGES),
         )
     }
 }

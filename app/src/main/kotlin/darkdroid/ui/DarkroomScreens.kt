@@ -533,6 +533,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 }
                 HorizontalDivider()
             }
+            if (panel.id == DarkroomModel.TONE_EQUAL && panel.page == "advanced") {
+                ToneEqualGraph(panel, model, Modifier.fillMaxWidth())
+                HorizontalDivider()
+            }
             val visibleSliders = panel.sliders.filter { it.visible }
             visibleSliders.forEachIndexed { index, s ->
                 val section = s.field.section
