@@ -84,6 +84,12 @@ val AUTO_PICK_HINTS: Map<String, String> = mapOf(
 )
 
 /**
+ * The tone equalizer's mask compensation sliders with the auto-adjust (magic wand) button; the computation
+ * itself lands with the histogram work after the UI is confirmed.
+ */
+val TONE_EQUAL_AUTO_HINT = "Auto adjust: compute from the image's histogram"
+
+/**
  * Step 5 prototype: a photo folder (Lighttable) and one open photo (Darkroom). The sidecar is found next to the RAW; a
  * RAW without one opens with the engine's defaults and gets its first sidecar on the first save. The edit logic lives in
  * [DarkroomModel] and the storage classes (JVM-tested); this class only connects them to Android: folder access, the
@@ -172,6 +178,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private var photoWorkflow = workflow
     /** Whether the engine was already asked for this photo's lens defaults (one search per photo). */
     private var lensSearched = false
+
+    /** The magic-wand button of a tone equalizer compensation slider; the computation is not wired yet. */
+    fun autoAdjustToneEqual(fieldId: String) {
+        if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return
+        message = "Auto adjust will be computed from the histogram once the UI is confirmed."
+    }
 
     fun showSettings() {
         settingsOpen = true

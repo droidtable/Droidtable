@@ -596,6 +596,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                                 Icon(painterResource(R.drawable.ic_pipette), "Auto ${s.field.label}: pick a region")
                             }
                         }
+                        if (s.field.id in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) {
+                            IconButton(onClick = { model.autoAdjustToneEqual(s.field.id) }, enabled = s.enabled) {
+                                Icon(painterResource(R.drawable.ic_wand), TONE_EQUAL_AUTO_HINT)
+                            }
+                        }
                     }
                     if (enteringValue) ModuleValueDialog(
                         s, onSet = { model.setSlider(s.field.id, it); enteringValue = false },

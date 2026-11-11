@@ -680,11 +680,71 @@ object ModuleLayouts {
         VIGNETTE_SCALE, VIGNETTE_FALLOFF, VIGNETTE_BRIGHTNESS, VIGNETTE_SATURATION, VIGNETTE_CENTER_X, VIGNETTE_CENTER_Y,
         VIGNETTE_AUTORATIO, VIGNETTE_WHRATIO, VIGNETTE_SHAPE, VIGNETTE_DITHERING,
     )
+
+    /**
+     * Tone equalizer (toneequal v2, 72 bytes, darktable 5.6.2 toneequal.c): noise plus the nine 1-EV band
+     * sliders (desktop labels them -8 EV .. +0 EV), then smoothing diameter, curve smoothing, edges
+     * refinement, mask quantization, the mask contrast/exposure compensation sliders (each with an auto-adjust
+     * wand button), and the preserve-details / luminance-estimator dropdowns and the diffusion iterations.
+     */
+    private fun teBand(index: Int, id: String, label: String) =
+        Field("toneequal", 2, 72, 4 * index, id = id, label = label, min = -2f, max = 2f, neutral = 0f)
+
+    val TE_NOISE = teBand(0, "teNoise", "-8 EV")
+    val TE_ULTRA_DEEP_BLACKS = teBand(1, "teUltraDeepBlacks", "-7 EV")
+    val TE_DEEP_BLACKS = teBand(2, "teDeepBlacks", "-6 EV")
+    val TE_BLACKS = teBand(3, "teBlacks", "-5 EV")
+    val TE_SHADOWS = teBand(4, "teShadows", "-4 EV")
+    val TE_MIDTONES = teBand(5, "teMidtones", "-3 EV")
+    val TE_HIGHLIGHTS = teBand(6, "teHighlights", "-2 EV")
+    val TE_WHITES = teBand(7, "teWhites", "-1 EV")
+    val TE_SPECULARS = teBand(8, "teSpeculars", "+0 EV")
+    val TE_BANDS = listOf(
+        TE_NOISE, TE_ULTRA_DEEP_BLACKS, TE_DEEP_BLACKS, TE_BLACKS, TE_SHADOWS,
+        TE_MIDTONES, TE_HIGHLIGHTS, TE_WHITES, TE_SPECULARS,
+    )
+    val TE_BLENDING = Field(
+        "toneequal", 2, 72, 36, id = "teBlending", label = "Smoothing diameter", min = 0.01f, max = 100f, neutral = 5f,
+    )
+    val TE_SMOOTHING = Field(
+        "toneequal", 2, 72, 40, id = "teSmoothing", label = "Curve smoothing", min = 0.01f, max = 100f,
+        neutral = 1.414213562f,
+    )
+    val TE_FEATHERING = Field(
+        "toneequal", 2, 72, 44, id = "teFeathering", label = "Edges refinement", min = 0.01f, max = 10000f, neutral = 1f,
+    )
+    val TE_QUANTIZATION = Field(
+        "toneequal", 2, 72, 48, id = "teQuantization", label = "Mask quantization", min = 0f, max = 2f, neutral = 0f,
+    )
+    val TE_CONTRAST_BOOST = Field(
+        "toneequal", 2, 72, 52, id = "teContrastBoost", label = "Mask contrast compensation", min = -16f, max = 16f, neutral = 0f,
+    )
+    val TE_EXPOSURE_BOOST = Field(
+        "toneequal", 2, 72, 56, id = "teExposureBoost", label = "Mask exposure compensation", min = -16f, max = 16f, neutral = 0f,
+    )
+    /** The two compensation sliders with the auto-adjust (magic wand) button in the UI. */
+    val TONE_EQUAL_AUTO_FIELDS = setOf(TE_CONTRAST_BOOST.id, TE_EXPOSURE_BOOST.id)
+    val TE_DETAILS = Field(
+        "toneequal", 2, 72, 60, id = "teDetails", label = "Preserve details", neutral = 4f,
+        choices = listOf("no", "averaged guided filter", "guided filter", "averaged EIGF", "EIGF"),
+    )
+    val TE_METHOD = Field(
+        "toneequal", 2, 72, 64, id = "teMethod", label = "Luminance estimator", neutral = 1f,
+        choices = listOf("RGB sum", "RGB euclidean norm", "RGB power norm"),
+    )
+    val TE_ITERATIONS = Field(
+        "toneequal", 2, 72, 68, id = "teIterations", label = "Filter diffusion", min = 1f, max = 20f, neutral = 1f,
+        integer = true,
+    )
+    val TONE_EQUAL = TE_BANDS + listOf(
+        TE_BLENDING, TE_SMOOTHING, TE_FEATHERING, TE_QUANTIZATION, TE_CONTRAST_BOOST, TE_EXPOSURE_BOOST,
+        TE_DETAILS, TE_METHOD, TE_ITERATIONS,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY +
-        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE
+        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -734,6 +794,9 @@ object ModuleLayouts {
         "vignette" -> ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 80f).putFloat(4, 50f).putFloat(8, -0.5f).putFloat(12, -0.5f)
             .putFloat(28, 1f).putFloat(32, 1f).putInt(36, 0).putInt(40, 1).array()
+        "toneequal" -> ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(36, 5f).putFloat(40, 1.414213562f).putFloat(44, 1f)
+            .putInt(60, 4).putInt(64, 1).putInt(68, 1).array()
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
@@ -772,7 +835,7 @@ object ModuleLayouts {
         "00000000000000000000000000000000ffffffff00000000"
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
-    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette")
+    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")
