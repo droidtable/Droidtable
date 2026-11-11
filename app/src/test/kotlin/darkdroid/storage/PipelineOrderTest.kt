@@ -9,16 +9,16 @@ class PipelineOrderTest {
     private fun sorted(positions: Map<String, Int>) = positions.entries.sortedBy { it.value }.map { it.key }
 
     private val v50 = listOf(
-        "temperature", "highlights", "lens", "ashift", "flip", "exposure", "crop", "channelmixerrgb", "sharpen",
-        "colorbalancergb", "bilat",
+        "temperature", "highlights", "lens", "ashift", "flip", "exposure", "toneequal", "crop", "channelmixerrgb",
+        "sharpen", "colorbalancergb", "bilat",
     )
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
             listOf(
-                "temperature", "highlights", "exposure", "lens", "ashift", "flip", "crop", "channelmixerrgb",
-                "colorbalancergb", "bilat", "sharpen",
+                "temperature", "highlights", "exposure", "lens", "ashift", "flip", "toneequal", "crop",
+                "channelmixerrgb", "colorbalancergb", "bilat", "sharpen",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -41,8 +41,8 @@ class PipelineOrderTest {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
             listOf(
-                "lens", "ashift", "channelmixerrgb", "temperature", "highlights", "sharpen", "exposure", "flip", "crop",
-                "colorbalancergb", "bilat",
+                "lens", "ashift", "toneequal", "channelmixerrgb", "temperature", "highlights", "sharpen", "exposure",
+                "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },
         )
