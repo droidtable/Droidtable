@@ -554,3 +554,14 @@ works in RGB, the workflow-dependent default blend (display/scene RGB).
 candidate passes the XMP oracle (`compare_xmp_semantics.py`), each incremental preview changes pixels and is
 pixel-identical to desktop darktable reloading the candidate, the final HQ render matches, an unchanged repeat is
 identical and the inputs are untouched. The probe reports `editable=4095` (all 12 capability bits).
+
+## Tone equalizer edits (dd.18, 2026-11-11)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `toneequal` (v2, 72 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_TONEEQUAL` (bit 12). The processing module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.18` points at the same fork commit `47407f5804`). Darkdroid edits all 18
+parameters; a new base instance gets the introspected defaults (bands 0, blending 5, smoothing sqrt(2),
+feathering 1, quantization 0, contrast/exposure boost 0, details EIGF, method RGB euclidean norm, iterations 1)
+and the workflow-dependent RGB default blend. `tools\Test-HostToneEqual.ps1` edits the bands, the compensation
+and smoothing, and the masking fields per fixture: XMP oracle plus pixel-identical desktop reloads of every
+incremental preview and the HQ render; the probe reports bit 12 set.

@@ -137,7 +137,7 @@ Instance counts appear in parentheses.
 | spot removal | `spots` | — not tested | — | deprecated in darktable |
 | white balance | `temperature` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | tone curve | `tonecurve` | — not tested | — |  |
-| tone equalizer | `toneequal` | ✅ tested | IMG_8136.CR2 |  |
+| tone equalizer | `toneequal` | ✅ tested | all fixtures via the dd.18 host proof | all 18 params edited across the three tabs; XMP oracle + pixel-identical desktop reloads (`host-tone-equal` run), on-device dd.18 PASS; graph/wand math in `ToneEqualGeometryTest` |
 | tone mapping | `tonemap` | — not tested | — | deprecated in darktable |
 | velvia | `velvia` | — not tested | — |  |
 | vibrance | `vibrance` | — not tested | — | deprecated in darktable |

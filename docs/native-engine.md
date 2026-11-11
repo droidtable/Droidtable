@@ -1480,6 +1480,29 @@ the prototype always shows it, because switching the module on currently fails t
 replaces the tone equalizer cards' negative padding, which Compose rejects (crash on expanding the module), with a
 `bleedHorizontally` layout modifier.
 
+## Tone equalizer (dd.18, 2026-11-11)
+
+The darkroom gets darktable's tone equalizer (`toneequal` v2, 72 bytes) in the base group, split into desktop's
+three tabs: **simple** has the nine 1-EV band sliders (-8 EV .. +0 EV); **advanced** has the desktop-style graph
+(EV legends, axis gradients, grid, the compensated mask histogram remapped onto [-8, 0] EV, the radial-basis
+curve and nine draggable nodes with fill bars) plus curve smoothing and the two mask compensation sliders, each
+with a magic-wand auto-adjust button; **masking** has the luminance estimator, preserve details, filter
+diffusion, smoothing diameter, edges refinement and mask quantization. The graph math (sRGB linearization,
+the three luminance norms, the exposure/contrast compensation remap around the -4 EV fulcrum, deciles, the RBF
+curve solve) is in the pure, JVM-tested `ToneEqualGeometry`; the wand buttons port desktop's
+`auto_adjust_exposure_boost`/`auto_adjust_contrast_boost` (including the EIGF/guided heuristics) and apply
+through the normal edit path. Engine side: `EDITABLE_OPERATIONS` gains `toneequal` (MAX_EDITS 13), the host
+allowlists it with capability bit 12, and the validator accepts the two native RGB default blends (toneequal
+works in RGB). Engine package dd.18 (`darkdroid-engine-5.6.2-dd.18-arm64-v8a.zip`, sha256
+`8f17685bae29b16bbc9b6c8d6c2601fdab343c7728545c0eb91d977c95161861`; tag `darkdroid-5.6.2-dd.18` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.18). Proof:
+`compatibility/local/host-tone-equal/20261111T122340137Z` (`tools/Test-HostToneEqual.ps1`: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
+probe reports the toneequal capability bit) and on device `evidence/dd18-android-engine-test.log` +
+`evidence/dd18-android-app-test.log` (dd.18 package and APK, all fixtures tolerance=PASS). JVM: 566 tests,
+0 failures (`ToneEqualGeometryTest`, `ToneEqualTest`, `EngineWorkerTest.acceptsToneEqualForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
