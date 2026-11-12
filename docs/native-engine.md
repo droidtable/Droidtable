@@ -1522,6 +1522,29 @@ probe reports bit 13 set) and on device `evidence/dd19-android-engine-test.log` 
 `evidence/dd19-android-app-test.log` (dd.19 package and APK, all fixtures tolerance=PASS). JVM: 570 tests,
 0 failures (`SigmoidTest`, `EngineWorkerTest.acceptsSigmoidForPreviewAndSidecarWriting`).
 
+## Multi-instance modules (dd.20, 2026-11-12)
+
+Like darktable's "multiple instances", a plus button next to a module card's on/off switch duplicates the module
+into another instance at the next free priority (`EditSession.addInstance`, starting as an enabled copy of the
+active instance). When a card has several instances, numbered chips select which one the sliders and the switch
+edit; each instance's params stay independent. Engine side: when a requested `(operation, priority)` pair does
+not exist but the module does, the host adapter duplicates the lowest-priority instance with
+`dt_dev_module_duplicate`, moves it to the requested priority, and reports `new_instance`; the writer's
+`iop_order_list` (added once the pipe has multiple instances) is mirrored into the staged sidecar. The Kotlin
+validator accepts such an edit only when the staged `iop_order_list` carries the new `operation,priority` entry
+(and rejects switching a new instance off); the XMP oracle got the same `instance` edit kind. Engine package
+dd.20 (`darkdroid-engine-5.6.2-dd.20-arm64-v8a.zip`, sha256
+`f2f322979627c89ecfcc41aea6c6dcc40a54c18daaec7fe962515e6e80553d35`; tag `darkdroid-5.6.2-dd.20` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.20). Proof:
+`compatibility/local/host-instances/20261112T185117341Z` (`tools/Test-HostInstances.ps1`: base exposure edit plus
+a duplicated instance per fixture — including the custom-order IMG_7894.CR2 with its pre-existing extra exposure
+instances — XMP oracle plus pixel-identical desktop reloads of the incremental previews and the HQ render, all
+PASS) and on device `evidence/dd20-android-engine-test.log` + `evidence/dd20-android-app-test.log` (dd.20 package
+and APK, all fixtures tolerance=PASS). JVM: 581 tests, 0 failures (`EditSessionTest` addInstance/independent
+per-priority edits, `SidecarValidatorTest` new-instance accepted / wrong order list rejected / cannot be off,
+`DarkroomModelTest` instance chips).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

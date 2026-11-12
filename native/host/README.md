@@ -576,3 +576,15 @@ hue 100, per-channel, working profile) and the workflow-dependent RGB default bl
 edits the core tone controls, the color processing, and the channel insets/primaries per fixture: XMP oracle
 plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 13
 set.
+
+## Multiple module instances (dd.20, 2026-11-12)
+
+When a `set_module_state`/`set_module_params` request names an `(operation, priority)` pair that does not exist
+but the module does, the host duplicates the lowest-priority instance with `dt_dev_module_duplicate`, moves the
+copy to the requested priority (`dt_iop_update_multi_priority`), commits its blend params from the base instance,
+and reports `new_instance=TRUE`; the sidecar writer then adds `iop_order_list` with the new `operation,priority`
+entry, which `expect_module_edit` mirrors from the database into the staged file. No new capability bit: the
+operation's own bit gates it, and the engine itself needed no fork change (tag `darkdroid-5.6.2-dd.20` points at
+the same fork commit `47407f5804`). `tools\Test-HostInstances.ps1` edits the base exposure instance and adds a
+duplicated one per fixture (including the custom-order IMG_7894.CR2 with pre-existing extra instances): XMP
+oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, all PASS.

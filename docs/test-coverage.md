@@ -178,6 +178,7 @@ old sidecars.
 | Retouch | fill | — | — | not exercised yet |
 | Retouch | wavelet scales | ? | — | not decoded yet |
 | Instances | multiple instances of one module | ✅ | IMG_7894.CR2 (3), IMG_8136.CR2 (4) | exposure |
+| Instances | adding another instance from the darkroom UI (dd.20) | ✅ | all fixtures via the dd.20 host proof | plus button duplicates the module at the next free priority; XMP oracle + pixel-identical desktop reloads (`host-instances` run), on-device dd.20 PASS; per-instance editing in `EditSessionTest`/`DarkroomModelTest` |
 | Instances | user-named instances | ✅ | IMG_7894.CR2, IMG_8136.CR2 | "darken hair", "Heads", "Eyes" |
 | Module order | standard order v5.0 (v4 in XMP) | ✅ | sample1.cr2, IMG_8136.CR2 | IMG_8136 also stores an explicit list |
 | Module order | custom order (moved modules) | ✅ | IMG_7894.CR2 | `iop_order_version=0` with list |
