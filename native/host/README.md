@@ -565,3 +565,14 @@ feathering 1, quantization 0, contrast/exposure boost 0, details EIGF, method RG
 and the workflow-dependent RGB default blend. `tools\Test-HostToneEqual.ps1` edits the bands, the compensation
 and smoothing, and the masking fields per fixture: XMP oracle plus pixel-identical desktop reloads of every
 incremental preview and the HQ render; the probe reports bit 12 set.
+
+## Sigmoid edits (dd.19, 2026-11-12)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `sigmoid` (v3, 56 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_SIGMOID` (bit 13). The processing module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.19` points at the same fork commit `47407f5804`). Darkdroid edits all 14
+parameters; a new base instance gets the introspected defaults (contrast 1.5, white target 100, black 0.0152,
+hue 100, per-channel, working profile) and the workflow-dependent RGB default blend. `tools\Test-HostSigmoid.ps1`
+edits the core tone controls, the color processing, and the channel insets/primaries per fixture: XMP oracle
+plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 13
+set.

@@ -1503,6 +1503,25 @@ probe reports the toneequal capability bit) and on device `evidence/dd18-android
 `evidence/dd18-android-app-test.log` (dd.18 package and APK, all fixtures tolerance=PASS). JVM: 566 tests,
 0 failures (`ToneEqualGeometryTest`, `ToneEqualTest`, `EngineWorkerTest.acceptsToneEqualForPreviewAndSidecarWriting`).
 
+## Sigmoid tone mapper (dd.19, 2026-11-12)
+
+The darkroom gets darktable's sigmoid module (`sigmoid` v3, 56 bytes, 14 controls: contrast, skew, target
+white/black, color processing, preserve hue, the per-channel inset/rotation triplets, purity, base primaries) as
+a "Sigmoid" card in the base group, positioned by the pixelpipe like darktable (v5.0 order: after
+colorbalancergb, before bilat; legacy: after bilat, before sharpen). In the scene-referred (sigmoid) workflow
+it is the auto-applied tone mapper, so photos like sample1.cr2 already have an instance; elsewhere a first edit
+switches it on with the introspected defaults. Engine side: `EDITABLE_OPERATIONS` gains `sigmoid` (MAX_EDITS
+14), the host allowlists it with capability bit 13, and the validator accepts the two native RGB default blends
+(sigmoid works in RGB). Engine package dd.19 (`darkdroid-engine-5.6.2-dd.19-arm64-v8a.zip`, sha256
+`29f021ef3d875acdb0fd64d3f739c6072d1928aca3edd835bc244b8022b8f34e`; tag `darkdroid-5.6.2-dd.19` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.19). Proof:
+`compatibility/local/host-sigmoid/20261112T124222003Z` (`tools/Test-HostSigmoid.ps1`: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
+probe reports bit 13 set) and on device `evidence/dd19-android-engine-test.log` +
+`evidence/dd19-android-app-test.log` (dd.19 package and APK, all fixtures tolerance=PASS). JVM: 570 tests,
+0 failures (`SigmoidTest`, `EngineWorkerTest.acceptsSigmoidForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

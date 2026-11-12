@@ -131,7 +131,7 @@ Instance counts appear in parentheses.
 | scale pixels | `scalepixels` | — not tested | — |  |
 | shadows and highlights | `shadhi` | — not tested | — |  |
 | sharpen | `sharpen` | ✅ tested | IMG_8136.CR2 |  |
-| sigmoid | `sigmoid` | ✅ tested | sample1.cr2 |  |
+| sigmoid | `sigmoid` | ✅ tested | all fixtures via the dd.19 host proof | all 14 params edited; XMP oracle + pixel-identical desktop reloads (`host-sigmoid` run), on-device dd.19 PASS |
 | soften | `soften` | — not tested | — |  |
 | split-toning | `splittoning` | — not tested | — |  |
 | spot removal | `spots` | — not tested | — | deprecated in darktable |
