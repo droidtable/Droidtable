@@ -456,6 +456,19 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         showPanels(m)
     }
 
+    /** Recomposition trigger for collapsible section headers; read it where the headers are drawn. */
+    var sectionRevision by mutableStateOf(0)
+        private set
+
+    fun isSectionCollapsed(moduleId: String, section: String): Boolean =
+        model?.isSectionCollapsed(moduleId, section) ?: false
+
+    /** Expands or collapses a dropdown section of a module card (purely visual, like the tabs). */
+    fun toggleSection(moduleId: String, section: String) {
+        model?.toggleSection(moduleId, section)
+        sectionRevision++
+    }
+
     fun resetModule(moduleId: String) {
         val m = model ?: return
         m.resetModule(moduleId)

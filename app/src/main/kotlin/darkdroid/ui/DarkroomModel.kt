@@ -107,6 +107,23 @@ class DarkroomModel(val session: EditSession) {
     private val selectedPages = HashMap<String, String>()
     private var ccState: ColorCalibration.GuiState? = null
 
+    /** Collapsed dropdown sections per module; sigmoid's "display luminance" and "primaries" start collapsed. */
+    private val collapsedSections = HashMap<String, MutableSet<String>>()
+    private val defaultCollapsedSections = mapOf(
+        SIGMOID to setOf(ModuleLayouts.SG_DISPLAY_LUMINANCE_SECTION, ModuleLayouts.SG_PRIMARIES_SECTION),
+    )
+
+    fun isSectionCollapsed(moduleId: String, section: String): Boolean =
+        (collapsedSections[moduleId] ?: defaultCollapsedSections[moduleId] ?: emptySet()).contains(section)
+
+    /** Expands or collapses a dropdown section of a module card. */
+    fun toggleSection(moduleId: String, section: String) {
+        val set = collapsedSections.getOrPut(moduleId) {
+            (defaultCollapsedSections[moduleId] ?: emptySet()).toMutableSet()
+        }
+        if (!set.remove(section)) set.add(section)
+    }
+
     /**
      * darktable's flags of the photo's own orientation (0..7, see [ImageOrientation]), read from the RAW; `null` when
      * unknown. Needed to rotate or flip a photo whose orientation is still "auto".

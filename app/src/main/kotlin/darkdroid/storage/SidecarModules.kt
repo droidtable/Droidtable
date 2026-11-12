@@ -754,30 +754,38 @@ object ModuleLayouts {
      * white/black, the color processing dropdown, hue preservation, the per-channel inset/rotation triplets,
      * purity recovery and the base primaries dropdown. Auto-applied in the scene-referred (sigmoid) workflow.
      */
-    private fun sg(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, choices: List<String>? = null) =
-        Field("sigmoid", 3, 56, offset, id = id, label = label, min = min, max = max, neutral = neutral, choices = choices)
+    private fun sg(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        choices: List<String>? = null, section: String? = null,
+    ) = Field("sigmoid", 3, 56, offset, id = id, label = label, min = min, max = max, neutral = neutral, choices = choices, section = section)
 
     val SG_CONTRAST = sg(0, "sgContrast", "Contrast", 0.1f, 10f, 1.5f)
     val SG_SKEW = sg(4, "sgSkew", "Skew", -1f, 1f, 0f)
-    val SG_WHITE_TARGET = sg(8, "sgWhiteTarget", "Target white", 20f, 1600f, 100f)
-    val SG_BLACK_TARGET = sg(12, "sgBlackTarget", "Target black", 0f, 15f, 0.0152f)
     val SG_COLOR_PROCESSING = sg(
         16, "sgColorProcessing", "Color processing", 0f, 1f, 0f, choices = listOf("per channel", "RGB ratio"),
     )
     val SG_HUE = sg(20, "sgHue", "Preserve hue (%)", 0f, 100f, 100f)
-    val SG_RED_INSET = sg(24, "sgRedInset", "Red attenuation", 0f, 0.99f, 0f)
-    val SG_RED_ROTATION = sg(28, "sgRedRotation", "Red rotation", -0.4f, 0.4f, 0f)
-    val SG_GREEN_INSET = sg(32, "sgGreenInset", "Green attenuation", 0f, 0.99f, 0f)
-    val SG_GREEN_ROTATION = sg(36, "sgGreenRotation", "Green rotation", -0.4f, 0.4f, 0f)
-    val SG_BLUE_INSET = sg(40, "sgBlueInset", "Blue attenuation", 0f, 0.99f, 0f)
-    val SG_BLUE_ROTATION = sg(44, "sgBlueRotation", "Blue rotation", -0.4f, 0.4f, 0f)
-    val SG_PURITY = sg(48, "sgPurity", "Recover purity", 0f, 1f, 0f)
+    /** Collapsible dropdown panels, as in the request: display luminance and primaries. */
+    val SG_DISPLAY_LUMINANCE_SECTION = "display luminance"
+    val SG_PRIMARIES_SECTION = "primaries"
+    val SG_WHITE_TARGET = sg(8, "sgWhiteTarget", "Target white", 20f, 1600f, 100f, section = SG_DISPLAY_LUMINANCE_SECTION)
+    val SG_BLACK_TARGET = sg(12, "sgBlackTarget", "Target black", 0f, 15f, 0.0152f, section = SG_DISPLAY_LUMINANCE_SECTION)
+    val SG_RED_INSET = sg(24, "sgRedInset", "Red attenuation", 0f, 0.99f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_RED_ROTATION = sg(28, "sgRedRotation", "Red rotation", -0.4f, 0.4f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_GREEN_INSET = sg(32, "sgGreenInset", "Green attenuation", 0f, 0.99f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_GREEN_ROTATION = sg(36, "sgGreenRotation", "Green rotation", -0.4f, 0.4f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_BLUE_INSET = sg(40, "sgBlueInset", "Blue attenuation", 0f, 0.99f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_BLUE_ROTATION = sg(44, "sgBlueRotation", "Blue rotation", -0.4f, 0.4f, 0f, section = SG_PRIMARIES_SECTION)
+    val SG_PURITY = sg(48, "sgPurity", "Recover purity", 0f, 1f, 0f, section = SG_PRIMARIES_SECTION)
     val SG_PRIMARIES = sg(
         52, "sgPrimaries", "Base primaries", 0f, 4f, 0f,
         choices = listOf("working profile", "Rec2020", "Display P3", "Adobe RGB (compatible)", "sRGB"),
+        section = SG_PRIMARIES_SECTION,
     )
+    // List order is the display order: top-level controls, then the two dropdown panels.
     val SIGMOID = listOf(
-        SG_CONTRAST, SG_SKEW, SG_WHITE_TARGET, SG_BLACK_TARGET, SG_COLOR_PROCESSING, SG_HUE,
+        SG_CONTRAST, SG_SKEW, SG_COLOR_PROCESSING, SG_HUE,
+        SG_WHITE_TARGET, SG_BLACK_TARGET,
         SG_RED_INSET, SG_RED_ROTATION, SG_GREEN_INSET, SG_GREEN_ROTATION, SG_BLUE_INSET, SG_BLUE_ROTATION,
         SG_PURITY, SG_PRIMARIES,
     )

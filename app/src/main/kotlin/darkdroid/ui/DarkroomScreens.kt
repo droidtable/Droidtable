@@ -544,8 +544,18 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 val section = s.field.section
                 if (section != null && (index == 0 || visibleSliders[index - 1].field.section != section)) {
                     HorizontalDivider()
-                    Text(section, style = MaterialTheme.typography.titleSmall)
+                    val revision = model.sectionRevision // subscribe to section toggles
+                    val collapsed = model.isSectionCollapsed(panel.id, section)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { model.toggleSection(panel.id, section) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (collapsed) "\u25B8" else "\u25BE", Modifier.padding(end = 6.dp))
+                        Text(section, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    }
                 }
+                if (section != null && model.isSectionCollapsed(panel.id, section)) return@forEachIndexed
                 val choices = s.field.choices
                 if (choices != null && s.field.iconChoices) {
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)

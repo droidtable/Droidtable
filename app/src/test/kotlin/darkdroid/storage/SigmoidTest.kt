@@ -71,4 +71,33 @@ class SigmoidTest {
         assertTrue(order.getValue("sigmoid") < order.getValue("bilat"))
         assertTrue(order.getValue("crop") < order.getValue("sigmoid"))
     }
+
+    @Test
+    fun theTwoDropdownPanelsHoldTheRightFieldsAndStartCollapsed() {
+        val bySection = ModuleLayouts.SIGMOID.filter { it.section != null }.groupBy { it.section }
+        assertEquals(listOf("sgWhiteTarget", "sgBlackTarget"), bySection["display luminance"]!!.map { it.id })
+        assertEquals(
+            listOf(
+                "sgRedInset", "sgRedRotation", "sgGreenInset", "sgGreenRotation", "sgBlueInset", "sgBlueRotation",
+                "sgPurity", "sgPrimaries",
+            ),
+            bySection["primaries"]!!.map { it.id },
+        )
+        // top-level controls stay outside any section, in display order
+        assertEquals(
+            listOf("sgContrast", "sgSkew", "sgColorProcessing", "sgHue"),
+            ModuleLayouts.SIGMOID.filter { it.section == null }.map { it.id },
+        )
+        val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(TestXmp.exposureItem(0f))))))
+        assertTrue(m.isSectionCollapsed(DarkroomModel.SIGMOID, "display luminance"))
+        assertTrue(m.isSectionCollapsed(DarkroomModel.SIGMOID, "primaries"))
+        assertFalse(m.isSectionCollapsed(DarkroomModel.SIGMOID, "anything else"))
+        m.toggleSection(DarkroomModel.SIGMOID, "primaries")
+        assertFalse(m.isSectionCollapsed(DarkroomModel.SIGMOID, "primaries"))
+        assertTrue(m.isSectionCollapsed(DarkroomModel.SIGMOID, "display luminance"))
+        m.toggleSection(DarkroomModel.SIGMOID, "primaries")
+        assertTrue(m.isSectionCollapsed(DarkroomModel.SIGMOID, "primaries"))
+        // other modules' sections (color balance rgb) default to expanded
+        assertFalse(m.isSectionCollapsed(DarkroomModel.COLOR_BALANCE_RGB, "Threshold"))
+    }
 }
