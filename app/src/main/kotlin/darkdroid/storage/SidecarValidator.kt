@@ -176,6 +176,23 @@ object SidecarValidator {
                     continue
                 }
                 appended = template.cloneNode(true) as Element
+            } else if (items.any { it.getAttributeNS(dt, "operation") == edit.operation }) {
+                // A further instance of a module already in the history (darktable's "multiple instances"):
+                // clone that module's last item — blend state included — and retag the new priority.
+                if (!edit.enabled) throw EditException("a new instance cannot be switched off")
+                appended = items.last { it.getAttributeNS(dt, "operation") == edit.operation }.cloneNode(true) as Element
+                appended.setAttributeNS(dt, "darktable:multi_priority", edit.priority.toString())
+                appended.setAttributeNS(dt, "darktable:multi_name", "")
+                appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", "0")
+                // the native writer adds iop_order_list once the pipe has multiple instances; a new instance
+                // is only valid with that list carrying its entry, anything else is an unknown instance
+                val stagedList = stagedDescription.getAttributeNS(dt, "iop_order_list")
+                if (stagedList.isEmpty() ||
+                    !stagedList.split(',').chunked(2).any { it.size == 2 && it[0].trim() == edit.operation && it[1].trim() == edit.priority.toString() }
+                ) {
+                    throw EditException("edited instance is not present")
+                }
+                description.setAttributeNS(dt, "darktable:iop_order_list", stagedList)
             } else {
                 // Only the base instance of a module with known defaults can be switched on, and in a custom order
                 // only when the order list already holds its entry.

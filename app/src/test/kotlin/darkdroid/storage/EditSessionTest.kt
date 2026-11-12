@@ -409,4 +409,52 @@ class EditSessionTest {
         assertTrue(s.edits.isEmpty())
         assertEquals(false, s.enabled("exposure"))
     }
+
+    @Test
+    fun addInstanceCreatesAPendingCopyAtTheNextPriority() {
+        assertEquals(listOf(0), session.instancePriorities("exposure"))
+        assertEquals(EditOutcome.APPLIED, session.addInstance("exposure"))
+        assertEquals(listOf(0, 1), session.instancePriorities("exposure"))
+        val edit = session.edits.single()
+        assertEquals("exposure", edit.operation)
+        assertEquals(1, edit.priority)
+        assertTrue(edit.enabled)
+        // the new instance starts as a copy of the opened one
+        assertArrayEquals(TestXmp.hex(TestXmp.floatBlob(28, 8, 0f)), edit.params)
+        assertEquals(0f, session.exposure(1)!!, 0f)
+    }
+
+    @Test
+    fun instancesOfAModuleAreEditedIndependently() {
+        session.addInstance("exposure")
+        assertEquals(EditOutcome.APPLIED, session.adjustExposure(0.5f, 0))
+        assertEquals(EditOutcome.APPLIED, session.adjustExposure(2f, 1))
+        assertEquals(0.5f, session.exposure(0)!!, 0f)
+        assertEquals(2f, session.exposure(1)!!, 0f)
+        assertEquals(setOf(0, 1), session.edits.map { it.priority }.toSet())
+        assertTrue(session.enabled("exposure", 0)!!)
+        assertTrue(session.enabled("exposure", 1)!!)
+    }
+
+    @Test
+    fun everyAddedInstanceGetsTheNextFreePriority() {
+        session.addInstance("exposure")
+        session.addInstance("exposure")
+        assertEquals(listOf(0, 1, 2), session.instancePriorities("exposure"))
+        assertEquals(setOf(1, 2), session.edits.map { it.priority }.toSet())
+    }
+
+    @Test
+    fun addInstanceNeedsAnExistingInstanceOfTheModule() {
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, session.addInstance("sharpen"))
+        assertTrue(session.edits.isEmpty())
+    }
+
+    @Test
+    fun aNewInstanceCanBeSwitchedOffAgainLeavingNoEdit() {
+        session.addInstance("exposure")
+        assertEquals(EditOutcome.APPLIED, session.setEnabled("exposure", false, 1))
+        assertTrue(session.edits.isEmpty())
+        assertEquals(listOf(0, 1), session.instancePriorities("exposure"))
+    }
 }

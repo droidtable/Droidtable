@@ -517,6 +517,9 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
+                    IconButton(onClick = { model.addModuleInstance(panel.id) }, enabled = panel.available) {
+                        Icon(painterResource(R.drawable.ic_add_instance), "Add another instance of ${panel.title}")
+                    }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }
             }
@@ -529,6 +532,14 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     panel.pages.forEach { p ->
                         FilterChip(selected = p == panel.page, onClick = { model.selectPage(panel.id, p) }, label = { Text(p) })
+                    }
+                }
+                HorizontalDivider()
+            }
+            if (panel.instances.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    panel.instances.forEach { p ->
+                        FilterChip(selected = p == panel.instance, onClick = { model.selectInstance(panel.id, p) }, label = { Text("${p + 1}") })
                     }
                 }
                 HorizontalDivider()

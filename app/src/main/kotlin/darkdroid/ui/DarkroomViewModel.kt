@@ -456,6 +456,22 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         showPanels(m)
     }
 
+    /** Selects the instance chip of a module card (purely visual until an edit lands on it). */
+    fun selectInstance(moduleId: String, priority: Int) {
+        val m = model ?: return
+        m.selectInstance(moduleId, priority)
+        showPanels(m)
+    }
+
+    /** The add-instance button next to a card's on/off switch: duplicates the module as a new instance. */
+    fun addModuleInstance(moduleId: String) {
+        val m = model ?: return
+        val outcome = m.addModuleInstance(moduleId)
+        message = if (outcome == EditOutcome.APPLIED) null else "Another instance cannot be added ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
     /** Recomposition trigger for collapsible section headers; read it where the headers are drawn. */
     var sectionRevision by mutableStateOf(0)
         private set

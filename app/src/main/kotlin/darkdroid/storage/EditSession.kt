@@ -30,7 +30,8 @@ enum class EditOutcome {
  *
  * A module that the opened history does not contain (sharpen or local contrast on a default history) is edited
  * from its documented default params; its first edit switches it on, and returning to the defaults removes the edit.
- * Only the base instance (priority 0) of a standard module order can be added, like in the engine.
+ * Only the base instance (priority 0) of a standard module order can be added that way; further instances of a
+ * module that is already present are added with [addInstance], like darktable's "multiple instances".
  * [raw] selects the defaults: a non-raw image (JPEG, ...) can also add exposure, white balance and color calibration,
  * whose RAW defaults depend on the camera (see [ModuleLayouts.defaultParams]).
  */
@@ -263,6 +264,39 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** Whether [field] can be edited in this sidecar at all (the darkroom disables controls that cannot). */
     fun canEdit(field: ModuleLayouts.Field, priority: Int = 0): Boolean =
         targets.containsKey(field.operation to priority) || resolve(field, priority) is Resolved.Found
+
+    /**
+     * The instance priorities of [operation]: those in the opened history (active or not) plus pending edits,
+     * sorted. Empty when the module is not in the history and has no pending edit.
+     */
+    fun instancePriorities(operation: String): List<Int> {
+        val fromHistory = try {
+            SidecarModules.history(effectiveBytes).let { h -> h.items.take(h.end) }
+                .filter { it.operation == operation }.map { it.priority }.toSet()
+        } catch (e: XmpFormatException) {
+            emptySet()
+        }
+        return (fromHistory + targets.keys.filter { it.first == operation }.map { it.second }).sorted()
+    }
+
+    /**
+     * Adds another instance of [operation] (darktable's "multiple instances"): the new instance starts with a
+     * copy of the currently active instance's params, switched on, as one pending edit at the next free priority.
+     */
+    fun addInstance(operation: String): EditOutcome {
+        val field = representative(operation)
+        val existing = instancePriorities(operation)
+        if (existing.isEmpty()) return EditOutcome.NO_SUCH_INSTANCE
+        val priority = existing.max() + 1
+        if (targets.containsKey(operation to priority)) return EditOutcome.NO_SUCH_INSTANCE
+        val base = existing.firstNotNullOfOrNull { p -> (resolve(field, p) as? Resolved.Found)?.target }
+            ?: return EditOutcome.NO_SUCH_INSTANCE
+        if (edits.size >= EngineProtocol.MAX_EDITS) return EditOutcome.TOO_MANY_EDITS
+        targets[operation to priority] =
+            Target(operation, priority, base.params, false, base.params.copyOf(), explicit = true, inHistory = false)
+        onNewBranch()
+        return EditOutcome.APPLIED
+    }
 
     /** Drops the pending edit of one module instance (its sliders return to the opened values). */
     fun discard(operation: String, priority: Int = 0) {

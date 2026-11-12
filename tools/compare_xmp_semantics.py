@@ -326,6 +326,25 @@ def compare_edits(before, after, edits):
                     raise XmpError("unexpected default RGB blend size")
                 colorspace = struct.unpack_from("<i", blend, 4)[0]
             appended.set(dt + "blendop_params", default_blend_params(operation, colorspace))
+        elif edit.get("instance"):
+            # a further instance of a module already in the history (darktable's "multiple instances"):
+            # clone its last history item (blend state included), retag the new priority, blank the name
+            matches = [item for item in history if item.get(dt + "operation") == operation]
+            if not matches:
+                raise XmpError("operation is not in the history")
+            if any(int(item.get(dt + "multi_priority")) == priority for item in matches):
+                raise XmpError("instance is already in the history")
+            appended = copy.deepcopy(matches[-1])
+            appended.set(dt + "multi_priority", str(priority))
+            appended.set(dt + "multi_name", "")
+            appended.set(dt + "multi_name_hand_edited", "0")
+            appended.set(dt + "enabled", "1" if edit.get("enabled", True) else "0")
+            # the writer adds iop_order_list once the pipe has multiple instances: adopt the candidate's
+            actual_list = actual.get(dt + "iop_order_list")
+            if actual_list is not None:
+                if f"{operation},{priority}" not in actual_list:
+                    raise XmpError("new instance missing from the candidate iop_order_list")
+                description.set(dt + "iop_order_list", actual_list)
         else:
             matches = [item for item in history if item.get(dt + "operation") == operation
                        and int(item.get(dt + "multi_priority")) == priority]

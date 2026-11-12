@@ -381,4 +381,39 @@ class DarkroomModelTest {
         assertEquals(12f, m.slider("ccGamut").value, 0f)
         assertEquals(0f..12f, m.slider("ccGamut").range)
     }
+
+    @Test
+    fun aModuleCardListsItsInstancesAndAddsAnotherOne() {
+        val m = model()
+        val exposure = m.panel("exposure")
+        assertEquals(listOf(0), exposure.instances)
+        assertEquals(0, exposure.instance)
+
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
+        val withSecond = m.panel("exposure")
+        assertEquals(listOf(0, 1), withSecond.instances)
+        assertEquals(1, withSecond.instance) // the new instance is selected
+        assertEquals(0.5f, withSecond.sliders[0].value, 0f) // a copy of the base instance
+
+        // the two instances are edited independently
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 1f))
+        assertEquals(1f, m.panel("exposure").sliders[0].value, 0f)
+        m.selectInstance("exposure", 0)
+        assertEquals(0.5f, m.panel("exposure").sliders[0].value, 0f)
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 2f))
+        assertEquals(2f, m.panel("exposure").sliders[0].value, 0f)
+        m.selectInstance("exposure", 1)
+        assertEquals(1f, m.panel("exposure").sliders[0].value, 0f)
+    }
+
+    @Test
+    fun switchingOffUsesTheSelectedInstance() {
+        val m = model()
+        m.addModuleInstance("exposure")
+        m.selectInstance("exposure", 0)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
+        assertFalse(m.panel("exposure").on)
+        m.selectInstance("exposure", 1)
+        assertTrue(m.panel("exposure").on)
+    }
 }

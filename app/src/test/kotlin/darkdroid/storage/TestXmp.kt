@@ -40,6 +40,7 @@ object TestXmp {
         indent: String = "  ",
         extraDescriptionAttributes: String = "",
         orderVersion: String? = "4",
+        orderList: String? = null,
         masks: List<Pair<Int, Int>> = emptyList(),
     ): ByteArray {
         val lis = items.mapIndexed { index, item ->
@@ -63,11 +64,12 @@ object TestXmp {
         }
         val hash = currentHash?.let { "darktable:history_current_hash=\"$it\"" } ?: ""
         val order = orderVersion?.let { "darktable:iop_order_version=\"$it\"" } ?: ""
+        val orderListAttr = orderList?.let { "darktable:iop_order_list=\"$it\"" } ?: ""
         val text = """<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 $indent<rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" xmlns:dc="http://purl.org/dc/elements/1.1/"
-$indent$indent darktable:xmp_version="5" darktable:history_end="$historyEnd" $hash $order $extraDescriptionAttributes>
+$indent$indent darktable:xmp_version="5" darktable:history_end="$historyEnd" $hash $order $orderListAttr $extraDescriptionAttributes>
 $indent$indent<dc:rights><rdf:Alt>
 $rightsXml
 $indent$indent</rdf:Alt></dc:rights>

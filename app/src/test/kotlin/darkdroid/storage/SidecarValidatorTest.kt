@@ -342,4 +342,41 @@ class SidecarValidatorTest {
         val r = rejected(SidecarValidator.validate(rewound, tampered, emptyList(), adoptStagedHash = true))
         assertEquals(RejectReason.UNAPPROVED_CHANGE, r.reason)
     }
+
+    @Test
+    fun newInstanceOfAnExistingModuleIsAccepted() {
+        val base = TestXmp.items()
+        val staged = TestXmp.build(
+            items = base + TestXmp.Item("exposure", 1, TestXmp.editedParams),
+            currentHash = HASH_B,
+            orderList = "exposure,0,bilat,0,exposure,1",
+        )
+        val edit = TestXmp.editOf(params = TestXmp.editedParams, priority = 1)
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(TestXmp.build(items = base), staged, edit))
+    }
+
+    @Test
+    fun newInstanceMissingFromTheStagedOrderListIsRejected() {
+        val base = TestXmp.items()
+        val staged = TestXmp.build(
+            items = base + TestXmp.Item("exposure", 1, TestXmp.editedParams),
+            currentHash = HASH_B,
+            orderList = "exposure,0,bilat,0",
+        )
+        val r = rejected(SidecarValidator.validate(TestXmp.build(items = base), staged, TestXmp.editOf(priority = 1)))
+        assertEquals(RejectReason.INVALID_EDIT, r.reason)
+    }
+
+    @Test
+    fun newInstanceCannotBeSwitchedOff() {
+        val base = TestXmp.items()
+        val staged = TestXmp.build(
+            items = base + TestXmp.Item("exposure", 1, TestXmp.editedParams, enabled = false),
+            currentHash = HASH_B,
+            orderList = "exposure,0,bilat,0,exposure,1",
+        )
+        val edit = SidecarEdit("exposure", TestXmp.hex(TestXmp.editedParams), 1, false)
+        val r = rejected(SidecarValidator.validate(TestXmp.build(items = base), staged, edit))
+        assertEquals(RejectReason.INVALID_EDIT, r.reason)
+    }
 }

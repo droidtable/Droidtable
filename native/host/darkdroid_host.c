@@ -740,6 +740,20 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
   {
     dd_status added = expect_new_instance(sequence, description, count, error);
     if(added != DD_OK) return added;
+    /* A further instance makes the writer add Xmp.darktable.iop_order_list (custom order or multiple
+     * instances, like exif.cc does): mirror the list the native order code just wrote into the DB. */
+    int order_version = 0;
+    if(integer_property(description, "iop_order_version", &order_version))
+    {
+      GList *order_list = dt_ioppr_get_iop_order_list(active_id, TRUE);
+      if(order_version == DT_IOP_ORDER_CUSTOM || dt_ioppr_has_multiple_instances(order_list))
+      {
+        char *text = dt_ioppr_serialize_text_iop_order_list(order_list);
+        set_dt_property(description, dt, "iop_order_list", text);
+        g_free(text);
+      }
+      g_list_free_full(order_list, free);
+    }
   }
   else
   {
@@ -1522,9 +1536,39 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
         break;
       }
     }
+    gboolean duplicated = FALSE;
     if(status == DD_OK && !module)
-      status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is unavailable");
-    if(status == DD_OK && params_size != module->params_size)
+    {
+      /* A further instance of a module that already has one in the pipe (darktable's "multiple instances"
+       * action): duplicate the lowest-priority instance like dt_iop_gui_duplicate does, move it to the
+       * requested priority, and copy its blend state. The params come from the request below. */
+      dt_iop_module_t *base = NULL;
+      for(GList *entry = active_develop.iop; entry; entry = entry->next)
+      {
+        dt_iop_module_t *candidate = entry->data;
+        if(!strcmp(candidate->op, operation) && (!base || candidate->multi_priority < base->multi_priority))
+          base = candidate;
+      }
+      if(!base || instance_priority <= 0)
+        status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is unavailable");
+      else
+      {
+        module = dt_dev_module_duplicate(&active_develop, base);
+        if(!module)
+          status = result(error, DD_MEMORY_FAILED, "Cannot duplicate the module instance");
+        else
+        {
+          if(module->multi_priority != instance_priority)
+            dt_iop_update_multi_priority(module, instance_priority);
+          if(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING)
+            dt_iop_commit_blend_params(module, base->blend_params);
+          g_strlcpy(module->multi_name, "", sizeof(module->multi_name));
+          module->multi_name_hand_edited = FALSE;
+          duplicated = TRUE;
+        }
+      }
+    }
+    if(status == DD_OK && module && params_size != module->params_size)
       status = result(error, DD_INVALID_ARGUMENT, "Native parameter size does not match the current module version");
 
     gboolean active_instance = FALSE, new_instance = FALSE;
@@ -1545,6 +1589,8 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
          * instances are not supported. In a custom module order the sidecar's order list must already hold the
          * module's base entry (darktable lists every module there), which gives it its place. */
         if(module->multi_priority == 0 && module->iop_order > 0 && module->iop_order < INT_MAX)
+          new_instance = TRUE;
+        else if(duplicated)
           new_instance = TRUE;
         else
           status = result(error, DD_UNSUPPORTED_EDIT, "Requested module instance is not in active history");
