@@ -748,11 +748,44 @@ object ModuleLayouts {
         TE_SMOOTHING, TE_EXPOSURE_BOOST, TE_CONTRAST_BOOST,
         TE_METHOD, TE_DETAILS, TE_ITERATIONS, TE_BLENDING, TE_FEATHERING, TE_QUANTIZATION,
     )
+
+    /**
+     * Sigmoid tone mapper (sigmoid v3, 56 bytes, darktable 5.6.2 sigmoid.c): contrast and skew, display target
+     * white/black, the color processing dropdown, hue preservation, the per-channel inset/rotation triplets,
+     * purity recovery and the base primaries dropdown. Auto-applied in the scene-referred (sigmoid) workflow.
+     */
+    private fun sg(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, choices: List<String>? = null) =
+        Field("sigmoid", 3, 56, offset, id = id, label = label, min = min, max = max, neutral = neutral, choices = choices)
+
+    val SG_CONTRAST = sg(0, "sgContrast", "Contrast", 0.1f, 10f, 1.5f)
+    val SG_SKEW = sg(4, "sgSkew", "Skew", -1f, 1f, 0f)
+    val SG_WHITE_TARGET = sg(8, "sgWhiteTarget", "Target white", 20f, 1600f, 100f)
+    val SG_BLACK_TARGET = sg(12, "sgBlackTarget", "Target black", 0f, 15f, 0.0152f)
+    val SG_COLOR_PROCESSING = sg(
+        16, "sgColorProcessing", "Color processing", 0f, 1f, 0f, choices = listOf("per channel", "RGB ratio"),
+    )
+    val SG_HUE = sg(20, "sgHue", "Preserve hue (%)", 0f, 100f, 100f)
+    val SG_RED_INSET = sg(24, "sgRedInset", "Red attenuation", 0f, 0.99f, 0f)
+    val SG_RED_ROTATION = sg(28, "sgRedRotation", "Red rotation", -0.4f, 0.4f, 0f)
+    val SG_GREEN_INSET = sg(32, "sgGreenInset", "Green attenuation", 0f, 0.99f, 0f)
+    val SG_GREEN_ROTATION = sg(36, "sgGreenRotation", "Green rotation", -0.4f, 0.4f, 0f)
+    val SG_BLUE_INSET = sg(40, "sgBlueInset", "Blue attenuation", 0f, 0.99f, 0f)
+    val SG_BLUE_ROTATION = sg(44, "sgBlueRotation", "Blue rotation", -0.4f, 0.4f, 0f)
+    val SG_PURITY = sg(48, "sgPurity", "Recover purity", 0f, 1f, 0f)
+    val SG_PRIMARIES = sg(
+        52, "sgPrimaries", "Base primaries", 0f, 4f, 0f,
+        choices = listOf("working profile", "Rec2020", "Display P3", "Adobe RGB (compatible)", "sRGB"),
+    )
+    val SIGMOID = listOf(
+        SG_CONTRAST, SG_SKEW, SG_WHITE_TARGET, SG_BLACK_TARGET, SG_COLOR_PROCESSING, SG_HUE,
+        SG_RED_INSET, SG_RED_ROTATION, SG_GREEN_INSET, SG_GREEN_ROTATION, SG_BLUE_INSET, SG_BLUE_ROTATION,
+        SG_PURITY, SG_PRIMARIES,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY +
-        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL
+        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -805,6 +838,8 @@ object ModuleLayouts {
         "toneequal" -> ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(36, 5f).putFloat(40, 1.414213562f).putFloat(44, 1f)
             .putInt(60, 4).putInt(64, 1).putInt(68, 1).array()
+        "sigmoid" -> ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 1.5f).putFloat(8, 100f).putFloat(12, 0.0152f).putFloat(20, 100f).array()
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
@@ -843,7 +878,7 @@ object ModuleLayouts {
         "00000000000000000000000000000000ffffffff00000000"
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
-    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal")
+    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")

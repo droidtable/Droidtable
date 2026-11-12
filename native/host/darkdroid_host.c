@@ -512,7 +512,8 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "colorbalancergb") || !strcmp(operation, "flip")
                        || !strcmp(operation, "crop") || !strcmp(operation, "highlights")
                        || !strcmp(operation, "ashift") || !strcmp(operation, "lens")
-                       || !strcmp(operation, "vignette") || !strcmp(operation, "toneequal"));
+                       || !strcmp(operation, "vignette") || !strcmp(operation, "toneequal")
+                       || !strcmp(operation, "sigmoid"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -617,6 +618,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_VIGNETTE;
     else if(!strcmp(module->op, "toneequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_TONEEQUAL;
+    else if(!strcmp(module->op, "sigmoid"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_SIGMOID;
   }
   return result(error, DD_OK, "Reported validated darktable history");
 }

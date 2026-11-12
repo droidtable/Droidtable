@@ -724,6 +724,7 @@ class DarkroomModel(val session: EditSession) {
         private const val LENS_OPERATION = "lens"
         const val VIGNETTE = "vignette"
         const val TONE_EQUAL = "toneEqual"
+        const val SIGMOID = "sigmoid"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
         const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
@@ -768,6 +769,7 @@ class DarkroomModel(val session: EditSession) {
             Module(LENS, "Lens correction", LENS_OPERATION, ModuleLayouts.LENS),
             Module(VIGNETTE, "Vignette", "vignette", ModuleLayouts.VIGNETTE),
             Module(TONE_EQUAL, "Tone equalizer", "toneequal", ModuleLayouts.TONE_EQUAL, ModuleLayouts.TE_PAGES),
+            Module(SIGMOID, "Sigmoid", "sigmoid", ModuleLayouts.SIGMOID),
         )
     }
 }

@@ -87,7 +87,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_ASHIFT = 1u << 9,
   DD_EDIT_CAPABILITY_LENS = 1u << 10,
   DD_EDIT_CAPABILITY_VIGNETTE = 1u << 11,
-  DD_EDIT_CAPABILITY_TONEEQUAL = 1u << 12
+  DD_EDIT_CAPABILITY_TONEEQUAL = 1u << 12,
+  DD_EDIT_CAPABILITY_SIGMOID = 1u << 13
 } dd_edit_capability;
 
 typedef struct dd_history_report
@@ -165,7 +166,7 @@ DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double 
                                              double *value_out, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
- * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette) and tone equalizer (toneequal) are accepted; params are opaque native bytes
+ * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes
  * at the current module version, and blend/mask state is preserved. A module that is not in the
  * history yet (base instance, standard module order) is switched on by its first edit with default
  * blend state. Several calls for different instances add one history item each. */

@@ -251,7 +251,7 @@ DEFAULT_BLEND_PARAMS = (
 DEFAULT_BLEND_VERSION = "14"
 
 
-RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal"}
+RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid"}
 NO_BLEND_OPERATIONS = {"temperature", "crop", "ashift", "lens"}
 # Modules whose blend_colorspace() is raw (highlights: default_colorspace without a pipe), in every workflow.
 RAW_BLEND_OPERATIONS = {"highlights"}
@@ -279,7 +279,7 @@ def default_blend_params(operation, colorspace=4):
 
 
 EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
-                       "highlights", "ashift", "lens", "vignette", "toneequal"}
+                       "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid"}
 
 
 def compare_edits(before, after, edits):

@@ -483,6 +483,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsSigmoidForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("sigmoid", 0, 56)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:sigmoid:0:56"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("sigmoid", 0, 56)))).outcome)
+        assertEquals(listOf("open", "edit:7:sigmoid:0:56", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun anUnchangedEditStillRendersTheOpenedHistory() {
         bridge.setParamsStatus = NativeStatus.NO_CHANGES
         val result = worker.handle(request(edits = listOf(edit())))
