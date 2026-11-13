@@ -73,6 +73,9 @@ object ModuleGroups {
     /** darktable's `_lib_modulegroups_toggle`: tapping the selected group deselects it, which shows the active modules. */
     fun tapped(current: ModuleGroup, tapped: ModuleGroup): ModuleGroup = if (tapped.name == current.name) ACTIVE else tapped
 
+    /** Whether [group] is the [selected] one: the group row highlights its background (like the menubar buttons). */
+    fun isSelected(selected: ModuleGroup, group: ModuleGroup): Boolean = selected.name == group.name
+
     /**
      * The panels of [group], the last in the pixelpipe ([order]: positions by operation) first. An operation without a
      * position goes last.

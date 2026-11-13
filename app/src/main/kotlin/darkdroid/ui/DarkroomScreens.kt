@@ -44,7 +44,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Spacer
@@ -541,13 +540,14 @@ private fun ModuleGroupRow(model: DarkroomViewModel) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             model.moduleGroups.forEach { group ->
-                IconToggleButton(
-                    checked = group.name == selected.name,
+                // same filled-tonal button as the menubar's history/modules toggles: the selected group's
+                // background shows which group is active
+                FilledTonalIconToggleButton(
+                    checked = ModuleGroups.isSelected(selected, group),
                     onCheckedChange = { model.selectGroup(group) },
                     modifier = Modifier.semantics { contentDescription = "Module group: ${group.name}" },
                 ) {
-                    val color = if (group.name == selected.name) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                    ModuleGroupIconImage(group.icon, color, Modifier.size(26.dp))
+                    ModuleGroupIconImage(group.icon, LocalContentColor.current, Modifier.size(26.dp))
                 }
             }
         }

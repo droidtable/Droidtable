@@ -75,6 +75,14 @@ class ModuleGroupsTest {
     }
 
     @Test
+    fun theSelectedGroupIsTheOneWithTheHighlightedBackground() {
+        val (_, base, color) = ModuleGroups.shown(Workflow.SIGMOID, appOps)
+        assertTrue(ModuleGroups.isSelected(color, color))
+        assertTrue(!ModuleGroups.isSelected(color, base))
+        assertTrue(!ModuleGroups.isSelected(ModuleGroups.ACTIVE, color))
+    }
+
+    @Test
     fun aGroupListsItsModulesWithTheLastOfThePipeOnTop() {
         val panels = appOps.map { panel(it, on = it == "exposure" || it == "sharpen") }
         val order = appOps.withIndex().associate { it.value to it.index }
