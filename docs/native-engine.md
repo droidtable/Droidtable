@@ -1643,6 +1643,23 @@ capability bit 15 set) and on device `evidence/dd24-android-engine-test.log` + `
 (dd.24 package and APK, all fixtures tolerance=PASS). JVM: 629 tests, 0 failures (`NlmeansTest`,
 `EngineWorkerTest.acceptsNlmeansForPreviewAndSidecarWriting`).
 
+## Haze removal (dd.25, 2026-11-13)
+
+The darkroom gets darktable's `hazeremoval` module ("haze removal", v3, 16 bytes: strength, distance, plus the
+compatibility-mode and adaptive toggles) as a "Haze removal" card. Its pixelpipe position in darktable's orders is
+after `crop` (legacy) resp. after `lens` (v3.0/v5.0), which is where the group view lists it. Engine side:
+`EDITABLE_OPERATIONS` gains `hazeremoval` (MAX_EDITS 18), the host allowlists it with capability bit 16, and the
+validator accepts the native RGB default blend. Engine package dd.25
+(`darkdroid-engine-5.6.2-dd.25-arm64-v8a.zip`, sha256
+`c2a58c04fccb9d7ad191232b44401fbf53f45477c0720530d28e64eb563f6fda`; tag `darkdroid-5.6.2-dd.25` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.25). Proof:
+`compatibility/local/host-hazeremoval/20261113T175541689Z` (`tools/Test-HostHazeremoval.ps1`: strength, distance
+and the toggles edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of every
+incremental preview and the HQ render, capability bit 16 set) and on device `evidence/dd25-android-engine-test.log`
++ `evidence/dd25-android-app-test.log` (dd.25 package and APK, all fixtures tolerance=PASS). JVM: 632 tests,
+0 failures (`HazeremovalTest`, `EngineWorkerTest.acceptsHazeremovalForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

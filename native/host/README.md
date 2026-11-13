@@ -629,3 +629,13 @@ instance gets the introspected defaults (patch size 2, strength 50, luma 0.5, ch
 (the module works in Lab). `tools\Test-HostNlmeans.ps1` edits patch size + strength, luma, then chroma per fixture:
 XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports
 bit 15 set.
+
+## Haze removal (hazeremoval) edits (dd.25, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `hazeremoval` (v3, 16 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_HAZEREMOVAL` (bit 16). The module is already in the engine and needs no fork change (tag
+`darkdroid-5.6.2-dd.25` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+instance gets the introspected defaults (strength 0.2, distance 0.2, compatibility off, adaptive on) and the
+workflow-dependent RGB default blend. `tools\Test-HostHazeremoval.ps1` edits strength, distance, then the toggles
+per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
+probe reports bit 16 set.

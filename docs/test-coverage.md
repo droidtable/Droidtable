@@ -100,7 +100,7 @@ Instance counts appear in parentheses.
 | global tonemap | `globaltonemap` | — not tested | — | deprecated in darktable |
 | graduated density | `graduatednd` | — not tested | — |  |
 | grain | `grain` | — not tested | — |  |
-| haze removal | `hazeremoval` | — not tested | — |  |
+| haze removal | `hazeremoval` | ✅ tested | all fixtures via the dd.25 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hazeremoval` run), on-device dd.25 PASS |
 | highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
 | highpass | `highpass` | — not tested | — |  |
 | hot pixels | `hotpixels` | — not tested | — |  |
