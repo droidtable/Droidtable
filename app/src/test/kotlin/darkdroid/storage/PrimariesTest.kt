@@ -52,12 +52,32 @@ class PrimariesTest {
 
     @Test
     fun hueAndPurityFieldMapsDriveTheSliderGradients() {
-        assertEquals(setOf("primRedHue", "primGreenHue", "primBlueHue"), ModuleLayouts.PRIM_HUE_FIELDS.keys)
-        assertEquals(0f, ModuleLayouts.PRIM_HUE_FIELDS.getValue("primRedHue"))
-        assertEquals(120f, ModuleLayouts.PRIM_HUE_FIELDS.getValue("primGreenHue"))
-        assertEquals(240f, ModuleLayouts.PRIM_HUE_FIELDS.getValue("primBlueHue"))
+        assertEquals(
+            mapOf("primTintHue" to 0, "primRedHue" to 0, "primGreenHue" to 1, "primBlueHue" to 2),
+            ModuleLayouts.PRIM_HUE_FIELDS,
+        )
+        assertEquals("primTintHue", ModuleLayouts.PRIM_PURITY_FIELDS.getValue("primTintPurity"))
         assertEquals("primRedHue", ModuleLayouts.PRIM_PURITY_FIELDS.getValue("primRedPurity"))
         assertEquals("primGreenHue", ModuleLayouts.PRIM_PURITY_FIELDS.getValue("primGreenPurity"))
         assertEquals("primBlueHue", ModuleLayouts.PRIM_PURITY_FIELDS.getValue("primBluePurity"))
+        assertEquals(5f, ModuleLayouts.primPuritySaturation("primTintPurity"), 0f)
+        assertEquals(1f, ModuleLayouts.primPuritySaturation("primRedPurity"), 0f)
+    }
+
+    @Test
+    fun softRangesMatchDarktable() {
+        // primaries.c _setup_hue_slider / _setup_purity_slider; the tint sliders keep their full range
+        val twenty = Math.toRadians(20.0).toFloat()
+        listOf(ModuleLayouts.PRIM_RED_HUE, ModuleLayouts.PRIM_GREEN_HUE, ModuleLayouts.PRIM_BLUE_HUE).forEach {
+            assertEquals(-twenty, it.softMin, 1e-6f)
+            assertEquals(twenty, it.softMax, 1e-6f)
+            assertEquals(-Math.PI.toFloat(), it.min, 0f)
+        }
+        listOf(ModuleLayouts.PRIM_RED_PURITY, ModuleLayouts.PRIM_GREEN_PURITY, ModuleLayouts.PRIM_BLUE_PURITY).forEach {
+            assertEquals(0.5f, it.softMin, 0f)
+            assertEquals(1.5f, it.softMax, 0f)
+        }
+        assertEquals(ModuleLayouts.PRIM_TINT_HUE.min, ModuleLayouts.PRIM_TINT_HUE.softMin, 0f)
+        assertEquals(ModuleLayouts.PRIM_TINT_PURITY.max, ModuleLayouts.PRIM_TINT_PURITY.softMax, 0f)
     }
 }

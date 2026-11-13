@@ -620,7 +620,8 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                             s.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
                                 // tap the value for precise numeric entry where it is allowed
                                 .then(
-                                    if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift")
+                                    if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift" ||
+                                        s.field.operation == "primaries")
                                         Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
                                 ),
                         )
@@ -666,23 +667,22 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
 }
 
 /**
- * The gradient of colors a primaries slider modifies, as track stops: a hue slider sweeps the hues around its
- * channel's base (red: magenta - red - yellow, ...), a purity slider goes from white to the channel's current hue.
- * `null` for every other slider.
+ * The track stops of a primaries slider, as darktable paints them (see [PrimariesGradient]): a hue slider shows its
+ * primary rotated across the visible range, a purity slider white to the primary at the current hue. `null` for
+ * every other slider.
  */
 private fun primariesTrack(panel: ModulePanel, s: SliderModel): List<Pair<Float, Color>>? {
-    val hueBase = ModuleLayouts.PRIM_HUE_FIELDS[s.field.id]
-    if (hueBase != null) {
-        val min = s.field.min; val max = s.field.max
-        return listOf(-180f, -60f, 0f, 60f, 180f).map { deg ->
-            ((Math.toRadians(deg.toDouble()).toFloat() - min) / (max - min)) to
-                Color.hsv(((hueBase + deg) % 360f + 360f) % 360f, 1f, 1f)
-        }
+    val stops = ModuleLayouts.PRIM_HUE_FIELDS[s.field.id]?.let {
+        PrimariesGradient.hueStops(it, s.field.min, s.field.max, s.range)
+    } ?: run {
+        val hueId = ModuleLayouts.PRIM_PURITY_FIELDS[s.field.id] ?: return null
+        val hue = panel.sliders.firstOrNull { it.field.id == hueId }?.value ?: 0f
+        PrimariesGradient.purityStops(
+            ModuleLayouts.PRIM_HUE_FIELDS.getValue(hueId), hue, ModuleLayouts.primPuritySaturation(s.field.id),
+            s.field.min, s.field.max, s.range,
+        )
     }
-    val hueId = ModuleLayouts.PRIM_PURITY_FIELDS[s.field.id] ?: return null
-    val hue = panel.sliders.firstOrNull { it.field.id == hueId }?.value ?: 0f
-    val hueDeg = ((Math.toDegrees(hue.toDouble()).toFloat() + (ModuleLayouts.PRIM_HUE_FIELDS[hueId] ?: 0f)) % 360f + 360f) % 360f
-    return listOf(0f to Color.White, 1f to Color.hsv(hueDeg, 1f, 1f))
+    return stops.map { (pos, rgb) -> pos to Color(rgb[0], rgb[1], rgb[2]) }
 }
 
 /** The slider track: the color gradient for primaries sliders, otherwise the standard two-tone track. */

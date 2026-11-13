@@ -117,7 +117,7 @@ Instance counts appear in parentheses.
 | astrophoto denoise | `nlmeans` | — not tested | — |  |
 | overexposed | `overexposed` | — not tested | — |  |
 | composite | `overlay` | — not tested | — |  |
-| rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks in the UI |
+| rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks ported from darktable's painting code (`PrimariesGradientTest`, lcms reference values) |
 | unbreak input profile | `profile_gamma` | — not tested | — |  |
 | external raster masks | `rasterfile` | — not tested | — |  |
 | raw denoise | `rawdenoise` | — not tested | — |  |

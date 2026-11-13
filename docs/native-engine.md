@@ -1574,9 +1574,15 @@ The darkroom gets darktable's `primaries` module (v1, 32 bytes, 8 controls: tint
 hue/purity) as an "RGB primaries" card between color calibration and color balance rgb — its pixelpipe position in
 darktable's orders (right after channelmixerrgb). Engine side: `EDITABLE_OPERATIONS` gains `primaries` (MAX_EDITS
 15), the host allowlists it with capability bit 14, and the validator accepts the native RGB default blend. The
-slider tracks show the colors they modify: a hue slider sweeps the HSV hues around its channel's base (red:
-magenta - red - yellow, green: yellow - green - cyan, blue: cyan - blue - magenta), a purity slider runs from
-white to the channel's current hue. Engine package dd.22
+slider tracks are darktable's (`PrimariesGradient`, a port of primaries.c `_paint_hue_slider` /
+`_paint_purity_slider`): a hue track shows the work profile's primary rotated around the white point in xy — 20
+stops over the hard ±180° range, lightened by a 0.4 offset in sRGB and normalized, zoomed to the visible range and
+interpolated as bauhaus does — and a purity track runs from white to the primary at the current hue (the tint track
+reaches full color at 20 %). The tint sliders use the red primary. Like desktop, the per-channel sliders have soft
+ranges of ±20° hue and 50..150 % purity; tapping the value enters numbers beyond them. Assumptions: linear Rec2020
+work profile (darktable's default) and an sRGB display; the colors use lcms' D50-adapted (Bradford) colorants and
+match a C reference run against lcms2 within 2e-3 (`PrimariesGradientTest`). The app draws the track opaque, while
+bauhaus blends it at 40 % alpha. Engine package dd.22
 (`darkdroid-engine-5.6.2-dd.22-arm64-v8a.zip`, sha256
 `4872c8702c6705d2a75d3221bfc35e216656ad6d0e4cb02529bd16921678f967`; tag `darkdroid-5.6.2-dd.22` at the same fork
 commit `47407f5804`, pre-release

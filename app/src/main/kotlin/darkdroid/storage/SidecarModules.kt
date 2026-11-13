@@ -797,25 +797,40 @@ object ModuleLayouts {
     )
     /**
      * RGB primaries (primaries v1, 32 bytes, darktable 5.6.2 primaries.c): the achromatic tint's hue/purity and the
-     * per-channel hue/purity of red, green and blue. The hue sliders' tracks show the gradient of hues they modify
-     * (e.g. magenta - red - yellow), the purity sliders white to the channel's current hue (see DarkroomScreens).
+     * per-channel hue/purity of red, green and blue. The tracks are darktable's: a hue slider shows the work profile's
+     * primary rotated across the slider, a purity slider white to the rotated primary (see PrimariesGradient). The
+     * per-channel sliders have darktable's soft ranges, ±20° hue and 50..150 % purity.
      */
-    private fun pr(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float) =
-        Field("primaries", 1, 32, offset, id = id, label = label, min = min, max = max, neutral = neutral)
+    private fun pr(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        softMin: Float = min, softMax: Float = max,
+    ) = Field("primaries", 1, 32, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        softMin = softMin, softMax = softMax)
 
-    val PRIM_TINT_HUE = pr(0, "primTintHue", "Tint hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
+    private val PI = Math.PI.toFloat()
+    private val HUE_SOFT = Math.toRadians(20.0).toFloat()
+    private fun prHue(offset: Int, id: String, label: String) = pr(offset, id, label, -PI, PI, 0f, -HUE_SOFT, HUE_SOFT)
+    private fun prPurity(offset: Int, id: String, label: String) = pr(offset, id, label, 0.01f, 5f, 1f, 0.5f, 1.5f)
+
+    val PRIM_TINT_HUE = pr(0, "primTintHue", "Tint hue", -PI, PI, 0f)
     val PRIM_TINT_PURITY = pr(4, "primTintPurity", "Tint purity", 0f, 0.99f, 0f)
-    val PRIM_RED_HUE = pr(8, "primRedHue", "Red hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
-    val PRIM_RED_PURITY = pr(12, "primRedPurity", "Red purity", 0.01f, 5f, 1f)
-    val PRIM_GREEN_HUE = pr(16, "primGreenHue", "Green hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
-    val PRIM_GREEN_PURITY = pr(20, "primGreenPurity", "Green purity", 0.01f, 5f, 1f)
-    val PRIM_BLUE_HUE = pr(24, "primBlueHue", "Blue hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
-    val PRIM_BLUE_PURITY = pr(28, "primBluePurity", "Blue purity", 0.01f, 5f, 1f)
-    /** Hue sliders by field id with the channel's base hue in degrees; purity slider id -> its hue slider id. */
-    val PRIM_HUE_FIELDS = mapOf(PRIM_RED_HUE.id to 0f, PRIM_GREEN_HUE.id to 120f, PRIM_BLUE_HUE.id to 240f)
+    val PRIM_RED_HUE = prHue(8, "primRedHue", "Red hue")
+    val PRIM_RED_PURITY = prPurity(12, "primRedPurity", "Red purity")
+    val PRIM_GREEN_HUE = prHue(16, "primGreenHue", "Green hue")
+    val PRIM_GREEN_PURITY = prPurity(20, "primGreenPurity", "Green purity")
+    val PRIM_BLUE_HUE = prHue(24, "primBlueHue", "Blue hue")
+    val PRIM_BLUE_PURITY = prPurity(28, "primBluePurity", "Blue purity")
+    /** Hue sliders by field id -> the primary they rotate (0 red, 1 green, 2 blue; the tint is anchored at red). */
+    val PRIM_HUE_FIELDS = mapOf(
+        PRIM_TINT_HUE.id to 0, PRIM_RED_HUE.id to 0, PRIM_GREEN_HUE.id to 1, PRIM_BLUE_HUE.id to 2,
+    )
+    /** Purity slider id -> its hue slider id. */
     val PRIM_PURITY_FIELDS = mapOf(
+        PRIM_TINT_PURITY.id to PRIM_TINT_HUE.id,
         PRIM_RED_PURITY.id to PRIM_RED_HUE.id, PRIM_GREEN_PURITY.id to PRIM_GREEN_HUE.id, PRIM_BLUE_PURITY.id to PRIM_BLUE_HUE.id,
     )
+    /** darktable's gradient saturation of a purity track: the tint reaches full color at 20 % instead of 100 %. */
+    fun primPuritySaturation(purityId: String): Float = if (purityId == PRIM_TINT_PURITY.id) 5f else 1f
     val PRIMARIES = listOf(
         PRIM_TINT_HUE, PRIM_TINT_PURITY,
         PRIM_RED_HUE, PRIM_RED_PURITY, PRIM_GREEN_HUE, PRIM_GREEN_PURITY, PRIM_BLUE_HUE, PRIM_BLUE_PURITY,
