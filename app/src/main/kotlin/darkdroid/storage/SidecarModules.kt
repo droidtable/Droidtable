@@ -842,13 +842,20 @@ object ModuleLayouts {
      * Astrophoto denoise (nlmeans v2, 16 bytes, darktable 5.6.2 nlmeans.c): patch size, strength, luminance and
      * chroma. The module works in Lab, so a new instance gets the default Lab blend (not the RGB one).
      */
-    private fun nl(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float) =
-        Field("nlmeans", 2, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral)
+    private fun nl(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        softMax: Float = max, decimals: Int = 0, displayScale: Float = 1f,
+    ) = Field(
+        "nlmeans", 2, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        softMax = softMax, decimals = decimals, displayScale = displayScale,
+    )
 
-    val NL_RADIUS = nl(0, "nlRadius", "Patch size", 0f, 10f, 2f)
-    val NL_STRENGTH = nl(4, "nlStrength", "Strength", 0f, 100000f, 50f)
-    val NL_LUMA = nl(8, "nlLuma", "Luminance", 0f, 1f, 0.5f)
-    val NL_CHROMA = nl(12, "nlChroma", "Chroma", 0f, 1f, 1f)
+    // darktable's nlmeans gui_init: radius soft max 4, strength soft max 100 with "%" format (shown as-is + %),
+    // luma/chroma 0..1 shown as percent (bauhaus factor 100), all 0 digits
+    val NL_RADIUS = nl(0, "nlRadius", "Patch size", 0f, 10f, 2f, softMax = 4f)
+    val NL_STRENGTH = nl(4, "nlStrength", "Strength (%)", 0f, 100000f, 50f, softMax = 100f)
+    val NL_LUMA = nl(8, "nlLuma", "Luminance (%)", 0f, 1f, 0.5f, displayScale = 100f)
+    val NL_CHROMA = nl(12, "nlChroma", "Chroma (%)", 0f, 1f, 1f, displayScale = 100f)
     val NLMEANS = listOf(NL_RADIUS, NL_STRENGTH, NL_LUMA, NL_CHROMA)
 
     /**

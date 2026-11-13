@@ -19,6 +19,13 @@ class NlmeansTest {
         assertEquals(16, fields.first().size)
         assertEquals(2, fields.first().modversion)
         assertEquals(listOf("nlRadius", "nlStrength", "nlLuma", "nlChroma"), fields.map { it.id })
+        // darktable shows the strength as a percentage (soft max 100, value as-is) and luma/chroma 0..1 as %
+        assertEquals(100f, ModuleLayouts.NL_STRENGTH.softMax, 0f)
+        assertEquals(100000f, ModuleLayouts.NL_STRENGTH.max, 0f)
+        assertEquals(1f, ModuleLayouts.NL_STRENGTH.displayScale, 0f)
+        assertEquals(100f, ModuleLayouts.NL_LUMA.displayScale, 0f)
+        assertEquals(100f, ModuleLayouts.NL_CHROMA.displayScale, 0f)
+        assertEquals(4f, ModuleLayouts.NL_RADIUS.softMax, 0f)
         val original = ByteArray(16) { 0x55 }
         fields.forEach { f ->
             val changed = ModuleLayouts.write(f, original, 0.375f)
