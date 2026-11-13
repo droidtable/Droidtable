@@ -242,6 +242,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             return ModuleGroups.visible(panels, selectedGroup, m.pipelineOrder(photoWorkflow == Workflow.DISPLAY_REFERRED))
         }
 
+    /** The selected group's modules the app cannot edit yet (scene-referred only), shown as name-only headers. */
+    val missingModules: List<ModuleGroups.Missing>
+        get() = if (model == null) emptyList() else ModuleGroups.missing(workflow, selectedGroup, panels.map { it.operation })
+
     fun selectGroup(group: ModuleGroup) {
         val next = ModuleGroups.tapped(selectedGroup, group)
         moduleGroup = next.name

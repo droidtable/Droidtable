@@ -441,6 +441,7 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
         val groupPanels = model.groupPanels
         if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
         groupPanels.forEach { panel -> ModuleCard(panel, model) }
+        model.missingModules.forEach { MissingModuleHeader(it) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
     }
 }
@@ -512,6 +513,17 @@ private val ORIENTATION_BUTTONS = listOf(
     OrientationButton(OrientationAction.FLIP_VERTICALLY, R.drawable.ic_orient_flip_v, "Flip vertically"),
     OrientationButton(null, R.drawable.ic_orient_auto, "Auto: follow the photo's own orientation"),
 )
+
+/** A module the app cannot edit yet: only its darktable name, in red, without controls (see [ModuleGroups.missing]). */
+@Composable
+private fun MissingModuleHeader(missing: ModuleGroups.Missing) {
+    Card(Modifier.fillMaxWidth().semantics { contentDescription = "${missing.name}: not available in Darkdroid yet" }) {
+        Text(
+            missing.name.replaceFirstChar { it.uppercase() }, color = Color.Red,
+            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable

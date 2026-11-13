@@ -90,4 +90,27 @@ class ModuleGroupsTest {
             ModuleGroups.visible(panels, base, order - "crop").map { it.operation },
         )
     }
+
+    @Test
+    fun missingModulesAreListedByNameForSceneReferredWorkflowsOnly() {
+        val ops = appOps + listOf("ashift", "toneequal", "sigmoid", "primaries", "colorequal", "vignette")
+        val color = ModuleGroups.preset(Workflow.SIGMOID)[1]
+        val missing = ModuleGroups.missing(Workflow.SIGMOID, color, ops)
+        assertEquals(listOf("colorharmonizer"), missing.map { it.operation })
+        assertEquals("color harmonizer", missing[0].name)
+        // effect: darktable's names, the last in the v5.0 pixelpipe first
+        val effect = ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.preset(Workflow.SIGMOID)[3], ops)
+        assertEquals(
+            listOf("watermark", "framing", "grain", "contrast equalizer", "blurs", "censorize", "diffuse or sharpen",
+                "graduated density", "composite", "enlarge canvas"),
+            effect.map { it.name },
+        )
+        // the workflow's tone mapper: filmic is missing in the filmic workflow, none in sigmoid's
+        assertTrue(ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.preset(Workflow.SIGMOID)[0], ops).isEmpty())
+        assertEquals(listOf("filmic rgb"),
+            ModuleGroups.missing(Workflow.FILMIC, ModuleGroups.preset(Workflow.FILMIC)[0], ops).map { it.name })
+        // never for display-referred, nor for the active modules
+        assertTrue(ModuleGroups.missing(Workflow.DISPLAY_REFERRED, ModuleGroups.preset(Workflow.DISPLAY_REFERRED)[3], ops).isEmpty())
+        assertTrue(ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.ACTIVE, ops).isEmpty())
+    }
 }

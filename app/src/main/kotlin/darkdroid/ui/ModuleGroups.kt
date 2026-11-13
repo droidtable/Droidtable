@@ -20,6 +20,37 @@ object ModuleGroups {
     /** darktable's "active modules" group (DT_MODULEGROUP_ACTIVE_PIPE). */
     val ACTIVE = ModuleGroup("active modules", ModuleGroupIcon.ACTIVE, emptyList())
 
+    /**
+     * darktable's names (each module's `name()`) of the scene-referred preset's modules, in darktable 5.6.2's v5.0
+     * pixelpipe order (iop_order.c `v50_order`), first processed first. Used for the placeholder headers of the
+     * modules the app cannot edit yet.
+     */
+    private val SCENE_REFERRED_NAMES = linkedMapOf(
+        "rasterfile" to "external raster masks", "cacorrect" to "raw chromatic aberrations", "hotpixels" to "hot pixels",
+        "denoiseprofile" to "denoise (profiled)", "cacorrectrgb" to "chromatic aberrations", "hazeremoval" to "haze removal",
+        "enlargecanvas" to "enlarge canvas", "overlay" to "composite", "liquify" to "liquify", "retouch" to "retouch",
+        "graduatednd" to "graduated density", "diffuse" to "diffuse or sharpen", "censorize" to "censorize",
+        "blurs" to "blurs", "nlmeans" to "astrophoto denoise", "atrous" to "contrast equalizer",
+        "colorharmonizer" to "color harmonizer", "sigmoid" to "sigmoid", "agx" to "AgX", "filmicrgb" to "filmic rgb",
+        "grain" to "grain", "borders" to "framing", "watermark" to "watermark",
+    )
+
+    /** A module of darktable's group the app has no card for yet: its operation and darktable's name. */
+    class Missing(val operation: String, val name: String)
+
+    /**
+     * Scene-referred workflows only (a development aid): the modules of [group] that are not among the app's
+     * [operations], as name-only placeholders, the last in the pixelpipe first like the cards. None for the
+     * display-referred workflow and for "active modules".
+     */
+    fun missing(workflow: Workflow, group: ModuleGroup, operations: Collection<String>): List<Missing> {
+        if (workflow == Workflow.DISPLAY_REFERRED || group.icon == ModuleGroupIcon.ACTIVE) return emptyList()
+        val order = SCENE_REFERRED_NAMES.keys.toList()
+        return group.operations.filter { it !in operations }
+            .sortedByDescending { order.indexOf(it) }
+            .map { Missing(it, SCENE_REFERRED_NAMES[it] ?: it) }
+    }
+
     /** darktable's selected group by default: `plugins/darkroom/groups` = 2, the second named group. */
     private const val DEFAULT_INDEX = 1
 
