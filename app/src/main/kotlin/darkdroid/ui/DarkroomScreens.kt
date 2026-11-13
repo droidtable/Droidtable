@@ -615,9 +615,12 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     }
                 } else {
                     var enteringValue by remember(s.field.id) { mutableStateOf(false) }
+                    // a drag on a commit-on-release slider: its value until the finger lifts, then one edit
+                    var dragValue by remember(s.field.id, s.instance) { mutableStateOf<Float?>(null) }
+                    val shown = dragValue?.let { s.showing(it) } ?: s
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            s.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
+                            shown.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
                                 // tap the value for precise numeric entry, also beyond the soft range
                                 .clickable(enabled = s.enabled) { enteringValue = true },
                         )
@@ -637,13 +640,20 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         onDismiss = { enteringValue = false },
                     )
                     Slider(
-                        value = s.value, onValueChange = { model.setSlider(s.field.id, it, s.instance) },
-                        valueRange = s.range, enabled = s.enabled,
+                        value = shown.value,
+                        onValueChange = {
+                            if (s.commitsOnRelease) dragValue = it else model.setSlider(s.field.id, it, s.instance)
+                        },
+                        onValueChangeFinished = {
+                            dragValue?.let { model.setSlider(s.field.id, it, s.instance) }
+                            dragValue = null
+                        },
+                        valueRange = shown.range, enabled = s.enabled,
                         // the rgb primaries' hue/purity sliders show the colors they modify as the track gradient
                         track = { state ->
                             val range = state.valueRange
                             val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-                            GradientSliderTrack(primariesTrack(panel, s), fraction)
+                            GradientSliderTrack(primariesTrack(panel, shown), fraction)
                         },
                         // the tone equalizer's sliders span the full module area width, like its graph
                         modifier = if (panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) {

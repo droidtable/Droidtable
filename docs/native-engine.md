@@ -1579,7 +1579,9 @@ slider tracks are darktable's (`PrimariesGradient`, a port of primaries.c `_pain
 stops over the hard ±180° range, lightened by a 0.4 offset in sRGB and normalized, zoomed to the visible range and
 interpolated as bauhaus does — and a purity track runs from white to the primary at the current hue (the tint track
 reaches full color at 20 %). The tint sliders use the red primary. Like desktop, the per-channel sliders have soft
-ranges of ±20° hue and 50..150 % purity; tapping the value (as on every slider) enters numbers beyond them. Assumptions: linear Rec2020
+ranges of ±20° hue and 50..150 % purity; tapping the value (as on every slider) enters numbers beyond them. A drag
+on a primaries slider only moves the slider and its value text; the edit and the preview render happen once on
+release (`SliderModel.COMMIT_ON_RELEASE`). Assumptions: linear Rec2020
 work profile (darktable's default) and an sRGB display; the colors use lcms' D50-adapted (Bradford) colorants and
 match a C reference run against lcms2 within 2e-3 (`PrimariesGradientTest`). The app draws the track opaque, while
 bauhaus blends it at 40 % alpha. Engine package dd.22

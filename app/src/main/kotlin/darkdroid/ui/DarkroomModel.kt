@@ -35,6 +35,17 @@ class SliderModel(
 
     /** Numeric entry uses display units, and can reach the hard range beyond the slider's soft range. */
     fun parseValue(text: String): Float? = ValueEntry.parse(text, field.min, field.max, field.displayScale)
+
+    /** `true` when a drag only shows its value and edits (re-rendering the preview) once the slider is released. */
+    val commitsOnRelease: Boolean get() = this.field.operation in COMMIT_ON_RELEASE
+
+    /** This slider showing [value] instead (the value under the finger of a drag not yet committed). */
+    fun showing(value: Float) = SliderModel(field, value, enabled, visible, hiddenChoices, instance)
+
+    companion object {
+        /** Modules whose slider drags do not re-render the preview on every move. */
+        val COMMIT_ON_RELEASE = setOf("primaries")
+    }
 }
 
 /** Which module cards are expanded in the darkroom. Purely visual: it never changes a module's on/off state or params. */

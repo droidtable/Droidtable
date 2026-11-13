@@ -2,9 +2,11 @@
 package darkdroid.storage
 
 import darkdroid.engine.EngineProtocol
+import darkdroid.ui.SliderModel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +64,20 @@ class PrimariesTest {
         assertEquals("primBlueHue", ModuleLayouts.PRIM_PURITY_FIELDS.getValue("primBluePurity"))
         assertEquals(5f, ModuleLayouts.primPuritySaturation("primTintPurity"), 0f)
         assertEquals(1f, ModuleLayouts.primPuritySaturation("primRedPurity"), 0f)
+    }
+
+    @Test
+    fun primariesSlidersCommitOnReleaseOnly() {
+        val hue = SliderModel(ModuleLayouts.PRIM_RED_HUE, 0.1f, enabled = true, instance = 2)
+        assertTrue(hue.commitsOnRelease)
+        assertFalse(SliderModel(ModuleLayouts.EXPOSURE, 0f, enabled = true).commitsOnRelease)
+        // during a drag the slider shows the finger's value, with its text and range, for the same instance
+        val shown = hue.showing(0.3f)
+        assertEquals(0.3f, shown.value, 0f)
+        assertEquals(hue.field, shown.field)
+        assertEquals(2, shown.instance)
+        assertTrue(shown.enabled)
+        assertEquals(SliderModel(ModuleLayouts.PRIM_RED_HUE, 0.3f, enabled = true).text, shown.text)
     }
 
     @Test
