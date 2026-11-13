@@ -543,12 +543,20 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
             if (panel.id == DarkroomModel.CROP) CropControls(model)
             if (panel.pages.isNotEmpty()) {
+                val isColorEqualizer = panel.operation == "colorequal"
+                // the color equalizer's options tab only exists while its node sliders are shown, like desktop
+                val pages = if (isColorEqualizer) ColorEqualizerLayout.tabs(model.colorEqualizerSliders) else panel.pages
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    panel.pages.forEach { p ->
+                    pages.forEach { p ->
                         FilterChip(selected = p == panel.page, onClick = { model.selectPage(panel.id, p) }, label = { Text(p) })
                     }
                 }
                 HorizontalDivider()
+            }
+            if (panel.operation == "colorequal") {
+                // full-bleed like the tone equalizer's graph page; draws its own graph and darktable-style sliders
+                ColorEqualizerPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
             }
             if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {
                 // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws

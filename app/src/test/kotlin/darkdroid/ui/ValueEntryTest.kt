@@ -20,6 +20,9 @@ class ValueEntryTest {
     fun rangeTextIsInDisplayUnits() {
         assertEquals("Range: 0.0 to 100.0", ValueEntry.rangeText(0f, 1f, 100f))
         assertEquals("Range: -3.0 to 4.0", ValueEntry.rangeText(-3f, 4f))
+        // bauhaus' slider offset: native 0..2 shows -100..+100 %
+        assertEquals("Range: -100.0 to 100.0", ValueEntry.rangeText(0f, 2f, 100f, -100f))
+        assertEquals(1.25f, ValueEntry.parse("25", 0f, 2f, 100f, -100f)!!, 1e-6f)
     }
 
     @Test

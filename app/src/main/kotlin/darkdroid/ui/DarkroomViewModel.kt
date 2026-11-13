@@ -456,6 +456,19 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         showPanels(m)
     }
 
+    /** Color equalizer: whether the node sliders (and the options tab) are shown; read while composing the panels. */
+    val colorEqualizerSliders: Boolean get() = model?.colorEqualizerSliders ?: false
+
+    /** The color equalizer's channel (the last hue/saturation/brightness tab). */
+    val colorEqualizerChannel: String get() = model?.colorEqualizerChannel ?: ColorEqualizerLayout.CHANNELS.first()
+
+    /** Desktop's middle-click on the color equalizer graph (a long press here): shows or hides the node sliders. */
+    fun toggleColorEqualizerSliders() {
+        val m = model ?: return
+        m.toggleColorEqualizerSliders()
+        showPanels(m)
+    }
+
     /** The add-instance button next to a card's on/off switch: the module gets another card of its own. */
     fun addModuleInstance(panelId: String) {
         val m = model ?: return

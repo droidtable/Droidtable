@@ -89,7 +89,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_VIGNETTE = 1u << 11,
   DD_EDIT_CAPABILITY_TONEEQUAL = 1u << 12,
   DD_EDIT_CAPABILITY_SIGMOID = 1u << 13,
-  DD_EDIT_CAPABILITY_PRIMARIES = 1u << 14
+  DD_EDIT_CAPABILITY_PRIMARIES = 1u << 14,
+  DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15
 } dd_edit_capability;
 
 typedef struct dd_history_report
@@ -171,7 +172,7 @@ DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double 
  * at the current module version, and blend/mask state is preserved. A module that is not in the
  * history yet (base instance, standard module order) is switched on by its first edit with default
  * blend state. Several calls for different instances add one history item each. `primaries` (rgb primaries)
- * is accepted as well. */
+  * and `colorequal` (color equalizer) are accepted as well. */
 DD_API dd_status dd_host_set_module_params(dd_image_handle image,
                                            const char *operation,
                                            int32_t instance_priority,

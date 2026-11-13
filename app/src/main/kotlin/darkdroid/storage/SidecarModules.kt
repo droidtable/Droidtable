@@ -191,6 +191,8 @@ object ModuleLayouts {
         val section: String? = null,
         /** Display multiplier only; edits and slider ranges stay in native units (percentages use 100). */
         val displayScale: Float = 1f,
+        /** Added after [displayScale] for display (bauhaus' slider offset: color equalizer shows 1.0 as +0 %). */
+        val displayOffset: Float = 0f,
         /** The [choices] are shown as rotate/flip action buttons (orientation) instead of a dropdown. */
         val iconChoices: Boolean = false,
         /** A 32-bit integer without a choice list (crop's aspect ratio terms); edits round to the nearest integer. */
@@ -835,11 +837,62 @@ object ModuleLayouts {
         PRIM_TINT_HUE, PRIM_TINT_PURITY,
         PRIM_RED_HUE, PRIM_RED_PURITY, PRIM_GREEN_HUE, PRIM_GREEN_PURITY, PRIM_BLUE_HUE, PRIM_BLUE_PURITY,
     )
+
+    /**
+     * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
+     * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
+     * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
+     * node placement. Tabs as on desktop: hue, saturation, brightness and options (see ColorEqualizerScreens).
+     * Saturation and brightness show like bauhaus' "%" format with offset -100 (1.0 = +0 %), hues in degrees.
+     */
+    val CE_PAGES = listOf("hue", "saturation", "brightness", "options")
+    val CE_NODE_NAMES = listOf("red", "orange", "yellow", "green", "cyan", "blue", "lavender", "magenta")
+    private fun ce(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, page: String?,
+        decimals: Int = 2, displayScale: Float = 1f, displayOffset: Float = 0f, softMin: Float = min, softMax: Float = max,
+        toggle: Boolean = false,
+    ) = Field(
+        "colorequal", 4, 128, offset, id = id, label = label, min = min, max = max, neutral = neutral, page = page,
+        decimals = decimals, displayScale = displayScale, displayOffset = displayOffset, softMin = softMin,
+        softMax = softMax, toggle = toggle,
+    )
+
+    val CE_THRESHOLD = ce(0, "ceThreshold", "Saturation threshold", 0f, 0.3f, 0.1f, "options", decimals = 1, displayScale = 100f)
+    val CE_SMOOTHING_HUE = ce(4, "ceSmoothingHue", "Hue curve", 0.05f, 2f, 1f, "options")
+    val CE_CONTRAST = ce(8, "ceContrast", "Contrast", -1f, 1f, 0f, "options", decimals = 3)
+    val CE_WHITE_LEVEL = ce(12, "ceWhiteLevel", "White level", -2f, 16f, 1f, "options", softMin = -2f, softMax = 2f)
+    val CE_CHROMA_SIZE = ce(16, "ceChromaSize", "Hue analysis radius", 1f, 10f, 1.5f, "options", decimals = 1)
+    val CE_PARAM_SIZE = ce(20, "ceParamSize", "Effect radius", 1f, 128f, 1f, "options", decimals = 1)
+    val CE_USE_FILTER = ce(24, "ceUseFilter", "Use guided filter", 0f, 1f, 1f, "options", toggle = true)
+    private fun ceNode(group: Int, page: String, prefix: String, min: Float, max: Float, neutral: Float, percent: Boolean) =
+        CE_NODE_NAMES.mapIndexed { i, name ->
+            ce(
+                28 + 32 * group + 4 * i, prefix + name.replaceFirstChar { it.uppercase() },
+                name.replaceFirstChar { it.uppercase() }, min, max, neutral, page,
+                displayScale = if (percent) 100f else 1f, displayOffset = if (percent) -100f else 0f,
+            )
+        }
+    val CE_SATURATION = ceNode(0, "saturation", "ceSat", 0f, 2f, 1f, percent = true)
+    val CE_HUE = ceNode(1, "hue", "ceHue", -180f, 180f, 0f, percent = false)
+    val CE_BRIGHTNESS = ceNode(2, "brightness", "ceBright", 0f, 2f, 1f, percent = true)
+    val CE_HUE_SHIFT = ce(124, "ceHueShift", "Node placement", -23f, 23f, 0f, null, decimals = 0)
+    /** The node sliders of a tab, in node order. */
+    fun ceNodes(page: String): List<Field> = when (page) {
+        "hue" -> CE_HUE
+        "saturation" -> CE_SATURATION
+        "brightness" -> CE_BRIGHTNESS
+        else -> emptyList()
+    }
+    /** Display order: node placement, the node sliders of the three tabs, then the options section. */
+    val COLOR_EQUALIZER = listOf(CE_HUE_SHIFT) + CE_HUE + CE_SATURATION + CE_BRIGHTNESS + listOf(
+        CE_WHITE_LEVEL, CE_SMOOTHING_HUE, CE_USE_FILTER, CE_CHROMA_SIZE, CE_THRESHOLD, CE_CONTRAST, CE_PARAM_SIZE,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT +
-        ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID
+        ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
+        COLOR_EQUALIZER
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -897,6 +950,12 @@ object ModuleLayouts {
         // primaries v1 defaults: neutral tint and hues, unit purities
         "primaries" -> ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(12, 1f).putFloat(20, 1f).putFloat(28, 1f).array()
+        // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
+        // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
+        "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putFloat(0, 0.1f).putFloat(4, 1f).putFloat(12, 1f).putFloat(16, 1.5f).putFloat(20, 1f).putInt(24, 1)
+            for (i in 0 until 8) { putFloat(28 + 4 * i, 1f); putFloat(92 + 4 * i, 1f) }
+        }.array()
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
@@ -936,7 +995,7 @@ object ModuleLayouts {
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
-        setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries")
+        setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries", "colorequal")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")

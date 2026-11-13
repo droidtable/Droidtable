@@ -30,11 +30,12 @@ class SliderModel(
     val range: ClosedFloatingPointRange<Float>
         get() = minOf(this.field.softMin, value).coerceAtLeast(this.field.min)..maxOf(this.field.softMax, value).coerceAtMost(this.field.max)
 
-    val valueText: String get() = "%.${this.field.decimals}f".format(value * this.field.displayScale)
+    val valueText: String get() = "%.${this.field.decimals}f".format(value * this.field.displayScale + this.field.displayOffset)
     val text: String get() = "${this.field.label}: $valueText"
 
     /** Numeric entry uses display units, and can reach the hard range beyond the slider's soft range. */
-    fun parseValue(text: String): Float? = ValueEntry.parse(text, field.min, field.max, field.displayScale)
+    fun parseValue(text: String): Float? =
+        ValueEntry.parse(text, field.min, field.max, field.displayScale, field.displayOffset)
 
     /** `true` when a drag only shows its value and edits (re-rendering the preview) once the slider is released. */
     val commitsOnRelease: Boolean get() = this.field.operation in COMMIT_ON_RELEASE
@@ -141,6 +142,7 @@ class DarkroomModel(val session: EditSession) {
     private val collapsedSections = HashMap<String, MutableSet<String>>()
     private val defaultCollapsedSections = mapOf(
         SIGMOID to setOf(ModuleLayouts.SG_DISPLAY_LUMINANCE_SECTION, ModuleLayouts.SG_PRIMARIES_SECTION),
+        COLOR_EQUALIZER to setOf(CE_OPTIONS_SECTION),
     )
 
     fun isSectionCollapsed(moduleId: String, section: String): Boolean =
@@ -314,7 +316,31 @@ class DarkroomModel(val session: EditSession) {
     /** Selects a notebook tab without changing the module's parameters. */
     fun selectPage(panelId: String, page: String) {
         val module = moduleOf(panelId) ?: return
+        if (module.id == COLOR_EQUALIZER) {
+            // the "options" tab only exists while the node sliders are shown (desktop's middle-click toggle)
+            if (page !in ColorEqualizerLayout.tabs(colorEqualizerSliders)) return
+            if (page in ColorEqualizerLayout.CHANNELS) colorEqualizerChannel = page
+        }
         if (page in module.pages) selectedPages[module.id] = page
+    }
+
+    /**
+     * Color equalizer: desktop's "show sliders" (middle-click on the graph, conf `show_sliders`, off by default). Off:
+     * the graph tabs show the options as a collapsible section; on: they show the 8 node sliders and options get a tab.
+     */
+    var colorEqualizerSliders: Boolean = false
+        private set
+
+    /** The color equalizer's channel: the last of the hue, saturation and brightness tabs (the options tab keeps it). */
+    var colorEqualizerChannel: String = ColorEqualizerLayout.CHANNELS.first()
+        private set
+
+    /** Toggles [colorEqualizerSliders]; hiding them while on the options tab returns to the channel's tab. */
+    fun toggleColorEqualizerSliders() {
+        colorEqualizerSliders = !colorEqualizerSliders
+        if (!colorEqualizerSliders && selectedPages[COLOR_EQUALIZER] == ColorEqualizerLayout.OPTIONS) {
+            selectedPages[COLOR_EQUALIZER] = colorEqualizerChannel
+        }
     }
 
     /**
@@ -785,6 +811,8 @@ class DarkroomModel(val session: EditSession) {
         const val TONE_EQUAL = "toneEqual"
         const val SIGMOID = "sigmoid"
         const val PRIMARIES = "primaries"
+        const val COLOR_EQUALIZER = "colorEqualizer"
+        const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
         const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
@@ -819,6 +847,7 @@ class DarkroomModel(val session: EditSession) {
                 ModuleLayouts.CB_PAGES,
             ),
             Module(PRIMARIES, "RGB primaries", "primaries", ModuleLayouts.PRIMARIES),
+            Module(COLOR_EQUALIZER, "Color equalizer", "colorequal", ModuleLayouts.COLOR_EQUALIZER, ModuleLayouts.CE_PAGES),
             Module("localContrast", "Local contrast", "bilat", ModuleLayouts.LOCAL_CONTRAST),
             Module(
                 "sharpen", "Sharpen", "sharpen",

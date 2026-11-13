@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
@@ -96,6 +98,10 @@ fun BauhausSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onValueClick: (() -> Unit)? = null,
+    /** bauhaus' color stops (positions 0..1 over [range]): drawn at 40 % alpha, the fill screened over them. */
+    gradient: List<Pair<Float, Color>>? = null,
+    /** The native value where the fill starts (bauhaus' display zero, e.g. 1.0 for an offset of -100 %). */
+    origin: Float = 0f,
     quad: (@Composable () -> Unit)? = null,
 ) {
     val measurer = rememberTextMeasurer()
@@ -143,9 +149,19 @@ fun BauhausSlider(
                 val htm = top + lineHeight + pad
                 val htM = baselineSize - border
                 drawRect(DarktableColors.bauhausBg, Offset(0f, htm), Size(w, htM))
-                val origin = BauhausSliderGeometry.originFraction(range) * w
+                if (gradient != null && gradient.size >= 2) {
+                    drawRect(
+                        Brush.horizontalGradient(*gradient.toTypedArray(), startX = 0f, endX = w),
+                        Offset(0f, htm), Size(w, htM), alpha = 0.4f,
+                    )
+                }
+                val originX = BauhausSliderGeometry.fraction(origin, range) * w
                 val position = BauhausSliderGeometry.fraction(value, range) * w
-                drawRect(DarktableColors.bauhausFill, Offset(minOf(origin, position), htm), Size(kotlin.math.abs(position - origin), htM))
+                drawRect(
+                    DarktableColors.bauhausFill, Offset(minOf(originX, position), htm),
+                    Size(kotlin.math.abs(position - originX), htM),
+                    blendMode = if (gradient != null) BlendMode.Screen else BlendMode.SrcOver,
+                )
 
                 var valueWidth = 0f
                 if (enabled) {
