@@ -514,7 +514,7 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "ashift") || !strcmp(operation, "lens")
                        || !strcmp(operation, "vignette") || !strcmp(operation, "toneequal")
                        || !strcmp(operation, "sigmoid") || !strcmp(operation, "primaries")
-                       || !strcmp(operation, "colorequal"));
+                       || !strcmp(operation, "colorequal") || !strcmp(operation, "nlmeans"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -623,6 +623,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_SIGMOID;
     else if(!strcmp(module->op, "primaries"))
       report->editable_modules |= DD_EDIT_CAPABILITY_PRIMARIES;
+    else if(!strcmp(module->op, "nlmeans"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_NLMEANS;
     else if(!strcmp(module->op, "colorequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOREQUAL;
   }

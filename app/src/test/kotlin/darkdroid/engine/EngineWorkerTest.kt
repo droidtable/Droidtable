@@ -516,6 +516,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsNlmeansForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("nlmeans", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:nlmeans:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("nlmeans", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:nlmeans:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))

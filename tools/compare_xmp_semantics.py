@@ -279,7 +279,7 @@ def default_blend_params(operation, colorspace=4):
 
 
 EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
-                       "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal"}
+                       "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans"}
 
 
 def compare_edits(before, after, edits):

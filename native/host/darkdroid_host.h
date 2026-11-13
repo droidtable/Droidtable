@@ -90,6 +90,7 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_TONEEQUAL = 1u << 12,
   DD_EDIT_CAPABILITY_SIGMOID = 1u << 13,
   DD_EDIT_CAPABILITY_PRIMARIES = 1u << 14,
+  DD_EDIT_CAPABILITY_NLMEANS = 1u << 15,
   DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15
 } dd_edit_capability;
 

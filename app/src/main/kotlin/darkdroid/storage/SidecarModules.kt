@@ -839,6 +839,19 @@ object ModuleLayouts {
     )
 
     /**
+     * Astrophoto denoise (nlmeans v2, 16 bytes, darktable 5.6.2 nlmeans.c): patch size, strength, luminance and
+     * chroma. The module works in Lab, so a new instance gets the default Lab blend (not the RGB one).
+     */
+    private fun nl(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float) =
+        Field("nlmeans", 2, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral)
+
+    val NL_RADIUS = nl(0, "nlRadius", "Patch size", 0f, 10f, 2f)
+    val NL_STRENGTH = nl(4, "nlStrength", "Strength", 0f, 100000f, 50f)
+    val NL_LUMA = nl(8, "nlLuma", "Luminance", 0f, 1f, 0.5f)
+    val NL_CHROMA = nl(12, "nlChroma", "Chroma", 0f, 1f, 1f)
+    val NLMEANS = listOf(NL_RADIUS, NL_STRENGTH, NL_LUMA, NL_CHROMA)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -890,8 +903,8 @@ object ModuleLayouts {
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT +
-        ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
+        ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         COLOR_EQUALIZER
 
     /**
@@ -950,6 +963,9 @@ object ModuleLayouts {
         // primaries v1 defaults: neutral tint and hues, unit purities
         "primaries" -> ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(12, 1f).putFloat(20, 1f).putFloat(28, 1f).array()
+        // nlmeans v2 defaults: patch size 2, strength 50, luma 0.5, chroma 1
+        "nlmeans" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 2f).putFloat(4, 50f).putFloat(8, 0.5f).putFloat(12, 1f).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {

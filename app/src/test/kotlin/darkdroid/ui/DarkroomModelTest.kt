@@ -20,8 +20,8 @@ class DarkroomModelTest {
     @Test
     fun offersTheModulesInPipelineOrderWithTheirSliders() {
         val panels = model().panels()
-        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid"), panels.map { it.title })
-        assertEquals(listOf(3, 4, 33, 7, 3), listOf(panels[0], panels[2], panels[4], panels[7], panels[8]).map { it.sliders.size })
+        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Astrophoto denoise", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid"), panels.map { it.title })
+        assertEquals(listOf(3, 4, 33, 7, 3), listOf(panels[0], panels[2], panels[4], panels[8], panels[9]).map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
             panels[2].sliders.map { it.field.id },
@@ -29,9 +29,9 @@ class DarkroomModelTest {
         assertTrue(panels.none { it.edited })
         assertEquals(0.5f, panels[2].sliders[0].value, 0f)
         // modules the history lacks show their defaults and can be switched on
-        assertEquals(0.25f, panels[7].sliders[1].value, 0f)
-        assertEquals(listOf(2f, 0.5f, 0.5f), panels[8].sliders.map { it.value })
-        assertEquals(listOf(false, false, true, false, true, true, true, true, true, false, true, true, false, true, true, true), panels.map { it.available })
+        assertEquals(0.25f, panels[8].sliders[1].value, 0f)
+        assertEquals(listOf(2f, 0.5f, 0.5f), panels[9].sliders.map { it.value })
+        assertEquals(listOf(false, false, true, false, true, true, true, true, true, true, false, true, true, false, true, true, true), panels.map { it.available })
         // white balance and color calibration have image-dependent defaults: only an existing instance is editable
         assertTrue(panels[0].notes.isEmpty())
     }
@@ -40,7 +40,7 @@ class DarkroomModelTest {
     fun panelsNameTheirOperationAndThePipelineOrderComesFromTheSidecar() {
         val m = model(order = "1")
         assertEquals(
-            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid"),
+            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "nlmeans", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid"),
             m.panels().map { it.operation },
         )
         val order = m.pipelineOrder(displayReferred = false)
@@ -57,8 +57,8 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false), panels.map { it.edited })
-        assertEquals(1.2f, panels[8].sliders[1].value, 0f)
+        assertEquals(listOf(false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(1.2f, panels[9].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
     }
@@ -85,10 +85,10 @@ class DarkroomModelTest {
     @Test
     fun modulesCanBeSwitchedOnAndOff() {
         val m = model()
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
-        assertEquals(listOf(false, false, true, false, false, false, false, false, true, false, false, false, false, false, false, false), m.panels().map { it.on })
-        assertTrue(m.panels()[8].edited)
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, true, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertTrue(m.panels()[9].edited)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
         assertFalse(m.panels()[2].on)
         assertEquals(listOf("sharpen", "exposure"), m.session.edits.map { it.operation })
@@ -106,12 +106,12 @@ class DarkroomModelTest {
                 TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.5f), modversion = 3, enabled = false),
             ),
         )
-        val panel = m.panels()[7]
+        val panel = m.panels()[8]
         assertFalse(panel.on)
         assertTrue(panel.available)
         assertEquals(0.5f, panel.sliders[1].value, 0f)
         m.setModuleOn("localContrast", true)
-        assertTrue(m.panels()[7].on)
+        assertTrue(m.panels()[8].on)
         assertTrue(m.session.edits.single().enabled)
     }
 
@@ -130,7 +130,7 @@ class DarkroomModelTest {
         m.set("exposure", 1f); m.set("sharpenAmount", 1f); m.set("localContrastDetail", 1f)
         m.resetModule("sharpen")
         assertEquals(listOf("exposure", "bilat"), m.session.edits.map { it.operation })
-        assertEquals(0.5f, m.panels()[8].sliders[1].value, 0f)
+        assertEquals(0.5f, m.panels()[9].sliders[1].value, 0f)
         m.resetModule("unknown")
         m.resetAll()
         assertFalse(m.hasPendingEdits)
@@ -144,8 +144,8 @@ class DarkroomModelTest {
         assertTrue(panels[2].available)
         assertFalse(panels[4].available)
         assertFalse(panels[5].available)
-        assertFalse(panels[7].available)
         assertFalse(panels[8].available)
+        assertFalse(panels[9].available)
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, model(order = "0").set("sharpenAmount", 1f))
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, model().set("nope", 1f))
     }
@@ -156,12 +156,12 @@ class DarkroomModelTest {
         m.set("sharpenAmount", 1f)
         m.set("sharpenAmount", 0.5f)
         assertFalse(m.hasPendingEdits)
-        assertFalse(m.panels()[8].edited)
+        assertFalse(m.panels()[9].edited)
     }
 
-    private fun localContrast(m: DarkroomModel) = m.panels()[7].sliders.associateBy { it.field.id }
+    private fun localContrast(m: DarkroomModel) = m.panels()[8].sliders.associateBy { it.field.id }
 
-    private fun visibleIds(m: DarkroomModel) = m.panels()[7].sliders.filter { it.visible }.map { it.field.id }
+    private fun visibleIds(m: DarkroomModel) = m.panels()[8].sliders.filter { it.visible }.map { it.field.id }
 
     @Test
     fun localContrastOffersAllDesktopParametersOfTheLaplacianMode() {

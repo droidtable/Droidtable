@@ -811,6 +811,7 @@ class DarkroomModel(val session: EditSession) {
         const val TONE_EQUAL = "toneEqual"
         const val SIGMOID = "sigmoid"
         const val PRIMARIES = "primaries"
+        const val NLMEANS = "nlmeans"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -847,6 +848,7 @@ class DarkroomModel(val session: EditSession) {
                 ModuleLayouts.CB_PAGES,
             ),
             Module(PRIMARIES, "RGB primaries", "primaries", ModuleLayouts.PRIMARIES),
+            Module(NLMEANS, "Astrophoto denoise", "nlmeans", ModuleLayouts.NLMEANS),
             Module(COLOR_EQUALIZER, "Color equalizer", "colorequal", ModuleLayouts.COLOR_EQUALIZER, ModuleLayouts.CE_PAGES),
             Module("localContrast", "Local contrast", "bilat", ModuleLayouts.LOCAL_CONTRAST),
             Module(

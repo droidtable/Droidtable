@@ -306,6 +306,7 @@ class EditSessionTest {
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.SG_CONTRAST, 2f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.PRIM_RED_HUE, 0.3f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CE_SATURATION[0], 1.5f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.NL_STRENGTH, 60f))
         assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.ORIENTATION, 5f))
         // changing one that is already edited is always fine
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 2f))
