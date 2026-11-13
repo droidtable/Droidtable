@@ -552,6 +552,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsCacorrectRgbForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("cacorrectrgb", 0, 20)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:cacorrectrgb:0:20"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("cacorrectrgb", 0, 20)))).outcome)
+        assertEquals(listOf("open", "edit:7:cacorrectrgb:0:20", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))

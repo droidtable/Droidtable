@@ -815,6 +815,7 @@ class DarkroomModel(val session: EditSession) {
         const val HAZEREMOVAL = "hazeremoval"
         const val HOTPIXELS = "hotpixels"
         const val CACORRECT = "cacorrect"
+        const val CACORRECT_RGB = "cacorrectrgb"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -870,6 +871,7 @@ class DarkroomModel(val session: EditSession) {
             Module(HOTPIXELS, "Hot pixels", "hotpixels", ModuleLayouts.HOTPIXELS),
             // cacorrect is "raw chromatic aberrations" (cacorrectrgb, "chromatic aberrations", is a different module)
             Module(CACORRECT, "Raw chromatic aberrations", "cacorrect", ModuleLayouts.CACORRECT),
+            Module(CACORRECT_RGB, "Chromatic aberrations", "cacorrectrgb", ModuleLayouts.CACORRECT_RGB),
         )
     }
 }

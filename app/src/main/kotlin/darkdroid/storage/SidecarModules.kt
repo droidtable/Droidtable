@@ -150,8 +150,8 @@ object SidecarModules {
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
- * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes) and cacorrect v2 (8 bytes). Anything else is
- * not editable.
+ * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes) and cacorrectrgb v1
+ * (20 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -906,6 +906,33 @@ object ModuleLayouts {
     val CACORRECT = listOf(CA_ITERATIONS, CA_AVOIDSHIFT)
 
     /**
+     * Chromatic aberrations (cacorrectrgb v1, 20 bytes, darktable 5.6.2 cacorrectrgb.c — the RGB module after
+     * demosaic; cacorrect is "raw chromatic aberrations"): the guide-channel combobox (red/green/blue), the
+     * radius and strength sliders (radius soft range 1..20 as in `reload_defaults`), then the "advanced
+     * parameters" section with the correction-mode combobox and the "very large chromatic aberration" toggle, in
+     * the desktop's widget order. RGB blend.
+     */
+    const val CR_ADVANCED_SECTION = "advanced parameters"
+    private fun cr(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        choices: List<String>? = null, toggle: Boolean = false, section: String? = null, softMax: Float = max,
+    ) = Field(
+        "cacorrectrgb", 1, 20, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        choices = choices, toggle = toggle, section = section, softMin = min, softMax = softMax,
+        decimals = if (toggle || choices != null) 0 else 2,
+    )
+
+    val CR_GUIDE = cr(0, "crGuide", "Guide", 0f, 2f, 1f, choices = listOf("red", "green", "blue"))
+    val CR_RADIUS = cr(4, "crRadius", "Radius", 1f, 500f, 5f, softMax = 20f)
+    val CR_STRENGTH = cr(8, "crStrength", "Strength", 0f, 4f, 0.5f)
+    val CR_MODE = cr(
+        12, "crMode", "Correction mode", 0f, 2f, 0f, choices = listOf("standard", "darken only", "brighten only"),
+        section = CR_ADVANCED_SECTION,
+    )
+    val CR_REFINE = cr(16, "crRefine", "Very large chromatic aberration", 0f, 1f, 0f, toggle = true, section = CR_ADVANCED_SECTION)
+    val CACORRECT_RGB = listOf(CR_GUIDE, CR_RADIUS, CR_STRENGTH, CR_MODE, CR_REFINE)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -959,7 +986,7 @@ object ModuleLayouts {
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
-        HAZEREMOVAL + HOTPIXELS + CACORRECT +
+        HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB +
         COLOR_EQUALIZER
 
     /**
@@ -1030,6 +1057,10 @@ object ModuleLayouts {
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
+        // cacorrectrgb v1 defaults (reload_defaults sets them unconditionally): guide green, radius 5, strength
+        // 0.5, standard mode, refine off
+        "cacorrectrgb" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, 1).putFloat(4, 5f).putFloat(8, 0.5f).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1076,7 +1107,7 @@ object ModuleLayouts {
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
-            "colorequal", "hazeremoval")
+            "colorequal", "hazeremoval", "cacorrectrgb")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect")

@@ -136,7 +136,7 @@ class SidecarModulesTest {
                 "02000000020000000400000001000000fa7eaa3efa7eaa3e00589c450000803f0100000002000000",
             XmpCanonical.hex(ModuleLayouts.defaultParams("channelmixerrgb", raw = false)!!),
         )
-        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect").forEach {
+        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb").forEach {
             assertTrue(it, ModuleLayouts.canAddAbsent(it))
         }
         assertFalse(ModuleLayouts.canAddAbsent("flip"))
@@ -169,7 +169,7 @@ class SidecarModulesTest {
         // no blending support: blend colorspace none (0) in both workflows
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("cacorrect")))
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("cacorrect", sceneReferred = false)))
-        listOf("exposure", "channelmixerrgb", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "hazeremoval").forEach {
+        listOf("exposure", "channelmixerrgb", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "hazeremoval", "cacorrectrgb").forEach {
             assertEquals(4, colorspace(ModuleLayouts.defaultBlendHex(it)))
             assertEquals(3, colorspace(ModuleLayouts.defaultBlendHex(it, sceneReferred = false)))
         }

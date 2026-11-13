@@ -516,7 +516,7 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "sigmoid") || !strcmp(operation, "primaries")
                        || !strcmp(operation, "colorequal") || !strcmp(operation, "nlmeans")
                        || !strcmp(operation, "hazeremoval") || !strcmp(operation, "hotpixels")
-                       || !strcmp(operation, "cacorrect"));
+                       || !strcmp(operation, "cacorrect") || !strcmp(operation, "cacorrectrgb"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -633,6 +633,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_HOTPIXELS;
     else if(!strcmp(module->op, "cacorrect"))
       report->editable_modules |= DD_EDIT_CAPABILITY_CACORRECT;
+    else if(!strcmp(module->op, "cacorrectrgb"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_CACORRECT_RGB;
     else if(!strcmp(module->op, "colorequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOREQUAL;
   }
