@@ -74,7 +74,7 @@ Instance counts appear in parentheses.
 | color look up table | `colorchecker` | — not tested | — |  |
 | color contrast | `colorcontrast` | — not tested | — |  |
 | color correction | `colorcorrection` | — not tested | — |  |
-| color equalizer | `colorequal` | — not tested | — |  |
+| color equalizer | `colorequal` | ✅ tested | all fixtures via the dd.23 host proof | all 32 params edited in five steps; XMP oracle + pixel-identical desktop reloads (`host-colorequal` run); GUI math ported and checked against a C reference (`ColorEqualizerTest`), params/tabs in `ColorEqualizerParamsTest` |
 | color harmonizer | `colorharmonizer` | — not tested | — |  |
 | input color profile | `colorin` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | colorize | `colorize` | — not tested | — |  |
@@ -582,6 +582,26 @@ Numeric entry (2026-11-13) is available on every slider: tapping the value of a 
 advanced-tab slider (bauhaus style: only taps on the value text, `BauhausSliderTest`) or a crop margin opens a dialog
 that accepts display units with a decimal comma inside the hard range (`ValueEntryTest`). The dialogs themselves are
 Compose UI and are checked on the phone.
+
+## Color equalizer (dd.23, 2026-11-13)
+
+`ColorEqualizerParamsTest` covers the colorequal v4 struct (32 fields, 128 bytes, untouched neighbors), darktable's
+defaults, the RGB blend and editable-operation lists, the bauhaus display units (saturation/brightness "%" with offset
+-100, threshold percent, white level soft range) with numeric entry, and the card's tab state (no options tab while the
+node sliders are hidden, the channel kept on the options tab, hiding the sliders returns to the channel).
+`ColorEqualizerTest` checks the ported GUI math against darktable 5.6.2's own functions copied into a C program
+(lcms2 sRGB display profile): the display gamut LUT and the maximum saturation, UCS HSB colors, the RBF curves of all
+three channels (with smoothing and node placement), and graph background pixels including desktop's red/blue swap;
+plus the curve through the nodes, node placement, the drag value mapping (desktop's hue factor reaches ±174.5°), the
+node hit test, the slider gradients and the tab/visibility rules. `EngineWorkerTest` accepts colorequal for preview
+and sidecar writing; the 16-module save checks the new edit limit.
+
+Native proof: `tools\Test-HostColorEqualizer.ps1`, three RAW/XMP fixtures, five edits in one native session
+(saturation nodes, hue nodes with hue curve, brightness nodes with node placement, the guided filter options, guided
+filter off): exact XMP edits, changed pixels for every step, pixel-identical desktop preview reloads, an unchanged
+repeat, a pixel-identical HQ reload, capability bit 15 and untouched inputs. All PASS:
+`compatibility\local\host-colorequal\20261113T141626857Z`. The graph, gestures and tabs are Compose UI, checked on the
+phone.
 
 Native proof: `tools\Test-HostColorBalanceRgb.ps1`, three RAW/XMP fixtures, four edits in one native session
 (master, 4 ways, masks with JzAzBz, masks with UCS). It checks exact XMP edits, changed pixels for every step,

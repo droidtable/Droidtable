@@ -610,3 +610,13 @@ parameters; a new base instance gets the introspected defaults (neutral tint and
 workflow-dependent RGB default blend. `tools\Test-HostPrimaries.ps1` edits the tint, then red, then green+blue
 per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
 probe reports bit 14 set.
+
+## Color equalizer edits (dd.23, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `colorequal` (v4, 128 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_COLOREQUAL` (bit 15). The processing module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.23` points at the same fork commit `47407f5804`). Darkdroid edits all 32
+parameters; a new base instance gets the introspected defaults and the workflow-dependent RGB default blend.
+`tools\Test-HostColorEqualizer.ps1` edits the saturation nodes, the hue nodes with the hue curve, the brightness nodes
+with the node placement, the guided filter options, then switches the guided filter off, per fixture: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 15 set.

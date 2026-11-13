@@ -1595,6 +1595,37 @@ render, capability bit 14 set) and on device `evidence/dd22-android-engine-test.
 `evidence/dd22-android-app-test.log` (dd.22 package and APK, all fixtures tolerance=PASS). JVM: 598 tests,
 0 failures (`PrimariesTest`, `EngineWorkerTest.acceptsPrimariesForPreviewAndSidecarWriting`).
 
+## Color equalizer (dd.23, 2026-11-13)
+
+The darkroom gets darktable's `colorequal` module (v4, 128 bytes: the guided-filter options, 8 saturation, 8 hue and
+8 brightness nodes, node placement) as a "Color equalizer" card after RGB primaries, its pixelpipe position in
+darktable's orders (before colorbalancergb). Engine side: `EDITABLE_OPERATIONS` gains `colorequal` (MAX_EDITS 16),
+the host allowlists it with capability bit 15, and new instances get the introspected defaults with the
+workflow-dependent RGB default blend. Engine package dd.23 (`darkdroid-engine-5.6.2-dd.23-arm64-v8a.zip`, sha256
+`1e5d42b517648c152d37a0688a6075145d0cdd7e9469ad016006d9dd5f3e4c5e`; tag `darkdroid-5.6.2-dd.23` at the same fork
+commit `47407f5804`). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
+(`tools\Test-HostColorEqualizer.ps1`, all fixtures PASS) and on device
+`evidence/dd23-android-engine-test.log` + `evidence/dd23-android-app-test.log` (dd.23 package and APK, all fixtures
+tolerance=PASS). Phone check (Fairphone 6): the hue tab draws the graph, legend, node placement and collapsed options;
+a long press shows the gradient node sliders and the options tab; dragging a saturation node re-renders the preview.
+
+The card follows colorequal.c's GUI. The hue, saturation and brightness tabs show the curve graph (200 dp, desktop's
+default height): the channel's hue-colored background (`_init_graph_backgrounds`, including desktop's red/blue byte
+swap of the cairo RGB24 surface; computed off the main thread at up to 512 px wide and scaled), the 8x8 grid, the
+ground level, the RBF curve (`_periodic_RBF_interpolate` with the choleski `pseudo_solve`) through the 8 nodes with
+their fill bars, and the hue legend; then the node placement slider. Below it are either the options in a collapsible
+section (white level, hue curve on the hue tab only, use guided filter, and the guided filter's radius, threshold,
+contrast and effect radius only while it is on) or, after desktop's middle-click on the graph, the channel's 8 node
+sliders with desktop's gradients and fill origin, and options become a fourth tab. Touch mapping: a long press off a
+node replaces the middle-click; dragging a node vertically sets its slider through `_area_set_value` (so the hue top
+is +174.5° like desktop); a double tap resets the node under the finger, or all nodes when not on one; the hit tolerance
+is 20 dp instead of 10 px. The display is assumed to be sRGB (CAT16-adapted lcms matrices, as `D65_adapt_iccprofile`);
+`ColorEqualizerTest` checks gamut LUT, maximum saturation, colors, curves and backgrounds against darktable's functions
+run in C. `BauhausSlider` draws bauhaus' gradient baseline (40 % alpha) with the fill screened over it from the display
+zero. Saturation and brightness show like bauhaus' "%" format with offset -100 (`Field.displayOffset`). Not ported:
+the color pickers next to node placement and white level, and the two mask-visualization buttons (they need engine
+picker and mask display support).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
