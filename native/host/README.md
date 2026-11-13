@@ -660,3 +660,14 @@ off, iterations twice) and the "no blending" default blend (no `IOP_FLAGS_SUPPOR
 runtime (`commit_params` disables the piece otherwise).
 `tools\Test-HostCacorrect.ps1` edits iterations (five), then avoidshift, per fixture: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 18 set.
+
+## Chromatic aberrations (cacorrectrgb) edits (dd.28, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `cacorrectrgb` (v1, 20 bytes) — "chromatic
+aberrations" (RGB after demosaic), not `cacorrect`; the capability report adds `DD_EDIT_CAPABILITY_CACORRECT_RGB`
+(bit 19). The module is already in the engine and needs no fork change (tag `darkdroid-5.6.2-dd.28` points at the
+same fork commit `47407f5804`). Darkdroid edits all 5 parameters; a new base instance gets the introspected defaults
+(guide green, radius 5, strength 0.5, standard mode, refine off) and the workflow-dependent RGB default blend.
+`tools\Test-HostCacorrectRgb.ps1` edits radius (50), strength (3), then mode (brighten only) + refine, per
+fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
+probe reports bit 19 set.

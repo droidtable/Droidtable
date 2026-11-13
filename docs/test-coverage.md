@@ -62,7 +62,7 @@ Instance counts appear in parentheses.
 | blurs | `blurs` | — not tested | — |  |
 | framing | `borders` | — not tested | — |  |
 | raw chromatic aberrations | `cacorrect` | ✅ tested | all fixtures via the dd.27 host proof | both params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrect` run), on-device dd.27 pending |
-| chromatic aberrations | `cacorrectrgb` | — not tested | — |  |
+| chromatic aberrations | `cacorrectrgb` | ✅ tested | all fixtures via the dd.28 host proof | all 5 params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrectrgb` run), on-device dd.28 pending |
 | censorize | `censorize` | — not tested | — |  |
 | channel mixer | `channelmixer` | — not tested | — | deprecated in darktable |
 | color calibration | `channelmixerrgb` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |

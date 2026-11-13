@@ -1690,6 +1690,22 @@ five, then avoid-colorshift on, edited step by step per fixture, XMP oracle plus
 every incremental preview and the HQ render, capability bit 18 set). JVM: 638 tests, 0 failures (`CacorrectTest`,
 `EngineWorkerTest.acceptsCacorrectForPreviewAndSidecarWriting`).
 
+## Chromatic aberrations (dd.28, 2026-11-13)
+
+The darkroom gets darktable's `cacorrectrgb` module ("chromatic aberrations", v1, 20 bytes: guide-channel enum
+red/green/blue, radius, strength, correction-mode enum standard/darken-only/brighten-only, refine toggle) as a
+"Chromatic aberrations" card in the correct group — the RGB module after demosaic, not `cacorrect` ("raw
+chromatic aberrations", dd.27). Its pixelpipe position in darktable's orders is after `lens` (15.5 legacy, 13.5
+v3.0/v5.0), which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `cacorrectrgb`
+(MAX_EDITS 21), the host allowlists it with capability bit 19, and the validator accepts the native
+workflow-dependent RGB default blend (the module works in RGB and supports blending). Engine package dd.28 (tag
+`darkdroid-5.6.2-dd.28` at the same fork commit `47407f5804`; local package built, publishing and the device check
+pending the owner's run). Proof: `compatibility/local/host-cacorrectrgb/20261113T212424998Z`
+(`tools/Test-HostCacorrectRgb.ps1`: radius 50, strength 3, then mode brighten-only + refine, edited step by step
+per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
+capability bit 19 set). JVM: 641 tests, 0 failures (`CacorrectRgbTest`,
+`EngineWorkerTest.acceptsCacorrectRgbForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
