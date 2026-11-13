@@ -1067,6 +1067,13 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
 - [ ] Exercise repeated open/render/close cycles and lifecycle interruptions.
 - [ ] Investigate GPU acceleration only after CPU correctness is established.
   OpenCL availability and Vulkan reuse must not be assumed.
+  Probe on 2026-11-13 (Fairphone 6, SM7635, Android 16): `/vendor/lib64/libOpenCL.so`
+  is listed in `/vendor/etc/public.libraries.txt`, so apps may load it (declare
+  `<uses-native-library android:name="libOpenCL.so" android:required="false"/>`).
+  The driver reports OpenCL 3.0 on an Adreno 810: image support yes, 16384x16384
+  images, max single allocation 1024 MB, unified memory, cl_khr_fp16. Not yet checked:
+  whether darktable's `data/kernels` compile on the Adreno compiler, the CPU/GPU pixel
+  tolerance, and speed against CPU+OpenMP.
 - [ ] Automate reference comparisons and desktop/Android round-trip tests.
 - [ ] Require the compatibility suite for every pinned darktable upgrade.
 - [ ] Establish GPL-compatible distribution, notices, corresponding source, and
