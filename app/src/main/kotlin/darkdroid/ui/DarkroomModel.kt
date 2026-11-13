@@ -776,6 +776,7 @@ class DarkroomModel(val session: EditSession) {
         const val VIGNETTE = "vignette"
         const val TONE_EQUAL = "toneEqual"
         const val SIGMOID = "sigmoid"
+        const val PRIMARIES = "primaries"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
         const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
@@ -809,6 +810,7 @@ class DarkroomModel(val session: EditSession) {
                 COLOR_BALANCE_RGB, "Color balance rgb", "colorbalancergb", ModuleLayouts.COLOR_BALANCE_RGB,
                 ModuleLayouts.CB_PAGES,
             ),
+            Module(PRIMARIES, "RGB primaries", "primaries", ModuleLayouts.PRIMARIES),
             Module("localContrast", "Local contrast", "bilat", ModuleLayouts.LOCAL_CONTRAST),
             Module(
                 "sharpen", "Sharpen", "sharpen",

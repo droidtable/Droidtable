@@ -13,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
@@ -511,7 +513,7 @@ private val ORIENTATION_BUTTONS = listOf(
     OrientationButton(null, R.drawable.ic_orient_auto, "Auto: follow the photo's own orientation"),
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
     Card(Modifier.fillMaxWidth()) {
@@ -640,6 +642,12 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     Slider(
                         value = s.value, onValueChange = { model.setSlider(s.field.id, it, s.instance) },
                         valueRange = s.range, enabled = s.enabled,
+                        // the rgb primaries' hue/purity sliders show the colors they modify as the track gradient
+                        track = { state ->
+                            val range = state.valueRange
+                            val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                            GradientSliderTrack(primariesTrack(panel, s), fraction)
+                        },
                         // the tone equalizer's sliders span the full module area width, like its graph
                         modifier = if (panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) {
                             Modifier.fillMaxWidth().bleedHorizontally(12.dp)
@@ -653,6 +661,47 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (panel.id == DarkroomModel.VIGNETTE) {
                 FilledTonalButton(model::openVignetteEditor, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit vignette") }
             }
+        }
+    }
+}
+
+/**
+ * The gradient of colors a primaries slider modifies, as track stops: a hue slider sweeps the hues around its
+ * channel's base (red: magenta - red - yellow, ...), a purity slider goes from white to the channel's current hue.
+ * `null` for every other slider.
+ */
+private fun primariesTrack(panel: ModulePanel, s: SliderModel): List<Pair<Float, Color>>? {
+    val hueBase = ModuleLayouts.PRIM_HUE_FIELDS[s.field.id]
+    if (hueBase != null) {
+        val min = s.field.min; val max = s.field.max
+        return listOf(-180f, -60f, 0f, 60f, 180f).map { deg ->
+            ((Math.toRadians(deg.toDouble()).toFloat() - min) / (max - min)) to
+                Color.hsv(((hueBase + deg) % 360f + 360f) % 360f, 1f, 1f)
+        }
+    }
+    val hueId = ModuleLayouts.PRIM_PURITY_FIELDS[s.field.id] ?: return null
+    val hue = panel.sliders.firstOrNull { it.field.id == hueId }?.value ?: 0f
+    val hueDeg = ((Math.toDegrees(hue.toDouble()).toFloat() + (ModuleLayouts.PRIM_HUE_FIELDS[hueId] ?: 0f)) % 360f + 360f) % 360f
+    return listOf(0f to Color.White, 1f to Color.hsv(hueDeg, 1f, 1f))
+}
+
+/** The slider track: the color gradient for primaries sliders, otherwise the standard two-tone track. */
+@Composable
+private fun GradientSliderTrack(stops: List<Pair<Float, Color>>?, fraction: Float) {
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = MaterialTheme.colorScheme.surfaceVariant
+    Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+        if (stops != null) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(*stops.toTypedArray()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+            )
+        } else {
+            drawRoundRect(inactive, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            drawRoundRect(
+                active, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height),
+            )
         }
     }
 }

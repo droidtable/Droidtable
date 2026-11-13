@@ -507,6 +507,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsPrimariesForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("primaries", 0, 32)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:primaries:0:32"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("primaries", 0, 32)))).outcome)
+        assertEquals(listOf("open", "edit:7:primaries:0:32", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun anUnchangedEditStillRendersTheOpenedHistory() {
         bridge.setParamsStatus = NativeStatus.NO_CHANGES
         val result = worker.handle(request(edits = listOf(edit())))

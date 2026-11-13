@@ -216,7 +216,7 @@ class ColorBalanceRgbTest {
     }
 
     @Test
-    fun allFourteenDarkroomModulesCanBeSavedInOneRequest() {
+    fun allFifteenDarkroomModulesCanBeSavedInOneRequest() {
         val m = DarkroomModel(EditSession(openedOf(TestXmp.build(items = listOf(
             TestXmp.exposureItem(0f), TestXmp.whiteBalanceItem(), TestXmp.colorCalibrationItem(adaptation = 4),
             TestXmp.flipItem(0), TestXmp.highlightsItem(), TestXmp.lensItem(),
@@ -225,7 +225,7 @@ class ColorBalanceRgbTest {
         listOf("wbRed" to 2.5f, "exposure" to 1f, "ccGamut" to 2f, "cbContrast" to 0.1f,
             "localContrastDetail" to 0.8f, "sharpenAmount" to 1f, "orientation" to 5f, "cropLeft" to 0.1f,
             "hlClip" to 0.9f, "ashiftRotation" to 2f, "lensScale" to 1.5f, "vigBrightness" to -0.9f,
-            "teMidtones" to 1f, "sgContrast" to 2f).forEach { (id, value) ->
+            "teMidtones" to 1f, "sgContrast" to 2f, "primRedHue" to 0.3f).forEach { (id, value) ->
             assertEquals(EditOutcome.APPLIED, m.set(id, value))
         }
         assertEquals(EngineProtocol.MAX_EDITS, m.session.edits.size)

@@ -795,11 +795,36 @@ object ModuleLayouts {
         SG_RED_INSET, SG_RED_ROTATION, SG_GREEN_INSET, SG_GREEN_ROTATION, SG_BLUE_INSET, SG_BLUE_ROTATION,
         SG_PURITY, SG_PRIMARIES,
     )
+    /**
+     * RGB primaries (primaries v1, 32 bytes, darktable 5.6.2 primaries.c): the achromatic tint's hue/purity and the
+     * per-channel hue/purity of red, green and blue. The hue sliders' tracks show the gradient of hues they modify
+     * (e.g. magenta - red - yellow), the purity sliders white to the channel's current hue (see DarkroomScreens).
+     */
+    private fun pr(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float) =
+        Field("primaries", 1, 32, offset, id = id, label = label, min = min, max = max, neutral = neutral)
+
+    val PRIM_TINT_HUE = pr(0, "primTintHue", "Tint hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
+    val PRIM_TINT_PURITY = pr(4, "primTintPurity", "Tint purity", 0f, 0.99f, 0f)
+    val PRIM_RED_HUE = pr(8, "primRedHue", "Red hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
+    val PRIM_RED_PURITY = pr(12, "primRedPurity", "Red purity", 0.01f, 5f, 1f)
+    val PRIM_GREEN_HUE = pr(16, "primGreenHue", "Green hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
+    val PRIM_GREEN_PURITY = pr(20, "primGreenPurity", "Green purity", 0.01f, 5f, 1f)
+    val PRIM_BLUE_HUE = pr(24, "primBlueHue", "Blue hue", -Math.PI.toFloat(), Math.PI.toFloat(), 0f)
+    val PRIM_BLUE_PURITY = pr(28, "primBluePurity", "Blue purity", 0.01f, 5f, 1f)
+    /** Hue sliders by field id with the channel's base hue in degrees; purity slider id -> its hue slider id. */
+    val PRIM_HUE_FIELDS = mapOf(PRIM_RED_HUE.id to 0f, PRIM_GREEN_HUE.id to 120f, PRIM_BLUE_HUE.id to 240f)
+    val PRIM_PURITY_FIELDS = mapOf(
+        PRIM_RED_PURITY.id to PRIM_RED_HUE.id, PRIM_GREEN_PURITY.id to PRIM_GREEN_HUE.id, PRIM_BLUE_PURITY.id to PRIM_BLUE_HUE.id,
+    )
+    val PRIMARIES = listOf(
+        PRIM_TINT_HUE, PRIM_TINT_PURITY,
+        PRIM_RED_HUE, PRIM_RED_PURITY, PRIM_GREEN_HUE, PRIM_GREEN_PURITY, PRIM_BLUE_HUE, PRIM_BLUE_PURITY,
+    )
     val ALL = listOf(
         EXPOSURE, EXPOSURE_BLACK, EXPOSURE_COMPENSATE_BIAS, EXPOSURE_COMPENSATE_HILITE) + LOCAL_CONTRAST +
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
-        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT + ASHIFT_READ_ONLY +
-        LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID
+        COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + ORIENTATION + CROP + HIGHLIGHTS + ASHIFT +
+        ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -854,6 +879,9 @@ object ModuleLayouts {
             .putInt(60, 4).putInt(64, 1).putInt(68, 1).array()
         "sigmoid" -> ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 1.5f).putFloat(8, 100f).putFloat(12, 0.0152f).putFloat(20, 100f).array()
+        // primaries v1 defaults: neutral tint and hues, unit purities
+        "primaries" -> ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(12, 1f).putFloat(20, 1f).putFloat(28, 1f).array()
         "highlights" -> if (raw) null else ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, HL_CLIP_MODE).putFloat(4, 1f).putFloat(16, 1f).putInt(24, 30).putInt(28, 6)
             .putFloat(32, 0.4f).putFloat(36, 2f).array()
@@ -892,7 +920,8 @@ object ModuleLayouts {
         "00000000000000000000000000000000ffffffff00000000"
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
-    val RGB_BLEND_OPERATIONS = setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid")
+    val RGB_BLEND_OPERATIONS =
+        setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")

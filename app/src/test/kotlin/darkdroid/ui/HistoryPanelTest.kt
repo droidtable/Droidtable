@@ -76,7 +76,7 @@ class HistoryPanelTest {
         assertEquals(1, SidecarModules.history(m.session.baseline.bytes).end)
         // the pending sharpen edit is undone for now
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         // out of range changes nothing
         assertFalse(m.selectHistoryStep(5))
         assertFalse(m.selectHistoryStep(-1))
@@ -91,8 +91,8 @@ class HistoryPanelTest {
         assertTrue(m.selectHistoryStep(2)) // the pending sharpen step again
         assertFalse(m.session.rewound)
         assertEquals(listOf(false, false, true), m.historySteps().map { it.current })
-        assertTrue(m.panels()[6].edited)
-        assertEquals(1.2f, m.panels()[6].sliders[1].value, 0f)
+        assertTrue(m.panels()[7].edited)
+        assertEquals(1.2f, m.panels()[7].sliders[1].value, 0f)
     }
 
     @Test
@@ -122,7 +122,7 @@ class HistoryPanelTest {
         assertEquals(listOf(false, true, false), m.historySteps().map { it.current })
         // the pending step is still there for jumping back
         assertTrue(m.selectHistoryStep(2))
-        assertTrue(m.panels()[6].edited)
+        assertTrue(m.panels()[7].edited)
     }
 
     @Test
@@ -134,12 +134,12 @@ class HistoryPanelTest {
         val steps = m.historySteps()
         assertEquals(listOf(false, false, true, false), steps.map { it.current })
         val panels = m.panels()
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         assertEquals(1f, panels[2].sliders[0].value, 0f)
-        assertEquals(0.5f, panels[6].sliders[1].value, 0f) // sharpen back to default
+        assertEquals(0.5f, panels[7].sliders[1].value, 0f) // sharpen back to default
         // and forward again redoes it
         assertTrue(m.selectHistoryStep(3))
         assertEquals(listOf(false, false, false, true), m.historySteps().map { it.current })
-        assertTrue(m.panels()[6].edited)
+        assertTrue(m.panels()[7].edited)
     }
 }
