@@ -231,8 +231,12 @@ class DarkroomModel(val session: EditSession) {
             val page = page(m)
             // darktable's multiple instances each get their own card, right after the module's other instances
             val instances = session.instancePriorities(m.operation).ifEmpty { listOf(0) }
+            val labels = session.instanceLabels(m.operation)
             instances.map { instance ->
                 val panelId = if (instance == 0) m.id else m.id + "#" + instance
+                // a labeled instance shows its multi_name, like darktable's module list does
+                val title = labels[instance]?.let { "${m.title} ($it)" }
+                    ?: if (instance == 0) m.title else m.title + " " + (instance + 1)
                 val hueChroma = if (m.id == COLOR_CALIBRATION) ColorCalibration.hueChroma(::read, guiState()) else null
                 val sliders = m.fields.map { f ->
                     val editable = session.canEdit(f, instance)
@@ -262,7 +266,7 @@ class DarkroomModel(val session: EditSession) {
                     else -> emptyList()
                 }
                 ModulePanel(
-                    panelId, if (instance == 0) m.title else m.title + " " + (instance + 1), sliders,
+                    panelId, title, sliders,
                     m.operation to instance in pending, session.enabled(m.operation, instance) ?: false,
                     notes, m.pages, page, instance = instance, editable = editable,
                     canTransform = m.id != ORIENTATION || resolvedOrientation() != null,

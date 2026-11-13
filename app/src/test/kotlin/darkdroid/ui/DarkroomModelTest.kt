@@ -421,4 +421,19 @@ class DarkroomModelTest {
         assertFalse(m.panel("exposure").edited)
         assertEquals(0.5f, m.panel("exposure").sliders[0].value, 0f)
     }
+
+    @Test
+    fun instanceCardsShowTheMultiNameLabelsOfTheSidecar() {
+        val m = model(items = listOf(
+            TestXmp.exposureItem(0.5f),
+            TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 1f), name = "darken hair", modversion = 7),
+            TestXmp.Item("exposure", 2, TestXmp.floatBlob(28, 8, 2f), name = "_builtin_scene-referred default", modversion = 7),
+        ))
+        val cards = m.panels().filter { it.operation == "exposure" }
+        assertEquals(listOf("exposure", "exposure#1", "exposure#2"), cards.map { it.id })
+        assertEquals(listOf("Exposure", "Exposure (darken hair)", "Exposure 3"), cards.map { it.title })
+        // a pending new instance has no label yet: numbered fallback
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
+        assertEquals("Exposure 4", m.panel("exposure#3").title)
+    }
 }

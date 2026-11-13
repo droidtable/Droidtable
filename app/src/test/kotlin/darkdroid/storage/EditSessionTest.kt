@@ -457,4 +457,16 @@ class EditSessionTest {
         assertTrue(session.edits.isEmpty())
         assertEquals(listOf(0, 1), session.instancePriorities("exposure"))
     }
+
+    @Test
+    fun instanceLabelsComeFromTheMultiNamesOfTheOpenedHistory() {
+        val labeled = TestXmp.build(items = listOf(
+            TestXmp.exposureItem(0f),
+            TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 1f), name = "darken hair", modversion = 7),
+            TestXmp.Item("exposure", 2, TestXmp.floatBlob(28, 8, 2f), name = "_builtin_scene-referred default", modversion = 7),
+        ))
+        val s = EditSession(openedOf(labeled))
+        assertEquals(mapOf(1 to "darken hair"), s.instanceLabels("exposure"))
+        assertEquals(listOf(0, 1, 2), s.instancePriorities("exposure"))
+    }
 }

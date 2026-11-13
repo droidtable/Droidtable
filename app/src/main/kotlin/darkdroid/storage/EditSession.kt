@@ -280,6 +280,23 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
+     * The user-visible `multi_name` labels of [operation]'s instances in the opened history, by priority (the last
+     * item per instance wins). darktable's internal `_builtin_...` names are not labels and are left out.
+     */
+    fun instanceLabels(operation: String): Map<Int, String> {
+
+        return try {
+
+            SidecarModules.history(effectiveBytes).let { h -> h.items.take(h.end) }
+                .filter { it.operation == operation && it.name.isNotEmpty() && !it.name.startsWith("_builtin") }
+                .associate { it.priority to it.name }
+        } catch (e: XmpFormatException) {
+
+            emptyMap()
+        }
+    }
+
+    /**
      * Adds another instance of [operation] (darktable's "multiple instances"): the new instance starts with a
      * copy of the currently active instance's params, switched on, as one pending edit at the next free priority.
      */
