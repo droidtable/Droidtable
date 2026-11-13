@@ -1526,8 +1526,9 @@ probe reports bit 13 set) and on device `evidence/dd19-android-engine-test.log` 
 
 Like darktable's "multiple instances", a plus button next to a module card's on/off switch duplicates the module
 into another instance at the next free priority (`EditSession.addInstance`, starting as an enabled copy of the
-active instance). When a card has several instances, numbered chips select which one the sliders and the switch
-edit; each instance's params stay independent. Engine side: when a requested `(operation, priority)` pair does
+active instance). Each instance gets its own module card in the darkroom (titled e.g. "Exposure 2", id
+`module#priority`), right after the module's other cards; its sliders, on/off switch, reset and auto buttons edit
+that instance independently. Engine side: when a requested `(operation, priority)` pair does
 not exist but the module does, the host adapter duplicates the lowest-priority instance with
 `dt_dev_module_duplicate`, moves it to the requested priority, and reports `new_instance`; the writer's
 `iop_order_list` (added once the pipe has multiple instances) is mirrored into the staged sidecar. The Kotlin
@@ -1543,7 +1544,7 @@ instances — XMP oracle plus pixel-identical desktop reloads of the incremental
 PASS) and on device `evidence/dd20-android-engine-test.log` + `evidence/dd20-android-app-test.log` (dd.20 package
 and APK, all fixtures tolerance=PASS). JVM: 581 tests, 0 failures (`EditSessionTest` addInstance/independent
 per-priority edits, `SidecarValidatorTest` new-instance accepted / wrong order list rejected / cannot be off,
-`DarkroomModelTest` instance chips).
+`DarkroomModelTest` per-instance cards).
 
 ## Lighttable image filters (2026-11-03)
 
