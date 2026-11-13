@@ -23,7 +23,7 @@ class LensPanelTest {
     @Test
     fun lensIsAnEditableOperationOfTheDarkroom() {
         assertTrue("lens" in EngineProtocol.EDITABLE_OPERATIONS)
-        assertEquals(17, EngineProtocol.MAX_EDITS)
+        assertEquals(18, EngineProtocol.MAX_EDITS)
     }
 
     @Test

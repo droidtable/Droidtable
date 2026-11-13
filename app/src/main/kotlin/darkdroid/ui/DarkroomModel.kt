@@ -812,6 +812,7 @@ class DarkroomModel(val session: EditSession) {
         const val SIGMOID = "sigmoid"
         const val PRIMARIES = "primaries"
         const val NLMEANS = "nlmeans"
+        const val HAZEREMOVAL = "hazeremoval"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -862,6 +863,8 @@ class DarkroomModel(val session: EditSession) {
             Module(VIGNETTE, "Vignette", "vignette", ModuleLayouts.VIGNETTE),
             Module(TONE_EQUAL, "Tone equalizer", "toneequal", ModuleLayouts.TONE_EQUAL, ModuleLayouts.TE_PAGES),
             Module(SIGMOID, "Sigmoid", "sigmoid", ModuleLayouts.SIGMOID),
+            // appended last: the group view sorts the cards by pipeline position anyway (ModuleGroups.visible)
+            Module(HAZEREMOVAL, "Haze removal", "hazeremoval", ModuleLayouts.HAZEREMOVAL),
         )
     }
 }

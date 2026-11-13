@@ -859,6 +859,20 @@ object ModuleLayouts {
     val NLMEANS = listOf(NL_RADIUS, NL_STRENGTH, NL_LUMA, NL_CHROMA)
 
     /**
+     * Haze removal (hazeremoval v3, 16 bytes, darktable 5.6.2 hazeremoval.c): strength and distance sliders plus the
+     * compatibility-mode and adaptive toggles. darktable's GUI shows only the two sliders (distance with 3 digits).
+     */
+    private fun hz(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, toggle: Boolean = false, decimals: Int = 3) =
+        Field("hazeremoval", 3, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+            toggle = toggle, decimals = decimals)
+
+    val HZ_STRENGTH = hz(0, "hzStrength", "Strength", -1f, 1f, 0.2f)
+    val HZ_DISTANCE = hz(4, "hzDistance", "Distance", 0f, 1f, 0.2f)
+    val HZ_COMPATIBILITY = hz(8, "hzCompatibility", "Compatibility mode", 0f, 1f, 0f, toggle = true, decimals = 0)
+    val HZ_ADAPTIVE = hz(12, "hzAdaptive", "Adaptive", 0f, 1f, 1f, toggle = true, decimals = 0)
+    val HAZEREMOVAL = listOf(HZ_STRENGTH, HZ_DISTANCE, HZ_COMPATIBILITY, HZ_ADAPTIVE)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -912,6 +926,7 @@ object ModuleLayouts {
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
+        HAZEREMOVAL +
         COLOR_EQUALIZER
 
     /**
@@ -973,6 +988,9 @@ object ModuleLayouts {
         // nlmeans v2 defaults: patch size 2, strength 50, luma 0.5, chroma 1
         "nlmeans" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 2f).putFloat(4, 50f).putFloat(8, 0.5f).putFloat(12, 1f).array()
+        // hazeremoval v3 defaults: strength 0.2, distance 0.2, compatibility off, adaptive on
+        "hazeremoval" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 0.2f).putFloat(4, 0.2f).putInt(12, 1).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1018,7 +1036,8 @@ object ModuleLayouts {
 
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
-        setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries", "colorequal")
+        setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
+            "colorequal", "hazeremoval")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")
