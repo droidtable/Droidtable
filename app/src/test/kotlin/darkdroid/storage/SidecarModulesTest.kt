@@ -136,7 +136,7 @@ class SidecarModulesTest {
                 "02000000020000000400000001000000fa7eaa3efa7eaa3e00589c450000803f0100000002000000",
             XmpCanonical.hex(ModuleLayouts.defaultParams("channelmixerrgb", raw = false)!!),
         )
-        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval").forEach {
+        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels").forEach {
             assertTrue(it, ModuleLayouts.canAddAbsent(it))
         }
         assertFalse(ModuleLayouts.canAddAbsent("flip"))
@@ -171,6 +171,11 @@ class SidecarModulesTest {
             assertEquals(3, colorspace(ModuleLayouts.defaultBlendHex(it, sceneReferred = false)))
         }
         assertEquals(2, colorspace(ModuleLayouts.defaultBlendHex("bilat")))
+        // raw modules (highlights, hotpixels) blend in the raw colorspace (1) in both workflows
+        assertEquals(1, colorspace(ModuleLayouts.defaultBlendHex("highlights")))
+        assertEquals(1, colorspace(ModuleLayouts.defaultBlendHex("highlights", sceneReferred = false)))
+        assertEquals(1, colorspace(ModuleLayouts.defaultBlendHex("hotpixels")))
+        assertEquals(1, colorspace(ModuleLayouts.defaultBlendHex("hotpixels", sceneReferred = false)))
         assertEquals(ModuleLayouts.DEFAULT_BLEND_HEX.length, ModuleLayouts.defaultBlendHex("temperature").length)
     }
 

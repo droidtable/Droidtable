@@ -9,16 +9,16 @@ class PipelineOrderTest {
     private fun sorted(positions: Map<String, Int>) = positions.entries.sortedBy { it.value }.map { it.key }
 
     private val v50 = listOf(
-        "temperature", "highlights", "lens", "hazeremoval", "ashift", "flip", "exposure", "toneequal", "crop",
-        "channelmixerrgb", "primaries", "nlmeans", "sharpen", "colorequal", "colorbalancergb", "sigmoid", "bilat",
+        "temperature", "highlights", "hotpixels", "lens", "hazeremoval", "ashift", "flip", "exposure", "toneequal",
+        "crop", "channelmixerrgb", "primaries", "nlmeans", "sharpen", "colorequal", "colorbalancergb", "sigmoid", "bilat",
     )
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
             listOf(
-                "temperature", "highlights", "exposure", "lens", "ashift", "flip", "toneequal", "crop", "hazeremoval",
-                "channelmixerrgb", "primaries", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen",
+                "temperature", "highlights", "hotpixels", "exposure", "lens", "ashift", "flip", "toneequal", "crop",
+                "hazeremoval", "channelmixerrgb", "primaries", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -41,7 +41,7 @@ class PipelineOrderTest {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
             listOf(
-                "lens", "hazeremoval", "ashift", "toneequal", "channelmixerrgb", "primaries", "nlmeans", "colorequal", "sigmoid", "temperature", "highlights", "sharpen",
+                "hotpixels", "lens", "hazeremoval", "ashift", "toneequal", "channelmixerrgb", "primaries", "nlmeans", "colorequal", "sigmoid", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },

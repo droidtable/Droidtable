@@ -150,7 +150,7 @@ object SidecarModules {
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
- * ashift v5 (892 bytes) and lens v10 (356 bytes). Anything else is not editable.
+ * ashift v5 (892 bytes), lens v10 (356 bytes) and hotpixels v1 (16 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -873,6 +873,21 @@ object ModuleLayouts {
     val HAZEREMOVAL = listOf(HZ_STRENGTH, HZ_DISTANCE, HZ_COMPATIBILITY, HZ_ADAPTIVE)
 
     /**
+     * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
+     * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
+     * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
+     */
+    private fun hp(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, toggle: Boolean = false) =
+        Field("hotpixels", 1, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+            toggle = toggle, decimals = if (toggle) 0 else 4)
+
+    val HP_THRESHOLD = hp(4, "hpThreshold", "Threshold", 0f, 1f, 0.05f)
+    val HP_STRENGTH = hp(0, "hpStrength", "Strength", 0f, 1f, 0.25f)
+    val HP_PERMISSIVE = hp(12, "hpPermissive", "Detect by 3 neighbors", 0f, 1f, 0f, toggle = true)
+    val HP_MARKFIXED = hp(8, "hpMarkfixed", "Mark fixed pixels", 0f, 1f, 0f, toggle = true)
+    val HOTPIXELS = listOf(HP_THRESHOLD, HP_STRENGTH, HP_PERMISSIVE, HP_MARKFIXED)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -926,7 +941,7 @@ object ModuleLayouts {
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
-        HAZEREMOVAL +
+        HAZEREMOVAL + HOTPIXELS +
         COLOR_EQUALIZER
 
     /**
@@ -991,6 +1006,9 @@ object ModuleLayouts {
         // hazeremoval v3 defaults: strength 0.2, distance 0.2, compatibility off, adaptive on
         "hazeremoval" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 0.2f).putFloat(4, 0.2f).putInt(12, 1).array()
+        // hotpixels v1 defaults: strength 0.25, threshold 0.05, markfixed and permissive off (image-independent)
+        "hotpixels" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 0.25f).putFloat(4, 0.05f).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1042,8 +1060,8 @@ object ModuleLayouts {
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")
 
-    /** Modules blending in the raw colorspace (highlights' default colorspace without a pipe), in both workflows. */
-    val RAW_BLEND_OPERATIONS = setOf("highlights")
+    /** Modules blending in the raw colorspace (their default_colorspace is raw, without a pipe), in both workflows. */
+    val RAW_BLEND_OPERATIONS = setOf("highlights", "hotpixels")
 
     /**
      * darktable blend.c default per module: RGB modules use display (3) or scene (4) RGB blending by workflow,
