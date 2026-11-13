@@ -588,3 +588,15 @@ operation's own bit gates it, and the engine itself needed no fork change (tag `
 the same fork commit `47407f5804`). `tools\Test-HostInstances.ps1` edits the base exposure instance and adds a
 duplicated one per fixture (including the custom-order IMG_7894.CR2 with pre-existing extra instances): XMP
 oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, all PASS.
+
+## Instance labels / rename (dd.21, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` take an additional `const char *label` argument
+(NULL keeps the instance's multi_name): it is copied into `module->multi_name` (with `multi_name_hand_edited`
+set when non-empty) before the history item is appended, so a params-equal rename folds into the last item in
+place, like darktable's rename action; a duplicated instance starts with the given label. `expect_module_edit`
+mirrors `multi_name`/`multi_name_hand_edited` into the expected staged sidecar. The probe's priority argument
+accepts an optional `:label` suffix (`0:off:darken hair`). No new capability bit; tag `darkdroid-5.6.2-dd.21`
+points at the same fork commit `47407f5804`. `tools\Test-HostLabel.ps1`: base edit + merged rename + labeled
+duplicate per fixture, XMP oracle plus pixel-identical desktop reloads (the label-only edit changes no pixels),
+all PASS.

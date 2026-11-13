@@ -1548,6 +1548,26 @@ and APK, all fixtures tolerance=PASS). JVM: 581 tests, 0 failures (`EditSessionT
 per-priority edits, `SidecarValidatorTest` new-instance accepted / wrong order list rejected / cannot be off,
 `DarkroomModelTest` per-instance cards).
 
+## Instance labels / rename (dd.21, 2026-11-13)
+
+A pencil button on each module card opens a label dialog; the label is darktable's `multi_name`
+(`multi_name_hand_edited` set when non-empty), exactly what the mask fixtures carry ("darken hair", "Heads",
+"Eyes"). The label rides with the instance's edit through the protocol (`EngineEdit.name` / `SidecarEdit.name`,
+protocol version 7) into `dd_host_set_module_state`, which takes a `label` argument (NULL = unchanged) and sets
+`multi_name` on the module before the history item is appended — so a params-equal rename folds into the last
+history item in place, like darktable. The validator applies the same attributes to the expected staged XMP, and
+the XMP oracle accepts a `name` key per edit. Engine package dd.21
+(`darkdroid-engine-5.6.2-dd.21-arm64-v8a.zip`, sha256
+`be095a550d38ff8e016cbd2a5753089fa9a28fe981fec2a58f23231958fcc028`; tag `darkdroid-5.6.2-dd.21` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.21). Proof:
+`compatibility/local/host-label/20261113T091653795Z` (`tools/Test-HostLabel.ps1`: per fixture a base-instance
+edit, a params-equal rename (merged, changes no pixels) and a labeled duplicate instance — XMP oracle plus
+pixel-identical desktop reloads, all PASS) and on device `evidence/dd21-android-engine-test.log` +
+`evidence/dd21-android-app-test.log` (dd.21 package and APK, all fixtures tolerance=PASS). JVM: 594 tests,
+0 failures (`EditSessionTest` label edits, `SidecarValidatorTest` label accept/reject, `DarkroomModelTest`
+rename updates the card title, `EngineWorkerTest` forwards the label).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,
