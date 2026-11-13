@@ -522,8 +522,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     modifier = Modifier.weight(1f).clickable { model.toggleModuleExpanded(panel.id) }.padding(vertical = 8.dp)
                         .semantics { stateDescription = if (model.expanded.isOpen(panel.id)) "Expanded" else "Collapsed" },
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (panel.edited) IconButton(onClick = { model.resetModule(panel.id) }) {
+                        Icon(painterResource(R.drawable.ic_reset), "Reset ${panel.title}")
+                    }
                     IconButton(onClick = { model.addModuleInstance(panel.id) }, enabled = panel.available) {
                         Icon(painterResource(R.drawable.ic_add_instance), "Add another instance of ${panel.title}")
                     }
