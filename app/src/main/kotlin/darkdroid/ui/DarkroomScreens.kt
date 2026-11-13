@@ -235,8 +235,20 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
         if (sideBySide) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 image(Modifier.weight(1f).fillMaxHeight())
-                if (panels.modules) controls(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
-                else if (panels.history) historyPanel(Modifier.width(if (mode == LayoutMode.EXPANDED) 380.dp else 320.dp).fillMaxHeight())
+                if (panels.modules || panels.history || panels.histogram) {
+                    // landscape: the scopes panel lives in the same column as the modules, not in a bottom strip
+                    Column(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight()) {
+                        if (panels.modules) controls(Modifier.weight(1f).fillMaxWidth())
+                        else if (panels.history) historyPanel(Modifier.weight(1f).fillMaxWidth())
+                        if (panels.histogram) {
+                            if (panels.modules || panels.history) HorizontalDivider()
+                            HistogramPanel(
+                                model.preview, panels.scope, model::nextScope,
+                                Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = true).dp),
+                            )
+                        }
+                    }
+                }
             }
         } else {
             Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -246,11 +258,14 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
                     if (panels.modules) controls(Modifier.weight(1.3f).fillMaxWidth())
                     else historyPanel(Modifier.weight(1.3f).fillMaxWidth())
                 }
+                if (panels.histogram) {
+                    HorizontalDivider()
+                    HistogramPanel(
+                        model.preview, panels.scope, model::nextScope,
+                        Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = false).dp),
+                    )
+                }
             }
-        }
-        if (panels.histogram) {
-            HorizontalDivider()
-            HistogramPanel(model.preview, panels.scope, model::nextScope, Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide).dp))
         }
     }
 }

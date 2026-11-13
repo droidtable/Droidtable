@@ -19,10 +19,17 @@ enum class LayoutMode {
         const val MEDIUM_MIN_DP = 600
         const val EXPANDED_MIN_DP = 840
 
+        /** The darkroom's right-hand column (modules/history/scopes) width in dp, by layout mode. */
+        const val MEDIUM_COLUMN_DP = 320
+        const val EXPANDED_COLUMN_DP = 380
+
         fun forWidth(widthDp: Int): LayoutMode = when {
             widthDp >= EXPANDED_MIN_DP -> EXPANDED
             widthDp >= MEDIUM_MIN_DP -> MEDIUM
             else -> COMPACT
         }
+
+        fun controlColumnWidthDp(mode: LayoutMode): Int =
+            if (mode == EXPANDED) EXPANDED_COLUMN_DP else MEDIUM_COLUMN_DP
     }
 }

@@ -21,4 +21,11 @@ class LayoutModeTest {
         assertEquals(LayoutMode.MEDIUM, LayoutMode.forWidth(800))
         assertEquals(LayoutMode.EXPANDED, LayoutMode.forWidth(1280))
     }
+
+    @Test
+    fun theSideColumnHoldingModulesHistoryAndScopesIsNarrowerOnMediumThanOnExpanded() {
+        assertEquals(320, LayoutMode.controlColumnWidthDp(LayoutMode.COMPACT))
+        assertEquals(320, LayoutMode.controlColumnWidthDp(LayoutMode.MEDIUM))
+        assertEquals(380, LayoutMode.controlColumnWidthDp(LayoutMode.EXPANDED))
+    }
 }
