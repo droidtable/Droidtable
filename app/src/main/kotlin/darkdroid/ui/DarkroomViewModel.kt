@@ -67,8 +67,8 @@ class CropEditing(val editor: CropEditor, val image: Bitmap?)
 /** The open full-screen straightening editor and the level image it is drawn on (`null` while that renders). */
 class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
 
-/** The open region-pick auto editor: the parameter it measures and the preview bitmap it is drawn on. */
-class AutoPick(val fieldId: String, val bitmap: Bitmap)
+/** The open region-pick auto editor: the parameter and instance it measures and the preview bitmap it is drawn on. */
+class AutoPick(val fieldId: String, val bitmap: Bitmap, val instance: Int = 0)
 
 /** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
 class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
@@ -184,15 +184,15 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * log-luminance histogram (selected by the luminance-estimator dropdown) and applies it through the
      * normal edit path (DarkroomModel.toneEqualAutoAdjust).
      */
-    fun autoAdjustToneEqual(fieldId: String) {
+    fun autoAdjustToneEqual(fieldId: String, instance: Int = 0) {
         if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return
         val m = model ?: return
         val ready = preview as? DarkroomPreview.Ready
             ?: run { message = "The auto adjust needs the preview first."; return }
-        val method = panels.firstOrNull { it.id == DarkroomModel.TONE_EQUAL }
+        val method = panels.firstOrNull { it.id == DarkroomModel.TONE_EQUAL || it.id.startsWith(DarkroomModel.TONE_EQUAL + "#") }
             ?.sliders?.firstOrNull { it.field == ModuleLayouts.TE_METHOD }?.value?.toInt()?.coerceIn(0, 2) ?: 1
         val hist = ready.scopes.toneEqual[method]
-        val outcome = m.toneEqualAutoAdjust(fieldId, hist)
+        val outcome = m.toneEqualAutoAdjust(fieldId, hist, instance)
         message = if (outcome == EditOutcome.APPLIED) null else "The auto adjust could not be applied ($outcome)."
         showPanels(m)
         scheduler.request()
@@ -380,9 +380,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setSlider(fieldId: String, value: Float) {
+    fun setSlider(fieldId: String, value: Float, instance: Int = 0) {
         val m = model ?: return
-        val outcome = m.set(fieldId, value)
+        val outcome = m.set(fieldId, value, instance)
         message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "This control cannot be used for this photo ($outcome)."
         showPanels(m)
         scheduler.request()
@@ -456,17 +456,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         showPanels(m)
     }
 
-    /** Selects the instance chip of a module card (purely visual until an edit lands on it). */
-    fun selectInstance(moduleId: String, priority: Int) {
+    /** The add-instance button next to a card's on/off switch: the module gets another card of its own. */
+    fun addModuleInstance(panelId: String) {
         val m = model ?: return
-        m.selectInstance(moduleId, priority)
-        showPanels(m)
-    }
-
-    /** The add-instance button next to a card's on/off switch: duplicates the module as a new instance. */
-    fun addModuleInstance(moduleId: String) {
-        val m = model ?: return
-        val outcome = m.addModuleInstance(moduleId)
+        val outcome = m.addModuleInstance(panelId)
         message = if (outcome == EditOutcome.APPLIED) null else "Another instance cannot be added ($outcome)."
         showPanels(m)
         scheduler.request()
@@ -604,11 +597,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * value of the picked region (dd_host_exposure_auto / dd_host_color_balance_auto) and applies it
      * through the normal edit path.
      */
-    fun openAutoPickEditor(fieldId: String) {
+    fun openAutoPickEditor(fieldId: String, instance: Int = 0) {
         if (fieldId !in EngineProtocol.PICK_TARGETS) return
         val ready = preview as? DarkroomPreview.Ready
             ?: run { message = "The auto computation needs the preview first."; return }
-        autoPick = AutoPick(fieldId, ready.bitmap)
+        autoPick = AutoPick(fieldId, ready.bitmap, instance)
     }
 
     /** The region editor's X button and the back gesture: nothing changes. */
@@ -640,7 +633,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 val result = await(client.sessionInfo(request))
                 if (model !== m) return@launch
                 if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) {
-                    val outcome = m.set(pick.fieldId, result.autoValue.toFloat())
+                    val outcome = m.set(pick.fieldId, result.autoValue.toFloat(), pick.instance)
                     message = if (outcome == EditOutcome.APPLIED) null else "The auto value could not be applied ($outcome)."
                 } else {
                     message = "The auto computation failed: ${result.outcome}: ${result.message}"

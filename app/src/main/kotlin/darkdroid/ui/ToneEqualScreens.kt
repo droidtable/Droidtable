@@ -83,7 +83,7 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
                 sv, ToneEqualGeometry.SMOOTHING_SLIDER_SOFT_MIN, ToneEqualGeometry.SMOOTHING_SLIDER_SOFT_MAX, min, max,
             ),
             valueText = BauhausSliderGeometry.format(sv, 2, "", min, max), enabled = smoothing.enabled,
-            onValueChange = { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it.coerceIn(min, max))) },
+            onValueChange = { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it.coerceIn(min, max)), panel.instance) },
             // keep the baseline's right end aligned with the sliders that have a wand button
             modifier = Modifier.padding(start = 8.dp, end = 52.dp),
         )
@@ -92,10 +92,10 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
             BauhausSlider(
                 label = f.label.replaceFirstChar { it.lowercase() }, value = s.value, range = s.range,
                 valueText = BauhausSliderGeometry.format(s.value, f.decimals, " EV", f.min, f.max), enabled = s.enabled,
-                onValueChange = { model.setSlider(f.id, it) },
+                onValueChange = { model.setSlider(f.id, it, panel.instance) },
                 modifier = Modifier.padding(start = 8.dp, end = 4.dp),
             ) {
-                IconButton(onClick = { model.autoAdjustToneEqual(f.id) }, enabled = s.enabled) {
+                IconButton(onClick = { model.autoAdjustToneEqual(f.id, panel.instance) }, enabled = s.enabled) {
                     Icon(painterResource(R.drawable.ic_wand), TONE_EQUAL_AUTO_HINT, tint = DarktableColors.bauhausFg)
                 }
             }
@@ -139,7 +139,7 @@ fun ToneEqualGraph(panel: ModulePanel, model: DarkroomViewModel, modifier: Modif
                     grabbed = idx
                     drag(down.id) { change ->
                         change.consume()
-                        model.setSlider(bands[idx].id, ToneEqualGeometry.bandValueFromY(change.position.y, frame.top, frame.height))
+                        model.setSlider(bands[idx].id, ToneEqualGeometry.bandValueFromY(change.position.y, frame.top, frame.height), panel.instance)
                     }
                     grabbed = -1
                 }

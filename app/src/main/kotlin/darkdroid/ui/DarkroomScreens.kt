@@ -536,15 +536,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 }
                 HorizontalDivider()
             }
-            if (panel.instances.size > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    panel.instances.forEach { p ->
-                        FilterChip(selected = p == panel.instance, onClick = { model.selectInstance(panel.id, p) }, label = { Text("${p + 1}") })
-                    }
-                }
-                HorizontalDivider()
-            }
-            if (panel.id == DarkroomModel.TONE_EQUAL && panel.page == "advanced") {
+            if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {
                 // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws
                 // the graph and its own darktable-style sliders, so the generic slider list below is skipped
                 ToneEqualAdvancedPage(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
@@ -597,7 +589,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                                 if (v in s.hiddenChoices) return@forEachIndexed
                                 DropdownMenuItem(
                                     text = { Text(label) }, enabled = v !in s.field.unselectable,
-                                    onClick = { open = false; model.setSlider(s.field.id, v.toFloat()) },
+                                    onClick = { open = false; model.setSlider(s.field.id, v.toFloat(), s.instance) },
                                 )
                             }
                         }
@@ -605,7 +597,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 } else if (s.field.toggle) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(s.field.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f) }, enabled = s.enabled)
+                        Switch(checked = s.value >= 0.5f, onCheckedChange = { model.setSlider(s.field.id, if (it) 1f else 0f, s.instance) }, enabled = s.enabled)
                     }
                 } else {
                     var enteringValue by remember(s.field.id) { mutableStateOf(false) }
@@ -619,25 +611,25 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                                 ),
                         )
                         if (s.field.id in AUTO_PICK_HINTS) {
-                            IconButton(onClick = { model.openAutoPickEditor(s.field.id) }, enabled = s.enabled) {
+                            IconButton(onClick = { model.openAutoPickEditor(s.field.id, s.instance) }, enabled = s.enabled) {
                                 Icon(painterResource(R.drawable.ic_pipette), "Auto ${s.field.label}: pick a region")
                             }
                         }
                         if (s.field.id in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) {
-                            IconButton(onClick = { model.autoAdjustToneEqual(s.field.id) }, enabled = s.enabled) {
+                            IconButton(onClick = { model.autoAdjustToneEqual(s.field.id, s.instance) }, enabled = s.enabled) {
                                 Icon(painterResource(R.drawable.ic_wand), TONE_EQUAL_AUTO_HINT)
                             }
                         }
                     }
                     if (enteringValue) ModuleValueDialog(
-                        s, onSet = { model.setSlider(s.field.id, it); enteringValue = false },
+                        s, onSet = { model.setSlider(s.field.id, it, s.instance); enteringValue = false },
                         onDismiss = { enteringValue = false },
                     )
                     Slider(
-                        value = s.value, onValueChange = { model.setSlider(s.field.id, it) },
+                        value = s.value, onValueChange = { model.setSlider(s.field.id, it, s.instance) },
                         valueRange = s.range, enabled = s.enabled,
                         // the tone equalizer's sliders span the full module area width, like its graph
-                        modifier = if (panel.id == DarkroomModel.TONE_EQUAL) {
+                        modifier = if (panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) {
                             Modifier.fillMaxWidth().bleedHorizontally(12.dp)
                         } else Modifier,
                     )

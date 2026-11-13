@@ -23,6 +23,8 @@ class SliderModel(
     val visible: Boolean = true,
     /** Enum values of [field]'s choices this photo does not offer (darktable lists them only for some sensors). */
     val hiddenChoices: Set<Int> = emptySet(),
+    /** The module instance this slider edits (see [ModulePanel.instance]). */
+    val instance: Int = 0,
 ) {
     /** The slider's range: darktable's soft range, widened to the value and kept inside the hard range. */
     val range: ClosedFloatingPointRange<Float>
@@ -58,8 +60,7 @@ class ModulePanel(
     /** The module's tabs (empty: none) and the selected one. */
     val pages: List<String> = emptyList(),
     val page: String? = null,
-    /** The module's instance priorities (empty: single implicit instance) and the selected one. */
-    val instances: List<Int> = emptyList(),
+    /** The instance this card edits (darktable's multiple instances each get their own card; [id] carries it as `module#priority`). */
     val instance: Int = 0,
     /** Whether the photo has this module in an editable layout (the switch works even while the controls are locked). */
     val editable: Boolean = sliders.any { it.enabled },
@@ -108,29 +109,18 @@ class DarkroomModel(val session: EditSession) {
     )
 
     private val selectedPages = HashMap<String, String>()
-    private val selectedInstances = HashMap<String, Int>()
     private var ccState: ColorCalibration.GuiState? = null
 
-    /** The selected instance of a module card (the chips shown when it has several). */
-    fun selectedInstance(moduleId: String): Int {
-        val module = MODULES.firstOrNull { it.id == moduleId } ?: return 0
-        return selectedInstances[moduleId] ?: session.instancePriorities(module.operation).firstOrNull() ?: 0
-    }
+    /** The module a card id belongs to: card ids carry the instance as `module#priority` (base instance: plain id). */
+    private fun moduleOf(panelId: String) = MODULES.firstOrNull { it.id == panelId.substringBefore('#') }
 
-    /** Selects the instance chip of a module card; purely visual until an edit lands on it. */
-    fun selectInstance(moduleId: String, priority: Int) {
-        val module = MODULES.firstOrNull { it.id == moduleId } ?: return
-        if (priority in session.instancePriorities(module.operation)) selectedInstances[moduleId] = priority
-    }
+    /** The instance a card id edits: `module#priority`, or 0 for the base instance's plain id. */
+    fun instanceOf(panelId: String) = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
 
-    /** "Add instance" on a module card: another instance of the module, like darktable's multiple instances. */
-    fun addModuleInstance(moduleId: String): EditOutcome {
-        val module = MODULES.firstOrNull { it.id == moduleId } ?: return EditOutcome.NO_SUCH_INSTANCE
-        val outcome = session.addInstance(module.operation)
-        if (outcome == EditOutcome.APPLIED) {
-            selectedInstances[moduleId] = session.instancePriorities(module.operation).max()
-        }
-        return outcome
+    /** "Add instance" on a module card: another instance of the module gets its own card, like darktable's multiple instances. */
+    fun addModuleInstance(panelId: String): EditOutcome {
+        val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        return session.addInstance(module.operation)
     }
 
     /** Collapsed dropdown sections per module; sigmoid's "display luminance" and "primaries" start collapsed. */
@@ -233,48 +223,52 @@ class DarkroomModel(val session: EditSession) {
     }
 
     fun panels(): List<ModulePanel> {
-        val pending = session.edits.map { it.operation }.toSet()
+        val pending = session.edits.map { it.operation to it.priority }.toSet()
         val cat = catActive
         val warnings = warnings()
-        return MODULES.map { m ->
+        return MODULES.flatMap { m ->
             val mode = m.fields.firstOrNull { it.choices != null && it.page == null }?.let { Math.round(read(it)) }
             val page = page(m)
-            val instances = session.instancePriorities(m.operation)
-            val instance = selectedInstance(m.id)
-            val hueChroma = if (m.id == COLOR_CALIBRATION) ColorCalibration.hueChroma(::read, guiState()) else null
-            val sliders = m.fields.map { f ->
-                val editable = session.canEdit(f, instance)
-                val value = when (f) {
-                    ModuleLayouts.CC_HUE -> hueChroma!![0]
-                    ModuleLayouts.CC_CHROMA -> hueChroma!![1]
-                    else -> session.value(f, instance) ?: read(f)
+            // darktable's multiple instances each get their own card, right after the module's other instances
+            val instances = session.instancePriorities(m.operation).ifEmpty { listOf(0) }
+            instances.map { instance ->
+                val panelId = if (instance == 0) m.id else m.id + "#" + instance
+                val hueChroma = if (m.id == COLOR_CALIBRATION) ColorCalibration.hueChroma(::read, guiState()) else null
+                val sliders = m.fields.map { f ->
+                    val editable = session.canEdit(f, instance)
+                    val value = when (f) {
+                        ModuleLayouts.CC_HUE -> hueChroma!![0]
+                        ModuleLayouts.CC_CHROMA -> hueChroma!![1]
+                        else -> session.value(f, instance) ?: read(f)
+                    }
+                    val locked = (m.id == WHITE_BALANCE && cat) || (m.id == ASHIFT && ashiftInputAspect == null)
+                    val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
+                        f.shownWhen?.invoke(::read) != false &&
+                        (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
+                    SliderModel(f, value, editable && !locked, visible, hiddenChoices(f), instance)
                 }
-                val locked = (m.id == WHITE_BALANCE && cat) || (m.id == ASHIFT && ashiftInputAspect == null)
-                val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
-                    f.shownWhen?.invoke(::read) != false &&
-                    (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
-                SliderModel(f, value, editable && !locked, visible, hiddenChoices(f))
+                val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable)
+                val notes = when {
+                    !editable -> emptyList()
+                    m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
+                    m.id == COLOR_CALIBRATION -> warnings
+                    m.id == COLOR_BALANCE_RGB -> listOf("Tap a value for precise numeric entry.")
+                    m.id == ORIENTATION && resolvedOrientation() == null ->
+                        listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
+                    m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
+                    m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
+                    m.id == ASHIFT -> ashiftNotes()
+                    m.id == LENS -> lensNotes()
+                    else -> emptyList()
+                }
+                ModulePanel(
+                    panelId, if (instance == 0) m.title else m.title + " " + (instance + 1), sliders,
+                    m.operation to instance in pending, session.enabled(m.operation, instance) ?: false,
+                    notes, m.pages, page, instance = instance, editable = editable,
+                    canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
+                    operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
+                )
             }
-            val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable)
-            val notes = when {
-                !editable -> emptyList()
-                m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
-                m.id == COLOR_CALIBRATION -> warnings
-                m.id == COLOR_BALANCE_RGB -> listOf("Tap a value for precise numeric entry.")
-                m.id == ORIENTATION && resolvedOrientation() == null ->
-                    listOf("This photo's own orientation could not be read, so it cannot be rotated or flipped while Auto is set.")
-                m.id == CROP && legacyClippingActive() -> listOf(NOTE_LEGACY_CLIPPING)
-                m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
-                m.id == ASHIFT -> ashiftNotes()
-                m.id == LENS -> lensNotes()
-                else -> emptyList()
-            }
-            ModulePanel(
-                m.id, m.title, sliders, m.operation in pending, session.enabled(m.operation, instance) ?: false,
-                notes, m.pages, page, instances = instances, instance = instance, editable = editable,
-                canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
-                operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
-            )
         }
     }
 
@@ -300,9 +294,9 @@ class DarkroomModel(val session: EditSession) {
     private fun page(m: Module): String? = if (m.pages.isEmpty()) null else selectedPages[m.id] ?: m.pages.first()
 
     /** Selects a notebook tab without changing the module's parameters. */
-    fun selectPage(moduleId: String, page: String) {
-        val module = MODULES.firstOrNull { it.id == moduleId } ?: return
-        if (page in module.pages) selectedPages[moduleId] = page
+    fun selectPage(panelId: String, page: String) {
+        val module = moduleOf(panelId) ?: return
+        if (page in module.pages) selectedPages[module.id] = page
     }
 
     /**
@@ -311,10 +305,9 @@ class DarkroomModel(val session: EditSession) {
      * calibration's CAT controls also commit the x/y/temperature the desktop derives; a white balance coefficient
      * edit makes its preset "user defined" and is refused while the CAT is active.
      */
-    fun set(fieldId: String, value: Float): EditOutcome {
+    fun set(fieldId: String, value: Float, priority: Int = 0): EditOutcome {
         val field = MODULES.flatMap { it.fields }.firstOrNull { it.id == fieldId } ?: return EditOutcome.NO_SUCH_INSTANCE
         val module = MODULES.first { field in it.fields }
-        val priority = selectedInstance(module.id)
         if (!value.isFinite()) return EditOutcome.OUT_OF_RANGE
         val choices = field.choices
         val target = when {
@@ -369,15 +362,15 @@ class DarkroomModel(val session: EditSession) {
         return outcome
     }
 
-    /** Switches a module on or off (the on/off button of a darktable module). */
-    fun setModuleOn(moduleId: String, on: Boolean): EditOutcome {
-        val module = MODULES.firstOrNull { it.id == moduleId } ?: return EditOutcome.NO_SUCH_INSTANCE
-        val outcome = session.setEnabled(module.operation, on, selectedInstance(moduleId))
-        if (outcome == EditOutcome.APPLIED && on && moduleId == CROP) {
+    /** Switches a module instance on or off (the on/off button of a darktable module). */
+    fun setModuleOn(panelId: String, on: Boolean): EditOutcome {
+        val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        val outcome = session.setEnabled(module.operation, on, instanceOf(panelId))
+        if (outcome == EditOutcome.APPLIED && on && module.id == CROP) {
             val (d, n) = cropRatio()
             if (storedCropRatio() != (d to n)) return writeCropRatio(d, n)
         }
-        if (moduleId == ASHIFT) refreshFrameAspect()
+        if (module.id == ASHIFT) refreshFrameAspect()
         return outcome
     }
 
@@ -634,19 +627,20 @@ class DarkroomModel(val session: EditSession) {
      * raw log-luminance histogram [baseHist] (ToneEqualGeometry.autoExposureBoost/autoContrastBoost, ported
      * from desktop's auto_adjust_*_boost) and applies it through the normal edit path.
      */
-    fun toneEqualAutoAdjust(fieldId: String, baseHist: IntArray): EditOutcome {
+    fun toneEqualAutoAdjust(fieldId: String, baseHist: IntArray, priority: Int = 0): EditOutcome {
         if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return EditOutcome.NO_SUCH_INSTANCE
-        if (!session.canEdit(ModuleLayouts.TE_EXPOSURE_BOOST)) return EditOutcome.NO_SUCH_INSTANCE
-        val exposure = read(ModuleLayouts.TE_EXPOSURE_BOOST)
-        val contrast = read(ModuleLayouts.TE_CONTRAST_BOOST)
+        if (!session.canEdit(ModuleLayouts.TE_EXPOSURE_BOOST, priority)) return EditOutcome.NO_SUCH_INSTANCE
+        fun rd(f: ModuleLayouts.Field) = session.value(f, priority) ?: f.neutral
+        val exposure = rd(ModuleLayouts.TE_EXPOSURE_BOOST)
+        val contrast = rd(ModuleLayouts.TE_CONTRAST_BOOST)
         val newValue = if (fieldId == ModuleLayouts.TE_EXPOSURE_BOOST.id) {
             ToneEqualGeometry.autoExposureBoost(baseHist, exposure, contrast)
         } else {
             ToneEqualGeometry.autoContrastBoost(
-                baseHist, exposure, contrast, Math.round(read(ModuleLayouts.TE_DETAILS)), read(ModuleLayouts.TE_FEATHERING),
+                baseHist, exposure, contrast, Math.round(rd(ModuleLayouts.TE_DETAILS)), rd(ModuleLayouts.TE_FEATHERING),
             )
         }
-        return set(fieldId, newValue)
+        return set(fieldId, newValue, priority)
     }
 
     /** The vignette overlay editor's params; `null` while the module cannot be edited. */
@@ -678,9 +672,9 @@ class DarkroomModel(val session: EditSession) {
         false
     }
 
-    fun resetModule(moduleId: String) {
-        MODULES.firstOrNull { it.id == moduleId }?.let { session.discard(it.operation) }
-        if (moduleId == COLOR_CALIBRATION) ccState = null
+    fun resetModule(panelId: String) {
+        moduleOf(panelId)?.let { session.discard(it.operation, instanceOf(panelId)) }
+        if (panelId.substringBefore('#') == COLOR_CALIBRATION) ccState = null
         refreshFrameAspect()
     }
 

@@ -383,37 +383,42 @@ class DarkroomModelTest {
     }
 
     @Test
-    fun aModuleCardListsItsInstancesAndAddsAnotherOne() {
+    fun eachInstanceGetsItsOwnModuleCard() {
         val m = model()
-        val exposure = m.panel("exposure")
-        assertEquals(listOf(0), exposure.instances)
-        assertEquals(0, exposure.instance)
+        assertEquals("Exposure", m.panel("exposure").title)
+        assertEquals(0, m.panel("exposure").instance)
+        assertEquals(listOf("exposure"), m.panels().filter { it.operation == "exposure" }.map { it.id })
 
         assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
-        val withSecond = m.panel("exposure")
-        assertEquals(listOf(0, 1), withSecond.instances)
-        assertEquals(1, withSecond.instance) // the new instance is selected
-        assertEquals(0.5f, withSecond.sliders[0].value, 0f) // a copy of the base instance
+        // the new instance appears as its own card right after the base one, a copy of its params
+        val cards = m.panels().filter { it.operation == "exposure" }
+        assertEquals(listOf("exposure", "exposure#1"), cards.map { it.id })
+        assertEquals(listOf("Exposure", "Exposure 2"), cards.map { it.title })
+        assertEquals(listOf(0, 1), cards.map { it.instance })
+        assertEquals(0.5f, cards[1].sliders[0].value, 0f)
 
-        // the two instances are edited independently
-        assertEquals(EditOutcome.APPLIED, m.set("exposure", 1f))
-        assertEquals(1f, m.panel("exposure").sliders[0].value, 0f)
-        m.selectInstance("exposure", 0)
-        assertEquals(0.5f, m.panel("exposure").sliders[0].value, 0f)
-        assertEquals(EditOutcome.APPLIED, m.set("exposure", 2f))
+        // the two cards are edited independently
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 1f, 1))
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 2f, 0))
+        assertEquals(1f, m.panel("exposure#1").sliders[0].value, 0f)
         assertEquals(2f, m.panel("exposure").sliders[0].value, 0f)
-        m.selectInstance("exposure", 1)
-        assertEquals(1f, m.panel("exposure").sliders[0].value, 0f)
+        assertTrue(m.panel("exposure#1").edited)
+        assertTrue(m.panel("exposure").edited)
     }
 
     @Test
-    fun switchingOffUsesTheSelectedInstance() {
+    fun switchingOffAndResettingUseTheCardInstance() {
         val m = model()
         m.addModuleInstance("exposure")
-        m.selectInstance("exposure", 0)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
         assertFalse(m.panel("exposure").on)
-        m.selectInstance("exposure", 1)
-        assertTrue(m.panel("exposure").on)
+        assertTrue(m.panel("exposure#1").on)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure#1", false))
+        assertFalse(m.panel("exposure#1").on)
+
+        assertEquals(EditOutcome.APPLIED, m.set("exposure", 2f, 0))
+        m.resetModule("exposure")
+        assertFalse(m.panel("exposure").edited)
+        assertEquals(0.5f, m.panel("exposure").sliders[0].value, 0f)
     }
 }
