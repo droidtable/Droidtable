@@ -2,6 +2,7 @@
 package darkdroid.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayoutModeTest {
@@ -27,5 +28,12 @@ class LayoutModeTest {
         assertEquals(320, LayoutMode.controlColumnWidthDp(LayoutMode.COMPACT))
         assertEquals(320, LayoutMode.controlColumnWidthDp(LayoutMode.MEDIUM))
         assertEquals(380, LayoutMode.controlColumnWidthDp(LayoutMode.EXPANDED))
+    }
+
+    @Test
+    fun theLandscapeMenuBarFitsOneIconButtonColumn() {
+        // a 48 dp icon button plus padding: narrow enough to leave room for the modules column
+        assertEquals(56, LayoutMode.MENU_BAR_DP)
+        assertTrue(LayoutMode.MENU_BAR_DP < LayoutMode.MEDIUM_COLUMN_DP)
     }
 }

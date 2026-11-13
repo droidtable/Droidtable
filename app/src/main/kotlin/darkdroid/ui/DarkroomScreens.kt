@@ -47,7 +47,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -221,36 +223,50 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     val image: @Composable (Modifier) -> Unit = { modifier -> PreviewArea(model, modifier) }
     val controls: @Composable (Modifier) -> Unit = { modifier -> ControlPanel(model, modifier) }
     val historyPanel: @Composable (Modifier) -> Unit = { modifier -> HistoryPanel(model, modifier) }
-    Column(Modifier.fillMaxSize()) {
-        DarkroomMenuBar(model)
-        model.labelEditorPanel?.let { id ->
-            val panel = model.panels.firstOrNull { it.id == id }
-            if (panel != null) LabelDialog(
-                panel, model.labelOf(panel.operation, panel.instance),
-                onSet = { model.renameInstance(id, it) }, onDismiss = model::closeLabelEditor,
-            )
-        }
-        HorizontalDivider()
-        model.message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
-        if (sideBySide) {
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                image(Modifier.weight(1f).fillMaxHeight())
-                if (panels.modules || panels.history || panels.histogram) {
-                    // landscape: the scopes panel lives in the same column as the modules, not in a bottom strip
-                    Column(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight()) {
-                        if (panels.modules) controls(Modifier.weight(1f).fillMaxWidth())
-                        else if (panels.history) historyPanel(Modifier.weight(1f).fillMaxWidth())
-                        if (panels.histogram) {
-                            if (panels.modules || panels.history) HorizontalDivider()
-                            HistogramPanel(
-                                model.preview, panels.scope, model::nextScope,
-                                Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = true).dp),
-                            )
+    if (sideBySide) {
+        // landscape: the menu bar is a vertical strip on the right edge; the scopes panel stays in the modules column
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                model.labelEditorPanel?.let { id ->
+                    val panel = model.panels.firstOrNull { it.id == id }
+                    if (panel != null) LabelDialog(
+                        panel, model.labelOf(panel.operation, panel.instance),
+                        onSet = { model.renameInstance(id, it) }, onDismiss = model::closeLabelEditor,
+                    )
+                }
+                model.message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    image(Modifier.weight(1f).fillMaxHeight())
+                    if (panels.modules || panels.history || panels.histogram) {
+                        Column(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight()) {
+                            if (panels.modules) controls(Modifier.weight(1f).fillMaxWidth())
+                            else if (panels.history) historyPanel(Modifier.weight(1f).fillMaxWidth())
+                            if (panels.histogram) {
+                                if (panels.modules || panels.history) HorizontalDivider()
+                                HistogramPanel(
+                                    model.preview, panels.scope, model::nextScope,
+                                    Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = true).dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-        } else {
+            VerticalDivider()
+            DarkroomSideMenuBar(model)
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            DarkroomMenuBar(model)
+            model.labelEditorPanel?.let { id ->
+                val panel = model.panels.firstOrNull { it.id == id }
+                if (panel != null) LabelDialog(
+                    panel, model.labelOf(panel.operation, panel.instance),
+                    onSet = { model.renameInstance(id, it) }, onDismiss = model::closeLabelEditor,
+                )
+            }
+            HorizontalDivider()
+            model.message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 image(Modifier.weight(1f).fillMaxWidth())
                 if (panels.modules || panels.history) {
@@ -286,6 +302,27 @@ private fun DarkroomMenuBar(model: DarkroomViewModel) {
             MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
             MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
         }
+    }
+}
+
+/**
+ * Right-side bar of the Darkroom in landscape: save, history and the module panel on top, the histogram switch at
+ * the bottom.
+ */
+@Composable
+private fun DarkroomSideMenuBar(model: DarkroomViewModel) {
+    val panels = model.darkroomPanels
+    Column(
+        Modifier.width(LayoutMode.MENU_BAR_DP.dp).fillMaxHeight().padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconButton(model::save, enabled = !model.busy && model.canSave) {
+            Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
+        }
+        MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
+        MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
+        Spacer(Modifier.weight(1f))
+        MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
     }
 }
 

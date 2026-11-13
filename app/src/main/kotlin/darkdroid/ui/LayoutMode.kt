@@ -23,6 +23,9 @@ enum class LayoutMode {
         const val MEDIUM_COLUMN_DP = 320
         const val EXPANDED_COLUMN_DP = 380
 
+        /** The landscape darkroom's vertical menu bar on the right edge, in dp. */
+        const val MENU_BAR_DP = 56
+
         fun forWidth(widthDp: Int): LayoutMode = when {
             widthDp >= EXPANDED_MIN_DP -> EXPANDED
             widthDp >= MEDIUM_MIN_DP -> MEDIUM
