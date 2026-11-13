@@ -1568,6 +1568,25 @@ pixel-identical desktop reloads, all PASS) and on device `evidence/dd21-android-
 0 failures (`EditSessionTest` label edits, `SidecarValidatorTest` label accept/reject, `DarkroomModelTest`
 rename updates the card title, `EngineWorkerTest` forwards the label).
 
+## RGB primaries (dd.22, 2026-11-13)
+
+The darkroom gets darktable's `primaries` module (v1, 32 bytes, 8 controls: tint hue/purity, red/green/blue
+hue/purity) as an "RGB primaries" card between color calibration and color balance rgb — its pixelpipe position in
+darktable's orders (right after channelmixerrgb). Engine side: `EDITABLE_OPERATIONS` gains `primaries` (MAX_EDITS
+15), the host allowlists it with capability bit 14, and the validator accepts the native RGB default blend. The
+slider tracks show the colors they modify: a hue slider sweeps the HSV hues around its channel's base (red:
+magenta - red - yellow, green: yellow - green - cyan, blue: cyan - blue - magenta), a purity slider runs from
+white to the channel's current hue. Engine package dd.22
+(`darkdroid-engine-5.6.2-dd.22-arm64-v8a.zip`, sha256
+`4872c8702c6705d2a75d3221bfc35e216656ad6d0e4cb02529bd16921678f967`; tag `darkdroid-5.6.2-dd.22` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.22). Proof:
+`compatibility/local/host-primaries/20261113T122325440Z` (`tools/Test-HostPrimaries.ps1`: all 8 params edited step
+by step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ
+render, capability bit 14 set) and on device `evidence/dd22-android-engine-test.log` +
+`evidence/dd22-android-app-test.log` (dd.22 package and APK, all fixtures tolerance=PASS). JVM: 598 tests,
+0 failures (`PrimariesTest`, `EngineWorkerTest.acceptsPrimariesForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

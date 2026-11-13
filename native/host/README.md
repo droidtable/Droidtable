@@ -600,3 +600,13 @@ accepts an optional `:label` suffix (`0:off:darken hair`). No new capability bit
 points at the same fork commit `47407f5804`. `tools\Test-HostLabel.ps1`: base edit + merged rename + labeled
 duplicate per fixture, XMP oracle plus pixel-identical desktop reloads (the label-only edit changes no pixels),
 all PASS.
+
+## RGB primaries edits (dd.22, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `primaries` (v1, 32 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_PRIMARIES` (bit 14). The processing module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.22` points at the same fork commit `47407f5804`). Darkdroid edits all 8
+parameters; a new base instance gets the introspected defaults (neutral tint and hues, unit purities) and the
+workflow-dependent RGB default blend. `tools\Test-HostPrimaries.ps1` edits the tint, then red, then green+blue
+per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
+probe reports bit 14 set.
