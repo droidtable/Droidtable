@@ -1660,6 +1660,21 @@ incremental preview and the HQ render, capability bit 16 set) and on device `evi
 + `evidence/dd25-android-app-test.log` (dd.25 package and APK, all fixtures tolerance=PASS). JVM: 632 tests,
 0 failures (`HazeremovalTest`, `EngineWorkerTest.acceptsHazeremovalForPreviewAndSidecarWriting`).
 
+## Hot pixels (dd.26, 2026-11-13)
+
+The darkroom gets darktable's `hotpixels` module ("hot pixels", v1, 16 bytes: strength, threshold, plus the
+mark-fixed and detect-by-3-neighbors toggles) as a "Hot pixels" card in the correct group. Its pixelpipe position
+in darktable's orders is 6.0, right after `highlights` (legacy: before `exposure`; v3.0/v5.0: before `lens`), which
+is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `hotpixels` (MAX_EDITS 19), the host
+allowlists it with capability bit 17, and the validator accepts the native raw default blend (the module's
+`default_colorspace` is raw, like highlights). Engine package dd.26 (tag `darkdroid-5.6.2-dd.26` at the same fork
+commit `47407f5804`; package build and device check pending the owner's run). Proof:
+`compatibility/local/host-hotpixels/20261113T192001820Z` (`tools/Test-HostHotpixels.ps1`: aggressive detection
+strength 1.0 / threshold 0.01 / permissive on, then threshold 0.9, then mark-fixed, edited step by step per fixture
+so every edit changes pixels, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the
+HQ render, capability bit 17 set). JVM: 635 tests, 0 failures (`HotpixelsTest`,
+`EngineWorkerTest.acceptsHotpixelsForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

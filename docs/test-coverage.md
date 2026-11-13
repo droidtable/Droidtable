@@ -103,7 +103,7 @@ Instance counts appear in parentheses.
 | haze removal | `hazeremoval` | ✅ tested | all fixtures via the dd.25 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hazeremoval` run), on-device dd.25 PASS |
 | highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
 | highpass | `highpass` | — not tested | — |  |
-| hot pixels | `hotpixels` | — not tested | — |  |
+| hot pixels | `hotpixels` | ✅ tested | all fixtures via the dd.26 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hotpixels` run), on-device dd.26 pending |
 | invert | `invert` | — not tested | — | deprecated in darktable |
 | lens correction | `lens` | ✅ tested | IMG_8136.CR2 | edits proven: scale, TCA override, manual vignette, method switch |
 | levels | `levels` | — not tested | — | deprecated in darktable |

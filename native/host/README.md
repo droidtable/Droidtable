@@ -639,3 +639,13 @@ instance gets the introspected defaults (strength 0.2, distance 0.2, compatibili
 workflow-dependent RGB default blend. `tools\Test-HostHazeremoval.ps1` edits strength, distance, then the toggles
 per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
 probe reports bit 16 set.
+
+## Hot pixels (hotpixels) edits (dd.26, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `hotpixels` (v1, 16 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_HOTPIXELS` (bit 17). The module is already in the engine and needs no fork change (tag
+`darkdroid-5.6.2-dd.26` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+instance gets the introspected defaults (strength 0.25, threshold 0.05, mark-fixed and permissive off) and the raw
+default blend (`default_colorspace` is raw, like highlights). `tools\Test-HostHotpixels.ps1` edits threshold,
+strength, then the toggles per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental
+preview and the HQ render; the probe reports bit 17 set.
