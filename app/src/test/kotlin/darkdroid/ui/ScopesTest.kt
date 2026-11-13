@@ -29,6 +29,14 @@ class ScopesTest {
     }
 
     @Test
+    fun scopePanelIsTallerOnAPhoneThanSideBySide() {
+        // darktable's desktop default graphheight is 180 (range 100..300); the app uses 150 dp on phones, 120 dp
+        // in the side-by-side darkroom of large screens
+        assertEquals(150, scopePanelHeightDp(sideBySide = false))
+        assertEquals(120, scopePanelHeightDp(sideBySide = true))
+    }
+
+    @Test
     fun waveformPutsEachColumnsValuesAtTheirLevel() {
         // 2 x 2: left column black and white, right column pure red twice
         val w = Waveform.of(intArrayOf(rgb(0, 0, 0), rgb(255, 0, 0), rgb(255, 255, 255), rgb(255, 0, 0)), 2, 2)

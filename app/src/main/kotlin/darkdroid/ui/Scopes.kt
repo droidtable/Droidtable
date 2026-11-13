@@ -17,6 +17,13 @@ enum class ScopeMode(val label: String) {
     fun next(): ScopeMode = entries[(ordinal + 1) % entries.size]
 }
 
+/**
+ * The scopes panel's height in dp. darktable's desktop default `plugins/darkroom/histogram/graphheight` is 180
+ * (range 100..300); on a phone the bottom panel gets the taller one, the side-by-side darkroom of a large screen
+ * a shorter one.
+ */
+fun scopePanelHeightDp(sideBySide: Boolean): Int = if (sideBySide) 120 else 150
+
 /** A small ARGB image drawn by the UI as is; row 0 is the top. */
 class ScopeImage(val width: Int, val height: Int, val argb: IntArray) {
     operator fun get(x: Int, y: Int): Int = argb[y * width + x]

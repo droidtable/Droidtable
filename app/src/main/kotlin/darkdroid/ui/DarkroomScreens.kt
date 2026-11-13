@@ -250,7 +250,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
         }
         if (panels.histogram) {
             HorizontalDivider()
-            HistogramPanel(model.preview, panels.scope, model::nextScope, Modifier.fillMaxWidth().height(if (sideBySide) 96.dp else 120.dp))
+            HistogramPanel(model.preview, panels.scope, model::nextScope, Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide).dp))
         }
     }
 }
