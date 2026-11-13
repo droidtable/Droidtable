@@ -150,7 +150,8 @@ object SidecarModules {
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
- * ashift v5 (892 bytes), lens v10 (356 bytes) and hotpixels v1 (16 bytes). Anything else is not editable.
+ * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes) and cacorrect v2 (8 bytes). Anything else is
+ * not editable.
  */
 object ModuleLayouts {
     /**
@@ -888,6 +889,23 @@ object ModuleLayouts {
     val HOTPIXELS = listOf(HP_THRESHOLD, HP_STRENGTH, HP_PERMISSIVE, HP_MARKFIXED)
 
     /**
+     * Raw chromatic aberrations (cacorrect v2, 8 bytes, darktable 5.6.2 cacorrect.c — not to be confused with
+     * cacorrectrgb "chromatic aberrations", which works in RGB after demosaic): the iterations combobox (the enum
+     * starts at 1: once..five times, default twice) and the "avoid colorshift" toggle, in the desktop's widget
+     * order. Bayer raw only, and it supports no blending.
+     */
+    val CA_ITERATIONS = Field(
+        "cacorrect", 2, 8, 4, id = "caIterations", label = "Iterations", min = 1f, max = 5f, neutral = 2f,
+        choices = listOf("once", "twice", "three times", "four times", "five times"), values = listOf(1, 2, 3, 4, 5),
+        decimals = 0,
+    )
+    val CA_AVOIDSHIFT = Field(
+        "cacorrect", 2, 8, 0, id = "caAvoidshift", label = "Avoid colorshift", min = 0f, max = 1f, neutral = 0f,
+        toggle = true, decimals = 0,
+    )
+    val CACORRECT = listOf(CA_ITERATIONS, CA_AVOIDSHIFT)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -941,7 +959,7 @@ object ModuleLayouts {
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
-        HAZEREMOVAL + HOTPIXELS +
+        HAZEREMOVAL + HOTPIXELS + CACORRECT +
         COLOR_EQUALIZER
 
     /**
@@ -1009,6 +1027,9 @@ object ModuleLayouts {
         // hotpixels v1 defaults: strength 0.25, threshold 0.05, markfixed and permissive off (image-independent)
         "hotpixels" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 0.25f).putFloat(4, 0.05f).array()
+        // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
+        "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(4, 2).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1058,7 +1079,7 @@ object ModuleLayouts {
             "colorequal", "hazeremoval")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect")
 
     /** Modules blending in the raw colorspace (their default_colorspace is raw, without a pipe), in both workflows. */
     val RAW_BLEND_OPERATIONS = setOf("highlights", "hotpixels")

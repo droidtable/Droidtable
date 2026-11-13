@@ -814,6 +814,7 @@ class DarkroomModel(val session: EditSession) {
         const val NLMEANS = "nlmeans"
         const val HAZEREMOVAL = "hazeremoval"
         const val HOTPIXELS = "hotpixels"
+        const val CACORRECT = "cacorrect"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -867,6 +868,8 @@ class DarkroomModel(val session: EditSession) {
             // appended last: the group view sorts the cards by pipeline position anyway (ModuleGroups.visible)
             Module(HAZEREMOVAL, "Haze removal", "hazeremoval", ModuleLayouts.HAZEREMOVAL),
             Module(HOTPIXELS, "Hot pixels", "hotpixels", ModuleLayouts.HOTPIXELS),
+            // cacorrect is "raw chromatic aberrations" (cacorrectrgb, "chromatic aberrations", is a different module)
+            Module(CACORRECT, "Raw chromatic aberrations", "cacorrect", ModuleLayouts.CACORRECT),
         )
     }
 }

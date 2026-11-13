@@ -649,3 +649,14 @@ instance gets the introspected defaults (strength 0.25, threshold 0.05, mark-fix
 default blend (`default_colorspace` is raw, like highlights). `tools\Test-HostHotpixels.ps1` edits threshold,
 strength, then the toggles per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental
 preview and the HQ render; the probe reports bit 17 set.
+
+## Raw chromatic aberrations (cacorrect) edits (dd.27, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `cacorrect` (v2, 8 bytes) — "raw chromatic
+aberrations", not `cacorrectrgb`; the capability report adds `DD_EDIT_CAPABILITY_CACORRECT` (bit 18). The module
+is already in the engine and needs no fork change (tag `darkdroid-5.6.2-dd.27` points at the same fork commit
+`47407f5804`). Darkdroid edits both parameters; a new base instance gets the introspected defaults (avoidshift
+off, iterations twice) and the "no blending" default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). Bayer raw only at
+runtime (`commit_params` disables the piece otherwise).
+`tools\Test-HostCacorrect.ps1` edits iterations (five), then avoidshift, per fixture: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 18 set.

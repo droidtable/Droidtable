@@ -54,7 +54,7 @@ class ColorEqualizerParamsTest {
         ModuleLayouts.COLOR_EQUALIZER.forEach { assertEquals(it.id, it.neutral, ModuleLayouts.read(it, d), 0f) }
         assertTrue(ModuleLayouts.canAddAbsent("colorequal"))
         assertTrue("colorequal" in EngineProtocol.EDITABLE_OPERATIONS)
-        assertEquals(19, EngineProtocol.MAX_EDITS)
+        assertEquals(20, EngineProtocol.MAX_EDITS)
         assertTrue("colorequal" in ModuleLayouts.RGB_BLEND_OPERATIONS)
         assertEquals(4, ByteBuffer.wrap(XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("colorequal")))
             .order(ByteOrder.LITTLE_ENDIAN).getInt(4))

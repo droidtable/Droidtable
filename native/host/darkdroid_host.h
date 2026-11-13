@@ -93,6 +93,7 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_NLMEANS = 1u << 15,
   DD_EDIT_CAPABILITY_HAZEREMOVAL = 1u << 16,
   DD_EDIT_CAPABILITY_HOTPIXELS = 1u << 17,
+  DD_EDIT_CAPABILITY_CACORRECT = 1u << 18,
   DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15
 } dd_edit_capability;
 
@@ -186,7 +187,8 @@ DD_API dd_status dd_host_set_module_params(dd_image_handle image,
 /* Like dd_host_set_module_params, and also switches the instance on (non-zero) or off (0) with the same history
  * item. Switching on a module that is disabled in the history is supported; a module that is not in the
  * history can only be switched on. [label] (may be NULL) sets the instance's multi_name like darktable's rename
- * action; an empty label clears it. Hot pixels (hotpixels) are accepted as well. */
+ * action; an empty label clears it. Hot pixels (hotpixels) and raw chromatic aberrations (cacorrect) are accepted
+ * as well. */
 DD_API dd_status dd_host_set_module_state(dd_image_handle image,
                                           const char *operation,
                                           int32_t instance_priority,
