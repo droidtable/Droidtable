@@ -1626,6 +1626,23 @@ zero. Saturation and brightness show like bauhaus' "%" format with offset -100 (
 the color pickers next to node placement and white level, and the two mask-visualization buttons (they need engine
 picker and mask display support).
 
+## Astrophoto denoise (dd.24, 2026-11-13)
+
+The darkroom gets darktable's `nlmeans` module ("astrophoto denoise", v2, 16 bytes: patch size, strength,
+luminance, chroma) as an "Astrophoto denoise" card after RGB primaries — its pixelpipe position in darktable's
+v3.0/v5.0 orders (after primaries; in the legacy order after colorbalancergb). The module works in Lab, so a new
+instance gets the default Lab blend, not the RGB one. Engine side: `EDITABLE_OPERATIONS` gains `nlmeans`
+(MAX_EDITS 17), the host allowlists it with capability bit 15. Engine package dd.24
+(`darkdroid-engine-5.6.2-dd.24-arm64-v8a.zip`, sha256
+`0624b5e30033f215fb2f49e776a0eaacb5ae26f99b248faedf1c3093d553e4c0`; tag `darkdroid-5.6.2-dd.24` at the same fork
+commit `47407f5804`, pre-release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.24). Proof:
+`compatibility/local/host-nlmeans/20261113T162356944Z` (`tools/Test-HostNlmeans.ps1`: all 4 params edited step by
+step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
+capability bit 15 set) and on device `evidence/dd24-android-engine-test.log` + `evidence/dd24-android-app-test.log`
+(dd.24 package and APK, all fixtures tolerance=PASS). JVM: 629 tests, 0 failures (`NlmeansTest`,
+`EngineWorkerTest.acceptsNlmeansForPreviewAndSidecarWriting`).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

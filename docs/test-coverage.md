@@ -114,7 +114,7 @@ Instance counts appear in parentheses.
 | mask manager | `mask_manager` | ◐ disabled only | — | present but disabled in IMG_8136.CR2 |
 | monochrome | `monochrome` | — not tested | — |  |
 | negadoctor | `negadoctor` | — not tested | — |  |
-| astrophoto denoise | `nlmeans` | — not tested | — |  |
+| astrophoto denoise | `nlmeans` | ✅ tested | all fixtures via the dd.24 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-nlmeans` run), on-device dd.24 PASS; Lab blend for new instances |
 | overexposed | `overexposed` | — not tested | — |  |
 | composite | `overlay` | — not tested | — |  |
 | rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks ported from darktable's painting code (`PrimariesGradientTest`, lcms reference values); drags commit on release (`PrimariesTest`) |

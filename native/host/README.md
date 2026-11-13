@@ -620,3 +620,12 @@ parameters; a new base instance gets the introspected defaults and the workflow-
 `tools\Test-HostColorEqualizer.ps1` edits the saturation nodes, the hue nodes with the hue curve, the brightness nodes
 with the node placement, the guided filter options, then switches the guided filter off, per fixture: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 15 set.
+## Astrophoto denoise (nlmeans) edits (dd.24, 2026-11-13)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `nlmeans` (v2, 16 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_NLMEANS` (bit 15). The module is already in the engine and needs no fork change (tag
+`darkdroid-5.6.2-dd.24` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+instance gets the introspected defaults (patch size 2, strength 50, luma 0.5, chroma 1) and the default Lab blend
+(the module works in Lab). `tools\Test-HostNlmeans.ps1` edits patch size + strength, luma, then chroma per fixture:
+XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports
+bit 15 set.
