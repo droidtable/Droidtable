@@ -214,7 +214,11 @@ private fun ColorEqualizerGraph(panel: ModulePanel, model: DarkroomViewModel, ch
                         else currentNodes.forEach { n -> model.setSlider(n.field.id, reset, panel.instance) }
                         onNode = false
                     },
-                    onLongPress = { model.toggleColorEqualizerSliders() },
+                    onLongPress = {
+                        // not on a node: a finger resting on one is the start of a slow drag
+                        hit(it.x, it.y, graphHeight(size.height.toFloat(), inset))
+                        if (!onNode) model.toggleColorEqualizerSliders()
+                    },
                 )
             }
             .pointerInput(enabled) {
@@ -235,6 +239,7 @@ private fun ColorEqualizerGraph(panel: ModulePanel, model: DarkroomViewModel, ch
                         val value = ColorEqualizerGeometry.valueAt(currentChannel, (change.position.y - inset) / gh)
                         model.setSlider(field, value, panel.instance)
                     }
+                    onNode = false // no hover on a touch screen: the highlight ends with the touch
                 }
             },
     ) {
