@@ -221,6 +221,13 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     val historyPanel: @Composable (Modifier) -> Unit = { modifier -> HistoryPanel(model, modifier) }
     Column(Modifier.fillMaxSize()) {
         DarkroomMenuBar(model)
+        model.labelEditorPanel?.let { id ->
+            val panel = model.panels.firstOrNull { it.id == id }
+            if (panel != null) LabelDialog(
+                panel, model.labelOf(panel.operation, panel.instance),
+                onSet = { model.renameInstance(id, it) }, onDismiss = model::closeLabelEditor,
+            )
+        }
         HorizontalDivider()
         model.message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
         if (sideBySide) {
@@ -519,6 +526,9 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     if (panel.edited) OutlinedButton({ model.resetModule(panel.id) }) { Text("Reset") }
                     IconButton(onClick = { model.addModuleInstance(panel.id) }, enabled = panel.available) {
                         Icon(painterResource(R.drawable.ic_add_instance), "Add another instance of ${panel.title}")
+                    }
+                    IconButton(onClick = { model.openLabelEditor(panel.id) }, enabled = panel.available) {
+                        Icon(painterResource(R.drawable.ic_edit), "Rename ${panel.title}")
                     }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }

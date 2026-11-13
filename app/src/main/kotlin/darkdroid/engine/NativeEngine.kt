@@ -78,7 +78,7 @@ interface NativeBridge {
     fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
 
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
-    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
+    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null): NativeResult
 
     /** The lens module's defaults for the open image, with its EXIF + Lensfun database search (dd_host_lens_defaults). */
     fun lensDefaults(handle: Long): NativeLensResult
@@ -143,7 +143,7 @@ object NativeLibrary {
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
-    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult
+    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
     @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
     @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
@@ -166,8 +166,8 @@ object NativeEngine : NativeBridge {
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
     override fun renderPreview(handle: Long, output: String, maxDimension: Int) =
         NativeLibrary.renderPreview(handle, output, maxDimension)
-    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean) =
-        NativeLibrary.setModuleParams(handle, operation, priority, params, enabled)
+    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?) =
+        NativeLibrary.setModuleParams(handle, operation, priority, params, enabled, name)
 
     override fun lensDefaults(handle: Long) = NativeLibrary.lensDefaults(handle)
 

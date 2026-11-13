@@ -119,11 +119,22 @@ static int run(int argc, char **argv)
     if(!read_file(argv[i + 1], &params, &size)) { fprintf(stderr, "cannot read params\n"); goto close; }
     char *end = NULL;
     const int32_t priority = (int32_t)strtol(argv[i + 2], &end, 10);
-    dd_status status;
+    /* The priority argument may carry ":on"/":off" and then a ":label" for the instance's multi_name. */
+    const char *label = NULL;
+    int32_t enabled = -1;
     if(end && (!strcmp(end, ":on") || !strcmp(end, ":off")))
-      status = dd_host_set_module_state(image, argv[i], priority, params, size, !strcmp(end, ":on"), &error);
+    {
+      enabled = !strcmp(end, ":on") ? 1 : 0;
+      const char *rest = end + 3;
+      if(*rest == ':') label = rest + 1;
+    }
+    else if(end && *end == ':')
+      label = end + 1;
+    dd_status status;
+    if(enabled >= 0)
+      status = dd_host_set_module_state(image, argv[i], priority, params, size, enabled, label, &error);
     else
-      status = dd_host_set_module_params(image, argv[i], priority, params, size, &error);
+      status = dd_host_set_module_params(image, argv[i], priority, params, size, label, &error);
     free(params);
     if(!report("edit", status, &error)) goto close;
     char name[16];

@@ -88,6 +88,12 @@ object SidecarModules {
         return SidecarHistory(end, items)
     }
 
+    /** The multi_name of the last active history item of one instance ("" when unlabeled). */
+    fun labelOf(sidecar: ByteArray, operation: String, priority: Int): String {
+        val h = history(sidecar)
+        return h.items.take(h.end).lastOrNull { it.operation == operation && it.priority == priority }?.name ?: ""
+    }
+
     /**
      * Truncates the history stack to [end] active items, like darktable's history truncate (ctrl+click on a history
      * entry): history items with `num >= end` and the masks that belong to them (`mask_num >= end`) are removed and

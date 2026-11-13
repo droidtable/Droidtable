@@ -217,10 +217,11 @@ static jobject native_render_preview(JNIEnv *env, jclass type, jlong handle, jst
 }
 
 static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
-                                        jbyteArray params, jboolean enabled)
+                                        jbyteArray params, jboolean enabled, jstring label)
 {
   (void)type;
   char *name = copy_string(env, operation);
+  char *instance_label = label ? copy_string(env, label) : NULL;
   jobject result = NULL;
   if(!(*env)->ExceptionCheck(env))
   {
@@ -234,13 +235,14 @@ static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, 
         dd_error error = { 0 };
         dd_status status = dd_host_set_module_state((dd_image_handle)handle, name, (int32_t)priority,
                                                     (const uint8_t *)bytes, (uint32_t)size,
-                                                    enabled ? 1 : 0, &error);
+                                                    enabled ? 1 : 0, instance_label, &error);
         (*env)->ReleaseByteArrayElements(env, params, bytes, JNI_ABORT);
         result = make_result(env, status, &error, 0);
       }
     }
   }
   free(name);
+  free(instance_label);
   return result;
 }
 
@@ -490,7 +492,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(close_signature, sizeof(close_signature), "(J)%s", result);
   snprintf(workflow_signature, sizeof(workflow_signature), "(Ljava/lang/String;)%s", result);
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
-  snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZ)%s", result);
+  snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZLjava/lang/String;)%s", result);
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
   snprintf(export_signature, sizeof(export_signature),
            "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;IIZDZZIILjava/lang/String;)%s", result);

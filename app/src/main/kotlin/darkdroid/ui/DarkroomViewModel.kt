@@ -465,6 +465,31 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.request()
     }
 
+    /** The card id whose label the rename dialog edits (`null` while closed). */
+    var labelEditorPanel by mutableStateOf<String?>(null)
+        private set
+
+    fun openLabelEditor(panelId: String) {
+        labelEditorPanel = panelId
+    }
+
+    fun closeLabelEditor() {
+        labelEditorPanel = null
+    }
+
+    /** The current label of one instance, for the rename dialog's initial text. */
+    fun labelOf(operation: String, priority: Int): String = model?.session?.labelOf(operation, priority) ?: ""
+
+    /** The rename dialog's check button: renames the instance, like darktable's rename action. */
+    fun renameInstance(panelId: String, label: String) {
+        val m = model ?: return
+        labelEditorPanel = null
+        val outcome = m.renameInstance(panelId, label)
+        message = if (outcome == EditOutcome.APPLIED) null else "The label cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
     /** Recomposition trigger for collapsible section headers; read it where the headers are drawn. */
     var sectionRevision by mutableStateOf(0)
         private set

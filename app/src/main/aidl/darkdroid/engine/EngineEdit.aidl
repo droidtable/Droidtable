@@ -14,4 +14,6 @@ parcelable EngineEdit {
     byte[] params;
     /** The enabled state of the instance after the edit; switching a module on or off is an edit. */
     boolean enabled = true;
+    /** The instance label (multi_name) after the edit; null leaves it unchanged, empty clears it. */
+    String name;
 }

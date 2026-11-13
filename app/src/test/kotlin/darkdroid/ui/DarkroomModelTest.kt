@@ -436,4 +436,24 @@ class DarkroomModelTest {
         assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
         assertEquals("Exposure 4", m.panel("exposure#3").title)
     }
+
+    @Test
+    fun thePencilButtonRenamesTheCardInstance() {
+        val m = model()
+        assertEquals(EditOutcome.APPLIED, m.renameInstance("exposure", "my label"))
+        assertEquals("Exposure (my label)", m.panel("exposure").title)
+        assertEquals("my label", m.session.labelOf("exposure", 0))
+        assertEquals("my label", m.session.edits.single().name)
+
+        // renaming an added instance lands on that instance's card only
+        m.addModuleInstance("exposure")
+        assertEquals(EditOutcome.APPLIED, m.renameInstance("exposure#1", "second"))
+        assertEquals("Exposure (my label)", m.panel("exposure").title)
+        assertEquals("Exposure (second)", m.panel("exposure#1").title)
+
+        // renaming back to the opened label removes the edit again
+        assertEquals(EditOutcome.APPLIED, m.renameInstance("exposure", ""))
+        assertEquals("Exposure", m.panel("exposure").title)
+        assertTrue(m.session.edits.none { it.priority == 0 })
+    }
 }

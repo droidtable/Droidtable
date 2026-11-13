@@ -36,7 +36,10 @@ class WorkRequest(
 )
 
 /** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
-class WorkEdit(val operation: String, val priority: Int, val params: ByteArray, val enabled: Boolean = true)
+class WorkEdit(
+    val operation: String, val priority: Int, val params: ByteArray, val enabled: Boolean = true,
+    val name: String? = null,
+)
 
 class WorkResult(
     val requestId: String,
@@ -253,7 +256,7 @@ class EngineWorker(
             if (request.edits.isNotEmpty()) faults.at("edit")
             var appliedEdits = 0
             for (edit in request.edits) {
-                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params, edit.enabled)
+                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name)
                 when {
                     // An edit equal to the opened params adds nothing; the others are still applied.
                     applied.status == NativeStatus.NO_CHANGES -> Unit
@@ -325,11 +328,12 @@ class EngineWorker(
 
         val changed = request.edits.filter { edit ->
             val previous = current.applied[edit.operation to edit.priority]
-            previous == null || previous.enabled != edit.enabled || !previous.params.contentEquals(edit.params)
+            previous == null || previous.enabled != edit.enabled || !previous.params.contentEquals(edit.params) ||
+                previous.name != edit.name
         }
         if (changed.isNotEmpty()) faults.at("edit")
         for (edit in changed) {
-            val applied = bridge.setModuleParams(current.handle, edit.operation, edit.priority, edit.params, edit.enabled)
+            val applied = bridge.setModuleParams(current.handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name)
             if (applied.status != NativeStatus.NO_CHANGES && !applied.ok) {
                 closeSession()
                 return nativeError(id, applied)
@@ -493,6 +497,7 @@ class EngineWorker(
         edit.operation !in EngineProtocol.EDITABLE_OPERATIONS -> "Unsupported edit operation: ${edit.operation}"
         edit.priority < 0 -> "Negative instance priority"
         edit.params.isEmpty() || edit.params.size > EngineProtocol.MAX_PARAMS_BYTES -> "Invalid edit parameter size"
+        edit.name != null && edit.name.length > 127 -> "Invalid instance label"
         else -> null
     }
 

@@ -351,17 +351,24 @@ def compare_edits(before, after, edits):
             if not matches:
                 raise XmpError("edited instance is not present")
             enabled = "1" if edit.get("enabled", True) else "0"
+            name = edit.get("name")
             last = list(history)[-1]
             if matches[-1] is last and _decode_payload(last.get(dt + "params")) == bytes.fromhex(params):
                 # darktable folds an edit with equal params into the last history item of the instance: it changes
                 # in place (switching a module on or off right after its last change); nothing is appended
                 last.set(dt + "enabled", enabled)
+                if name is not None:
+                    last.set(dt + "multi_name", name)
+                    last.set(dt + "multi_name_hand_edited", "0" if not name else "1")
                 continue
             appended = copy.deepcopy(matches[-1])
             # "enabled" (default true) is the instance's state after the edit; switching a module off or on is an edit
             appended.set(dt + "enabled", enabled)
         appended.set(dt + "num", str(len(history)))
         appended.set(dt + "params", params)
+        if edit.get("name") is not None:
+            appended.set(dt + "multi_name", edit["name"])
+            appended.set(dt + "multi_name_hand_edited", "0" if not edit["name"] else "1")
         history.append(appended)
     description.set(dt + "history_end", str(len(history)))
     current_hash = actual.get(dt + "history_current_hash")

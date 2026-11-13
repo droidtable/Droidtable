@@ -49,12 +49,18 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         var explicit: Boolean? = null,
         /** `false` for a module the opened history lacks: it can only be switched on, so "off" is no edit. */
         val inHistory: Boolean = true,
+        /** The instance label (multi_name) in the opened history; a pending [label] differs from it to count as an edit. */
+        val baselineLabel: String = "",
+        /** The label the user set; `null` leaves the opened one. */
+        var label: String? = null,
     ) {
         val enabled: Boolean get() = explicit ?: (!params.contentEquals(baseline) || baselineEnabled)
 
-        fun toEdit(): SidecarEdit? =
-            if ((params.contentEquals(baseline) && enabled == baselineEnabled) || (!inHistory && !enabled)) null
-            else SidecarEdit(operation, params, priority, enabled)
+        fun toEdit(): SidecarEdit? {
+            val labelChanged = label != null && label != baselineLabel
+            return if ((params.contentEquals(baseline) && enabled == baselineEnabled && !labelChanged) || (!inHistory && !enabled)) null
+            else SidecarEdit(operation, params, priority, enabled, if (labelChanged) label else null)
+        }
     }
 
     private val targets = LinkedHashMap<Pair<String, Int>, Target>()
@@ -185,7 +191,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         }
         val changed = ModuleLayouts.write(field, target.params, value)
         val explicit = if (changed.contentEquals(target.params) || target.explicit == true) target.explicit else null
-        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, changed, explicit, target.inHistory)
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, changed, explicit,
+            target.inHistory, target.baselineLabel, target.label)
         if (!exceedsLimit(target, probe)) {
             target.params = changed
             target.explicit = explicit
@@ -234,7 +241,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             is Resolved.Found -> r.target
             is Resolved.Failed -> return r.outcome
         }
-        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params, on, target.inHistory)
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params, on,
+            target.inHistory, target.baselineLabel, target.label)
         if (exceedsLimit(target, probe)) return EditOutcome.TOO_MANY_EDITS
         target.explicit = on
         targets[key] = target
@@ -297,6 +305,43 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
+     * Sets the label (multi_name) of one instance, like darktable's rename action; [label] empty clears it. A label
+     * change alone is an edit of the instance. Returns [EditOutcome.NO_SUCH_INSTANCE] when the instance cannot be
+     * edited at all.
+     */
+    fun setLabel(operation: String, priority: Int, label: String): EditOutcome {
+        require(label.length <= SidecarEdit.MAX_LABEL_LENGTH) { "instance label too long" }
+        val field = representative(operation)
+        val key = operation to priority
+        val target = targets[key] ?: when (val r = resolve(field, priority)) {
+            is Resolved.Found -> r.target
+            is Resolved.Failed -> return r.outcome
+        }
+        // a module the opened history lacks has no instance to label yet (a pending new instance can be labeled:
+        // the label rides along with the edit that creates the instance)
+        if (!target.inHistory && !targets.containsKey(key)) return EditOutcome.NO_SUCH_INSTANCE
+        val before = edits
+        val previous = target.label
+        target.label = label
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params,
+            target.explicit, target.inHistory, target.baselineLabel, label)
+        return if (exceedsLimit(target, probe)) {
+            target.label = previous
+            EditOutcome.TOO_MANY_EDITS
+        } else {
+            targets[key] = target
+            if (!sameEdits(before, edits)) onNewBranch()
+            EditOutcome.APPLIED
+        }
+    }
+
+    /** The current label of one instance: the pending rename, else the opened history's multi_name. */
+    fun labelOf(operation: String, priority: Int): String {
+        targets[operation to priority]?.let { return it.label ?: it.baselineLabel }
+        return try { SidecarModules.labelOf(effectiveBytes, operation, priority) } catch (e: XmpFormatException) { "" }
+    }
+
+    /**
      * Adds another instance of [operation] (darktable's "multiple instances"): the new instance starts with a
      * copy of the currently active instance's params, switched on, as one pending edit at the next free priority.
      */
@@ -310,7 +355,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             ?: return EditOutcome.NO_SUCH_INSTANCE
         if (edits.size >= EngineProtocol.MAX_EDITS) return EditOutcome.TOO_MANY_EDITS
         targets[operation to priority] =
-            Target(operation, priority, base.params, false, base.params.copyOf(), explicit = true, inHistory = false)
+            Target(operation, priority, base.params, false, base.params.copyOf(), explicit = true, inHistory = false,
+                baselineLabel = "")
         onNewBranch()
         return EditOutcome.APPLIED
     }
@@ -349,6 +395,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
                     val t = r.target
                     t.params = e.params.copyOf()
                     t.explicit = e.enabled
+                    t.label = e.name
                     targets[e.operation to e.priority] = t
                 }
                 is Resolved.Failed -> Unit
@@ -388,9 +435,9 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
         return when (state) {
-            is InstanceState.Active -> found(field, priority, state.instance, true)
+            is InstanceState.Active -> found(field, priority, state.instance, true, bytes)
             is InstanceState.Disabled ->
-                state.instance?.let { found(field, priority, it, false) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
+                state.instance?.let { found(field, priority, it, false, bytes) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw)
                 val placeable = try { SidecarModules.hasOrderSlot(bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
@@ -403,10 +450,13 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         }
     }
 
-    private fun found(field: ModuleLayouts.Field, priority: Int, instance: ModuleInstance, enabled: Boolean): Resolved =
+    private fun found(field: ModuleLayouts.Field, priority: Int, instance: ModuleInstance, enabled: Boolean,
+                        bytes: ByteArray): Resolved =
         if (!ModuleLayouts.supports(field, instance)) {
             Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
         } else {
-            Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf()))
+            val label = try { SidecarModules.labelOf(bytes, field.operation, priority) } catch (e: XmpFormatException) { "" }
+            Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf(),
+                baselineLabel = label))
         }
 }

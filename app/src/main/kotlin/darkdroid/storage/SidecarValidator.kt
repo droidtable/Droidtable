@@ -4,20 +4,28 @@ package darkdroid.storage
 import org.w3c.dom.Element
 
 /**
- * One edit the owner approved for a save: the complete params of a module instance and whether it is switched on
- * afterwards. A module that is not in the history yet can only be switched on.
+ * One edit the owner approved for a save: the complete params of a module instance, whether it is switched on
+ * afterwards, and optionally its label (multi_name; null = unchanged, empty = cleared).
+ * A module that is not in the history yet can only be switched on.
  */
-class SidecarEdit(val operation: String, params: ByteArray, val priority: Int, val enabled: Boolean = true) {
+class SidecarEdit(
+    val operation: String, params: ByteArray, val priority: Int, val enabled: Boolean = true,
+    val name: String? = null,
+) {
     val params: ByteArray = params.copyOf()
 
     init {
         require(operation in EDITABLE_OPERATIONS) { "unsupported edit operation: $operation" }
         require(params.isNotEmpty() && params.size <= XmpCanonical.MAX_PARAMETER_BYTES) { "invalid parameter size" }
         require(priority >= 0) { "negative instance priority" }
+        require(name == null || name.length <= MAX_LABEL_LENGTH) { "instance label too long" }
     }
 
     companion object {
         val EDITABLE_OPERATIONS = darkdroid.engine.EngineProtocol.EDITABLE_OPERATIONS
+
+        /** darktable's dt_iop_module_t.multi_name is char[128]; keep the same limit. */
+        const val MAX_LABEL_LENGTH = 127
     }
 }
 
@@ -173,6 +181,10 @@ object SidecarValidator {
                     // darktable folds an edit with equal params into the last item of the instance: it changes in
                     // place (switching a module on or off right after its last change) and nothing is appended.
                     template.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
+                    if (edit.name != null) {
+                        template.setAttributeNS(dt, "darktable:multi_name", edit.name)
+                        template.setAttributeNS(dt, "darktable:multi_name_hand_edited", if (edit.name.isEmpty()) "0" else "1")
+                    }
                     continue
                 }
                 appended = template.cloneNode(true) as Element
@@ -182,8 +194,8 @@ object SidecarValidator {
                 if (!edit.enabled) throw EditException("a new instance cannot be switched off")
                 appended = items.last { it.getAttributeNS(dt, "operation") == edit.operation }.cloneNode(true) as Element
                 appended.setAttributeNS(dt, "darktable:multi_priority", edit.priority.toString())
-                appended.setAttributeNS(dt, "darktable:multi_name", "")
-                appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", "0")
+                appended.setAttributeNS(dt, "darktable:multi_name", edit.name ?: "")
+                appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", if (edit.name.isNullOrEmpty()) "0" else "1")
                 // the native writer adds iop_order_list once the pipe has multiple instances; a new instance
                 // is only valid with that list carrying its entry, anything else is an unknown instance
                 val stagedList = stagedDescription.getAttributeNS(dt, "iop_order_list")
@@ -215,6 +227,10 @@ object SidecarValidator {
             appended.setAttributeNS(dt, "darktable:num", items.size.toString())
             appended.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
             appended.setAttributeNS(dt, "darktable:params", XmpCanonical.hex(edit.params))
+            if (edit.name != null) {
+                appended.setAttributeNS(dt, "darktable:multi_name", edit.name)
+                appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", if (edit.name.isEmpty()) "0" else "1")
+            }
             history.appendChild(appended)
         }
         description.setAttributeNS(dt, "darktable:history_end", elements(history).size.toString())

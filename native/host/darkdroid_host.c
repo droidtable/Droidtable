@@ -734,6 +734,10 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
      * equal (switching a module on or off right after its last change): that item changes, none is appended. */
     if(!previous || previous != last_item) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected module instance");
     xmlSetNsProp(previous, dt, BAD_CAST "enabled", BAD_CAST(enabled ? "1" : "0"));
+    set_dt_property(previous, dt, "multi_name", module->multi_name);
+    char *edited = g_strdup_printf("%d", module->multi_name_hand_edited ? 1 : 0);
+    set_dt_property(previous, dt, "multi_name_hand_edited", edited);
+    g_free(edited);
     --count;
   }
   else if(new_instance)
@@ -767,6 +771,10 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
     xmlSetNsProp(next, dt, BAD_CAST "params", BAD_CAST params);
     free(params);
     xmlSetNsProp(next, dt, BAD_CAST "enabled", BAD_CAST(enabled ? "1" : "0"));
+    set_dt_property(next, dt, "multi_name", module->multi_name);
+    char *edited = g_strdup_printf("%d", module->multi_name_hand_edited ? 1 : 0);
+    set_dt_property(next, dt, "multi_name_hand_edited", edited);
+    g_free(edited);
   }
   number = g_strdup_printf("%d", count + 1);
   xmlSetNsProp(description, dt, BAD_CAST "history_end", BAD_CAST number);
@@ -1475,7 +1483,8 @@ static void free_preview(void)
  * then a history item), so the next render only recomputes the changed module and the ones after it. If the preview
  * history does not change like the native one, the preview is dropped and rebuilt from the library on next use. */
 static void mirror_preview_edit(const char *operation, int32_t instance_priority, const uint8_t *params,
-                                uint32_t params_size, gboolean new_instance, gboolean enabled, uint32_t grows)
+                                uint32_t params_size, gboolean new_instance, gboolean enabled, uint32_t grows,
+                                const char *label)
 {
   if(!preview.ready) return;
   dt_iop_module_t *module = NULL;
@@ -1500,6 +1509,11 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
                                             ? g_list_last(preview.dev.history)->data : NULL;
   memcpy(module->params, params, params_size);
   if(!new_instance) module->enabled = enabled;
+  if(label)
+  {
+    g_strlcpy(module->multi_name, label, sizeof(module->multi_name));
+    module->multi_name_hand_edited = label[0] ? TRUE : FALSE;
+  }
   if(last_item) preview.dev.focus_hash = !last_item->focus_hash;
   dt_dev_add_history_item_ext(&preview.dev, module, new_instance ? TRUE : enabled, TRUE);
   preview.dev.focus_hash = previous_focus_hash;
@@ -1507,9 +1521,12 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
     free_preview();
 }
 
-/* enabled_request: -1 keeps the instance's enabled state, 0 and 1 switch it off or on with the edit. */
+/* enabled_request: -1 keeps the instance's enabled state, 0 and 1 switch it off or on with the edit.
+ * label: NULL keeps the instance's multi_name, otherwise it becomes the instance label (multi_name_hand_edited
+ * set when non-empty), like darktable's rename action. */
 static dd_status set_module_state(dd_image_handle image, const char *operation, int32_t instance_priority,
-                                  const uint8_t *params, uint32_t params_size, int enabled_request, dd_error *error)
+                                  const uint8_t *params, uint32_t params_size, int enabled_request,
+                                  const char *label, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status;
@@ -1562,8 +1579,8 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
             dt_iop_update_multi_priority(module, instance_priority);
           if(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING)
             dt_iop_commit_blend_params(module, base->blend_params);
-          g_strlcpy(module->multi_name, "", sizeof(module->multi_name));
-          module->multi_name_hand_edited = FALSE;
+          g_strlcpy(module->multi_name, label ? label : "", sizeof(module->multi_name));
+          module->multi_name_hand_edited = label && label[0] ? TRUE : FALSE;
           duplicated = TRUE;
         }
       }
@@ -1599,11 +1616,14 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
 
     if(status == DD_OK && new_instance && enabled_request == 0)
       status = result(error, DD_INVALID_ARGUMENT, "A module that is not in the history cannot be switched off");
+    if(status == DD_OK && label && strlen(label) >= sizeof(module->multi_name))
+      status = result(error, DD_INVALID_ARGUMENT, "Instance label is too long");
     const gboolean previous_enabled = module ? module->enabled : FALSE;
     const gboolean want_enabled = enabled_request < 0 ? previous_enabled : enabled_request != 0;
     if(status == DD_OK && !memcmp(module->params, params, params_size)
-       && (new_instance ? module->enabled : want_enabled == previous_enabled))
-      status = result(error, DD_NO_CHANGES, "Module parameters and state are unchanged");
+       && (new_instance ? module->enabled : want_enabled == previous_enabled)
+       && (!label || !g_strcmp0(module->multi_name, label)))
+      status = result(error, DD_NO_CHANGES, "Module parameters, state and label are unchanged");
 
     if(status == DD_OK)
     {
@@ -1617,6 +1637,11 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
                               && !memcmp(last_item->params, params, params_size);
       memcpy(module->params, params, params_size);
       if(!new_instance) module->enabled = want_enabled;
+      if(label)
+      {
+        g_strlcpy(module->multi_name, label, sizeof(module->multi_name));
+        module->multi_name_hand_edited = label[0] ? TRUE : FALSE;
+      }
       if(last_item) active_develop.focus_hash = !last_item->focus_hash;
       dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : want_enabled, TRUE);
       active_develop.focus_hash = previous_focus_hash;
@@ -1637,7 +1662,7 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
         status = expect_module_edit(module, new_instance, merged, new_instance ? TRUE : want_enabled, error);
         if(status == DD_OK)
         {
-          mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows);
+          mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows, label);
           status = result(error, DD_OK, "Appended native module history");
         }
         else free_preview();
@@ -1651,16 +1676,16 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
 
 dd_status dd_host_set_module_params(dd_image_handle image, const char *operation,
                                     int32_t instance_priority, const uint8_t *params,
-                                    uint32_t params_size, dd_error *error)
+                                    uint32_t params_size, const char *label, dd_error *error)
 {
-  return set_module_state(image, operation, instance_priority, params, params_size, -1, error);
+  return set_module_state(image, operation, instance_priority, params, params_size, -1, label, error);
 }
 
 dd_status dd_host_set_module_state(dd_image_handle image, const char *operation,
                                    int32_t instance_priority, const uint8_t *params,
-                                   uint32_t params_size, int32_t enabled, dd_error *error)
+                                   uint32_t params_size, int32_t enabled, const char *label, dd_error *error)
 {
-  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, error);
+  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, label, error);
 }
 
 /* Locates a difference of two semantic models in the log (tag DarkdroidNative on Android). The models

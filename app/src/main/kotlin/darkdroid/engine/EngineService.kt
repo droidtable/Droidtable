@@ -164,7 +164,9 @@ class EngineService : Service() {
             outputWritable = { isWritable(fields.output) },
             rawName = fields.rawName ?: "",
             sessionKey = fields.sessionKey ?: "",
-            edits = fields.edits?.map { WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled) }.orEmpty(),
+            edits = fields.edits?.map {
+                WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name)
+            }.orEmpty(),
             export = fields.export,
             workflow = fields.workflow ?: "",
         )

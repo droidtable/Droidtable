@@ -102,8 +102,8 @@ class EngineWorkerTest {
             return NativeValueResult(0, 0, 0, "", colorBalanceValue)
         }
 
-        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean): NativeResult {
-            calls += "edit:$handle:$operation:$priority:${params.size}"
+        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult {
+            calls += "edit:$handle:$operation:$priority:${params.size}" + (name?.let { ":$it" } ?: "")
             enabledStates += enabled
             return result(setParamsStatus, 5)
         }
@@ -336,6 +336,21 @@ class EngineWorkerTest {
         )
         assertEquals(EngineOutcome.SUCCESS, result.outcome)
         assertEquals(listOf(true, false), bridge.enabledStates)
+    }
+
+    @Test
+    fun forwardsTheInstanceLabelOfAnEdit() {
+        val result = worker.handle(
+            request(edits = listOf(WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, "renamed base"))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.any { it == "edit:7:exposure:0:28:renamed base" })
+    }
+
+    @Test
+    fun rejectsAnOverlongInstanceLabel() {
+        val result = worker.handle(request(edits = listOf(WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, "x".repeat(200)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
     }
 
     @Test

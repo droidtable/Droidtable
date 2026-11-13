@@ -10,9 +10,11 @@ object EngineProtocol {
      * correction defaults of the open image.
      * 6 adds the pick target to session info (InfoRequest.pickTarget) and renames the pick result
      * (EngineResult.autoValue), so a pick box can also measure the color balance rgb mask fulcrums.
+     * 7 adds the instance label to module edits (EngineEdit.name / SidecarEdit.name), so the darkroom
+     * can rename a module instance like darktable does.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 6
+    const val VERSION = 7
 
     /**
      * Values of InfoRequest.pickTarget: the parameter a pick box is measured for. `exposure` is the

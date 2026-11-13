@@ -15,6 +15,7 @@ object TestXmp {
         val blend: String = "00",
         val modversion: Int = 1,
         val enabled: Boolean = true,
+        val handEdited: Boolean = false,
     )
 
     val exposureParams = "0000000000000000000000000000000000000000000000000000803f"
@@ -48,7 +49,7 @@ object TestXmp {
                 "darktable:num=\"$index\"", "darktable:operation=\"${item.operation}\"",
                 "darktable:enabled=\"${if (item.enabled) 1 else 0}\"", "darktable:modversion=\"${item.modversion}\"",
                 "darktable:params=\"${item.params}\"", "darktable:multi_name=\"${item.name}\"",
-                "darktable:multi_name_hand_edited=\"0\"", "darktable:multi_priority=\"${item.priority}\"",
+                "darktable:multi_name_hand_edited=\"${if (item.handEdited) 1 else 0}\"", "darktable:multi_priority=\"${item.priority}\"",
                 "darktable:blendop_version=\"14\"",
                 "darktable:blendop_params=\"${item.blend}\"",
             )

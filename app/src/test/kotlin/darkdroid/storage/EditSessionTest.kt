@@ -468,5 +468,55 @@ class EditSessionTest {
         val s = EditSession(openedOf(labeled))
         assertEquals(mapOf(1 to "darken hair"), s.instanceLabels("exposure"))
         assertEquals(listOf(0, 1, 2), s.instancePriorities("exposure"))
+        assertEquals("darken hair", s.labelOf("exposure", 1))
+        assertEquals("", s.labelOf("exposure", 0))
+    }
+
+    @Test
+    fun settingALabelAloneIsAnEditCarryingTheName() {
+        assertEquals(EditOutcome.APPLIED, session.setLabel("exposure", 0, "renamed base"))
+        val edit = session.edit!!
+        assertEquals("exposure", edit.operation)
+        assertEquals(0, edit.priority)
+        assertEquals("renamed base", edit.name)
+        assertEquals("renamed base", session.labelOf("exposure", 0))
+        // params untouched: the edit is the label only
+        assertArrayEquals(TestXmp.hex(TestXmp.floatBlob(28, 8, 0f)), edit.params)
+    }
+
+    @Test
+    fun renamingBackToTheOpenedLabelIsNoEdit() {
+        val labeled = TestXmp.build(items = listOf(
+            TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0f), name = "darken hair", modversion = 7),
+        ))
+        val s = EditSession(openedOf(labeled))
+        assertEquals(EditOutcome.APPLIED, s.setLabel("exposure", 0, "other"))
+        assertEquals(1, s.edits.size)
+        assertEquals(EditOutcome.APPLIED, s.setLabel("exposure", 0, "darken hair"))
+        assertTrue(s.edits.isEmpty())
+    }
+
+    @Test
+    fun clearingALabelWritesAnEmptyName() {
+        val labeled = TestXmp.build(items = listOf(
+            TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0f), name = "darken hair", modversion = 7),
+        ))
+        val s = EditSession(openedOf(labeled))
+        assertEquals(EditOutcome.APPLIED, s.setLabel("exposure", 0, ""))
+        assertEquals("", s.edit!!.name)
+    }
+
+    @Test
+    fun aNewInstanceCanBeLabeled() {
+        session.addInstance("exposure")
+        assertEquals(EditOutcome.APPLIED, session.setLabel("exposure", 1, "second"))
+        val edit = session.edits.single { it.priority == 1 }
+        assertEquals("second", edit.name)
+        assertEquals("second", session.labelOf("exposure", 1))
+    }
+
+    @Test
+    fun setLabelNeedsAnEditableInstance() {
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, session.setLabel("sharpen", 0, "x"))
     }
 }

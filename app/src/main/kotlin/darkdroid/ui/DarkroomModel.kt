@@ -123,6 +123,12 @@ class DarkroomModel(val session: EditSession) {
         return session.addInstance(module.operation)
     }
 
+    /** The pencil button on a card: renames the instance (multi_name), like darktable's rename action. */
+    fun renameInstance(panelId: String, label: String): EditOutcome {
+        val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        return session.setLabel(module.operation, instanceOf(panelId), label.trim())
+    }
+
     /** Collapsed dropdown sections per module; sigmoid's "display luminance" and "primaries" start collapsed. */
     private val collapsedSections = HashMap<String, MutableSet<String>>()
     private val defaultCollapsedSections = mapOf(
@@ -231,12 +237,12 @@ class DarkroomModel(val session: EditSession) {
             val page = page(m)
             // darktable's multiple instances each get their own card, right after the module's other instances
             val instances = session.instancePriorities(m.operation).ifEmpty { listOf(0) }
-            val labels = session.instanceLabels(m.operation)
             instances.map { instance ->
                 val panelId = if (instance == 0) m.id else m.id + "#" + instance
                 // a labeled instance shows its multi_name, like darktable's module list does
-                val title = labels[instance]?.let { "${m.title} ($it)" }
-                    ?: if (instance == 0) m.title else m.title + " " + (instance + 1)
+                val label = session.labelOf(m.operation, instance)
+                val title = if (label.isNotEmpty() && !label.startsWith("_builtin")) "${m.title} ($label)"
+                    else if (instance == 0) m.title else m.title + " " + (instance + 1)
                 val hueChroma = if (m.id == COLOR_CALIBRATION) ColorCalibration.hueChroma(::read, guiState()) else null
                 val sliders = m.fields.map { f ->
                     val editable = session.canEdit(f, instance)

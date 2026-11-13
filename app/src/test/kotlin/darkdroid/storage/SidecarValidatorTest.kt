@@ -379,4 +379,38 @@ class SidecarValidatorTest {
         val r = rejected(SidecarValidator.validate(TestXmp.build(items = base), staged, edit))
         assertEquals(RejectReason.INVALID_EDIT, r.reason)
     }
+
+    @Test
+    fun aLabelEditIsAccepted() {
+        // an edit whose params equal the instance's last item appends a copy carrying the new multi_name
+        val staged = TestXmp.build(
+            items = TestXmp.items() + TestXmp.Item("exposure", 0, TestXmp.exposureParams, name = "renamed base", handEdited = true),
+            currentHash = HASH_B,
+        )
+        val edit = SidecarEdit("exposure", TestXmp.hex(TestXmp.exposureParams), 0, true, "renamed base")
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened, staged, edit))
+    }
+
+    @Test
+    fun aLabelEditWithADifferentStagedNameIsRejected() {
+        val staged = TestXmp.build(
+            items = TestXmp.items() + TestXmp.Item("exposure", 0, TestXmp.exposureParams, name = "other name", handEdited = true),
+            currentHash = HASH_B,
+        )
+        val edit = SidecarEdit("exposure", TestXmp.hex(TestXmp.exposureParams), 0, true, "renamed base")
+        val r = rejected(SidecarValidator.validate(opened, staged, edit))
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, r.reason)
+    }
+
+    @Test
+    fun aNewInstanceCanCarryALabel() {
+        val base = TestXmp.items()
+        val staged = TestXmp.build(
+            items = base + TestXmp.Item("exposure", 1, TestXmp.editedParams, name = "second instance", handEdited = true),
+            currentHash = HASH_B,
+            orderList = "exposure,0,bilat,0,exposure,1",
+        )
+        val edit = SidecarEdit("exposure", TestXmp.hex(TestXmp.editedParams), 1, true, "second instance")
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(TestXmp.build(items = base), staged, edit))
+    }
 }

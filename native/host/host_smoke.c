@@ -144,7 +144,7 @@ static int run(int argc, char **argv)
         goto failure;
       }
       status = dd_host_set_module_params(image, argv[12], (int32_t)priority,
-                                         original_params, original_size, &error);
+                                         original_params, original_size, NULL, &error);
       free(original_params);
       if(status != DD_NO_CHANGES)
       {
@@ -174,11 +174,11 @@ static int run(int argc, char **argv)
       }
       printf("edit-initialize status=0 unchanged-history=1\n");
       status = dd_host_set_module_params(image, argv[12], (int32_t)priority,
-                                         params, params_size, &error);
+                                         params, params_size, NULL, &error);
       printf("edit status=%d stage=%d message=%s\n", status, error.stage, error.message);
       if(status != DD_OK) { free(params); goto failure; }
       status = dd_host_set_module_params(image, argv[12], (int32_t)priority,
-                                         params, params_size, &error);
+                                         params, params_size, NULL, &error);
       free(params);
       if(status != DD_NO_CHANGES) goto failure;
       dd_history_report edited = { 0 };
