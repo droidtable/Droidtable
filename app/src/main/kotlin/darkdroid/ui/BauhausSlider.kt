@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -69,13 +71,20 @@ object BauhausSliderGeometry {
     /** dt_bauhaus_slider_get_text: a "+" sign when the hard range spans 0, then the unit. */
     fun format(value: Float, digits: Int, unit: String, hardMin: Float, hardMax: Float): String =
         (if (hardMin * hardMax < 0f) "%+.${digits}f" else "%.${digits}f").format(value) + unit
+
+    /**
+     * Whether a tap at ([x], [y]) hits the value text, which opens numeric entry: above [textBottom] (the text line)
+     * and right of [valueStart] less a [slop] for the small touch target. Other taps set the value at x.
+     */
+    fun isValueTap(x: Float, y: Float, valueStart: Float, textBottom: Float, slop: Float): Boolean =
+        valueStart >= 0f && y < textBottom && x >= valueStart - slop
 }
 
 /**
  * A darktable bauhaus slider: the label on the left and the value on the right on one line, under them the thin
  * baseline filled from 0 to the value and the triangle marker. Tapping or dragging horizontally sets the value at
- * that position (vertical drags scroll the panel). [quad] is the optional button at the right end (the wand).
- * Drawing only; the math is in [BauhausSliderGeometry].
+ * that position (vertical drags scroll the panel); tapping the value text calls [onValueClick] (numeric entry).
+ * [quad] is the optional button at the right end (the wand). Drawing only; the math is in [BauhausSliderGeometry].
  */
 @Composable
 fun BauhausSlider(
@@ -86,12 +95,17 @@ fun BauhausSlider(
     enabled: Boolean,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onValueClick: (() -> Unit)? = null,
     quad: (@Composable () -> Unit)? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 13.sp)
     val currentRange by rememberUpdatedState(range)
     val onChange by rememberUpdatedState(onValueChange)
+    val onClick by rememberUpdatedState(onValueClick)
+    // where the last frame drew the value text: start x and the text line's bottom (read only by the tap handler)
+    val textBounds = remember { floatArrayOf(-1f, 0f) }
+    val slop = with(LocalDensity.current) { 24.dp.toPx() }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Canvas(
@@ -99,7 +113,14 @@ fun BauhausSlider(
                     .semantics { contentDescription = label; stateDescription = valueText }
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        detectTapGestures { onChange(BauhausSliderGeometry.valueAt(it.x, size.width.toFloat(), currentRange)) }
+                        detectTapGestures {
+                            val entry = onClick
+                            if (entry != null && BauhausSliderGeometry.isValueTap(it.x, it.y, textBounds[0], textBounds[1], slop)) {
+                                entry()
+                            } else {
+                                onChange(BauhausSliderGeometry.valueAt(it.x, size.width.toFloat(), currentRange))
+                            }
+                        }
                     }
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
@@ -142,6 +163,8 @@ fun BauhausSlider(
                     valueWidth = valueLayout.size.width.toFloat()
                     drawText(valueLayout, topLeft = Offset(w - valueWidth, top))
                 }
+                textBounds[0] = if (enabled) w - valueWidth else -1f
+                textBounds[1] = top + lineHeight + pad
                 val labelWidth = (w - valueWidth - pad).toInt()
                 if (labelWidth > 0) {
                     val labelLayout = measurer.measure(

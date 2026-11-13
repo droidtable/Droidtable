@@ -3,6 +3,8 @@ package darkdroid.ui
 
 import darkdroid.storage.ModuleLayouts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BauhausSliderTest {
@@ -62,5 +64,15 @@ class BauhausSliderTest {
         assertEquals(-2f, ModuleLayouts.TE_CONTRAST_BOOST.softMin, 0f)
         assertEquals(2f, ModuleLayouts.TE_CONTRAST_BOOST.softMax, 0f)
         assertEquals(2, ModuleLayouts.TE_EXPOSURE_BOOST.decimals)
+    }
+
+    @Test
+    fun onlyTapsOnTheValueTextOpenNumericEntry() {
+        // value text starts at x = 200, the text line ends at y = 20, 24 px slop
+        assertTrue(BauhausSliderGeometry.isValueTap(250f, 10f, 200f, 20f, 24f))
+        assertTrue(BauhausSliderGeometry.isValueTap(180f, 10f, 200f, 20f, 24f)) // inside the slop
+        assertFalse(BauhausSliderGeometry.isValueTap(170f, 10f, 200f, 20f, 24f)) // on the label
+        assertFalse(BauhausSliderGeometry.isValueTap(250f, 25f, 200f, 20f, 24f)) // on the baseline
+        assertFalse(BauhausSliderGeometry.isValueTap(250f, 10f, -1f, 20f, 24f)) // nothing drawn yet / disabled
     }
 }

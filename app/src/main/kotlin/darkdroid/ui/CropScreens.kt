@@ -4,6 +4,7 @@ package darkdroid.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -86,7 +87,16 @@ fun CropControls(model: DarkroomViewModel) {
         CropAspectRow(state.aspectIndex, state.portrait, state.editable, model::setCropAspect) { model.toggleCropPortrait() }
         EDGE_LABELS.forEach { (edge, label) ->
             val margin = state.margins[edge] ?: 0f
-            Text("$label margin: %.1f %%".format(margin * 100), style = MaterialTheme.typography.bodyMedium)
+            var entering by remember(edge) { mutableStateOf(false) }
+            Text(
+                "$label margin: %.1f %%".format(margin * 100), style = MaterialTheme.typography.bodyMedium,
+                // tap the value for numeric entry in percent
+                modifier = Modifier.fillMaxWidth().clickable(enabled = state.editable) { entering = true },
+            )
+            if (entering) ValueEntryDialog(
+                "$label margin (%)", "%.1f".format(margin * 100), 0f, 1f, 100f,
+                onSet = { model.setCropMargin(edge, it); entering = false }, onDismiss = { entering = false },
+            )
             Slider(value = margin, onValueChange = { model.setCropMargin(edge, it) }, valueRange = 0f..1f, enabled = state.editable)
         }
         FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }

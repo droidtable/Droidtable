@@ -11,19 +11,34 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
+/** The math of numeric slider entry (JVM-tested in ValueEntryTest). */
+object ValueEntry {
+    /**
+     * [text] in display units (the value times [scale], e.g. 100 for percent) to the native value, or `null` when it
+     * is not a number or outside the hard range [min]..[max]. Accepts a decimal comma.
+     */
+    fun parse(text: String, min: Float, max: Float, scale: Float = 1f): Float? {
+        val value = text.trim().replace(',', '.').toFloatOrNull()?.div(scale) ?: return null
+        return value.takeIf { it.isFinite() && it >= min && it <= max }
+    }
+
+    fun rangeText(min: Float, max: Float, scale: Float = 1f): String = "Range: ${min * scale} to ${max * scale}"
+}
+
+/** Numeric entry of a slider value: [initial] text in display units, applied through [ValueEntry.parse]. */
 @Composable
-fun ModuleValueDialog(slider: SliderModel, onSet: (Float) -> Unit, onDismiss: () -> Unit) {
-    var text by remember(slider.field.id) { mutableStateOf(slider.valueText) }
-    val value = slider.parseValue(text)
+fun ValueEntryDialog(
+    title: String, initial: String, min: Float, max: Float, scale: Float, onSet: (Float) -> Unit, onDismiss: () -> Unit,
+) {
+    var text by remember(title) { mutableStateOf(initial) }
+    val value = ValueEntry.parse(text, min, max, scale)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(slider.field.label) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true, isError = value == null,
-                supportingText = {
-                    Text("Range: ${slider.field.min * slider.field.displayScale} to ${slider.field.max * slider.field.displayScale}")
-                },
+                supportingText = { Text(ValueEntry.rangeText(min, max, scale)) },
             )
         },
         confirmButton = {
@@ -32,3 +47,8 @@ fun ModuleValueDialog(slider: SliderModel, onSet: (Float) -> Unit, onDismiss: ()
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+@Composable
+fun ModuleValueDialog(slider: SliderModel, onSet: (Float) -> Unit, onDismiss: () -> Unit) = ValueEntryDialog(
+    slider.field.label, slider.valueText, slider.field.min, slider.field.max, slider.field.displayScale, onSet, onDismiss,
+)

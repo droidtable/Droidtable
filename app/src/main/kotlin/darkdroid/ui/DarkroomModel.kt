@@ -34,10 +34,7 @@ class SliderModel(
     val text: String get() = "${this.field.label}: $valueText"
 
     /** Numeric entry uses display units, and can reach the hard range beyond the slider's soft range. */
-    fun parseValue(text: String): Float? {
-        val value = text.trim().replace(',', '.').toFloatOrNull()?.div(field.displayScale) ?: return null
-        return value.takeIf { it.isFinite() && it >= field.min && it <= field.max }
-    }
+    fun parseValue(text: String): Float? = ValueEntry.parse(text, field.min, field.max, field.displayScale)
 }
 
 /** Which module cards are expanded in the darkroom. Purely visual: it never changes a module's on/off state or params. */

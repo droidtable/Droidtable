@@ -15,6 +15,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -77,6 +78,13 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
         val sv = ToneEqualGeometry.smoothingToSlider(smoothing.value)
         val min = ToneEqualGeometry.SMOOTHING_SLIDER_MIN
         val max = ToneEqualGeometry.SMOOTHING_SLIDER_MAX
+        // the field id of the slider whose value is being typed in, or null
+        var entering by remember { mutableStateOf<String?>(null) }
+        if (entering == smoothing.field.id) ValueEntryDialog(
+            "curve smoothing", "%.2f".format(sv), min, max, 1f,
+            onSet = { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it), panel.instance); entering = null },
+            onDismiss = { entering = null },
+        )
         BauhausSlider(
             label = "curve smoothing", value = sv,
             range = BauhausSliderGeometry.range(
@@ -86,14 +94,19 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
             onValueChange = { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it.coerceIn(min, max)), panel.instance) },
             // keep the baseline's right end aligned with the sliders that have a wand button
             modifier = Modifier.padding(start = 8.dp, end = 52.dp),
+            onValueClick = { entering = smoothing.field.id },
         )
         listOf(ModuleLayouts.TE_EXPOSURE_BOOST, ModuleLayouts.TE_CONTRAST_BOOST).forEach { f ->
             val s = slider(f)
+            if (entering == f.id) ModuleValueDialog(
+                s, onSet = { model.setSlider(f.id, it, panel.instance); entering = null }, onDismiss = { entering = null },
+            )
             BauhausSlider(
                 label = f.label.replaceFirstChar { it.lowercase() }, value = s.value, range = s.range,
                 valueText = BauhausSliderGeometry.format(s.value, f.decimals, " EV", f.min, f.max), enabled = s.enabled,
                 onValueChange = { model.setSlider(f.id, it, panel.instance) },
                 modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                onValueClick = { entering = f.id },
             ) {
                 IconButton(onClick = { model.autoAdjustToneEqual(f.id, panel.instance) }, enabled = s.enabled) {
                     Icon(painterResource(R.drawable.ic_wand), TONE_EQUAL_AUTO_HINT, tint = DarktableColors.bauhausFg)

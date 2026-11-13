@@ -578,6 +578,11 @@ the two exact workflow-dependent RGB blend defaults with tampering rejection, an
 controlled modules. `DarkroomModelTest` includes the new panel;
 `EngineWorkerTest` proves acceptance for both preview and sidecar write, and the edit-limit test now checks six.
 
+Numeric entry (2026-11-13) is available on every slider: tapping the value of a module slider, a tone equalizer
+advanced-tab slider (bauhaus style: only taps on the value text, `BauhausSliderTest`) or a crop margin opens a dialog
+that accepts display units with a decimal comma inside the hard range (`ValueEntryTest`). The dialogs themselves are
+Compose UI and are checked on the phone.
+
 Native proof: `tools\Test-HostColorBalanceRgb.ps1`, three RAW/XMP fixtures, four edits in one native session
 (master, 4 ways, masks with JzAzBz, masks with UCS). It checks exact XMP edits, changed pixels for every step,
 pixel-identical desktop preview reloads, an unchanged cached repeat, a pixel-identical HQ reload and input hashes.

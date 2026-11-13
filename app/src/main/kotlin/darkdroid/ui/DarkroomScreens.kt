@@ -618,12 +618,8 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             s.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
-                                // tap the value for precise numeric entry where it is allowed
-                                .then(
-                                    if (s.field.operation == "colorbalancergb" || s.field.operation == "ashift" ||
-                                        s.field.operation == "primaries")
-                                        Modifier.clickable(enabled = s.enabled) { enteringValue = true } else Modifier,
-                                ),
+                                // tap the value for precise numeric entry, also beyond the soft range
+                                .clickable(enabled = s.enabled) { enteringValue = true },
                         )
                         if (s.field.id in AUTO_PICK_HINTS) {
                             IconButton(onClick = { model.openAutoPickEditor(s.field.id, s.instance) }, enabled = s.enabled) {
