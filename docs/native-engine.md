@@ -1603,7 +1603,7 @@ darktable's orders (before colorbalancergb). Engine side: `EDITABLE_OPERATIONS` 
 the host allowlists it with capability bit 15, and new instances get the introspected defaults with the
 workflow-dependent RGB default blend. Engine package dd.23 (`darkdroid-engine-5.6.2-dd.23-arm64-v8a.zip`, sha256
 `f49cfe0caa68421111af27ab02c1e311f25dc30061041d21ccedcd01e803426c`; tag `darkdroid-5.6.2-dd.23` at the same fork
-commit `47407f5804`). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
+commit `47407f5804`, pre-release https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.23). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
 (`tools\Test-HostColorEqualizer.ps1`, all fixtures PASS) and on device
 `evidence/dd23-android-engine-test.log` + `evidence/dd23-android-app-test.log` (dd.23 package and APK, all fixtures
 tolerance=PASS). Phone check (Fairphone 6): the hue tab draws the graph, legend, node placement and collapsed options;
