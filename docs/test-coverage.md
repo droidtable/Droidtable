@@ -61,7 +61,7 @@ Instance counts appear in parentheses.
 | bloom | `bloom` | — not tested | — |  |
 | blurs | `blurs` | — not tested | — |  |
 | framing | `borders` | — not tested | — |  |
-| cacorrect | `cacorrect` | — not tested | — |  |
+| raw chromatic aberrations | `cacorrect` | ✅ tested | all fixtures via the dd.27 host proof | both params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrect` run), on-device dd.27 pending |
 | chromatic aberrations | `cacorrectrgb` | — not tested | — |  |
 | censorize | `censorize` | — not tested | — |  |
 | channel mixer | `channelmixer` | — not tested | — | deprecated in darktable |
