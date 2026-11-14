@@ -51,6 +51,39 @@ function Set-Int([byte[]]$Params, [int]$Index, [int]$Value) {
     [Array]::Copy([BitConverter]::GetBytes($Value), 0, $Params, $Index * 4, 4)
 }
 
+function Compare-Overlap([string]$First, [string]$Second) {
+    # enlargecanvas changes the output canvas, so incremental previews can differ in size: compare the
+    # overlapping top-left region of the two 16-bit RGB images (same metric as Compare-ReferencePixels).
+    Add-Type -AssemblyName PresentationCore
+    $streams = @()
+    try {
+        $frames = @(foreach ($path in @($First, $Second)) {
+            $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $path).Path)
+            $streams += $stream
+            $decoder = [Windows.Media.Imaging.PngBitmapDecoder]::new(
+                $stream, [Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
+                [Windows.Media.Imaging.BitmapCacheOption]::OnDemand)
+            $decoder.Frames[0]
+        })
+        $w = [Math]::Min($frames[0].PixelWidth, $frames[1].PixelWidth)
+        $h = [Math]::Min($frames[0].PixelHeight, $frames[1].PixelHeight)
+        if ($w -lt 1 -or $h -lt 1) { return $false }
+        $stride = $w * 6
+        $a = New-Object byte[] $stride
+        $b = New-Object byte[] $stride
+        $changed = 0L
+        for ($row = 0; $row -lt $h; $row++) {
+            $frames[0].CopyPixels([Windows.Int32Rect]::new(0, $row, $w, 1), $a, $stride, 0)
+            $frames[1].CopyPixels([Windows.Int32Rect]::new(0, $row, $w, 1), $b, $stride, 0)
+            for ($i = 0; $i -lt $stride; $i += 2) {
+                $x = $a[$i] -bor ($a[$i + 1] -shl 8); $y = $b[$i] -bor ($b[$i + 1] -shl 8)
+                if ([Math]::Abs($x - $y) -ne 0) { $changed++ }
+            }
+        }
+        return $changed -eq 0
+    } finally { foreach ($s in $streams) { $s.Dispose() } }
+}
+
 function Compare-Pixels([string]$First, [string]$Second) {
     (& (Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1') -First $First -Second $Second).changedSamples -eq 0
 }
@@ -126,7 +159,7 @@ try {
             & $python -B (Join-Path $PSScriptRoot 'compare_xmp_semantics.py') $baseline $candidate --edits-json $spec | Out-Null
             $entry["${name}Sidecar"] = $LASTEXITCODE -eq 0
             $current = Join-Path $work "preview-$n.png"
-            $entry["${name}ChangesPixels"] = -not (Compare-Pixels $previous $current)
+            $entry["${name}ChangesPixels"] = -not (Compare-Overlap $previous $current)
             $entry["${name}DesktopPreview"] = Test-Reload (Join-Path $dir "reload-$n") $raw $candidate $current 'false'
             $previous = $current
         }

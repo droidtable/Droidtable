@@ -1714,8 +1714,9 @@ pixelpipe position in darktable's orders is 56.0 legacy / 65.0 v3.0/v5.0, after 
 (54.0), which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `grain` (MAX_EDITS 22),
 the host allowlists it with capability bit 20, and the validator accepts the native Lab default blend (the module
 works in Lab and supports blending, like bilat). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same
-fork commit `47407f5804`; local package built, publishing and the device check pending the owner's run). Proof:
-`compatibility/local/host-grain/@@GRAIN_RUN@@` (`tools/Test-HostGrain.ps1`: strength 100, coarseness ISO 3200,
+fork commit `47407f5804`; local package built, publishing pending the owner's run; on device
+`compatibility/local/android/20261114T104539102Z` (dd.32 package and APK, all fixtures tolerance=PASS)). Proof:
+`compatibility/local/host-grain/20261114T102943714Z` (`tools/Test-HostGrain.ps1`: strength 100, coarseness ISO 3200,
 channel RGB, mid-tones 0, edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of
 every incremental preview and the HQ render, capability bit 20 set). JVM: `GrainTest`,
 `EngineWorkerTest.acceptsGrainForPreviewAndSidecarWriting`.
@@ -1728,7 +1729,7 @@ radius, output blur radius, noise level) as a "Censorize" card in the effect gro
 lists it. Engine side: `EDITABLE_OPERATIONS` gains `censorize` (MAX_EDITS 23), the host allowlists it with
 capability bit 21, and the validator accepts the native workflow-dependent RGB default blend (the module works in
 RGB and supports blending). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
-`47407f5804`). Proof: `compatibility/local/host-censorize/@@CENSORIZE_RUN@@` (`tools/Test-HostCensorize.ps1`:
+`47407f5804`). Proof: `compatibility/local/host-censorize/20261114T104117480Z` (`tools/Test-HostCensorize.ps1`:
 pixelization 100, input blur 20, output blur 30, noise 0.8, edited step by step per fixture, XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 21 set). JVM:
 `CensorizeTest`, `EngineWorkerTest.acceptsCensorizeForPreviewAndSidecarWriting`.
@@ -1742,7 +1743,7 @@ desktop's `gui_changed`. Its pixelpipe position is 27.5 in both of darktable's o
 is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `blurs` (MAX_EDITS 24), the host
 allowlists it with capability bit 22, and the validator accepts the native workflow-dependent RGB default blend.
 Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit `47407f5804`). Proof:
-`compatibility/local/host-blurs/@@BLURS_RUN@@` (`tools/Test-HostBlurs.ps1`: radius 32, lens blades/concavity/
+`compatibility/local/host-blurs/20261114T105956918Z` (`tools/Test-HostBlurs.ps1`: radius 32, lens blades/concavity/
 rotation, then motion type with direction/curvature/offset, then gaussian radius 64, edited step by step per
 fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
 capability bit 22 set). JVM: `BlursTest`, `EngineWorkerTest.acceptsBlursForPreviewAndSidecarWriting`.
@@ -1756,7 +1757,7 @@ Engine side: `EDITABLE_OPERATIONS` gains `enlargecanvas` (MAX_EDITS 25), the hos
 bit 23, and the validator accepts the native "no blending" default blend (the module's flags() sets no
 `IOP_FLAGS_SUPPORTS_BLENDING`). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
 `47407f5804`; local package built, publishing and the device check pending the owner's run). Proof:
-`compatibility/local/host-enlargecanvas/@@ENLARGE_RUN@@` (`tools/Test-HostEnlargeCanvas.ps1`: right 25 %, then
+`compatibility/local/host-enlargecanvas/20261114T110954485Z` (`tools/Test-HostEnlargeCanvas.ps1`: right 25 %, then
 top 20 % with white border, left 30 %, bottom 40 % with black border, edited step by step per fixture, XMP oracle
 plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 23 set).
 JVM: `EnlargeCanvasTest`, `EngineWorkerTest.acceptsEnlargeCanvasForPreviewAndSidecarWriting`.

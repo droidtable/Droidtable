@@ -87,9 +87,9 @@ try {
         $p = New-Object byte[] 16
         Set-Int $p 0 2; Set-Float $p 1 ([single](1600.0 / 213.2)); Set-Float $p 2 25; Set-Float $p 3 100
         $steps = @(
+            @{ name = 'channel'; sets = @(@{ i = 0; int = $true; v = 3 }) },
             @{ name = 'strength'; sets = @(@{ i = 2; int = $false; v = 100.0 }) },
             @{ name = 'coarseness'; sets = @(@{ i = 1; int = $false; v = 3200.0 / 213.2 }) },
-            @{ name = 'channel'; sets = @(@{ i = 0; int = $true; v = 3 }) },
             @{ name = 'midtones'; sets = @(@{ i = 3; int = $false; v = 0.0 }) }
         )
         $files = @()
