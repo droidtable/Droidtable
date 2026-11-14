@@ -46,6 +46,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.VerticalDivider
@@ -325,10 +327,23 @@ private fun DarkroomSideMenuBar(model: DarkroomViewModel) {
     }
 }
 
+/** Returns [this] with a transparent unchecked container, so only the selected (checked) state shows a background. */
+internal fun IconToggleButtonColors.withTransparentUncheckedContainer(): IconToggleButtonColors =
+    copy(containerColor = Color.Transparent)
+
+/**
+ * Colors of the menubar and module-group toggles: no background while unchecked, the default filled-tonal
+ * background when checked.
+ */
+@Composable
+private fun toggleButtonColors() =
+    IconButtonDefaults.filledTonalIconToggleButtonColors().withTransparentUncheckedContainer()
+
 @Composable
 private fun MenuToggle(icon: Int, label: String, on: Boolean, onClick: () -> Unit) {
     FilledTonalIconToggleButton(
         checked = on, onCheckedChange = { onClick() },
+        colors = toggleButtonColors(),
         modifier = Modifier.semantics { stateDescription = if (on) "shown" else "hidden" },
     ) { Icon(painterResource(icon), label) }
 }
@@ -540,11 +555,12 @@ private fun ModuleGroupRow(model: DarkroomViewModel) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             model.moduleGroups.forEach { group ->
-                // same filled-tonal button as the menubar's history/modules toggles: the selected group's
-                // background shows which group is active
+                // same filled-tonal button as the menubar's history/modules toggles: unchecked buttons are
+                // transparent, the selected group's checked background shows which group is active
                 FilledTonalIconToggleButton(
                     checked = ModuleGroups.isSelected(selected, group),
                     onCheckedChange = { model.selectGroup(group) },
+                    colors = toggleButtonColors(),
                     modifier = Modifier.semantics { contentDescription = "Module group: ${group.name}" },
                 ) {
                     ModuleGroupIconImage(group.icon, LocalContentColor.current, Modifier.size(26.dp))
