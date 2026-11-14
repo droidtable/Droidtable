@@ -370,7 +370,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     // a RAW without a lens instance can still get one: the engine searches its Lensfun
                     // database when the module is switched on (dd_host_lens_defaults)
                     opened.lensSearchable = result.session.raw &&
-                        SidecarModules.instanceState(result.session.opened.bytes, "lens", 0) is InstanceState.Absent
+                        SidecarModules.instanceState(result.session.parsedOf(result.session.opened.bytes), "lens", 0) is InstanceState.Absent
                     model = opened
                     createsSidecar = result.createsSidecar
                     showPanels(model!!)

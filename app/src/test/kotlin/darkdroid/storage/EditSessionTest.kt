@@ -530,4 +530,28 @@ class EditSessionTest {
     fun setLabelNeedsAnEditableInstance() {
         assertEquals(EditOutcome.NO_SUCH_INSTANCE, session.setLabel("sharpen", 0, "x"))
     }
+
+    @Test
+    fun parsesEachSidecarVersionOnceForRepeatedFieldReads() {
+        val xmp = TestXmp.build(items = listOf(TestXmp.exposureItem(0f), TestXmp.localContrastItem(0.5f), TestXmp.exposureItem(1f)))
+        val s = EditSession(openedOf(xmp))
+        // OpenedSidecar copies the bytes, so the session's cache key is opened.bytes
+        assertTrue(s.parsedOf(s.opened.bytes) === s.parsedOf(s.opened.bytes))
+        // like DarkroomModel.panels on every slider release: every field's canEdit + value, plus per-module reads
+        repeat(2) {
+            ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) }
+            s.instancePriorities("exposure")
+            s.instanceLabels("exposure")
+            s.labelOf("exposure", 0)
+            s.savedEnd
+        }
+        assertEquals(1, s.parseCount)
+        assertEquals(1f, s.exposure()!!, 0f)
+        // rewinding to a saved step truncates the baseline into new bytes: one more parse, then cached again
+        assertTrue(s.selectSavedStep(1))
+        assertTrue(s.rewound)
+        repeat(2) { ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) } }
+        assertEquals(2, s.parseCount)
+        assertEquals(0f, s.exposure()!!, 0f)
+    }
 }

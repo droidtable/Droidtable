@@ -2,6 +2,8 @@
 package darkdroid.storage
 
 import darkdroid.engine.EngineProtocol
+import java.util.IdentityHashMap
+import org.w3c.dom.Document
 
 enum class EditOutcome {
     APPLIED,
@@ -93,6 +95,22 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      * moves it; the steps after it are only removed when the next edit materializes the truncation or a save
      * publishes it, so the history panel can jump back and forth freely meanwhile.
      */
+    /**
+     * Parsed sidecar documents by byte-array identity. Sidecar bytes are replaced, never mutated, so identity is a
+     * safe key; the opened sidecar and its truncated variant each parse once per session. The darkroom re-reads
+     * every module field on each slider release (DarkroomModel.panels), and without this cache each of those reads
+     * would run a full XML parse of the sidecar on the main thread. Declared before [savedCursor]: its initializer
+     * already parses the opened sidecar.
+     */
+    private val parsed = IdentityHashMap<ByteArray, Document>()
+
+    /** How often [parsedOf] actually parsed; a test hook proving the cache works. */
+    internal var parseCount = 0
+        private set
+
+    /** [bytes] parsed; repeated calls with the same byte array return the cached [Document]. */
+    fun parsedOf(bytes: ByteArray): Document = parsed.getOrPut(bytes) { XmpCanonical.parse(bytes).also { parseCount++ } }
+
     private var savedCursor: Int = savedEndOf(opened)
 
     private var endCache: Pair<OpenedSidecar, Int>? = null
@@ -101,7 +119,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private fun savedEndOf(sidecar: OpenedSidecar): Int {
         endCache?.let { if (it.first === sidecar) return it.second }
         val end = try {
-            SidecarModules.history(sidecar.bytes).end
+            SidecarModules.history(parsedOf(sidecar.bytes)).end
         } catch (e: XmpFormatException) {
             0
         }
@@ -279,7 +297,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      */
     fun instancePriorities(operation: String): List<Int> {
         val fromHistory = try {
-            SidecarModules.history(effectiveBytes).let { h -> h.items.take(h.end) }
+            SidecarModules.history(parsedOf(effectiveBytes)).let { h -> h.items.take(h.end) }
                 .filter { it.operation == operation }.map { it.priority }.toSet()
         } catch (e: XmpFormatException) {
             emptySet()
@@ -295,7 +313,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
         return try {
 
-            SidecarModules.history(effectiveBytes).let { h -> h.items.take(h.end) }
+            SidecarModules.history(parsedOf(effectiveBytes)).let { h -> h.items.take(h.end) }
                 .filter { it.operation == operation && it.name.isNotEmpty() && !it.name.startsWith("_builtin") }
                 .associate { it.priority to it.name }
         } catch (e: XmpFormatException) {
@@ -338,7 +356,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** The current label of one instance: the pending rename, else the opened history's multi_name. */
     fun labelOf(operation: String, priority: Int): String {
         targets[operation to priority]?.let { return it.label ?: it.baselineLabel }
-        return try { SidecarModules.labelOf(effectiveBytes, operation, priority) } catch (e: XmpFormatException) { "" }
+        return try { SidecarModules.labelOf(parsedOf(effectiveBytes), operation, priority) } catch (e: XmpFormatException) { "" }
     }
 
     /**
@@ -430,7 +448,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private fun resolve(field: ModuleLayouts.Field, priority: Int): Resolved {
         val bytes = effectiveBytes
         val state = try {
-            SidecarModules.instanceState(bytes, field.operation, priority)
+            SidecarModules.instanceState(parsedOf(bytes), field.operation, priority)
         } catch (e: XmpFormatException) {
             return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
@@ -440,7 +458,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
                 state.instance?.let { found(field, priority, it, false, bytes) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw)
-                val placeable = try { SidecarModules.hasOrderSlot(bytes, field.operation, priority) } catch (e: XmpFormatException) { false }
+                val placeable = try { SidecarModules.hasOrderSlot(parsedOf(bytes), field.operation, priority) } catch (e: XmpFormatException) { false }
                 if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
                 } else {
@@ -455,7 +473,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         if (!ModuleLayouts.supports(field, instance)) {
             Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
         } else {
-            val label = try { SidecarModules.labelOf(bytes, field.operation, priority) } catch (e: XmpFormatException) { "" }
+            val label = try { SidecarModules.labelOf(parsedOf(bytes), field.operation, priority) } catch (e: XmpFormatException) { "" }
             Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf(),
                 baselineLabel = label))
         }

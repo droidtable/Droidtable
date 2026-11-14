@@ -277,4 +277,24 @@ class SidecarModulesTest {
             .order(ByteOrder.LITTLE_ENDIAN).getInt(4)
         assertEquals(0, colorspace)
     }
+
+    @Test
+    fun documentOverloadsMatchTheBytesOverloads() {
+        val xmp = TestXmp.build(items = listOf(
+            TestXmp.exposureItem(0f),
+            TestXmp.Item("exposure", 1, TestXmp.exposureParams, name = "second"),
+        ))
+        val doc = XmpCanonical.parse(xmp)
+        val bytesHistory = SidecarModules.history(xmp)
+        val docHistory = SidecarModules.history(doc)
+        assertEquals(bytesHistory.end, docHistory.end)
+        assertEquals(bytesHistory.items.size, docHistory.items.size)
+        assertArrayEquals(
+            (SidecarModules.instanceState(xmp, "exposure", 0) as InstanceState.Active).instance.params,
+            (SidecarModules.instanceState(doc, "exposure", 0) as InstanceState.Active).instance.params,
+        )
+        assertEquals(SidecarModules.labelOf(xmp, "exposure", 1), SidecarModules.labelOf(doc, "exposure", 1))
+        assertEquals("second", SidecarModules.labelOf(doc, "exposure", 1))
+        assertEquals(SidecarModules.hasOrderSlot(xmp, "exposure", 0), SidecarModules.hasOrderSlot(doc, "exposure", 0))
+    }
 }

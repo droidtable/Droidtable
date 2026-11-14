@@ -3,6 +3,7 @@ package darkdroid.storage
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import org.w3c.dom.Document
 import org.w3c.dom.Element
 
 /** The final active history item of one module instance. */
@@ -40,8 +41,11 @@ sealed class InstanceState {
  * Port of 	ools/prepare_host_edit_params.py.
  */
 object SidecarModules {
-    fun instanceState(sidecar: ByteArray, operation: String, priority: Int): InstanceState {
-        val document = XmpCanonical.parse(sidecar)
+    fun instanceState(sidecar: ByteArray, operation: String, priority: Int): InstanceState =
+        instanceState(XmpCanonical.parse(sidecar), operation, priority)
+
+    /** [instanceState] on an already parsed [document] (see [EditSession.parsedOf]). */
+    fun instanceState(document: Document, operation: String, priority: Int): InstanceState {
         val dt = XmpCanonical.DT_NS
         val description = XmpCanonical.versionedDescription(document)
         val history = childSeq(description, "history") ?: return InstanceState.Absent
@@ -67,12 +71,19 @@ object SidecarModules {
      * one (0) when its `iop_order_list` already holds the entry (darktable lists every module there).
      */
     fun hasOrderSlot(sidecar: ByteArray, operation: String, priority: Int): Boolean =
-        hasOrderSlot(XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar)), operation, priority)
+        hasOrderSlot(XmpCanonical.parse(sidecar), operation, priority)
+
+    /** [hasOrderSlot] on an already parsed [document]. */
+    fun hasOrderSlot(document: Document, operation: String, priority: Int): Boolean =
+        hasOrderSlot(XmpCanonical.versionedDescription(document), operation, priority)
 
     /** The history stack of [sidecar]: all items in file order plus `history_end` (the active item count). */
-    fun history(sidecar: ByteArray): SidecarHistory {
+    fun history(sidecar: ByteArray): SidecarHistory = history(XmpCanonical.parse(sidecar))
+
+    /** [history] on an already parsed [document] (see [EditSession.parsedOf]). */
+    fun history(document: Document): SidecarHistory {
         val dt = XmpCanonical.DT_NS
-        val description = XmpCanonical.versionedDescription(XmpCanonical.parse(sidecar))
+        val description = XmpCanonical.versionedDescription(document)
         val seq = childSeq(description, "history") ?: return SidecarHistory(0, emptyList())
         val items = elements(seq).mapIndexed { i, li ->
             SidecarHistoryItem(
@@ -89,8 +100,12 @@ object SidecarModules {
     }
 
     /** The multi_name of the last active history item of one instance ("" when unlabeled). */
-    fun labelOf(sidecar: ByteArray, operation: String, priority: Int): String {
-        val h = history(sidecar)
+    fun labelOf(sidecar: ByteArray, operation: String, priority: Int): String =
+        labelOf(XmpCanonical.parse(sidecar), operation, priority)
+
+    /** [labelOf] on an already parsed [document]. */
+    fun labelOf(document: Document, operation: String, priority: Int): String {
+        val h = history(document)
         return h.items.take(h.end).lastOrNull { it.operation == operation && it.priority == priority }?.name ?: ""
     }
 

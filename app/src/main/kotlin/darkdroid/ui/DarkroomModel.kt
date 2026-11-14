@@ -706,7 +706,7 @@ class DarkroomModel(val session: EditSession) {
     }
 
     private fun legacyClippingActive(): Boolean = try {
-        SidecarModules.instanceState(session.baseline.bytes, "clipping", 0) is InstanceState.Active
+        SidecarModules.instanceState(session.parsedOf(session.baseline.bytes), "clipping", 0) is InstanceState.Active
     } catch (e: XmpFormatException) {
         false
     }
@@ -767,13 +767,13 @@ class DarkroomModel(val session: EditSession) {
     val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.rewound
 
     private fun savedHistoryEnd(): Int = try {
-        SidecarModules.history(session.opened.bytes).end
+        SidecarModules.history(session.parsedOf(session.opened.bytes)).end
     } catch (e: XmpFormatException) {
         0
     }
 
     private fun savedHistoryItems(): List<SidecarHistoryItem> = try {
-        SidecarModules.history(session.opened.bytes).let { it.items.take(it.end) }
+        SidecarModules.history(session.parsedOf(session.opened.bytes)).let { it.items.take(it.end) }
     } catch (e: XmpFormatException) {
         emptyList()
     }
