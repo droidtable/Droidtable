@@ -10,7 +10,7 @@ import org.junit.Test
 class ModuleGroupsTest {
     private val appOps = listOf(
         "temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop",
-        "lens",
+        "lens", "grain", "censorize", "blurs", "enlargecanvas",
     )
 
     private fun panel(op: String, on: Boolean = false) = ModulePanel(op, op, emptyList(), false, on, operation = op)
@@ -41,14 +41,17 @@ class ModuleGroupsTest {
             assertEquals(listOf("highlights", "exposure", "temperature", "bilat", "flip", "crop").sorted(), groups["base"]!!.sorted())
             assertEquals(listOf("channelmixerrgb", "colorbalancergb"), groups["color"])
             assertEquals(listOf("sharpen", "lens"), groups["correct"])
-            assertEquals(emptyList<String>(), groups["effect"])
+            // blurs is only in the scene-referred effect group; censorize, enlargecanvas and grain in both
+            val effect = if (w == Workflow.DISPLAY_REFERRED) listOf("censorize", "enlargecanvas", "grain")
+                else listOf("blurs", "censorize", "enlargecanvas", "grain")
+            assertEquals(effect, groups["effect"]!!.sorted())
         }
     }
 
     @Test
     fun groupsWithoutAnAppModuleAreHidden() {
         val shown = ModuleGroups.shown(Workflow.SIGMOID, appOps)
-        assertEquals(listOf("active modules", "base", "color", "correct"), shown.map { it.name })
+        assertEquals(listOf("active modules", "base", "color", "correct", "effect"), shown.map { it.name })
         assertEquals(ModuleGroupIcon.ACTIVE, shown[0].icon)
         assertEquals(listOf("active modules", "correct"), ModuleGroups.shown(Workflow.SIGMOID, listOf("sharpen")).map { it.name })
     }
@@ -59,7 +62,7 @@ class ModuleGroupsTest {
         assertEquals("color", ModuleGroups.resolve(null, shown, Workflow.SIGMOID).name)
         assertEquals("correct", ModuleGroups.resolve("correct", shown, Workflow.SIGMOID).name)
         assertSame(ModuleGroups.ACTIVE, ModuleGroups.resolve("active modules", shown, Workflow.SIGMOID))
-        assertSame(ModuleGroups.ACTIVE, ModuleGroups.resolve("effect", shown, Workflow.SIGMOID))
+        assertEquals("effect", ModuleGroups.resolve("effect", shown, Workflow.SIGMOID).name)
         assertSame(ModuleGroups.ACTIVE, ModuleGroups.resolve("bogus", shown, Workflow.SIGMOID))
         val onlySharpen = ModuleGroups.shown(Workflow.SIGMOID, listOf("sharpen"))
         assertSame(ModuleGroups.ACTIVE, ModuleGroups.resolve(null, onlySharpen, Workflow.SIGMOID))
@@ -109,8 +112,7 @@ class ModuleGroupsTest {
         // effect: darktable's names, the last in the v5.0 pixelpipe first
         val effect = ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.preset(Workflow.SIGMOID)[3], ops)
         assertEquals(
-            listOf("watermark", "framing", "grain", "contrast equalizer", "blurs", "censorize", "diffuse or sharpen",
-                "graduated density", "composite", "enlarge canvas"),
+            listOf("watermark", "framing", "contrast equalizer", "diffuse or sharpen", "graduated density", "composite"),
             effect.map { it.name },
         )
         // the workflow's tone mapper: filmic is missing in the filmic workflow, none in sigmoid's

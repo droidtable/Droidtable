@@ -150,8 +150,9 @@ object SidecarModules {
  * Float parameters of the editable modules at the pinned darktable 5.6.2 layouts (introspected, little-endian):
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
- * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes) and cacorrectrgb v1
- * (20 bytes). Anything else is not editable.
+ * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes), cacorrectrgb v1
+ * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes) and enlargecanvas v1 (20 bytes).
+ * Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -933,6 +934,90 @@ object ModuleLayouts {
     val CACORRECT_RGB = listOf(CR_GUIDE, CR_RADIUS, CR_STRENGTH, CR_MODE, CR_REFINE)
 
     /**
+     * Grain (grain v2, 16 bytes, darktable 5.6.2 grain.c): the channel combobox (hue/saturation/lightness/RGB —
+     * the desktop GUI does not show it, presets change it), the coarseness slider (shown as film ISO: scale x
+     * 213.2, 0 digits), the strength and the mid-tones bias (both "%"). Works in Lab and supports blending.
+     */
+    const val GRAIN_SCALE_FACTOR = 213.2f
+    val GR_CHANNEL = Field(
+        "grain", 2, 16, 0, id = "grChannel", label = "Channel", min = 0f, max = 3f, neutral = 2f,
+        choices = listOf("hue", "saturation", "lightness", "RGB"), decimals = 0,
+    )
+    val GR_SCALE = Field(
+        "grain", 2, 16, 4, id = "grScale", label = "Coarseness", min = 20f / GRAIN_SCALE_FACTOR,
+        max = 6400f / GRAIN_SCALE_FACTOR, neutral = 1600f / GRAIN_SCALE_FACTOR, displayScale = GRAIN_SCALE_FACTOR,
+        decimals = 0,
+    )
+    val GR_STRENGTH = Field("grain", 2, 16, 8, id = "grStrength", label = "Strength", min = 0f, max = 100f, neutral = 25f)
+    val GR_MIDTONES = Field("grain", 2, 16, 12, id = "grMidtones", label = "Mid-tones bias", min = 0f, max = 100f, neutral = 100f)
+    val GRAIN = listOf(GR_CHANNEL, GR_SCALE, GR_STRENGTH, GR_MIDTONES)
+
+    /**
+     * Censorize (censorize v1, 16 bytes, darktable 5.6.2 censorize.c): the input blur radius, pixelization radius,
+     * output blur radius and noise level, in the desktop's widget order. RGB blend.
+     */
+    private fun cz(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, decimals: Int = 2) =
+        Field("censorize", 1, 16, offset, id = id, label = label, min = min, max = max, neutral = neutral, decimals = decimals)
+
+    val CZ_RADIUS_1 = cz(0, "czRadius1", "Input blur radius", 0f, 500f, 0f)
+    val CZ_PIXELATE = cz(4, "czPixelate", "Pixelization radius", 0f, 500f, 0f)
+    val CZ_RADIUS_2 = cz(8, "czRadius2", "Output blur radius", 0f, 500f, 0f)
+    val CZ_NOISE = cz(12, "czNoise", "Noise level", 0f, 1f, 0f, decimals = 3)
+    val CENSORIZE = listOf(CZ_RADIUS_1, CZ_PIXELATE, CZ_RADIUS_2, CZ_NOISE)
+
+    /**
+     * Blurs (blurs v1, 36 bytes, darktable 5.6.2 blurs.c): the radius (soft range to 64 px as on desktop), the
+     * blur-type combobox (lens/motion/gaussian) and the per-type sliders — lens: diaphragm blades, concavity,
+     * linearity, rotation; motion: direction, curvature, offset; gaussian shows only the radius. Rotation and
+     * direction are radians natively, degrees on desktop. RGB blend.
+     */
+    const val BLUR_LENS = 0
+    const val BLUR_MOTION = 1
+    const val BLUR_GAUSSIAN = 2
+    private const val RAD_2_DEG = 57.2957795f
+    private fun bl(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, integer: Boolean = false,
+        mode: Int? = null, softMax: Float = max, displayScale: Float = 1f, decimals: Int = 2,
+    ) = Field(
+        "blurs", 1, 36, offset, id = id, label = label, min = min, max = max, neutral = neutral, integer = integer,
+        mode = mode, softMin = min, softMax = softMax, displayScale = displayScale, decimals = decimals,
+    )
+
+    val BL_RADIUS = bl(4, "blRadius", "Radius", 4f, 256f, 8f, integer = true, softMax = 64f, decimals = 0)
+    val BL_TYPE = Field(
+        "blurs", 1, 36, 0, id = "blType", label = "Blur type", min = 0f, max = 2f, neutral = 0f,
+        choices = listOf("lens", "motion", "gaussian"), decimals = 0,
+    )
+    val BL_BLADES = bl(8, "blBlades", "Diaphragm blades", 3f, 11f, 5f, integer = true, mode = BLUR_LENS, decimals = 0)
+    val BL_CONCAVITY = bl(12, "blConcavity", "Concavity", 1f, 9f, 1f, mode = BLUR_LENS)
+    val BL_LINEARITY = bl(16, "blLinearity", "Linearity", 0f, 1f, 1f, mode = BLUR_LENS)
+    val BL_ROTATION = bl(20, "blRotation", "Rotation", -1.5707964f, 1.5707964f, 0f, mode = BLUR_LENS, displayScale = RAD_2_DEG, decimals = 1)
+    val BL_ANGLE = bl(24, "blAngle", "Direction", -3.1415927f, 3.1415927f, 0f, mode = BLUR_MOTION, displayScale = -RAD_2_DEG, decimals = 1)
+    val BL_CURVATURE = bl(28, "blCurvature", "Curvature", -2f, 2f, 0f, mode = BLUR_MOTION)
+    val BL_OFFSET = bl(32, "blOffset", "Offset", -1f, 1f, 0f, mode = BLUR_MOTION)
+    val BLURS = listOf(
+        BL_RADIUS, BL_TYPE, BL_BLADES, BL_CONCAVITY, BL_LINEARITY, BL_ROTATION, BL_ANGLE, BL_CURVATURE, BL_OFFSET,
+    )
+
+    /**
+     * Enlarge canvas (enlargecanvas v1, 20 bytes, darktable 5.6.2 enlargecanvas.c): the percent sliders of the
+     * four sides and the border color combobox (green/red/blue/black/white), in the desktop's widget order. No
+     * blending support (its flags() sets no IOP_FLAGS_SUPPORTS_BLENDING).
+     */
+    private fun ec(offset: Int, id: String, label: String) =
+        Field("enlargecanvas", 1, 20, offset, id = id, label = label, min = 0f, max = 100f, neutral = 0f)
+
+    val EC_LEFT = ec(0, "ecLeft", "Percent left")
+    val EC_RIGHT = ec(4, "ecRight", "Percent right")
+    val EC_TOP = ec(8, "ecTop", "Percent top")
+    val EC_BOTTOM = ec(12, "ecBottom", "Percent bottom")
+    val EC_COLOR = Field(
+        "enlargecanvas", 1, 20, 16, id = "ecColor", label = "Color", min = 0f, max = 4f, neutral = 0f,
+        choices = listOf("green", "red", "blue", "black", "white"), decimals = 0,
+    )
+    val ENLARGE_CANVAS = listOf(EC_LEFT, EC_RIGHT, EC_TOP, EC_BOTTOM, EC_COLOR)
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -986,7 +1071,7 @@ object ModuleLayouts {
         listOf(SHARPEN_RADIUS, SHARPEN_AMOUNT, SHARPEN_THRESHOLD) + WHITE_BALANCE + WB_PRESET +
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
-        HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB +
+        HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
         COLOR_EQUALIZER
 
     /**
@@ -1061,6 +1146,16 @@ object ModuleLayouts {
         // 0.5, standard mode, refine off
         "cacorrectrgb" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(0, 1).putFloat(4, 5f).putFloat(8, 0.5f).array()
+        // grain v2 defaults: channel lightness, coarseness 1600/213.2 (ISO 1600), strength 25, mid-tones bias 100
+        "grain" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, 2).putFloat(4, 1600f / GRAIN_SCALE_FACTOR).putFloat(8, 25f).putFloat(12, 100f).array()
+        // censorize v1 defaults: input blur, pixelization, output blur and noise all 0 (image-independent)
+        "censorize" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).array()
+        // blurs v1 defaults: lens blur, radius 8 px, 5 blades, concavity 1, linearity 1, the rest 0
+        "blurs" -> ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(4, 8).putInt(8, 5).putFloat(12, 1f).putFloat(16, 1f).array()
+        // enlargecanvas v1 defaults: no enlargement on any side, green border (image-independent)
+        "enlargecanvas" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1107,10 +1202,10 @@ object ModuleLayouts {
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
-            "colorequal", "hazeremoval", "cacorrectrgb")
+            "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas")
 
     /** Modules blending in the raw colorspace (their default_colorspace is raw, without a pipe), in both workflows. */
     val RAW_BLEND_OPERATIONS = setOf("highlights", "hotpixels")

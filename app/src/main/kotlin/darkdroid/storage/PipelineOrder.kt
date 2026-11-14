@@ -18,13 +18,13 @@ object PipelineOrder {
 
     private val LEGACY_OPS = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "exposure", "lens", "cacorrectrgb", "ashift", "flip",
-        "toneequal", "crop", "hazeremoval", "channelmixerrgb", "primaries", "colorequal", "colorbalancergb", "nlmeans",
-        "bilat", "sigmoid", "sharpen",
+        "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize", "blurs", "primaries",
+        "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen", "grain",
     )
     private val V30_OPS = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
-        "exposure", "toneequal", "crop", "channelmixerrgb", "primaries", "nlmeans", "sharpen", "colorequal",
-        "colorbalancergb", "sigmoid", "bilat",
+        "enlargecanvas", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs", "primaries",
+        "nlmeans", "sharpen", "colorequal", "colorbalancergb", "sigmoid", "bilat", "grain",
     )
 
     /** The operations of the built-in order [version] (1..5), first processed first; `null` for any other value. */

@@ -10,16 +10,17 @@ class PipelineOrderTest {
 
     private val v50 = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
-        "exposure", "toneequal", "crop", "channelmixerrgb", "primaries", "nlmeans", "sharpen", "colorequal",
-        "colorbalancergb", "sigmoid", "bilat",
+        "enlargecanvas", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs", "primaries",
+        "nlmeans", "sharpen", "colorequal", "colorbalancergb", "sigmoid", "bilat", "grain",
     )
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
             listOf(
-                "temperature", "highlights", "cacorrect", "hotpixels", "exposure", "lens", "cacorrectrgb", "ashift", "flip", "toneequal",
-                "crop", "hazeremoval", "channelmixerrgb", "primaries", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen",
+                "temperature", "highlights", "cacorrect", "hotpixels", "exposure", "lens", "cacorrectrgb", "ashift", "flip",
+                "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize", "blurs", "primaries",
+                "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen", "grain",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -42,7 +43,8 @@ class PipelineOrderTest {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
             listOf(
-                "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "toneequal", "channelmixerrgb", "primaries", "nlmeans", "colorequal", "sigmoid", "temperature", "highlights", "sharpen",
+                "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "toneequal",
+                "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorequal", "sigmoid", "grain", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },

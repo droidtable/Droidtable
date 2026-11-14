@@ -516,7 +516,9 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "sigmoid") || !strcmp(operation, "primaries")
                        || !strcmp(operation, "colorequal") || !strcmp(operation, "nlmeans")
                        || !strcmp(operation, "hazeremoval") || !strcmp(operation, "hotpixels")
-                       || !strcmp(operation, "cacorrect") || !strcmp(operation, "cacorrectrgb"));
+                       || !strcmp(operation, "cacorrect") || !strcmp(operation, "cacorrectrgb")
+                       || !strcmp(operation, "grain") || !strcmp(operation, "censorize")
+                       || !strcmp(operation, "blurs") || !strcmp(operation, "enlargecanvas"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -635,6 +637,14 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_CACORRECT;
     else if(!strcmp(module->op, "cacorrectrgb"))
       report->editable_modules |= DD_EDIT_CAPABILITY_CACORRECT_RGB;
+    else if(!strcmp(module->op, "grain"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_GRAIN;
+    else if(!strcmp(module->op, "censorize"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_CENSORIZE;
+    else if(!strcmp(module->op, "blurs"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_BLURS;
+    else if(!strcmp(module->op, "enlargecanvas"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_ENLARGE_CANVAS;
     else if(!strcmp(module->op, "colorequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOREQUAL;
   }

@@ -671,3 +671,42 @@ same fork commit `47407f5804`). Darkdroid edits all 5 parameters; a new base ins
 `tools\Test-HostCacorrectRgb.ps1` edits radius (50), strength (3), then mode (brighten only) + refine, per
 fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
 probe reports bit 19 set.
+
+## Grain (grain) edits (dd.29, 2026-11-14)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `grain` (v2, 16 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_GRAIN` (bit 20). The module is already in the engine and needs no fork change (tag
+`darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+instance gets the introspected defaults (channel lightness, coarseness 1600/213.2 = ISO 1600, strength 25,
+mid-tones bias 100) and the Lab default blend (`default_colorspace` is Lab, like bilat).
+`tools\Test-HostGrain.ps1` edits strength, coarseness, channel, mid-tones per fixture: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 20 set.
+
+## Censorize (censorize) edits (dd.30, 2026-11-14)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `censorize` (v1, 16 bytes); the capability
+report adds `DD_EDIT_CAPABILITY_CENSORIZE` (bit 21). The module is already in the engine and needs no fork change
+(tag `darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new
+base instance gets the introspected defaults (all four sliders 0) and the workflow-dependent RGB default blend.
+`tools\Test-HostCensorize.ps1` edits pixelization, input blur, output blur, noise per fixture: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 21 set.
+
+## Blurs (blurs) edits (dd.31, 2026-11-14)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `blurs` (v1, 36 bytes); the capability report
+adds `DD_EDIT_CAPABILITY_BLURS` (bit 22). The module is already in the engine and needs no fork change (tag
+`darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 9 parameters (the
+per-type sliders too); a new base instance gets the introspected defaults (lens, radius 8 px, 5 blades,
+concavity 1, linearity 1, the rest 0) and the workflow-dependent RGB default blend. `tools\Test-HostBlurs.ps1`
+edits radius, the lens sliders, then the motion type with its sliders, then gaussian, per fixture: XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 22 set.
+
+## Enlarge canvas (enlargecanvas) edits (dd.32, 2026-11-14)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `enlargecanvas` (v1, 20 bytes); the capability
+report adds `DD_EDIT_CAPABILITY_ENLARGE_CANVAS` (bit 23). The module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 5
+parameters; a new base instance gets the introspected defaults (no enlargement, green border) and the
+"no blending" default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). `tools\Test-HostEnlargeCanvas.ps1` edits right,
+top + border color, left, bottom + border color per fixture: XMP oracle plus pixel-identical desktop reloads of
+every incremental preview and the HQ render; the probe reports bit 23 set.

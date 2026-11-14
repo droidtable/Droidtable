@@ -1706,6 +1706,61 @@ per fixture, XMP oracle plus pixel-identical desktop reloads of every incrementa
 capability bit 19 set). JVM: 641 tests, 0 failures (`CacorrectRgbTest`,
 `EngineWorkerTest.acceptsCacorrectRgbForPreviewAndSidecarWriting`).
 
+## Grain (dd.29, 2026-11-14)
+
+The darkroom gets darktable's `grain` module ("grain", v2, 16 bytes: channel enum hue/saturation/lightness/RGB,
+coarseness scale shown as film ISO x 213.2, strength, mid-tones bias) as a "Grain" card in the effect group. Its
+pixelpipe position in darktable's orders is 56.0 legacy / 65.0 v3.0/v5.0, after `sharpen` (53.0) resp. `bilat`
+(54.0), which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `grain` (MAX_EDITS 22),
+the host allowlists it with capability bit 20, and the validator accepts the native Lab default blend (the module
+works in Lab and supports blending, like bilat). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same
+fork commit `47407f5804`; local package built, publishing and the device check pending the owner's run). Proof:
+`compatibility/local/host-grain/@@GRAIN_RUN@@` (`tools/Test-HostGrain.ps1`: strength 100, coarseness ISO 3200,
+channel RGB, mid-tones 0, edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of
+every incremental preview and the HQ render, capability bit 20 set). JVM: `GrainTest`,
+`EngineWorkerTest.acceptsGrainForPreviewAndSidecarWriting`.
+
+## Censorize (dd.30, 2026-11-14)
+
+The darkroom gets darktable's `censorize` module ("censorize", v1, 16 bytes: input blur radius, pixelization
+radius, output blur radius, noise level) as a "Censorize" card in the effect group. Its pixelpipe position is
+27.5 in both of darktable's orders, after `channelmixerrgb` and before `primaries`, which is where the group view
+lists it. Engine side: `EDITABLE_OPERATIONS` gains `censorize` (MAX_EDITS 23), the host allowlists it with
+capability bit 21, and the validator accepts the native workflow-dependent RGB default blend (the module works in
+RGB and supports blending). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
+`47407f5804`). Proof: `compatibility/local/host-censorize/@@CENSORIZE_RUN@@` (`tools/Test-HostCensorize.ps1`:
+pixelization 100, input blur 20, output blur 30, noise 0.8, edited step by step per fixture, XMP oracle plus
+pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 21 set). JVM:
+`CensorizeTest`, `EngineWorkerTest.acceptsCensorizeForPreviewAndSidecarWriting`.
+
+## Blurs (dd.31, 2026-11-14)
+
+The darkroom gets darktable's `blurs` module ("blurs", v1, 36 bytes: blur-type enum lens/motion/gaussian, radius
+(soft max 64 px), and the per-type sliders — lens: blades, concavity, linearity, rotation; motion: direction,
+curvature, offset) as a "Blurs" card in the effect group; only the selected type's sliders are shown, like
+desktop's `gui_changed`. Its pixelpipe position is 27.5 in both of darktable's orders, next to `censorize`, which
+is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `blurs` (MAX_EDITS 24), the host
+allowlists it with capability bit 22, and the validator accepts the native workflow-dependent RGB default blend.
+Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit `47407f5804`). Proof:
+`compatibility/local/host-blurs/@@BLURS_RUN@@` (`tools/Test-HostBlurs.ps1`: radius 32, lens blades/concavity/
+rotation, then motion type with direction/curvature/offset, then gaussian radius 64, edited step by step per
+fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
+capability bit 22 set). JVM: `BlursTest`, `EngineWorkerTest.acceptsBlursForPreviewAndSidecarWriting`.
+
+## Enlarge canvas (dd.32, 2026-11-14)
+
+The darkroom gets darktable's `enlargecanvas` module ("enlarge canvas", v1, 20 bytes: percent left/right/top/
+bottom and the border color enum green/red/blue/black/white) as an "Enlarge canvas" card in the effect group. Its
+pixelpipe position is 20.5 legacy (after `flip`) resp. 16.5 v3.0/v5.0, which is where the group view lists it.
+Engine side: `EDITABLE_OPERATIONS` gains `enlargecanvas` (MAX_EDITS 25), the host allowlists it with capability
+bit 23, and the validator accepts the native "no blending" default blend (the module's flags() sets no
+`IOP_FLAGS_SUPPORTS_BLENDING`). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
+`47407f5804`; local package built, publishing and the device check pending the owner's run). Proof:
+`compatibility/local/host-enlargecanvas/@@ENLARGE_RUN@@` (`tools/Test-HostEnlargeCanvas.ps1`: right 25 %, then
+top 20 % with white border, left 30 %, bottom 40 % with black border, edited step by step per fixture, XMP oracle
+plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 23 set).
+JVM: `EnlargeCanvasTest`, `EngineWorkerTest.acceptsEnlargeCanvasForPreviewAndSidecarWriting`.
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

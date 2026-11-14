@@ -561,6 +561,42 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsGrainForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("grain", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:grain:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("grain", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:grain:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsCensorizeForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("censorize", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:censorize:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("censorize", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:censorize:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsBlursForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("blurs", 0, 36)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:blurs:0:36"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("blurs", 0, 36)))).outcome)
+        assertEquals(listOf("open", "edit:7:blurs:0:36", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsEnlargeCanvasForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("enlargecanvas", 0, 20)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:enlargecanvas:0:20"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("enlargecanvas", 0, 20)))).outcome)
+        assertEquals(listOf("open", "edit:7:enlargecanvas:0:20", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))
@@ -699,7 +735,7 @@ class EngineWorkerTest {
             worker.handleSidecar(request()), // a sidecar write needs an edit
             worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
             worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
-            worker.handle(request(edits = listOf(edit("grain")))),
+            worker.handle(request(edits = listOf(edit("diffuse")))),
             worker.handle(request(edits = listOf(edit(priority = -1)))),
             worker.handle(request(edits = listOf(edit(size = 0)))),
             worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),

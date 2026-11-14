@@ -59,11 +59,11 @@ Instance counts appear in parentheses.
 | local contrast | `bilat` | ✅ tested | IMG_8136.CR2 | also disabled in IMG_7894.CR2 |
 | surface blur | `bilateral` | — not tested | — |  |
 | bloom | `bloom` | — not tested | — |  |
-| blurs | `blurs` | — not tested | — |  |
+| blurs | `blurs` | ✅ tested | all fixtures via the dd.31 host proof | all 9 params edited (lens, motion, gaussian steps); XMP oracle + pixel-identical desktop reloads (`host-blurs` run), on-device dd.32 pending |
 | framing | `borders` | — not tested | — |  |
 | raw chromatic aberrations | `cacorrect` | ✅ tested | all fixtures via the dd.27 host proof | both params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrect` run), on-device dd.27 pending |
 | chromatic aberrations | `cacorrectrgb` | ✅ tested | all fixtures via the dd.28 host proof | all 5 params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrectrgb` run), on-device dd.28 pending |
-| censorize | `censorize` | — not tested | — |  |
+| censorize | `censorize` | ✅ tested | all fixtures via the dd.30 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-censorize` run), on-device dd.32 pending |
 | channel mixer | `channelmixer` | — not tested | — | deprecated in darktable |
 | color calibration | `channelmixerrgb` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | old local contrast | `clahe` | — not tested | — | deprecated in darktable |
@@ -89,7 +89,7 @@ Instance counts appear in parentheses.
 | denoise (profiled) | `denoiseprofile` | ✅ tested | IMG_8136.CR2 |  |
 | diffuse or sharpen | `diffuse` | — not tested | — |  |
 | dither or posterize | `dither` | — not tested | — |  |
-| enlarge canvas | `enlargecanvas` | — not tested | — |  |
+| enlarge canvas | `enlargecanvas` | ✅ tested | all fixtures via the dd.32 host proof | all 5 params edited; XMP oracle + pixel-identical desktop reloads (`host-enlargecanvas` run), on-device dd.32 pending |
 | legacy equalizer | `equalizer` | — not tested | — | deprecated in darktable |
 | exposure | `exposure` | ✅ tested | sample1.cr2, IMG_7894.CR2 (3), IMG_8136.CR2 (4) |  |
 | filmic | `filmic` | — not tested | — | deprecated in darktable |
@@ -99,7 +99,7 @@ Instance counts appear in parentheses.
 | display encoding | `gamma` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | global tonemap | `globaltonemap` | — not tested | — | deprecated in darktable |
 | graduated density | `graduatednd` | — not tested | — |  |
-| grain | `grain` | — not tested | — |  |
+| grain | `grain` | ✅ tested | all fixtures via the dd.29 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-grain` run), on-device dd.32 pending |
 | haze removal | `hazeremoval` | ✅ tested | all fixtures via the dd.25 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hazeremoval` run), on-device dd.25 PASS |
 | highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
 | highpass | `highpass` | — not tested | — |  |
