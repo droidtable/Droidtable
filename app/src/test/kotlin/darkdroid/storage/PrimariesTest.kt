@@ -6,7 +6,6 @@ import darkdroid.ui.SliderModel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,10 +66,14 @@ class PrimariesTest {
     }
 
     @Test
-    fun primariesSlidersCommitOnReleaseOnly() {
+    fun allModuleSlidersCommitOnReleaseOnly() {
         val hue = SliderModel(ModuleLayouts.PRIM_RED_HUE, 0.1f, enabled = true, instance = 2)
         assertTrue(hue.commitsOnRelease)
-        assertFalse(SliderModel(ModuleLayouts.EXPOSURE, 0f, enabled = true).commitsOnRelease)
+        assertTrue(SliderModel(ModuleLayouts.EXPOSURE, 0f, enabled = true).commitsOnRelease)
+        // every editable module field: a drag never re-renders the preview, only the release does
+        ModuleLayouts.ALL.forEach { f ->
+            assertTrue(f.id, SliderModel(f, f.neutral, enabled = true).commitsOnRelease)
+        }
         // during a drag the slider shows the finger's value, with its text and range, for the same instance
         val shown = hue.showing(0.3f)
         assertEquals(0.3f, shown.value, 0f)

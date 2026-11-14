@@ -79,14 +79,22 @@ fun ColorEqualizerPanel(panel: ModulePanel, model: DarkroomViewModel, modifier: 
     @Composable
     fun bauhaus(s: SliderModel, label: String, gradient: List<Pair<Float, Color>>? = null, origin: Float = 0f) {
         val f = s.field
-        val display = s.value * f.displayScale + f.displayOffset
+        // a drag only shows its value; the edit (and the preview recompute) happens on release
+        var dragValue by remember(f.id) { mutableStateOf<Float?>(null) }
+        val shown = dragValue?.let { s.showing(it) } ?: s
+        val display = shown.value * f.displayScale + f.displayOffset
         BauhausSlider(
-            label = label, value = s.value, range = s.range,
+            label = label, value = shown.value, range = shown.range,
             valueText = BauhausSliderGeometry.format(
                 display, f.decimals, ColorEqualizerLayout.unit(f),
                 f.min * f.displayScale + f.displayOffset, f.max * f.displayScale + f.displayOffset,
             ),
             enabled = s.enabled, onValueChange = { model.setSlider(f.id, it, panel.instance) },
+            onValueDrag = { dragValue = it },
+            onDragEnd = {
+                dragValue?.let { model.setSlider(f.id, it, panel.instance) }
+                dragValue = null
+            },
             modifier = Modifier.padding(horizontal = 8.dp), onValueClick = { entering = f.id },
             gradient = gradient, origin = origin,
         )

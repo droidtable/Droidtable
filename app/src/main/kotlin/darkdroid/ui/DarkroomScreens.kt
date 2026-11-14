@@ -729,9 +729,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     )
                     Slider(
                         value = shown.value,
-                        onValueChange = {
-                            if (s.commitsOnRelease) dragValue = it else model.setSlider(s.field.id, it, s.instance)
-                        },
+                        onValueChange = { dragValue = it },
                         onValueChangeFinished = {
                             dragValue?.let { model.setSlider(s.field.id, it, s.instance) }
                             dragValue = null

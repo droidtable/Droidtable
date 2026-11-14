@@ -87,9 +87,12 @@ fun CropControls(model: DarkroomViewModel) {
         CropAspectRow(state.aspectIndex, state.portrait, state.editable, model::setCropAspect) { model.toggleCropPortrait() }
         EDGE_LABELS.forEach { (edge, label) ->
             val margin = state.margins[edge] ?: 0f
+            // a drag only shows its value; the edit (and the preview recompute) happens on release
+            var dragMargin by remember(edge) { mutableStateOf<Float?>(null) }
+            val shown = dragMargin ?: margin
             var entering by remember(edge) { mutableStateOf(false) }
             Text(
-                "$label margin: %.1f %%".format(margin * 100), style = MaterialTheme.typography.bodyMedium,
+                "$label margin: %.1f %%".format(shown * 100), style = MaterialTheme.typography.bodyMedium,
                 // tap the value for numeric entry in percent
                 modifier = Modifier.fillMaxWidth().clickable(enabled = state.editable) { entering = true },
             )
@@ -97,7 +100,14 @@ fun CropControls(model: DarkroomViewModel) {
                 "$label margin (%)", "%.1f".format(margin * 100), 0f, 1f, 100f,
                 onSet = { model.setCropMargin(edge, it); entering = false }, onDismiss = { entering = false },
             )
-            Slider(value = margin, onValueChange = { model.setCropMargin(edge, it) }, valueRange = 0f..1f, enabled = state.editable)
+            Slider(
+                value = shown, onValueChange = { dragMargin = it },
+                onValueChangeFinished = {
+                    dragMargin?.let { model.setCropMargin(edge, it) }
+                    dragMargin = null
+                },
+                valueRange = 0f..1f, enabled = state.editable,
+            )
         }
         FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }
         if (!state.editable) Text("Available once the preview is shown.", style = MaterialTheme.typography.labelMedium)

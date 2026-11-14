@@ -75,9 +75,11 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
     Column(modifier.background(DarktableColors.pluginBg).padding(vertical = 4.dp)) {
         ToneEqualGraph(panel, model)
         val smoothing = slider(ModuleLayouts.TE_SMOOTHING)
-        val sv = ToneEqualGeometry.smoothingToSlider(smoothing.value)
         val min = ToneEqualGeometry.SMOOTHING_SLIDER_MIN
         val max = ToneEqualGeometry.SMOOTHING_SLIDER_MAX
+        // a drag only shows its value; the edit (and the preview recompute) happens on release
+        var dragSmoothing by remember { mutableStateOf<Float?>(null) }
+        val sv = ToneEqualGeometry.smoothingToSlider(dragSmoothing ?: smoothing.value)
         // the field id of the slider whose value is being typed in, or null
         var entering by remember { mutableStateOf<String?>(null) }
         if (entering == smoothing.field.id) ValueEntryDialog(
@@ -92,19 +94,32 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
             ),
             valueText = BauhausSliderGeometry.format(sv, 2, "", min, max), enabled = smoothing.enabled,
             onValueChange = { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it.coerceIn(min, max)), panel.instance) },
+            onValueDrag = { dragSmoothing = it },
+            onDragEnd = {
+                dragSmoothing?.let { model.setSlider(smoothing.field.id, ToneEqualGeometry.sliderToSmoothing(it.coerceIn(min, max)), panel.instance) }
+                dragSmoothing = null
+            },
             // keep the baseline's right end aligned with the sliders that have a wand button
             modifier = Modifier.padding(start = 8.dp, end = 52.dp),
             onValueClick = { entering = smoothing.field.id },
         )
         listOf(ModuleLayouts.TE_EXPOSURE_BOOST, ModuleLayouts.TE_CONTRAST_BOOST).forEach { f ->
             val s = slider(f)
+            // a drag only shows its value; the edit (and the preview recompute) happens on release
+            var dragValue by remember(f.id) { mutableStateOf<Float?>(null) }
+            val shown = dragValue?.let { s.showing(it) } ?: s
             if (entering == f.id) ModuleValueDialog(
                 s, onSet = { model.setSlider(f.id, it, panel.instance); entering = null }, onDismiss = { entering = null },
             )
             BauhausSlider(
-                label = f.label.replaceFirstChar { it.lowercase() }, value = s.value, range = s.range,
-                valueText = BauhausSliderGeometry.format(s.value, f.decimals, " EV", f.min, f.max), enabled = s.enabled,
+                label = f.label.replaceFirstChar { it.lowercase() }, value = shown.value, range = shown.range,
+                valueText = BauhausSliderGeometry.format(shown.value, f.decimals, " EV", f.min, f.max), enabled = s.enabled,
                 onValueChange = { model.setSlider(f.id, it, panel.instance) },
+                onValueDrag = { dragValue = it },
+                onDragEnd = {
+                    dragValue?.let { model.setSlider(f.id, it, panel.instance) }
+                    dragValue = null
+                },
                 modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                 onValueClick = { entering = f.id },
             ) {

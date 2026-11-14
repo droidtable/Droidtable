@@ -96,6 +96,10 @@ fun BauhausSlider(
     valueText: String,
     enabled: Boolean,
     onValueChange: (Float) -> Unit,
+    /** Drag moves; when `null`, drags call [onValueChange]. With [onDragEnd], a drag commits on release only. */
+    onValueDrag: ((Float) -> Unit)? = null,
+    /** The finger lifted after a drag; the caller commits the last [onValueDrag] value here. */
+    onDragEnd: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onValueClick: (() -> Unit)? = null,
     /** bauhaus' color stops (positions 0..1 over [range]): drawn at 40 % alpha, the fill screened over them. */
@@ -108,6 +112,8 @@ fun BauhausSlider(
     val style = TextStyle(fontSize = 13.sp)
     val currentRange by rememberUpdatedState(range)
     val onChange by rememberUpdatedState(onValueChange)
+    val onDrag by rememberUpdatedState(onValueDrag)
+    val onEnd by rememberUpdatedState(onDragEnd)
     val onClick by rememberUpdatedState(onValueClick)
     // where the last frame drew the value text: start x and the text line's bottom (read only by the tap handler)
     val textBounds = remember { floatArrayOf(-1f, 0f) }
@@ -130,9 +136,11 @@ fun BauhausSlider(
                     }
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        detectHorizontalDragGestures { change, _ ->
+                        detectHorizontalDragGestures(onDragEnd = { onEnd?.invoke() }) { change, _ ->
                             change.consume()
-                            onChange(BauhausSliderGeometry.valueAt(change.position.x, size.width.toFloat(), currentRange))
+                            val v = BauhausSliderGeometry.valueAt(change.position.x, size.width.toFloat(), currentRange)
+                            val drag = onDrag
+                            if (drag != null) drag(v) else onChange(v)
                         }
                     },
             ) {
