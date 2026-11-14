@@ -710,3 +710,17 @@ parameters; a new base instance gets the introspected defaults (no enlargement, 
 "no blending" default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). `tools\Test-HostEnlargeCanvas.ps1` edits right,
 top + border color, left, bottom + border color per fixture: XMP oracle plus pixel-identical desktop reloads of
 every incremental preview and the HQ render; the probe reports bit 23 set.
+
+## Color harmonizer (colorharmonizer) edits (dd.33, 2026-11-14)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `colorharmonizer` (v1, 60 bytes); the capability
+report adds `DD_EDIT_CAPABILITY_COLOR_HARMONIZER` (bit 24). The module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.33` points at the same fork commit `47407f5804`). Darkdroid edits all parameters; a
+new base instance gets the introspected defaults (complementary rule, anchor 0.1, protection 0.5, width 1,
+4 nodes, node saturation 1) and the workflow-dependent RGB default blend. `dd_host_hue_auto(image, box, &hue,
+error)` returns the mean UCS hue fraction of a normalized pick box (mean linear RGB -> XYZ D65 -> xyY -> UCS UV* ->
+`(atan2 + pi) / 2pi`, the same convention the module's own color picker stores), for the anchor and custom-node
+pipettes. `tools\Test-HostColorHarmonizer.ps1` edits rule, pull, anchor, width + protection, custom nodes, node
+saturation + smoothing per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and
+the HQ render; the probe reports bit 24 set and prints the hue auto value (in [0,1), deterministic across two runs
+per fixture).

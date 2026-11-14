@@ -280,3 +280,11 @@ capability report (bit 8); the processing module is unchanged.
 
 `darkdroid-5.6.2-dd.12` also points at `47407f5804`. The adapter adds `ashift` to its edit allowlist and capability
 report (bit 9); the processing module is unchanged.
+
+## Color harmonizer (dd.33, 2026-11-14)
+
+`darkdroid-5.6.2-dd.33` also points at `47407f5804`: `src/iop/colorharmonizer.c` is already built engine-only
+(`DARKTABLE_ENGINE_ONLY` guards), so the fork is unchanged. Only the Darkdroid adapter changed: `colorharmonizer`
+in the edit allowlist with capability bit 24 (`DD_EDIT_CAPABILITY_COLOR_HARMONIZER`) and the new
+`dd_host_hue_auto` pick call for the anchor/custom-hue pipettes. The tag exists locally only; push it to the fork
+(remote `origin`) to publish, then set `engineSource.status` back to `published` in `compatibility/darktable-target.json`.

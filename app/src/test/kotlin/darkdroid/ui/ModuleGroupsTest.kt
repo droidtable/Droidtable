@@ -10,7 +10,7 @@ import org.junit.Test
 class ModuleGroupsTest {
     private val appOps = listOf(
         "temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop",
-        "lens", "grain", "censorize", "blurs", "enlargecanvas",
+        "lens", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer",
     )
 
     private fun panel(op: String, on: Boolean = false) = ModulePanel(op, op, emptyList(), false, on, operation = op)
@@ -39,7 +39,10 @@ class ModuleGroupsTest {
         listOf(Workflow.SIGMOID, Workflow.DISPLAY_REFERRED).forEach { w ->
             val groups = ModuleGroups.preset(w).associate { it.name to appOps.filter(it.operations::contains) }
             assertEquals(listOf("highlights", "exposure", "temperature", "bilat", "flip", "crop").sorted(), groups["base"]!!.sorted())
-            assertEquals(listOf("channelmixerrgb", "colorbalancergb"), groups["color"])
+            // colorharmonizer is in the scene-referred color group only, like in darktable's presets
+            val color = if (w == Workflow.DISPLAY_REFERRED) listOf("channelmixerrgb", "colorbalancergb")
+                else listOf("channelmixerrgb", "colorbalancergb", "colorharmonizer")
+            assertEquals(color, groups["color"])
             assertEquals(listOf("sharpen", "lens"), groups["correct"])
             // blurs is only in the scene-referred effect group; censorize, enlargecanvas and grain in both
             val effect = if (w == Workflow.DISPLAY_REFERRED) listOf("censorize", "enlargecanvas", "grain")
@@ -106,9 +109,9 @@ class ModuleGroupsTest {
     fun missingModulesAreListedByNameForSceneReferredWorkflowsOnly() {
         val ops = appOps + listOf("ashift", "toneequal", "sigmoid", "primaries", "colorequal", "vignette")
         val color = ModuleGroups.preset(Workflow.SIGMOID)[1]
+        // the color group holds only app modules now: nothing is missing
         val missing = ModuleGroups.missing(Workflow.SIGMOID, color, ops)
-        assertEquals(listOf("colorharmonizer"), missing.map { it.operation })
-        assertEquals("color harmonizer", missing[0].name)
+        assertTrue(missing.isEmpty())
         // effect: darktable's names, the last in the v5.0 pixelpipe first
         val effect = ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.preset(Workflow.SIGMOID)[3], ops)
         assertEquals(

@@ -2,6 +2,7 @@
 package darkdroid.ui
 
 import darkdroid.storage.ColorCalibration
+import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
 import darkdroid.storage.InstanceState
@@ -371,6 +372,7 @@ class DarkroomModel(val session: EditSession) {
             if (outcome == EditOutcome.APPLIED) session.set(ModuleLayouts.LENS_HAS_BEEN_SET, 1f, priority)
             return outcome
         }
+        if (module.id == COLOR_HARMONIZER && field == ModuleLayouts.CH_RULE) return setColorHarmonizerRule(target)
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -387,6 +389,31 @@ class DarkroomModel(val session: EditSession) {
             return EditOutcome.APPLIED
         }
         return setPlain(module, field, target, priority)
+    }
+
+    /**
+     * The harmony rule combobox. Switching to "custom" seeds the node hues from the previous rule's geometry and
+     * the node count, like colorharmonizer.c's gui_changed (`_init_custom_nodes_from_rule`), so the custom palette
+     * starts where the named rule had its nodes. All writes coalesce into one edit of the instance.
+     */
+    private fun setColorHarmonizerRule(target: Float): EditOutcome {
+        val rule = Math.round(target)
+        val previous = session.value(ModuleLayouts.CH_RULE)?.let { Math.round(it) }
+        val outcome = session.set(ModuleLayouts.CH_RULE, target)
+        if (outcome == EditOutcome.APPLIED && rule == ColorHarmonizerMath.RULE_CUSTOM &&
+            previous != null && previous != ColorHarmonizerMath.RULE_CUSTOM
+        ) {
+            val anchorUcs = ColorHarmonizerMath.rybToUcs(
+                (session.value(ModuleLayouts.CH_ANCHOR) ?: ModuleLayouts.CH_ANCHOR.neutral) / 360f,
+            )
+            val nodes = ColorHarmonizerMath.harmonyNodes(previous, anchorUcs)
+            for (i in 0 until ColorHarmonizerMath.MAX_NODES) {
+                val nodeUcs = if (i < nodes.size) nodes[i] else nodes.last()
+                if (session.set(ModuleLayouts.CH_CUSTOM_HUE[i], ColorHarmonizerMath.ucsToRyb(nodeUcs) * 360f) != EditOutcome.APPLIED) break
+            }
+            session.set(ModuleLayouts.CH_NUM_NODES, nodes.size.coerceIn(2, ColorHarmonizerMath.MAX_NODES).toFloat())
+        }
+        return outcome
     }
 
     /** The plain field write: an enum change also resets the fields it shares with the other modes to their defaults. */
@@ -815,6 +842,7 @@ class DarkroomModel(val session: EditSession) {
         const val CENSORIZE = "censorize"
         const val BLURS = "blurs"
         const val ENLARGE_CANVAS = "enlargeCanvas"
+        const val COLOR_HARMONIZER = "colorharmonizer"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -875,6 +903,7 @@ class DarkroomModel(val session: EditSession) {
             Module(CENSORIZE, "Censorize", "censorize", ModuleLayouts.CENSORIZE),
             Module(BLURS, "Blurs", "blurs", ModuleLayouts.BLURS),
             Module(ENLARGE_CANVAS, "Enlarge canvas", "enlargecanvas", ModuleLayouts.ENLARGE_CANVAS),
+            Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
         )
     }
 }

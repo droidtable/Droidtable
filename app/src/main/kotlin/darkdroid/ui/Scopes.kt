@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
 enum class ScopeMode(val label: String) {
     HISTOGRAM("Histogram"),
     WAVEFORM("Waveform"),
-    VECTORSCOPE("Vectorscope (u*v*)");
+    VECTORSCOPE("Vectorscope (u*v*)"),
+    VECTORSCOPE_RYB("Vectorscope (RYB)");
 
     fun next(): ScopeMode = entries[(ordinal + 1) % entries.size]
 }
@@ -40,13 +41,19 @@ class Scopes(
     val vectorscopeRange: Float,
     /** Log2(luminance) histograms per luminance-estimator method, for the tone equalizer graph. */
     val toneEqual: Array<IntArray>,
+    argb: IntArray,
 ) {
+    private val pixels = argb
+
+    /** The RYB vectorscope (darktable's harmony wheel), computed on first use. */
+    val vectorscopeRyb: ScopeImage by lazy { VectorscopeRyb.of(pixels) }
+
     companion object {
         fun of(argb: IntArray, width: Int, height: Int): Scopes {
             val vectorscope = Vectorscope.of(argb)
             return Scopes(
                 Histogram.of(argb), Waveform.of(argb, width, height), vectorscope.image, vectorscope.range,
-                ToneEqualGeometry.logEvHistograms(argb),
+                ToneEqualGeometry.logEvHistograms(argb), argb,
             )
         }
     }
@@ -159,6 +166,74 @@ object Vectorscope {
         val x = ((u / range * 0.5f + 0.5f) * (SIZE - 1)).roundToInt().coerceIn(0, SIZE - 1)
         val y = ((0.5f - v / range * 0.5f) * (SIZE - 1)).roundToInt().coerceIn(0, SIZE - 1)
         return y * SIZE + x
+    }
+}
+
+/**
+ * The RYB vectorscope (darktable's `DT_LIB_HISTOGRAM_VECTORSCOPE_RYB`): a polar plot of the preview's pixels on the
+ * RYB hue wheel — angle is the pixel's darktable UCS hue mapped through the Gossett table (see
+ * [darkdroid.storage.ColorHarmonizerMath]), radius its UCS chroma. The wheel background is painted in the wheel's
+ * hues; pixel counts brighten their bin logarithmically like [Vectorscope]. Angle 0 (RYB red) is at the right,
+ * increasing counterclockwise.
+ */
+object VectorscopeRyb {
+    /** Odd, so the centre is an exact bin. */
+    const val SIZE = 255
+    const val ANGLE_BINS = 360
+    const val RADIAL_BINS = 64
+    const val MIN_RANGE = 0.05f
+
+    private val LINEAR = FloatArray(256) {
+        val c = it / 255f
+        if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat()
+    }
+
+    /** The wheel color per angle bin, computed once (each entry is a gamut-edge search). */
+    private val wheel = Array(ANGLE_BINS) { a ->
+        darkdroid.storage.ColorHarmonizerMath.hueToSrgb(
+            darkdroid.storage.ColorHarmonizerMath.rybToUcs(a / ANGLE_BINS.toFloat()),
+        )
+    }
+
+    fun of(argb: IntArray): ScopeImage {
+        val count = LongArray(ANGLE_BINS * RADIAL_BINS)
+        var range = MIN_RANGE
+        val hue = FloatArray(argb.size)
+        val chroma = FloatArray(argb.size)
+        for (i in argb.indices) {
+            val p = argb[i]
+            val (h, c) = darkdroid.storage.ColorHarmonizerMath.linearRgbToUcsHueChroma(
+                LINEAR[(p shr 16) and 0xff], LINEAR[(p shr 8) and 0xff], LINEAR[p and 0xff],
+            )
+            hue[i] = h
+            chroma[i] = c
+            range = max(range, c)
+        }
+        for (i in argb.indices) {
+            val a = (darkdroid.storage.ColorHarmonizerMath.ucsToRyb(hue[i]) * ANGLE_BINS).toInt() % ANGLE_BINS
+            val r = (chroma[i] / range * (RADIAL_BINS - 1)).roundToInt().coerceIn(0, RADIAL_BINS - 1)
+            count[a * RADIAL_BINS + r]++
+        }
+        val peak = (count.maxOrNull() ?: 0L).toInt()
+        val half = (SIZE - 1) / 2f
+        val out = IntArray(SIZE * SIZE) { idx ->
+            val x = idx % SIZE - half
+            val y = half - idx / SIZE
+            val dist = kotlin.math.sqrt(x * x + y * y) / half
+            if (dist > 1f) return@IntArray 0xff000000.toInt()
+            var ang = kotlin.math.atan2(y, x) / (2.0 * kotlin.math.PI)
+            if (ang < 0.0) ang += 1.0
+            val a = (ang * ANGLE_BINS).toInt() % ANGLE_BINS
+            val r = (dist * (RADIAL_BINS - 1)).roundToInt().coerceIn(0, RADIAL_BINS - 1)
+            val c = count[a * RADIAL_BINS + r]
+            val wheel = wheel[a]
+            val shade = if (c == 0L) 0.12f else 0.12f + 0.88f * level(c.toInt(), peak) / 255f
+            val red = (wheel[0] * shade * 255f).roundToInt().coerceIn(0, 255)
+            val green = (wheel[1] * shade * 255f).roundToInt().coerceIn(0, 255)
+            val blue = (wheel[2] * shade * 255f).roundToInt().coerceIn(0, 255)
+            (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+        }
+        return ScopeImage(SIZE, SIZE, out)
     }
 }
 

@@ -96,10 +96,16 @@ class EngineWorkerTest {
         }
 
         var colorBalanceValue = 0.5
+        var hueValue = 0.25
 
         override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult {
             calls += "colorBalanceAuto:${box.joinToString(",")}:$fulcrum"
             return NativeValueResult(0, 0, 0, "", colorBalanceValue)
+        }
+
+        override fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult {
+            calls += "hueAuto:${box.joinToString(",")}"
+            return NativeValueResult(0, 0, 0, "", hueValue)
         }
 
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult {
@@ -597,6 +603,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsColorHarmonizerForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorharmonizer", 0, 60)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:colorharmonizer:0:60"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("colorharmonizer", 0, 60)))).outcome)
+        assertEquals(listOf("open", "edit:7:colorharmonizer:0:60", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))
@@ -727,6 +742,24 @@ class EngineWorkerTest {
         val noBox = worker.handleSessionInfo(request(id = "cb-3", session = "s1", pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM))
         assertEquals(EngineOutcome.INVALID_REQUEST, noBox.outcome)
         assertEquals(2, bridge.calls.count { it.startsWith("colorBalanceAuto") })
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheColorHarmonizerHue() {
+        bridge.hueValue = 0.31
+        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+        val result = worker.handleSessionInfo(
+            request(id = "ch-1", session = "s1", pickBox = box, pickTarget = "chAnchor"),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(0.31, result.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("hueAuto:0.1,0.1,0.4,0.4"))
+        // every custom node hue field is a pick target too
+        val node = worker.handleSessionInfo(
+            request(id = "ch-2", session = "s1", pickBox = box, pickTarget = "chCustomHue2"),
+        )
+        assertEquals(EngineOutcome.SUCCESS, node.outcome)
+        assertEquals(2, bridge.calls.count { it.startsWith("hueAuto") })
     }
 
     @Test

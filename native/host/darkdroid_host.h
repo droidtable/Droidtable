@@ -99,6 +99,7 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_CENSORIZE = 1u << 21,
   DD_EDIT_CAPABILITY_BLURS = 1u << 22,
   DD_EDIT_CAPABILITY_ENLARGE_CANVAS = 1u << 23,
+  DD_EDIT_CAPABILITY_COLOR_HARMONIZER = 1u << 24,
   DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15
 } dd_edit_capability;
 
@@ -175,6 +176,11 @@ DD_API dd_status dd_host_exposure_auto(dd_image_handle image, const double box[4
  * gray fulcrum (the region's Y relative to the module's current white fulcrum, a 0..1 fraction). */
 DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double box[4], int32_t fulcrum,
                                              double *value_out, dd_error *error);
+/* The color harmonizer's hue of a picked region (what its color picker would set): [box] is the rectangle in
+ * normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1), sampled at the colorharmonizer
+ * module's pipe input exactly like dd_host_exposure_auto samples for the exposure module. [hue_out] receives the
+ * mean region color's darktable UCS hue fraction [0,1); the app shows it as RYB wheel degrees. */
+DD_API dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *hue_out, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes
@@ -193,8 +199,8 @@ DD_API dd_status dd_host_set_module_params(dd_image_handle image,
  * item. Switching on a module that is disabled in the history is supported; a module that is not in the
  * history can only be switched on. [label] (may be NULL) sets the instance's multi_name like darktable's rename
  * action; an empty label clears it. Hot pixels (hotpixels), raw chromatic aberrations (cacorrect), chromatic
- * aberrations (cacorrectrgb), grain (grain), censorize (censorize), blurs (blurs) and enlarge canvas
- * (enlargecanvas) are accepted as well. */
+ * aberrations (cacorrectrgb), grain (grain), censorize (censorize), blurs (blurs), enlarge canvas
+ * (enlargecanvas) and color harmonizer (colorharmonizer) are accepted as well. */
 DD_API dd_status dd_host_set_module_state(dd_image_handle image,
                                           const char *operation,
                                           int32_t instance_priority,

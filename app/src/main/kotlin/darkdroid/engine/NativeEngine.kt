@@ -96,6 +96,12 @@ interface NativeBridge {
      */
     fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
 
+    /**
+     * The color harmonizer's hue of a picked region (dd_host_hue_auto): [box] normalized to the displayed
+     * preview (x0, y0, x1, y1); the value is the mean region color's darktable UCS hue fraction [0,1).
+     */
+    fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
 
@@ -147,6 +153,7 @@ object NativeLibrary {
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
     @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
     @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
+    @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -176,6 +183,8 @@ object NativeEngine : NativeBridge {
 
     override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int) =
         NativeLibrary.colorBalanceAuto(handle, box, fulcrum)
+
+    override fun hueAuto(handle: Long, box: DoubleArray) = NativeLibrary.hueAuto(handle, box)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

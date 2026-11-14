@@ -109,6 +109,18 @@ static int run(int argc, char **argv)
   if(!report("report", dd_host_get_history_report(image, &history, &error), &error)) goto close;
   printf("history count=%u end=%u masks=%u order=%u editable=%u\n", history.history_count, history.history_end,
          history.mask_history_count, history.iop_order_version, history.editable_modules);
+  const char *hue_box = getenv("DD_PROBE_HUE_BOX");
+  if(hue_box && *hue_box)
+  {
+    double box[4];
+    if(sscanf(hue_box, "%lf,%lf,%lf,%lf", &box[0], &box[1], &box[2], &box[3]) == 4)
+    {
+      double hue = 0.0;
+      if(!report("hue-auto", dd_host_hue_auto(image, box, &hue, &error), &error)) goto close;
+      printf("hue-auto value=%.6f box=%.4f,%.4f,%.4f,%.4f\n", hue, box[0], box[1], box[2], box[3]);
+    }
+    else fprintf(stderr, "bad DD_PROBE_HUE_BOX (expected x0,y0,x1,y1)\n");
+  }
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
   if(previews && !preview_step(image, argv[3], "0", dimension, 1, &error)) goto close;

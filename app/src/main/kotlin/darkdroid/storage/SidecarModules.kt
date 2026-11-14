@@ -166,8 +166,8 @@ object SidecarModules {
  * exposure v7 (28 bytes), bilat v3 (20 bytes), sharpen v1 (12 bytes), temperature v4 (20 bytes), channelmixerrgb
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
  * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes), cacorrectrgb v1
- * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes) and enlargecanvas v1 (20 bytes).
- * Anything else is not editable.
+ * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes), enlargecanvas v1 (20 bytes) and
+ * colorharmonizer v1 (60 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -214,6 +214,11 @@ object ModuleLayouts {
         val iconChoices: Boolean = false,
         /** A 32-bit integer without a choice list (crop's aspect ratio terms); edits round to the nearest integer. */
         val integer: Boolean = false,
+        /**
+         * A hue stored as a darktable UCS fraction [0,1) but edited in RYB wheel degrees [0,360) like the desktop
+         * (color harmonizer); read/write convert through [ColorHarmonizerMath]'s lookup tables.
+         */
+        val ucsHue: Boolean = false,
         /** A fixed-length, zero-terminated UTF-8 string of [stringLength] bytes (lens' camera/lens); read-only display. */
         val string: Boolean = false,
         val stringLength: Int = 0,
@@ -1033,6 +1038,63 @@ object ModuleLayouts {
     val ENLARGE_CANVAS = listOf(EC_LEFT, EC_RIGHT, EC_TOP, EC_BOTTOM, EC_COLOR)
 
     /**
+     * Color harmonizer (colorharmonizer v1, 60 bytes, darktable 5.6.2 colorharmonizer.c): the harmony rule
+     * combobox, the anchor hue, then — in custom mode — the node count and the per-node hue sliders, otherwise the
+     * read-only swatch row (drawn by the panel, not a field); then pull strength, pull width, neutral color
+     * protection, smoothing and the per-node saturation sliders in a "saturation" section. Hue fields are stored
+     * as UCS fractions but edited in RYB wheel degrees like the desktop ([Field.ucsHue], [ColorHarmonizerMath]).
+     * RGB blend.
+     */
+    const val CH_SAT_SECTION = "saturation"
+    private fun ch(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        choices: List<String>? = null, integer: Boolean = false, ucsHue: Boolean = false,
+        shownWhen: (((Field) -> Float) -> Boolean)? = null, section: String? = null,
+        decimals: Int = 2, displayScale: Float = 1f,
+    ) = Field(
+        "colorharmonizer", 1, 60, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        choices = choices, integer = integer, ucsHue = ucsHue, shownWhen = shownWhen, section = section,
+        decimals = decimals, displayScale = displayScale,
+    )
+
+    /** The number of harmony nodes the current rule places on the wheel (the custom rule's count slider decides). */
+    private fun chNodeCount(read: (Field) -> Float): Int {
+        val rule = Math.round(read(CH_RULE))
+        return if (rule == ColorHarmonizerMath.RULE_CUSTOM) Math.round(read(CH_NUM_NODES))
+        else ColorHarmonizerMath.nodeCount(rule)
+    }
+
+    val CH_RULE = ch(0, "chRule", "Harmony rule", 0f, 9f, 3f, choices = ColorHarmonizerMath.RULE_CHOICES, decimals = 0)
+    val CH_ANCHOR = ch(
+        4, "chAnchor", "Anchor hue", 0f, 360f, ColorHarmonizerMath.ucsToRyb(0.1f) * 360f, ucsHue = true, decimals = 1,
+        shownWhen = { read -> Math.round(read(CH_RULE)) != ColorHarmonizerMath.RULE_CUSTOM },
+    )
+    val CH_NUM_NODES = ch(
+        36, "chNumNodes", "Nodes", 2f, 4f, 4f, integer = true, decimals = 0,
+        shownWhen = { read -> Math.round(read(CH_RULE)) == ColorHarmonizerMath.RULE_CUSTOM },
+    )
+    val CH_CUSTOM_HUE = (0 until ColorHarmonizerMath.MAX_NODES).map { i ->
+        ch(
+            20 + 4 * i, "chCustomHue$i", "Node ${i + 1} hue", 0f, 360f, 0f, ucsHue = true, decimals = 1,
+            shownWhen = { read -> Math.round(read(CH_RULE)) == ColorHarmonizerMath.RULE_CUSTOM && i < Math.round(read(CH_NUM_NODES)) },
+        )
+    }
+    val CH_PULL_STRENGTH = ch(8, "chPullStrength", "Pull strength", 0f, 1f, 0f)
+    val CH_NEUTRAL_PROTECTION = ch(12, "chNeutralProtection", "Neutral color protection", 0f, 1f, 0.5f)
+    val CH_PULL_WIDTH = ch(16, "chPullWidth", "Pull width", 0.25f, 4f, 1f)
+    val CH_SMOOTHING = ch(56, "chSmoothing", "Smoothing", 0f, 2f, 0f)
+    val CH_SATURATION = (0 until ColorHarmonizerMath.MAX_NODES).map { i ->
+        ch(
+            40 + 4 * i, "chSat$i", "Hue ${i + 1}", 0f, 2f, 1f, section = CH_SAT_SECTION,
+            decimals = 0, displayScale = 100f,
+            shownWhen = { read -> i < chNodeCount(read) },
+        )
+    }
+    /** Display order as in the desktop's gui_init: rule, anchor, node count, custom rows, the rest, saturation section. */
+    val COLOR_HARMONIZER = listOf(CH_RULE, CH_ANCHOR, CH_NUM_NODES) + CH_CUSTOM_HUE +
+        listOf(CH_PULL_STRENGTH, CH_PULL_WIDTH, CH_NEUTRAL_PROTECTION, CH_SMOOTHING) + CH_SATURATION
+
+    /**
      * Color equalizer (colorequal v4, 128 bytes, darktable 5.6.2 colorequal.c): the guided-filter options (saturation
      * threshold, hue curve, contrast, white level, hue analysis radius, effect radius, use guided filter), then the
      * 8 saturation, 8 hue and 8 brightness nodes (red, orange, yellow, green, cyan, blue, lavender, magenta) and the
@@ -1087,7 +1149,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        COLOR_EQUALIZER
+        COLOR_HARMONIZER + COLOR_EQUALIZER
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1171,6 +1233,11 @@ object ModuleLayouts {
             .putInt(4, 8).putInt(8, 5).putFloat(12, 1f).putFloat(16, 1f).array()
         // enlargecanvas v1 defaults: no enlargement on any side, green border (image-independent)
         "enlargecanvas" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).array()
+        // colorharmonizer v1 defaults: complementary rule, anchor hue 0.1 (UCS), pull width 1, neutral protection
+        // 0.5, 4 custom nodes at hue 0, per-node saturation 1, no smoothing (image-independent)
+        "colorharmonizer" -> ByteBuffer.allocate(60).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0, 3).putFloat(4, 0.1f).putFloat(12, 0.5f).putFloat(16, 1f).putInt(36, 4)
+            .putFloat(40, 1f).putFloat(44, 1f).putFloat(48, 1f).putFloat(52, 1f).array()
         // colorequal v4 defaults: threshold 0.1, hue curve 1, contrast 0, white level 1 EV, radii 1.5/1, guided
         // filter on, saturation/brightness nodes 1, hue nodes and node placement 0
         "colorequal" -> ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN).apply {
@@ -1217,7 +1284,7 @@ object ModuleLayouts {
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
-            "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs")
+            "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas")
@@ -1263,6 +1330,7 @@ object ModuleLayouts {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
                 field.choices != null || field.integer -> it.getInt(field.offset).toFloat()
+                field.ucsHue -> ColorHarmonizerMath.ucsToRyb(it.getFloat(field.offset)) * 360f
                 else -> it.getFloat(field.offset)
             }
         }
@@ -1278,6 +1346,7 @@ object ModuleLayouts {
                 field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
                 field.choices != null -> it.putInt(field.offset, field.coerceChoice(value))
                 field.integer -> it.putInt(field.offset, Math.round(value))
+                field.ucsHue -> it.putFloat(field.offset, ColorHarmonizerMath.rybToUcs(value / 360f))
                 else -> it.putFloat(field.offset, value)
             }
         }

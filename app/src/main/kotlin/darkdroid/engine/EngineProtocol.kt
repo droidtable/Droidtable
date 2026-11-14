@@ -26,7 +26,9 @@ object EngineProtocol {
     const val PICK_EXPOSURE = "exposure"
     const val PICK_CB_WHITE_FULCRUM = "cbWhiteFulcrum"
     const val PICK_CB_GRAY_FULCRUM = "cbGrayFulcrum"
-    val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM)
+    /** The color harmonizer's hue fields (dd_host_hue_auto): the value is a UCS hue fraction, shown as RYB degrees. */
+    val PICK_CH_HUE = setOf("chAnchor", "chCustomHue0", "chCustomHue1", "chCustomHue2", "chCustomHue3")
+    val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE
     const val MAX_DIMENSION = 32768
 
     /**
@@ -35,12 +37,13 @@ object EngineProtocol {
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 25
+    const val MAX_EDITS = 26
     const val MAX_PARAMS_BYTES = 4096
     val EDITABLE_OPERATIONS =
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
-            "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas")
+            "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
+            "colorharmonizer")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

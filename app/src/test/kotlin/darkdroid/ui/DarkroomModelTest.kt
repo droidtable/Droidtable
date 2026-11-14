@@ -2,6 +2,7 @@
 package darkdroid.ui
 
 import darkdroid.storage.ColorCalibration
+import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
 import darkdroid.storage.Illuminants
@@ -20,7 +21,7 @@ class DarkroomModelTest {
     @Test
     fun offersTheModulesInPipelineOrderWithTheirSliders() {
         val panels = model().panels()
-        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Astrophoto denoise", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid", "Haze removal", "Hot pixels", "Raw chromatic aberrations", "Chromatic aberrations", "Grain", "Censorize", "Blurs", "Enlarge canvas"), panels.map { it.title })
+        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Astrophoto denoise", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid", "Haze removal", "Hot pixels", "Raw chromatic aberrations", "Chromatic aberrations", "Grain", "Censorize", "Blurs", "Enlarge canvas", "Color harmonizer"), panels.map { it.title })
         assertEquals(listOf(3, 4, 33, 7, 3), listOf(panels[0], panels[2], panels[4], panels[8], panels[9]).map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
@@ -31,7 +32,7 @@ class DarkroomModelTest {
         // modules the history lacks show their defaults and can be switched on
         assertEquals(0.25f, panels[8].sliders[1].value, 0f)
         assertEquals(listOf(2f, 0.5f, 0.5f), panels[9].sliders.map { it.value })
-        assertEquals(listOf(false, false, true, false, true, true, true, true, true, true, false, true, true, false, true, true, true, true, true, true, true, true, true, true, true), panels.map { it.available })
+        assertEquals(listOf(false, false, true, false, true, true, true, true, true, true, false, true, true, false, true, true, true, true, true, true, true, true, true, true, true, true), panels.map { it.available })
         // white balance and color calibration have image-dependent defaults: only an existing instance is editable
         assertTrue(panels[0].notes.isEmpty())
     }
@@ -40,7 +41,7 @@ class DarkroomModelTest {
     fun panelsNameTheirOperationAndThePipelineOrderComesFromTheSidecar() {
         val m = model(order = "1")
         assertEquals(
-            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "nlmeans", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas"),
+            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "nlmeans", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer"),
             m.panels().map { it.operation },
         )
         val order = m.pipelineOrder(displayReferred = false)
@@ -57,7 +58,7 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         assertEquals(1.2f, panels[9].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
@@ -85,9 +86,9 @@ class DarkroomModelTest {
     @Test
     fun modulesCanBeSwitchedOnAndOff() {
         val m = model()
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
         assertTrue(m.panels()[9].edited)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
         assertFalse(m.panels()[2].on)
@@ -456,5 +457,36 @@ class DarkroomModelTest {
         assertEquals(EditOutcome.APPLIED, m.renameInstance("exposure", ""))
         assertEquals("Exposure", m.panel("exposure").title)
         assertTrue(m.session.edits.none { it.priority == 0 })
+    }
+
+    @Test
+    fun switchingTheHarmonyRuleToCustomSeedsTheNodesFromThePreviousRule() {
+        val m = model()
+        val panel = m.panel(DarkroomModel.COLOR_HARMONIZER)
+        assertEquals("Color harmonizer", panel.title)
+        // default rule: complementary (3); switching to custom seeds the two complementary nodes
+        assertEquals(EditOutcome.APPLIED, m.set("chRule", 9f))
+        assertEquals(9f, m.session.value(ModuleLayouts.CH_RULE)!!, 0f)
+        assertEquals(2f, m.session.value(ModuleLayouts.CH_NUM_NODES)!!, 0f)
+        val anchor = m.session.value(ModuleLayouts.CH_ANCHOR)!! // RYB degrees
+        val expected = ColorHarmonizerMath.harmonyNodes(3, ColorHarmonizerMath.rybToUcs(anchor / 360f))
+        for (i in 0..1) {
+            val nodeDeg = m.session.value(ModuleLayouts.CH_CUSTOM_HUE[i])!!
+            assertEquals(ColorHarmonizerMath.ucsToRyb(expected[i]) * 360f, nodeDeg, 1f)
+        }
+        // the custom hue sliders become visible, the anchor slider hides (darktable's _update_visibility)
+        val sliders = m.panel(DarkroomModel.COLOR_HARMONIZER).sliders
+        assertTrue(sliders.first { it.field == ModuleLayouts.CH_ANCHOR }.visible.not())
+        assertTrue(sliders.first { it.field == ModuleLayouts.CH_NUM_NODES }.visible)
+        assertTrue(sliders.filter { it.field in ModuleLayouts.CH_CUSTOM_HUE }.take(2).all { it.visible })
+        assertTrue(sliders.filter { it.field in ModuleLayouts.CH_CUSTOM_HUE }.drop(2).all { !it.visible })
+        // saturation rows follow the node count
+        assertTrue(sliders.filter { it.field in ModuleLayouts.CH_SATURATION }.take(2).all { it.visible })
+        assertTrue(sliders.filter { it.field in ModuleLayouts.CH_SATURATION }.drop(2).all { !it.visible })
+        // switching back to a named rule hides the custom rows again
+        assertEquals(EditOutcome.APPLIED, m.set("chRule", 3f))
+        val sliders2 = m.panel(DarkroomModel.COLOR_HARMONIZER).sliders
+        assertTrue(sliders2.first { it.field == ModuleLayouts.CH_ANCHOR }.visible)
+        assertTrue(sliders2.none { it.field in ModuleLayouts.CH_CUSTOM_HUE && it.visible })
     }
 }

@@ -166,6 +166,7 @@ class EngineWorker(
                         EngineProtocol.PICK_EXPOSURE -> bridge.exposureAuto(current.handle, box, request.targetLightness)
                         EngineProtocol.PICK_CB_WHITE_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_WHITE)
                         EngineProtocol.PICK_CB_GRAY_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_GRAY)
+                        in EngineProtocol.PICK_CH_HUE -> bridge.hueAuto(current.handle, box)
                         else -> return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Unknown pick target: ${request.pickTarget}")
                     }
                     if (!auto.ok) {

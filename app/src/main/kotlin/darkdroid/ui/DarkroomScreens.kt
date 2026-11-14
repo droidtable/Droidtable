@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
@@ -93,6 +94,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import darkdroid.R
+import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.OrientationAction
 import darkdroid.storage.PhotoItem
@@ -245,7 +247,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
                             if (panels.histogram) {
                                 if (panels.modules || panels.history) HorizontalDivider()
                                 HistogramPanel(
-                                    model.preview, panels.scope, model::nextScope,
+                                    model, model.preview, panels.scope, model::nextScope,
                                     Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = true).dp),
                                 )
                             }
@@ -278,7 +280,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
                 if (panels.histogram) {
                     HorizontalDivider()
                     HistogramPanel(
-                        model.preview, panels.scope, model::nextScope,
+                        model, model.preview, panels.scope, model::nextScope,
                         Modifier.fillMaxWidth().height(scopePanelHeightDp(sideBySide = false).dp),
                     )
                 }
@@ -348,9 +350,9 @@ private fun MenuToggle(icon: Int, label: String, on: Boolean, onClick: () -> Uni
     ) { Icon(painterResource(icon), label) }
 }
 
-/** The scope panel; a tap cycles histogram, waveform and vectorscope. */
+/** The scope panel; a tap cycles histogram, waveform and the two vectorscopes. */
 @Composable
-private fun HistogramPanel(preview: DarkroomPreview, scope: ScopeMode, onTap: () -> Unit, modifier: Modifier) {
+private fun HistogramPanel(model: DarkroomViewModel, preview: DarkroomPreview, scope: ScopeMode, onTap: () -> Unit, modifier: Modifier) {
     Box(
         modifier
             .clickable(onClickLabel = "show ${scope.next().label}", onClick = onTap)
@@ -363,6 +365,7 @@ private fun HistogramPanel(preview: DarkroomPreview, scope: ScopeMode, onTap: ()
                 ScopeMode.HISTOGRAM -> HistogramView(scopes.histogram, Modifier.fillMaxSize())
                 ScopeMode.WAVEFORM -> WaveformView(scopes.waveform, Modifier.fillMaxSize())
                 ScopeMode.VECTORSCOPE -> VectorscopeView(scopes.vectorscope, Modifier.fillMaxSize())
+                ScopeMode.VECTORSCOPE_RYB -> VectorscopeRybView(scopes.vectorscopeRyb, model, Modifier.fillMaxSize())
             }
             Text(
                 scope.label, Modifier.align(Alignment.TopStart).padding(4.dp),
@@ -406,6 +409,81 @@ private fun VectorscopeView(image: ScopeImage, modifier: Modifier) {
         drawLine(guide, Offset(left, centre.y), Offset(left + side, centre.y))
         drawLine(guide, Offset(centre.x, top), Offset(centre.x, top + side))
         drawCircle(guide, side / 4, centre, style = Stroke(1f))
+    }
+}
+
+/**
+ * The RYB vectorscope with the color harmonizer's harmony guide: node lines from the centre to the rim and node
+ * dots on the rim, like desktop's vectorscope overlay. Dragging on the wheel sets the anchor hue (named rules) or
+ * the nearest node's hue (custom rule), committed on release; the module card's sliders follow, like desktop's
+ * two-way sync.
+ */
+@Composable
+private fun VectorscopeRybView(image: ScopeImage, model: DarkroomViewModel, modifier: Modifier) {
+    val bitmap = rememberScopeBitmap(image)
+    val panel = model.panels.firstOrNull { it.operation == "colorharmonizer" && it.id == DarkroomModel.COLOR_HARMONIZER }
+        ?: model.panels.firstOrNull { it.operation == "colorharmonizer" }
+    val guide = remember(panel?.sliders?.map { it.value }, panel?.id) {
+        panel?.let {
+            val rule = Math.round(it.sliders.first { s -> s.field == ModuleLayouts.CH_RULE }.value)
+            val anchor = it.sliders.first { s -> s.field == ModuleLayouts.CH_ANCHOR }.value
+            val numNodes = Math.round(it.sliders.first { s -> s.field == ModuleLayouts.CH_NUM_NODES }.value)
+            val custom = ModuleLayouts.CH_CUSTOM_HUE.map { f -> it.sliders.first { s -> s.field == f }.value }
+            ColorHarmonizerGeometry.guideAngles(rule, anchor, custom, numNodes)
+        }
+    }
+    var dragAngle by remember { mutableStateOf<Float?>(null) }
+    Canvas(
+        modifier.semantics { contentDescription = "RYB vectorscope of the preview" }.pointerInput(panel?.id) {
+            detectDragGestures(onDragEnd = {
+                val deg = dragAngle
+                dragAngle = null
+                val p = panel ?: return@detectDragGestures
+                if (deg == null) return@detectDragGestures
+                val rule = Math.round(p.sliders.first { s -> s.field == ModuleLayouts.CH_RULE }.value)
+                val angles = guide ?: emptyList()
+                val nearest = angles.withIndex().minByOrNull { (_, a) ->
+                    val d = kotlin.math.abs(a - deg) % 360f
+                    minOf(d, 360f - d)
+                }
+                if (rule == ColorHarmonizerMath.RULE_CUSTOM && nearest != null &&
+                    minOf(kotlin.math.abs(nearest.value - deg) % 360f, 360f - kotlin.math.abs(nearest.value - deg) % 360f) < 15f
+                ) {
+                    model.setSlider(ModuleLayouts.CH_CUSTOM_HUE[nearest.index].id, deg, p.instance)
+                } else if (rule != ColorHarmonizerMath.RULE_CUSTOM) {
+                    model.setSlider(ModuleLayouts.CH_ANCHOR.id, deg, p.instance)
+                }
+            }) { change, _ ->
+                change.consume()
+                val cx = size.width / 2
+                val cy = size.height / 2
+                var ang = kotlin.math.atan2(-(change.position.y - cy), change.position.x - cx) / (2.0 * kotlin.math.PI) * 360.0
+                if (ang < 0) ang += 360.0
+                dragAngle = ang.toFloat()
+            }
+        },
+    ) {
+        drawRect(Color.Black)
+        val side = minOf(size.width, size.height)
+        val left = (size.width - side) / 2
+        val top = (size.height - side) / 2
+        drawImage(
+            bitmap, dstOffset = IntOffset(left.toInt(), top.toInt()), dstSize = IntSize(side.toInt(), side.toInt()),
+            filterQuality = FilterQuality.Low,
+        )
+        val guideColor = Color.White.copy(alpha = 0.55f)
+        val centre = Offset(left + side / 2, top + side / 2)
+        drawLine(guideColor, Offset(left, centre.y), Offset(left + side, centre.y))
+        drawLine(guideColor, Offset(centre.x, top), Offset(centre.x, top + side))
+        drawCircle(guideColor, side / 4, centre, style = Stroke(1f))
+        // the harmony guide: a line and a dot per node (the dragged angle while dragging)
+        val shown = dragAngle?.let { listOf(it) } ?: guide
+        shown?.forEach { deg ->
+            val a = deg / 360.0 * 2.0 * kotlin.math.PI
+            val rim = Offset(centre.x + (side / 2 - 2) * kotlin.math.cos(a).toFloat(), centre.y - (side / 2 - 2) * kotlin.math.sin(a).toFloat())
+            drawLine(guideColor, centre, rim, strokeWidth = 1.5f)
+            drawCircle(Color.White, 4f, rim)
+        }
     }
 }
 
@@ -636,6 +714,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (panel.operation == "colorequal") {
                 // full-bleed like the tone equalizer's graph page; draws its own graph and darktable-style sliders
                 ColorEqualizerPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
+            if (panel.operation == "colorharmonizer") {
+                // draws its own rule combobox, hue sliders with rainbow tracks, swatches and saturation section
+                ColorHarmonizerPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
                 return@Column
             }
             if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {

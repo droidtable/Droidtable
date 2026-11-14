@@ -518,7 +518,8 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "hazeremoval") || !strcmp(operation, "hotpixels")
                        || !strcmp(operation, "cacorrect") || !strcmp(operation, "cacorrectrgb")
                        || !strcmp(operation, "grain") || !strcmp(operation, "censorize")
-                       || !strcmp(operation, "blurs") || !strcmp(operation, "enlargecanvas"));
+                       || !strcmp(operation, "blurs") || !strcmp(operation, "enlargecanvas")
+                       || !strcmp(operation, "colorharmonizer"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -645,6 +646,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_BLURS;
     else if(!strcmp(module->op, "enlargecanvas"))
       report->editable_modules |= DD_EDIT_CAPABILITY_ENLARGE_CANVAS;
+    else if(!strcmp(module->op, "colorharmonizer"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_COLOR_HARMONIZER;
     else if(!strcmp(module->op, "colorequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOREQUAL;
   }
@@ -1419,6 +1422,46 @@ dd_status dd_host_color_balance_auto(dd_image_handle image, const double box[4],
         *value_out = (double)y / (double)exp2f(white_fulcrum);
       }
       status = result(error, DD_OK, "Color balance auto computed");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* colorharmonizer v1 params layout (60 bytes), as ModuleLayouts.COLOR_HARMONIZER mirrors it. */
+#define DD_CH_PARAMS_SIZE 60
+
+dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *hue_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for hue auto");
+  else if(!box || !hue_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Pick box and output are required");
+  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
+    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
+  else
+  {
+    dt_iop_module_t *module = NULL;
+    dt_aligned_pixel_t rgb;
+    status = pick_box_mean_rgb("colorharmonizer", DD_CH_PARAMS_SIZE, box, &module, rgb, error);
+    if(status == DD_OK)
+    {
+      /* mean linear Rec709 -> XYZ (D65) -> xyY -> UCS UV*' -> hue angle */
+      const dt_aligned_pixel_t XYZ = {
+        0.4124564f * rgb[0] + 0.3575761f * rgb[1] + 0.1804375f * rgb[2],
+        0.2126729f * rgb[0] + 0.7151522f * rgb[1] + 0.0721750f * rgb[2],
+        0.0193339f * rgb[0] + 0.1191920f * rgb[1] + 0.9503041f * rgb[2], 0.f };
+      dt_aligned_pixel_t xyY = { 0.f };
+      dt_D65_XYZ_to_xyY(XYZ, xyY);
+      float uv_star[2];
+      xyY_to_dt_UCS_UV(xyY, uv_star);
+      /* the module stores (JCH hue + pi) / 2pi as the [0,1) fraction, see _picked_color_to_hue */
+      float h = (atan2f(uv_star[1], uv_star[0]) + M_PI_F) / DT_2PI_F;
+      if(h >= 1.f) h -= 1.f;
+      *hue_out = (double)h;
+      status = result(error, DD_OK, "Hue auto computed");
     }
   }
   G_UNLOCK(engine);

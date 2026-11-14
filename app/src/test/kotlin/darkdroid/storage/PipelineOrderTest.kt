@@ -11,7 +11,7 @@ class PipelineOrderTest {
     private val v50 = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
         "enlargecanvas", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs", "primaries",
-        "nlmeans", "sharpen", "colorequal", "colorbalancergb", "sigmoid", "bilat", "grain",
+        "nlmeans", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "bilat", "grain",
     )
 
     @Test
@@ -20,7 +20,7 @@ class PipelineOrderTest {
             listOf(
                 "temperature", "highlights", "cacorrect", "hotpixels", "exposure", "lens", "cacorrectrgb", "ashift", "flip",
                 "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize", "blurs", "primaries",
-                "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen", "grain",
+                "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen", "grain",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -44,7 +44,7 @@ class PipelineOrderTest {
         assertEquals(
             listOf(
                 "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "toneequal",
-                "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorequal", "sigmoid", "grain", "temperature", "highlights", "sharpen",
+                "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorharmonizer", "colorequal", "sigmoid", "grain", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },

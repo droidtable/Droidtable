@@ -12,10 +12,11 @@ class ScopesTest {
     private fun blue(p: Int) = p and 0xff
 
     @Test
-    fun scopeModesCycleThroughAllThree() {
+    fun scopeModesCycleThroughAllFour() {
         assertEquals(ScopeMode.WAVEFORM, ScopeMode.HISTOGRAM.next())
         assertEquals(ScopeMode.VECTORSCOPE, ScopeMode.WAVEFORM.next())
-        assertEquals(ScopeMode.HISTOGRAM, ScopeMode.VECTORSCOPE.next())
+        assertEquals(ScopeMode.VECTORSCOPE_RYB, ScopeMode.VECTORSCOPE.next())
+        assertEquals(ScopeMode.HISTOGRAM, ScopeMode.VECTORSCOPE_RYB.next())
     }
 
     @Test
@@ -108,5 +109,31 @@ class ScopesTest {
         assertTrue(scopes.waveform.argb.all { it == rgb(0, 0, 0) })
         assertTrue(scopes.vectorscope.argb.all { it == rgb(0, 0, 0) })
         assertEquals(0, scopes.histogram.peak)
+    }
+
+    @Test
+    fun theRybVectorscopePaintsTheWheelAndLightsThePixelsBins() {
+        val empty = Scopes.of(IntArray(0), 0, 0).vectorscopeRyb
+        assertEquals(VectorscopeRyb.SIZE, empty.width)
+        // outside the wheel the corners stay black
+        assertEquals(0xff000000.toInt(), empty[VectorscopeRyb.SIZE - 1, VectorscopeRyb.SIZE - 1])
+        // a pure red image lights its bin at RYB red (angle ~0, the right edge) at full brightness
+        val red = IntArray(16) { rgb(255, 0, 0) }
+        val scope = Scopes.of(red, 4, 4).vectorscopeRyb
+        val half = (VectorscopeRyb.SIZE - 1) / 2.0
+        var best = 0
+        var bestDeg = 0.0
+        for (row in 0 until VectorscopeRyb.SIZE) for (col in 0 until VectorscopeRyb.SIZE) {
+            val p = scope[col, row]
+            if (red(p) > best) {
+                best = red(p)
+                bestDeg = kotlin.math.abs(kotlin.math.atan2(half - row, col - half)) * 180.0 / kotlin.math.PI
+            }
+        }
+        assertTrue("red bin is bright, got $best", best > 100)
+        assertTrue("red bin is at angle 0 (RYB red), got $bestDeg deg", bestDeg < 10.0)
+        // the wheel background is painted even where there are no pixels (a dim hue, not black)
+        val somewhere = scope[VectorscopeRyb.SIZE / 2, VectorscopeRyb.SIZE / 2 + 40]
+        assertTrue("wheel background is painted", red(somewhere) + green(somewhere) + blue(somewhere) > 10)
     }
 }

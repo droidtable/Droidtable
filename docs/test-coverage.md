@@ -75,7 +75,7 @@ Instance counts appear in parentheses.
 | color contrast | `colorcontrast` | — not tested | — |  |
 | color correction | `colorcorrection` | — not tested | — |  |
 | color equalizer | `colorequal` | ✅ tested | all fixtures via the dd.23 host proof | all 32 params edited in five steps; XMP oracle + pixel-identical desktop reloads (`host-colorequal` run); GUI math ported and checked against a C reference (`ColorEqualizerTest`), params/tabs in `ColorEqualizerParamsTest` |
-| color harmonizer | `colorharmonizer` | — not tested | — |  |
+| color harmonizer | `colorharmonizer` | ✅ tested | all fixtures via the dd.33 host proof | all fields edited in six steps; XMP oracle + pixel-identical desktop reloads (`host-colorharmonizer` run 20261114T134826453Z), hue auto-pick in [0,1) and deterministic; RYB/UCS math and guide geometry in `ColorHarmonizerTest`/`ColorHarmonizerGeometryTest`, RYB vectorscope in `ScopesTest`; on-device pending |
 | input color profile | `colorin` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | colorize | `colorize` | — not tested | — |  |
 | color mapping | `colormapping` | — not tested | — |  |
@@ -743,3 +743,22 @@ gives default + one edit (independent oracle) and a desktop-reloaded render pixe
 written beside the RAW. All three fixtures pass (`compatibility\local\host-no-sidecar\20261028T175525553Z` for sample1,
 `...T175711563Z` for IMG_7894 and IMG_8136). Not yet: JNI/Binder/store paths and the phone.
 The existing Windows host matrix passed unchanged after the open-without-sidecar change (`host-adapter\20261028T183003448Z-ca233a08998c4740b72d031e4ef8a4a5`). It timed out once while the tablet emulator was running on the same CPU; close the emulator before running it.
+
+## Color harmonizer (dd.33, 2026-11-14)
+
+`ColorHarmonizerTest` covers the v1 struct layout (offsets, 60 bytes, rule choices, defaults, workflow-dependent RGB
+blend colorspaces, UCS<->RYB hue field conversion on read/write). `ColorHarmonizerGeometryTest` checks the ported
+math: the Gossett RYB table, the 720-entry UCS<->RYB LUTs (round trip within one LUT step, sRGB red lands at RYB 0),
+the harmony sector table and per-rule node counts, node rotation around the anchor, the hue/saturation slider
+gradient stops, the vectorscope guide angles in RYB degrees, and linear-RGB -> UCS hue/chroma. `ScopesTest` paints a
+pure red image into the RYB vectorscope and checks the lit bin sits at angle 0 at full brightness over the dim wheel.
+`DarkroomModelTest` proves switching the rule to custom seeds the custom node hues from the previous rule, and
+`EngineWorkerTest` accepts colorharmonizer and answers a pick-box hue request. Full JVM run
+(`.\gradlew.bat testDebugUnitTest`): **675 tests, 0 failures, 9 skipped**.
+
+Native proof: `tools\Test-HostColorHarmonizer.ps1`, three RAW/XMP fixtures, six edits in one native session (rule
+triad, pull 0.8, anchor 0.825, width + protection, custom with 3 nodes, node saturation + smoothing): exact XMP edits,
+changed pixels for every step, pixel-identical desktop preview reloads, an unchanged repeat, a pixel-identical HQ
+reload, capability bit 24, untouched inputs, and two `dd_host_hue_auto` runs per fixture (hue in [0,1), deterministic
+across runs). All PASS: `compatibility\local\host-colorharmonizer\20261114T134826453Z`. The module card, the RYB
+vectorscope overlay and the wheel drag are Compose UI, checked on the phone.

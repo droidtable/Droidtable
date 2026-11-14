@@ -136,7 +136,7 @@ class SidecarModulesTest {
                 "02000000020000000400000001000000fa7eaa3efa7eaa3e00589c450000803f0100000002000000",
             XmpCanonical.hex(ModuleLayouts.defaultParams("channelmixerrgb", raw = false)!!),
         )
-        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas").forEach {
+        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer").forEach {
             assertTrue(it, ModuleLayouts.canAddAbsent(it))
         }
         assertFalse(ModuleLayouts.canAddAbsent("flip"))
@@ -171,7 +171,7 @@ class SidecarModulesTest {
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("cacorrect", sceneReferred = false)))
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("enlargecanvas")))
         assertEquals(0, colorspace(ModuleLayouts.defaultBlendHex("enlargecanvas", sceneReferred = false)))
-        listOf("exposure", "channelmixerrgb", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "hazeremoval", "cacorrectrgb", "censorize", "blurs").forEach {
+        listOf("exposure", "channelmixerrgb", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer").forEach {
             assertEquals(4, colorspace(ModuleLayouts.defaultBlendHex(it)))
             assertEquals(3, colorspace(ModuleLayouts.defaultBlendHex(it, sceneReferred = false)))
         }

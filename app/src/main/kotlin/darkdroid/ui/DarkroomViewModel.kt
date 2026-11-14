@@ -25,6 +25,7 @@ import darkdroid.export.PreferencesExportSettingsStore
 import darkdroid.settings.AppSettingsStore
 import darkdroid.settings.PreferencesAppSettingsStore
 import darkdroid.settings.Workflow
+import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EngineSidecarStager
 import darkdroid.storage.FilePrivateBackups
@@ -81,7 +82,7 @@ val AUTO_PICK_HINTS: Map<String, String> = mapOf(
     EngineProtocol.PICK_EXPOSURE to "Drag a region to measure; it is set to middle grey (L 50)",
     EngineProtocol.PICK_CB_WHITE_FULCRUM to "Drag a region to measure; it is set as the white point",
     EngineProtocol.PICK_CB_GRAY_FULCRUM to "Drag a region to measure; it is set as the contrast grey point",
-)
+) + EngineProtocol.PICK_CH_HUE.associateWith { "Drag a region to measure; its mean hue is picked (RYB wheel degrees)" }
 
 /**
  * The tone equalizer's mask compensation sliders with the auto-adjust (magic wand) button; the computation
@@ -675,7 +676,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 val result = await(client.sessionInfo(request))
                 if (model !== m) return@launch
                 if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) {
-                    val outcome = m.set(pick.fieldId, result.autoValue.toFloat(), pick.instance)
+                    // the hue pick returns a UCS hue fraction; the color harmonizer's hue fields are RYB degrees
+                    val value = if (pick.fieldId in EngineProtocol.PICK_CH_HUE)
+                        ColorHarmonizerMath.ucsToRyb(result.autoValue.toFloat()) * 360f
+                    else result.autoValue.toFloat()
+                    val outcome = m.set(pick.fieldId, value, pick.instance)
                     message = if (outcome == EditOutcome.APPLIED) null else "The auto value could not be applied ($outcome)."
                 } else {
                     message = "The auto computation failed: ${result.outcome}: ${result.message}"

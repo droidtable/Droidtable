@@ -1762,6 +1762,32 @@ top 20 % with white border, left 30 %, bottom 40 % with black border, edited ste
 plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 23 set).
 JVM: `EnlargeCanvasTest`, `EngineWorkerTest.acceptsEnlargeCanvasForPreviewAndSidecarWriting`.
 
+## Color harmonizer (dd.33, 2026-11-14)
+
+The darkroom gets darktable's `colorharmonizer` module ("color harmonizer", v1, 60 bytes: rule enum, anchor hue,
+pull strength, neutral protection, pull width, 4 custom node hues, node count, 4 node saturations, smoothing) as a
+"Color harmonizer" card in the color group. Its pixelpipe position is 32.5 legacy / 40.5 v3.0/v5.0 (after
+`primaries`, before `colorequal`). Engine side: `EDITABLE_OPERATIONS` gains `colorharmonizer` (MAX_EDITS 26), the
+host allowlists it with capability bit 24, and the validator accepts the workflow-dependent RGB default blend
+(`IOP_FLAGS_SUPPORTS_BLENDING`). The hue fields are edited in RYB wheel degrees like the desktop but stored as UCS
+hue fractions: `ModuleLayouts` converts through the same 720-entry UCS<->RYB lookup tables the module builds at load
+(`ColorHarmonizerMath`, ported from the Gossett table in `color_ryb.h` and `_build_hue_luts`), and the anchor/custom
+hue pipette auto-pick uses the new host call `dd_host_hue_auto` (mean linear RGB of the picked box -> XYZ -> xyY ->
+UCS UV*, stored as `(h + pi) / 2pi` exactly like the module's own picker). The card shows the rule dropdown, the
+anchor slider with the RYB rainbow track and picker quad, read-only node swatches for named rules or the node-count
+plus per-node hue rows for the custom rule (switching to custom seeds the nodes from the previous rule), the
+pull/width/protection/smoothing sliders and the collapsible saturation section; all sliders commit on release like
+the RGB primaries ones. The new RYB vectorscope scope mode draws the harmony guide (node lines and dots) over the
+wheel, and a drag on the wheel sets the nearest custom node hue (custom rule) or the anchor (named rules). Engine
+package dd.33 (tag `darkdroid-5.6.2-dd.33` at the same fork commit `47407f5804`; local package built, the tag is not
+pushed yet, publishing and the device check pending the owner's run). Proof:
+`compatibility/local/host-colorharmonizer/20261114T134826453Z` (`tools/Test-HostColorHarmonizer.ps1`: rule triad,
+pull 0.8, anchor 0.825, width + protection, custom with 3 nodes, node saturation + smoothing, edited step by step per
+fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability
+bit 24 set; plus two `dd_host_hue_auto` runs per fixture reporting the picked mean hue in [0,1), deterministic).
+JVM: `ColorHarmonizerTest`, `ColorHarmonizerGeometryTest`, the RYB vectorscope test in `ScopesTest`,
+`DarkroomModelTest.switchingTheHarmonyRuleToCustomSeedsTheNodesFromThePreviousRule` (675 tests, 0 failures).
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

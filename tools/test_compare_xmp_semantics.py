@@ -278,6 +278,27 @@ class CompareEditsTest(unittest.TestCase):
         self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
         self.assertFalse(compare_edits(before, self.write("lab.xmp", self.document(lab, 2)), [edit])["equal"])
 
+    def test_new_color_harmonizer_instance_blends_in_rgb(self):
+        base = [self.item("exposure", "0000803f", 0, modversion="7")]
+        before = self.write("before.xmp", self.document(base, 1))
+        ch = self.root / "colorharmonizer.bin"
+        params = bytearray(60)
+        struct.pack_into("<i", params, 0, 3)              # rule: complementary
+        struct.pack_into("<f", params, 4, 0.1)            # anchor hue (UCS)
+        struct.pack_into("<f", params, 12, 0.5)           # neutral protection
+        struct.pack_into("<f", params, 16, 1.0)           # pull width
+        struct.pack_into("<i", params, 36, 4)             # num custom nodes
+        for off in (40, 44, 48, 52):
+            struct.pack_into("<f", params, off, 1.0)      # node saturation
+        ch.write_bytes(bytes(params))
+        scene_blend = bytearray.fromhex(DEFAULT_BLEND_PARAMS)
+        struct.pack_into("<i", scene_blend, 4, 4)
+        for off in (356, 360, 372, 376):
+            struct.pack_into("<f", scene_blend, off, -6.64385619)
+        edit = {"operation": "colorharmonizer", "params": str(ch), "priority": 0, "new": True, "modversion": 1}
+        good = base + [self.item("colorharmonizer", params.hex(), 1, modversion="1", blend=scene_blend.hex())]
+        self.assertTrue(compare_edits(before, self.write("good.xmp", self.document(good, 2)), [edit])["equal"])
+
     def test_new_ashift_instance_has_no_blending(self):
         base = [self.item("exposure", "0000803f", 0, modversion="7")]
         before = self.write("before.xmp", self.document(base, 1))
