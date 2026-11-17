@@ -1,0 +1,168 @@
+param(
+    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
+    [string]$FixtureId = 'canon-cr2-masks-7894',
+    [int]$MaxDimension = 1024,
+    [int]$TimeoutMinutes = 15,
+    # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
+    [switch]$Install
+)
+
+# Mask device check (Roadmap_mask.md M3): through the real Binder path (EngineDebugActivity ->
+# EngineClient -> :engine process -> JNI -> dd_host_set_module_mask / dd_host_write_sidecar), on a
+# private copy of a mask fixture's XMP, in one engine process:
+#   1 plain render | 2 render with a drawn circle mask on exposure prio 1 | 3 a refused mask edit on
+#     flip (not blending-capable) saved as a no-op | 4 save the mask edit | 5 render the saved XMP |
+#   6 the drawn-mask geometry of the original XMP (dd_host_mask_geometry through Binder + JNI)
+# Checks: the mask edit changes pixels; the save publishes a verified XMP that the independent Python
+# oracle accepts as "original + one mask edit" (blend + masks TLV); the refusal wrote nothing; the
+# reload renders like the edit preview; desktop darktable reloading the saved XMP matches the phone's
+# edit preview within the Android tolerance policy; no backup is left; the RAW and the original fixture
+# files are unchanged.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$package = 'darkdroid.app'
+$remote = "/sdcard/Android/data/$package/files"
+$local = Join-Path $root 'compatibility\local'
+$python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
+$inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
+$case = @($inventory.cases | Where-Object id -eq $FixtureId)[0]
+$run = Join-Path $local ('android-masks\\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+[void](New-Item -ItemType Directory -Path $run)
+
+function Invoke-Adb([string[]]$Arguments) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & $Adb @Arguments 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+    if ($code -ne 0) { throw "adb $($Arguments -join ' ') failed: $($out -join ' ')" }
+    $out
+}
+
+function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+
+$devices = @(& $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' })
+if ($devices.Count -ne 1) { throw "Expected exactly one authorized adb device, found $($devices.Count)" }
+if ($Install) { Invoke-Adb @('install', '-r', (Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk')) | Out-Null }
+
+$rawLocal = Join-Path $local $case.rawPath; $xmpLocal = Join-Path $local $case.xmpPath
+if ((Get-Sha256 $rawLocal) -ne $case.rawSha256 -or (Get-Sha256 $xmpLocal) -ne $case.xmpSha256) { throw 'Fixture does not match fixtures.json' }
+$raw = Split-Path -Leaf $case.rawPath
+$work = 'mask-work.xmp'
+Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
+Invoke-Adb @('shell', "rm -f $remote/render-*.png $remote/$work $remote/$work.darkdroid-bak-* $remote/edit1.blend.bin $remote/edit1.forms.tlv") | Out-Null
+$sizes = (Invoke-Adb @('shell', "stat -c '%n %s' $remote/$raw 2>/dev/null; true")) -join ' '
+if ($sizes -notmatch [regex]::Escape("$raw $((Get-Item $rawLocal).Length)")) { Invoke-Adb @('push', $rawLocal, "$remote/$raw") | Out-Null }
+Invoke-Adb @('push', $xmpLocal, "$remote/$work") | Out-Null
+
+# The mask edit to apply: a circle unioned into exposure prio 1's existing drawn group, built by the
+# same prepare_mask_edit.py the host proof (Test-HostMasks.ps1) uses.
+$prefix = Join-Path $run 'edit1'
+[void](New-Item -ItemType Directory -Path $prefix)
+$specPath = Join-Path $prefix 'spec.json'
+[IO.File]::WriteAllText($specPath, '{"action":"draw","shape":{"kind":"circle","formid":1792600001,"name":"circle 9","points":[[0.5,0.5,0.2,0.01]],"union":true}}', (New-Object Text.UTF8Encoding($false)))
+$editJson = & $python -B (Join-Path $PSScriptRoot 'prepare_mask_edit.py') $xmpLocal exposure 1 $prefix --spec $specPath
+if ($LASTEXITCODE -ne 0) { throw "prepare_mask_edit failed: $editJson" }
+$edit = $editJson | ConvertFrom-Json
+Invoke-Adb @('push', $edit.blend, "$remote/edit1.blend.bin") | Out-Null
+Invoke-Adb @('push', $edit.forms, "$remote/edit1.forms.tlv") | Out-Null
+
+$jobs = @(
+    "plain|$raw|$work|$MaxDimension",
+    "mask-preview|$raw|$work|$MaxDimension|mask=edit1,maskop=exposure,maskprio=1",
+    "reject-flip|$raw|$work|$MaxDimension|mask=edit1,maskop=flip,maskprio=0,save",
+    "mask-save|$raw|$work|$MaxDimension|mask=edit1,maskop=exposure,maskprio=1,save",
+    "reload|$raw|$work|$MaxDimension",
+    "geometry|$raw|geometry.xmp|$MaxDimension|geometry"
+) -join ';'
+Invoke-Adb @('push', $xmpLocal, "$remote/geometry.xmp") | Out-Null
+Invoke-Adb @('shell', "rm -f $remote/geometry-6.txt") | Out-Null
+
+Invoke-Adb @('shell', "am force-stop $package") | Out-Null
+Invoke-Adb @('logcat', '-G', '16M') | Out-Null
+Invoke-Adb @('logcat', '-c') | Out-Null
+Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
+$log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
+while ([DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Seconds 3
+    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n"
+    if ($log -match 'still alive, done') { break }
+}
+Set-Content -LiteralPath (Join-Path $run 'logcat.txt') -Value $log -Encoding UTF8
+if ($log -notmatch 'still alive, done') { throw 'The device jobs did not finish in time' }
+
+# all log lines of job n (the maskOutcome line plus the result/save line)
+function Get-Lines([int]$N) { @($log -split "`n" | Where-Object { $_ -match "#$N case=" }) -join "`n" }
+$checks = [ordered]@{}
+foreach ($n in 1, 2, 5) { $checks["job${n}RenderOk"] = (Get-Lines $n) -match 'outcome=success' }
+$checks.maskPreviewApplied = (Get-Lines 2) -match 'maskOutcome=APPLIED'
+$checks.maskPreviewChangedPixels = $false # set below
+$saveLine = Get-Lines 4; $rejectLine = Get-Lines 3
+$checks.flipRefused = ($rejectLine -match 'maskOutcome=NOT_MASKABLE') -and ($rejectLine -match 'save=NO_CHANGES') -and ($rejectLine -match 'xmpChanged=false')
+$checks.savePublished = ($saveLine -match 'maskOutcome=APPLIED') -and ($saveLine -match 'save=PUBLISHED published=true') -and ($saveLine -match 'xmpChanged=true')
+$checks.saveLeftNoBackup = $saveLine -match 'backupsLeft=0'
+$checks.rawUnchanged = $log -notmatch 'rawUnchanged=false'
+
+$pulled = Join-Path $run 'saved.xmp'
+Invoke-Adb @('pull', "$remote/$work", $pulled) | Out-Null
+foreach ($n in 1, 2, 5) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Path $run "render-$n.png")) | Out-Null }
+$remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.darkdroid-bak; true")) -join ''
+$checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
+
+# Independent oracle: the saved XMP must be the original plus exactly one mask edit (blend + forms TLV).
+$oracleSpec = Join-Path $run 'oracle.json'
+ConvertTo-Json -InputObject @(@{
+    operation = 'exposure'; priority = 1; params = $edit.params; enabled = $true
+    blend = $edit.blend; masks_tlv = $edit.forms
+}) | Set-Content -LiteralPath $oracleSpec -Encoding UTF8
+& $python -B (Join-Path $PSScriptRoot 'compare_xmp_semantics.py') $xmpLocal $pulled --edits-json $oracleSpec | Out-Null
+$checks.oracleAcceptsSavedXmp = ($LASTEXITCODE -eq 0)
+
+$compare = Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1'
+$maskVsPlain = & $compare -First (Join-Path $run 'render-1.png') -Second (Join-Path $run 'render-2.png')
+$reloadVsPreview = & $compare -First (Join-Path $run 'render-2.png') -Second (Join-Path $run 'render-5.png')
+$checks.maskPreviewChangedPixels = $maskVsPlain.changedSamples -gt 0
+$checks.reloadEqualsEditPreview = ($reloadVsPreview.changedSamples -eq 0) -or ($reloadVsPreview.maxAbsoluteError16Bit -le 256)
+
+# Desktop darktable reloads the XMP saved on the phone; its render must match the phone's edit preview
+# within the Android tolerance policy (desktop CPU vs ARM differ by libm rounding).
+$tolerance = (Get-Content (Join-Path $root 'compatibility\comparison-policy.json') -Raw | ConvertFrom-Json).androidComparison.acceptance
+$editedFixture = $case | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$editedFixture.xmpPath = $pulled.Substring($local.Length + 1)
+$editedFixture.xmpSha256 = Get-Sha256 $pulled
+$editedInventory = Join-Path $run 'edited-fixture.json'
+@{ cases = @($editedFixture) } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $editedInventory -Encoding UTF8
+$oldThreads = $env:OMP_NUM_THREADS; $oldPath = $env:PATH
+try {
+    $env:OMP_NUM_THREADS = '1' # denoiseprofile depends on the thread count
+    $env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$env:PATH"
+    $desktop = @(& (Join-Path $PSScriptRoot 'Render-DesktopReference.ps1') -DarktableCli (Join-Path $HostRoot 'install\bin\darktable-cli.exe') `
+        -InventoryPath $editedInventory -FixtureId $FixtureId -MaxDimension $MaxDimension)[-1]
+} finally { if ($null -eq $oldThreads) { Remove-Item env:OMP_NUM_THREADS -ErrorAction SilentlyContinue } else { $env:OMP_NUM_THREADS = $oldThreads }; $env:PATH = $oldPath }
+$desktopMetrics = & $compare -First (Join-Path $desktop 'render-1\reference.png') -Second (Join-Path $run 'render-2.png')
+$violations = @()
+if ($desktopMetrics.meanAbsoluteError16Bit -gt $tolerance.meanAbsoluteError16Bit) { $violations += 'mean' }
+if ($desktopMetrics.rootMeanSquareError16Bit -gt $tolerance.rootMeanSquareError16Bit) { $violations += 'rmse' }
+if ($desktopMetrics.samplesAbove256 / $desktopMetrics.sampleCount -gt $tolerance.maxSamplesAbove256Fraction) { $violations += '>256' }
+if ($desktopMetrics.samplesAbove1024 / $desktopMetrics.sampleCount -gt $tolerance.maxSamplesAbove1024Fraction) { $violations += '>1024' }
+$checks.desktopReloadMatchesPhonePreview = $violations.Count -eq 0
+$checks.originalFixtureUnchanged = ((Get-Sha256 $rawLocal) -eq $case.rawSha256) -and ((Get-Sha256 $xmpLocal) -eq $case.xmpSha256)
+
+# Drawn-mask geometry through Binder + JNI (dd_host_mask_geometry, protocol 9) on the original fixture XMP: the grid
+# round trip and, without other geometric modules, the analytic rawprepare + orientation golden (check_mask_geometry.py).
+$geometry = Join-Path $run 'geometry-6.txt'
+$checks.geometryAnswered = (Get-Lines 6) -match 'geometry outcome=success'
+if ($checks.geometryAnswered) {
+    Invoke-Adb @('pull', "$remote/geometry-6.txt", $geometry) | Out-Null
+    $geometryReport = @(& $python -B (Join-Path $PSScriptRoot 'check_mask_geometry.py') $geometry --xmp $xmpLocal --raw $rawLocal)
+    $checks.geometryMatchesDarktable = $LASTEXITCODE -eq 0
+    [IO.File]::WriteAllLines((Join-Path $run 'geometry-check.txt'), [string[]]$geometryReport)
+    $geometryReport | ForEach-Object { Write-Host "  $_" }
+} else { $checks.geometryMatchesDarktable = $false }
+
+[ordered]@{
+    fixture = $FixtureId; checks = $checks
+    maskVsPlain = $maskVsPlain; reloadVsEditPreview = $reloadVsPreview; desktopReloadVsPhonePreview = $desktopMetrics; desktopReload = $desktop
+    jobLines = @(1..6 | ForEach-Object { Get-Lines $_ })
+} | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8
+$checks.GetEnumerator() | ForEach-Object { Write-Host ("{0,-32} {1}" -f $_.Key, $(if ($_.Value) { 'PASS' } else { 'FAIL' })) }
+Write-Host "Results: $run"
+if (@($checks.Values | Where-Object { -not $_ }).Count) { throw 'At least one device mask check failed' }

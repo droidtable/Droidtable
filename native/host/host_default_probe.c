@@ -6,11 +6,18 @@
  *
  * The edit group may be repeated: one native history item per group, in order. PRIORITY may carry a switch,
  * `0:on` or `0:off`, which also switches the module on or off with the edit (dd_host_set_module_state).
+ * A PRIORITY of `mask:PRIORITY[:on|:off][:label]` instead applies a mask edit (dd_host_set_module_mask) and
+ * consumes two more arguments: BLEND_FILE (the new 420-byte blendop_params) and FORMS_FILE (the complete
+ * resulting form list as an M1 TLV blob; pass an empty-forms TLV to clear all drawn forms).
  * With the environment variable DD_PROBE_SIDECAR the RAW is opened with that sidecar instead of none.
  * With DD_PROBE_WORKFLOW the RAW is first opened and closed once with the startup workflow, then
  * dd_host_set_workflow switches to the given workflow  before the proof runs. * With DD_PROBE_PREVIEW=1 the probe also proves dd_host_render_preview: it writes sidecar-N.xmp and
  * preview-N.png before the edits (N = 0) and after each edit group (N = 1, 2, ...), then preview-repeat.png
  * without a change, and prints the time of each preview render.
+ * With DD_PROBE_MASK_GEOMETRY=GRID the probe writes mask-geometry.txt (dd_host_mask_geometry after all edits:
+ * With DD_PROBE_BLENDING_OPS=1 the probe writes blending-ops.txt (dd_host_blending_operations of the
+ * open image: the comma-separated operations with IOP_FLAGS_SUPPORTS_BLENDING, right after the open).
+ * the grid size, then one float per line).
  *
  * Outputs in WORKSPACE: sidecar.xmp (the first sidecar), render.png, and default-params.bin / default-params.bin.original
  * are not written here; derive edit params from sidecar.xmp with tools/prepare_host_edit_params.py. */
@@ -44,6 +51,7 @@ static int report(const char *step, dd_status status, const dd_error *error)
 {
   printf("%s status=%d stage=%d native=%d message=%s\n", step, status, error->stage, error->native_code,
          status == DD_OK ? "ok" : error->message);
+  fflush(stdout);
   return status == DD_OK;
 }
 
@@ -73,10 +81,11 @@ static int preview_step(dd_image_handle image, const char *workspace, const char
 
 static int run(int argc, char **argv)
 {
-  if(argc < 6 || (argc - 6) % 3 != 0)
+  if(argc < 6)
   {
     fprintf(stderr, "usage: host-default-probe RESOURCES MODULES WORKSPACE RAW DIMENSION "
-                    "[EDIT_OPERATION PARAMS_FILE PRIORITY]...\n");
+                    "[EDIT_OPERATION PARAMS_FILE PRIORITY]... (PRIORITY `mask:P[:on|:off][:label]` takes "
+                    "BLEND_FILE FORMS_FILE as two more arguments)\n");
     return 2;
   }
   char config[4096], cache[4096], temporary[4096], sidecar[4096], png[4096];
@@ -109,6 +118,18 @@ static int run(int argc, char **argv)
   if(!report("report", dd_host_get_history_report(image, &history, &error), &error)) goto close;
   printf("history count=%u end=%u masks=%u order=%u editable=%u\n", history.history_count, history.history_end,
          history.mask_history_count, history.iop_order_version, history.editable_modules);
+  const char *blending_ops = getenv("DD_PROBE_BLENDING_OPS");
+  if(blending_ops && !strcmp(blending_ops, "1"))
+  {
+    char ops[2048];
+    if(report("blending-ops", dd_host_blending_operations(image, ops, sizeof(ops), &error), &error))
+    {
+      char ops_path[4200];
+      snprintf(ops_path, sizeof(ops_path), "%s/blending-ops.txt", argv[3]);
+      FILE *ops_file = fopen(ops_path, "w");
+      if(ops_file) { fputs(ops, ops_file); fputc('\n', ops_file); fclose(ops_file); }
+    }
+  }
   const char *hue_box = getenv("DD_PROBE_HUE_BOX");
   if(hue_box && *hue_box)
   {
@@ -124,13 +145,25 @@ static int run(int argc, char **argv)
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
   if(previews && !preview_step(image, argv[3], "0", dimension, 1, &error)) goto close;
-  for(int i = 6; i < argc; i += 3)
+  int step = 0;
+  for(int i = 6; i < argc;)
   {
     uint8_t *params = NULL;
     uint32_t size = 0;
     if(!read_file(argv[i + 1], &params, &size)) { fprintf(stderr, "cannot read params\n"); goto close; }
+    const char *priority_arg = argv[i + 2];
+    const int mask_edit = strncmp(priority_arg, "mask:", 5) == 0;
+    uint8_t *blend = NULL, *forms = NULL;
+    uint32_t blend_size = 0, forms_size = 0;
+    if(mask_edit)
+    {
+      if(i + 4 >= argc) { fprintf(stderr, "mask edit needs BLEND_FILE FORMS_FILE\n"); free(params); goto close; }
+      /* "-" means the argument is absent: no blend params / drawn forms unchanged. */
+      if(strcmp(argv[i + 3], "-") && !read_file(argv[i + 3], &blend, &blend_size)) { fprintf(stderr, "cannot read blend\n"); free(params); goto close; }
+      if(strcmp(argv[i + 4], "-") && !read_file(argv[i + 4], &forms, &forms_size)) { fprintf(stderr, "cannot read forms\n"); free(params); free(blend); goto close; }
+    }
     char *end = NULL;
-    const int32_t priority = (int32_t)strtol(argv[i + 2], &end, 10);
+    const int32_t priority = (int32_t)strtol(priority_arg + (mask_edit ? 5 : 0), &end, 10);
     /* The priority argument may carry ":on"/":off" and then a ":label" for the instance's multi_name. */
     const char *label = NULL;
     int32_t enabled = -1;
@@ -143,17 +176,62 @@ static int run(int argc, char **argv)
     else if(end && *end == ':')
       label = end + 1;
     dd_status status;
-    if(enabled >= 0)
+    if(mask_edit)
+      status = dd_host_set_module_mask(image, argv[i], priority, params, size, enabled >= 0 ? enabled : 1, label,
+                                       blend, blend_size, forms, forms_size, &error);
+    else if(enabled >= 0)
       status = dd_host_set_module_state(image, argv[i], priority, params, size, enabled, label, &error);
     else
       status = dd_host_set_module_params(image, argv[i], priority, params, size, label, &error);
     free(params);
+    free(blend);
+    free(forms);
     if(!report("edit", status, &error)) goto close;
+    step++;
     char name[16];
-    snprintf(name, sizeof(name), "%d", (i - 6) / 3 + 1);
+    snprintf(name, sizeof(name), "%d", step);
     if(previews && !preview_step(image, argv[3], name, dimension, 1, &error)) goto close;
+    i += mask_edit ? 5 : 3;
   }
   if(previews && !preview_step(image, argv[3], "repeat", dimension, 0, &error)) goto close;
+  const char *geometry_grid = getenv("DD_PROBE_MASK_GEOMETRY");
+  if(geometry_grid && *geometry_grid)
+  {
+    /* the mask geometry after all edits, one float per line, for tools/check_mask_geometry.py */
+    const uint32_t grid = (uint32_t)strtoul(geometry_grid, NULL, 10);
+    const uint32_t count = DD_MASK_GEOMETRY_COUNT(grid);
+    float *values = calloc(count, sizeof(float));
+    if(!values) goto close;
+    const double start = now_ms();
+    const dd_status status = dd_host_mask_geometry(image, grid, values, count, &error);
+    printf("mask-geometry grid=%u ms=%.1f\n", grid, now_ms() - start);
+    if(!report("mask-geometry", status, &error)) { free(values); goto close; }
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/mask-geometry.txt", argv[3]);
+    FILE *file = fopen(path, "w");
+    if(!file) { free(values); goto close; }
+    fprintf(file, "%u\n", grid);
+    for(uint32_t k = 0; k < count; k++) fprintf(file, "%.9g\n", values[k]);
+    fclose(file);
+    free(values);
+  }
+  const char *mask_preview = getenv("DD_PROBE_MASK_PREVIEW");
+  if(mask_preview && *mask_preview)
+  {
+    /* the exact "show mask" render of one module instance, after all edits: dd_host_render_mask */
+    char *op = strdup(mask_preview);
+    char *colon = strchr(op, ':');
+    if(!op || !colon) { fprintf(stderr, "DD_PROBE_MASK_PREVIEW needs operation:priority\n"); free(op); goto close; }
+    *colon = '\0';
+    const int32_t priority = (int32_t)strtol(colon + 1, NULL, 10);
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/mask-preview-%s-%d.png", argv[3], op, priority);
+    const double start = now_ms();
+    const dd_status status = dd_host_render_mask(image, op, priority, path, (uint32_t)dimension, &error);
+    printf("mask-preview %s:%d ms=%.1f\n", op, priority, now_ms() - start);
+    free(op);
+    if(!report("mask-preview", status, &error)) goto close;
+  }
   if(!report("write", dd_host_write_sidecar(image, sidecar, &error), &error)) goto close;
   if(!report("render", dd_host_render(image, png, (uint32_t)dimension, &error), &error)) goto close;
   failed = 0;

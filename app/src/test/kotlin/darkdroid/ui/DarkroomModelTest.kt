@@ -1,16 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.ui
 
+import darkdroid.storage.BlendColorspace
+import darkdroid.storage.BlendParams
+import darkdroid.storage.CirclePoint
 import darkdroid.storage.ColorCalibration
 import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
+import darkdroid.storage.GroupPoint
 import darkdroid.storage.Illuminants
+import darkdroid.storage.MaskForm
+import darkdroid.storage.MaskMode
+import darkdroid.storage.MaskPoints
+import darkdroid.storage.MaskStateBits
+import darkdroid.storage.MaskType
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.TestXmp
+import darkdroid.storage.XmpCanonical
 import darkdroid.storage.openedOf
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -488,5 +503,139 @@ class DarkroomModelTest {
         val sliders2 = m.panel(DarkroomModel.COLOR_HARMONIZER).sliders
         assertTrue(sliders2.first { it.field == ModuleLayouts.CH_ANCHOR }.visible)
         assertTrue(sliders2.none { it.field in ModuleLayouts.CH_CUSTOM_HUE && it.visible })
+    }
+
+    // ---- masks (Roadmap_mask.md M3) ---------------------------------------------
+
+    private fun maskBlendHex(): String {
+        val b = BlendParams.parse(XmpCanonical.decodeBlob(ModuleLayouts.DEFAULT_BLEND_HEX))
+        b.blendCst = BlendColorspace.RGB_SCENE
+        b.maskMode = MaskMode.ENABLED or MaskMode.MASK
+        b.maskId = 100
+        return XmpCanonical.hex(b.toByteArray())
+    }
+
+    private fun maskEntry(form: MaskForm) = TestXmp.MaskEntry(
+        form.num, form.formid, form.type, form.name, form.version, XmpCanonical.hex(form.pointsBlob), form.nb,
+        XmpCanonical.hex(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(form.source[0]).putFloat(form.source[1]).array()),
+    )
+
+    private fun blendlessModel() = model(listOf(
+        TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
+    ))
+
+    private fun maskedModel(): DarkroomModel {
+        // one history item -> history_end 1, so the mask rows carry num 0
+        val circle = MaskForm(0, 50, MaskType.CIRCLE, "circle #50", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(CirclePoint(0.5f, 0.5f, 0.1f, 0.02f))), 1)
+        val group = MaskForm(0, 100, MaskType.GROUP or MaskType.CLONE, "group `exposure'", MaskForm.VERSION,
+            floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(GroupPoint(50, 100, MaskStateBits.USE or MaskStateBits.SHOW, 1f))), 1)
+        val xmp = TestXmp.build(
+            items = listOf(TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = maskBlendHex(), modversion = 7)),
+            maskEntries = listOf(maskEntry(circle), maskEntry(group)),
+        )
+        return DarkroomModel(EditSession(openedOf(xmp)))
+    }
+
+    @Test
+    fun maskButtonOnlyOnBlendingModulesWithAnInstance() {
+        val m = blendlessModel()
+        val exposure = m.panels().first { it.operation == "exposure" }
+        val flip = m.panels().first { it.operation == "flip" }
+        assertNotNull(exposure.mask)
+        assertNull(flip.mask)
+        // no drawn mask in the opened sidecar: nothing drawn, nothing edited, not active
+        assertEquals(false, exposure.mask!!.drawn)
+        assertEquals(false, exposure.mask!!.edited)
+        assertEquals(0, exposure.mask!!.formCount)
+        assertEquals(false, exposure.mask!!.active)
+        // an instance without a blend blob in the history cannot be masked: no button
+        assertNull(model().panels().first { it.operation == "exposure" }.mask)
+    }
+
+    @Test
+    fun maskSummaryCountsTheOpenedDrawnForms() {
+        val m = maskedModel()
+        val exposure = m.panels().first { it.operation == "exposure" }
+        assertEquals(true, exposure.mask!!.drawn)
+        assertEquals(1, exposure.mask!!.formCount)
+        assertEquals(false, exposure.mask!!.edited)
+        assertEquals(true, exposure.mask!!.active)
+    }
+
+    @Test
+    fun maskSummaryActiveCoversDrawnParametricAndPending() {
+        assertEquals(false, MaskSummary(drawn = false, parametric = false, formCount = 0, edited = false).active)
+        assertEquals(true, MaskSummary(drawn = true, parametric = false, formCount = 1, edited = false).active)
+        assertEquals(true, MaskSummary(drawn = false, parametric = true, formCount = 0, edited = false).active)
+        assertEquals(true, MaskSummary(drawn = false, parametric = false, formCount = 0, edited = true).active)
+    }
+
+    @Test
+    fun acceptingTheMaskEditorMarksThePanelEdited() {
+        val m = blendlessModel()
+        val panel = m.panels().first { it.operation == "exposure" }
+        val editor = m.openMaskEditor(panel.id)
+        assertNotNull(editor)
+        val id = editor!!.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f)
+        assertTrue(id > 0)
+        assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
+        val after = m.panels().first { it.operation == "exposure" }
+        assertEquals(true, after.mask!!.edited)
+        assertEquals(true, after.mask!!.drawn)
+        assertEquals(1, after.mask!!.formCount)
+        assertEquals(true, after.mask!!.active)
+        assertEquals(true, after.edited)
+    }
+
+    @Test
+    fun openMaskEditorIsNullForNonBlendingModules() {
+        val m = blendlessModel()
+        val flip = m.panels().first { it.operation == "flip" }
+        assertNull(m.openMaskEditor(flip.id))
+    }
+
+    @Test
+    fun maskGatesFollowTheEngineReportedBlendingOps() {
+        val m = maskedModel()
+        val exposure = m.panels().first { it.operation == "exposure" }
+        assertNotNull(exposure.mask)
+        assertNotNull(m.openMaskEditorForOperation("exposure", 0))
+        // protocol 11: the engine-reported set replaces the hardcoded fallback everywhere
+        m.blendingOps = emptySet()
+        assertNull(m.maskSummary("exposure", 0))
+        assertNull(m.openMaskEditorForOperation("exposure", 0))
+        assertNull(m.openMaskEditor(exposure.id))
+        // a module the app cannot edit yet (a missing-module header) goes through the same gate
+        m.blendingOps = setOf("exposure", "somefuturemodule")
+        assertNotNull(m.openMaskEditorForOperation("exposure", 0))
+        assertNull(m.openMaskEditorForOperation("somefuturemodule", 0)) // no instance in the history
+        assertNull(m.openMaskEditorForOperation("flip", 0)) // not in the engine's set
+    }
+
+    @Test
+    fun turningOnAnAbsentModuleShowsTheMaskButtonAndOpensTheEditorWithTheDefaultBlend() {
+        val m = model() // only exposure in the history; grain is absent
+        // not turned on yet: no button
+        assertNull(m.panels().first { it.operation == "grain" }.mask)
+        assertNull(m.openMaskEditor("grain"))
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn("grain", true))
+        // turned on: the button appears, with the default blend and no forms yet
+        val panel = m.panels().first { it.operation == "grain" }
+        assertNotNull(panel.mask)
+        assertEquals(false, panel.mask!!.drawn)
+        assertEquals(false, panel.mask!!.edited)
+        assertEquals(0, panel.mask!!.formCount)
+        val editor = m.openMaskEditor(panel.id)
+        assertNotNull(editor)
+        assertEquals(BlendParams.SIZE, editor!!.blendBytes().size)
+        assertArrayEquals(ModuleLayouts.defaultBlendHex("grain", sceneReferred = true).let(XmpCanonical::decodeBlob), editor.blendBytes())
+        assertTrue(editor.forms().isEmpty())
+        // drawing a shape and accepting produces one mask edit on the turned-on instance
+        editor.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f)
+        assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
+        assertEquals(true, m.panels().first { it.operation == "grain" }.mask!!.edited)
     }
 }

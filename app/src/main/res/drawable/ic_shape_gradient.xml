@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Mask editor shape picker: the gradient shape, a frame with a left-to-right fade (stepped alpha bars,
+     the tint keeps the alpha so the fade survives theming). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M5.5,5h13c0.83,0 1.5,0.67 1.5,1.5v11c0,0.83 -0.67,1.5 -1.5,1.5h-13C4.67,19 4,18.33 4,17.5v-11C4,5.67 4.67,5 5.5,5zM6,7v10h12V7H6z" />
+    <path android:fillColor="#FF000000" android:pathData="M6,7h1.5v10H6z" />
+    <path android:fillColor="#E0000000" android:pathData="M7.5,7h1.5v10h-1.5z" />
+    <path android:fillColor="#C0000000" android:pathData="M9,7h1.5v10H9z" />
+    <path android:fillColor="#A0000000" android:pathData="M10.5,7h1.5v10h-1.5z" />
+    <path android:fillColor="#80000000" android:pathData="M12,7h1.5v10H12z" />
+    <path android:fillColor="#60000000" android:pathData="M13.5,7h1.5v10h-1.5z" />
+    <path android:fillColor="#40000000" android:pathData="M15,7h1.5v10H15z" />
+    <path android:fillColor="#20000000" android:pathData="M16.5,7h1.5v10h-1.5z" />
+</vector>

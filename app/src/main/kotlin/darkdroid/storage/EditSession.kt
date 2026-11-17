@@ -22,6 +22,12 @@ enum class EditOutcome {
 
     /** The opened sidecar could not be parsed. */
     MALFORMED_SIDECAR,
+
+    /** The module has no `IOP_FLAGS_SUPPORTS_BLENDING` (not in [EditSession.maskableOperations]) and cannot carry a mask. */
+    NOT_MASKABLE,
+
+    /** A drawn-mask edit of another instance is already pending; one save batch carries at most one. */
+    MASK_SAVE_LIMIT,
 }
 
 /**
@@ -41,6 +47,33 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     var opened: OpenedSidecar = opened
         private set
 
+    /**
+     * The open image's blending-capable module operations (protocol 11: the engine's real
+     * IOP_FLAGS_SUPPORTS_BLENDING set via dd_host_blending_operations). Until the engine reports
+     * it, the hardcoded [Masks.BLENDING_OPERATIONS] stands in. Which modules may carry a mask
+     * ([setMask], [maskPreviewEdit]) and which rows show the mask button follows this set.
+     */
+    var maskableOperations: Set<String> = Masks.BLENDING_OPERATIONS
+
+    /** Whether the open photo's workflow is scene-referred; sets the default blend colorspace of RGB modules ([defaultBlend]). */
+    var sceneReferred: Boolean = true
+
+    private val defaultBlendCache = HashMap<String, ByteArray>()
+
+    /** The default blend blob (blendop v14, no mask) of a module the opened history lacks, decoded once per operation. */
+    fun defaultBlend(operation: String): ByteArray = defaultBlendCache.getOrPut(operation) {
+        XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex(operation, sceneReferred))
+    }
+
+    /**
+     * Whether [target] can carry a mask edit: an instance of the opened history with a blend blob, or a module
+     * switched on in this session that the history lacks (priority 0, image-independent defaults — the save
+     * appends it as a new history item with the edit's blend and mask rows).
+     */
+    private fun maskable(target: Target, operation: String, priority: Int): Boolean =
+        target.inHistory && target.baselineBlend != null ||
+            (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation))
+
     private class Target(
         val operation: String,
         val priority: Int,
@@ -55,13 +88,31 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         val baselineLabel: String = "",
         /** The label the user set; `null` leaves the opened one. */
         var label: String? = null,
+        /** The opened instance's blendop_params blob; `null` when it has none (module not in history). */
+        val baselineBlend: ByteArray? = null,
+        /** The image's effective form list at baseline; `null` when there are none. */
+        val baselineForms: List<MaskForm>? = null,
+        /** The pending blend params (Roadmap_mask.md M3); `null` = the opened blend is kept. */
+        var blend: ByteArray? = null,
+        /** The pending complete form list; `null` = drawn forms unchanged (a parametric-only edit). */
+        var masks: List<MaskForm>? = null,
     ) {
         val enabled: Boolean get() = explicit ?: (!params.contentEquals(baseline) || baselineEnabled)
 
         fun toEdit(): SidecarEdit? {
             val labelChanged = label != null && label != baselineLabel
-            return if ((params.contentEquals(baseline) && enabled == baselineEnabled && !labelChanged) || (!inHistory && !enabled)) null
-            else SidecarEdit(operation, params, priority, enabled, if (labelChanged) label else null)
+            val blendChanged = blend != null && (baselineBlend == null || !blend.contentEquals(baselineBlend))
+            val masksChanged = masks != null && !Masks.formsEqual(masks, baselineForms)
+            // mask forms require blend params in the wire edit; without a blend change the opened one rides along
+            val editBlend = when {
+                blendChanged -> blend
+                masksChanged -> blend ?: baselineBlend
+                else -> null
+            }
+            val editMasks = if (masksChanged) masks else null
+            val plain = params.contentEquals(baseline) && enabled == baselineEnabled && !labelChanged
+            return if ((plain && editBlend == null && editMasks == null) || (!inHistory && !enabled)) null
+            else SidecarEdit(operation, params, priority, enabled, if (labelChanged) label else null, editBlend, editMasks)
         }
     }
 
@@ -110,6 +161,33 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
     /** [bytes] parsed; repeated calls with the same byte array return the cached [Document]. */
     fun parsedOf(bytes: ByteArray): Document = parsed.getOrPut(bytes) { XmpCanonical.parse(bytes).also { parseCount++ } }
+
+    /**
+     * The decoded `masks_history` form snapshot per parsed document. [Masks.effectiveForms] decodes every row's
+     * blobs, and the darkroom resolves every module field on each slider release and module toggle
+     * (DarkroomModel.panels via showPanels), so without this cache each resolve re-decoded the whole mask history
+     * on the main thread — the "Updating..." label appeared about a second after a module toggle on a photo with
+     * drawn masks. Keyed by document identity like [parsed]: documents are replaced, never mutated.
+     */
+    private val forms = IdentityHashMap<Document, List<MaskForm>>()
+
+    /** How often [formsOf] actually decoded the mask history; a test hook proving the cache works. */
+    internal var formsCount = 0
+        private set
+
+    /** The cached [Masks.effectiveForms] of [doc]; decoded once per parsed sidecar. */
+    private fun formsOf(doc: Document): List<MaskForm> = forms.getOrPut(doc) { Masks.effectiveForms(doc).also { formsCount++ } }
+
+    /** The effective baseline's form snapshot, decoded once per sidecar version (see [formsOf]). */
+    fun effectiveForms(): List<MaskForm> = formsOf(parsedOf(effectiveBytes))
+
+    /** [Masks.maskState] of one instance on the cached baseline parse and form snapshot. */
+    fun maskState(operation: String, priority: Int): MaskState? = try {
+        val doc = parsedOf(effectiveBytes)
+        Masks.maskState(doc, operation, priority, formsOf(doc))
+    } catch (e: XmpFormatException) {
+        null
+    }
 
     private var savedCursor: Int = savedEndOf(opened)
 
@@ -210,7 +288,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         val changed = ModuleLayouts.write(field, target.params, value)
         val explicit = if (changed.contentEquals(target.params) || target.explicit == true) target.explicit else null
         val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, changed, explicit,
-            target.inHistory, target.baselineLabel, target.label)
+            target.inHistory, target.baselineLabel, target.label, target.baselineBlend, target.baselineForms,
+            target.blend, target.masks)
         if (!exceedsLimit(target, probe)) {
             target.params = changed
             target.explicit = explicit
@@ -260,7 +339,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             is Resolved.Failed -> return r.outcome
         }
         val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params, on,
-            target.inHistory, target.baselineLabel, target.label)
+            target.inHistory, target.baselineLabel, target.label, target.baselineBlend, target.baselineForms,
+            target.blend, target.masks)
         if (exceedsLimit(target, probe)) return EditOutcome.TOO_MANY_EDITS
         target.explicit = on
         targets[key] = target
@@ -342,7 +422,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         val previous = target.label
         target.label = label
         val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, target.params,
-            target.explicit, target.inHistory, target.baselineLabel, label)
+            target.explicit, target.inHistory, target.baselineLabel, label, target.baselineBlend, target.baselineForms,
+            target.blend, target.masks)
         return if (exceedsLimit(target, probe)) {
             target.label = previous
             EditOutcome.TOO_MANY_EDITS
@@ -351,6 +432,78 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             if (!sameEdits(before, edits)) onNewBranch()
             EditOutcome.APPLIED
         }
+    }
+
+    /**
+     * The pending edit of one instance (params, state, label and mask payload), or `null` when the
+     * instance has no pending edit. The darkroom reads the mask summary from it.
+     */
+    fun pendingEdit(operation: String, priority: Int): SidecarEdit? = targets[operation to priority]?.toEdit()
+
+    /**
+     * Sets the mask edit of one instance (Roadmap_mask.md M3): [blend] is the instance's complete new
+     * blendop_params (420 bytes) and [masks] the complete resulting form list, or `null` for a
+     * parametric-only edit (blend without drawn forms). The edit coalesces per instance: the latest
+     * mask state wins, and a state equal to the opened one removes the mask component again.
+     *
+     * Blending-capable modules (see [maskableOperations]) can be masked when they have an instance in the
+     * opened history, or when they were switched on in this session and the history lacks them (the save then
+     * appends a new history item). At most one instance can carry drawn forms in one save batch (the
+     * validator rule), so a second drawn-mask edit is refused with [EditOutcome.MASK_SAVE_LIMIT].
+     */
+    fun setMask(operation: String, priority: Int, blend: ByteArray, masks: List<MaskForm>?): EditOutcome {
+        require(blend.size == BlendParams.SIZE) { "blend params must be ${BlendParams.SIZE} bytes at version ${BlendParams.VERSION}" }
+        if (operation !in maskableOperations) return EditOutcome.NOT_MASKABLE
+        val field = representative(operation)
+        val key = operation to priority
+        val target = targets[key] ?: when (val r = resolve(field, priority)) {
+            is Resolved.Found -> r.target
+            is Resolved.Failed -> return r.outcome
+        }
+        if (!maskable(target, operation, priority)) return EditOutcome.NO_SUCH_INSTANCE
+        if (masks != null && targets.any { (k, t) -> k != key && t.toEdit()?.masks != null }) {
+            return EditOutcome.MASK_SAVE_LIMIT
+        }
+        if (masks != null) {
+            // the same rules [SidecarEdit] enforces, fail-closed before anything is pending
+            require(masks.all { it.version == MaskForm.VERSION }) { "unsupported mask form version" }
+            val ids = masks.map { it.formid }
+            require(ids.all { it > 0 } && ids.distinct().size == ids.size) { "invalid or duplicate mask form id" }
+            val b = BlendParams.parse(blend)
+            if (masks.isEmpty()) require(b.maskId == 0) { "clearing all forms requires mask_id 0" }
+            else if (b.maskId != 0) {
+                require(masks.any { it.formid == b.maskId && it.shape == MaskType.GROUP }) {
+                    "drawn mask requires its group form in the list"
+                }
+            }
+        }
+        val before = edits
+        target.blend = blend.copyOf()
+        target.masks = masks?.map { it.copy() }
+        targets[key] = target
+        if (!sameEdits(before, edits)) onNewBranch()
+        return EditOutcome.APPLIED
+    }
+
+    /**
+     * The wire edit the mask state ([blend], [masks]) of (operation, priority) would produce, without applying
+     * it — for rendering a mask preview of the in-progress editor state. `null` when the instance cannot be
+     * masked or the state equals the opened one (then no mask edit is needed for the preview).
+     */
+    fun maskPreviewEdit(operation: String, priority: Int, blend: ByteArray, masks: List<MaskForm>?): SidecarEdit? {
+        if (operation !in maskableOperations) return null
+        val field = representative(operation)
+        val key = operation to priority
+        val target = targets[key] ?: (resolve(field, priority) as? Resolved.Found)?.target ?: return null
+        if (!maskable(target, operation, priority)) return null
+        val savedBlend = target.blend
+        val savedMasks = target.masks
+        target.blend = blend.copyOf()
+        target.masks = masks?.map { it.copy() }
+        val edit = target.toEdit()
+        target.blend = savedBlend
+        target.masks = savedMasks
+        return edit
     }
 
     /** The current label of one instance: the pending rename, else the opened history's multi_name. */
@@ -414,6 +567,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
                     t.params = e.params.copyOf()
                     t.explicit = e.enabled
                     t.label = e.name
+                    t.blend = e.blend?.copyOf()
+                    t.masks = e.masks?.map { it.copy() }
                     targets[e.operation to e.priority] = t
                 }
                 is Resolved.Failed -> Unit
@@ -424,8 +579,11 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private fun sameEdits(a: List<SidecarEdit>, b: List<SidecarEdit>): Boolean =
         a.size == b.size && a.zip(b).all { (x, y) ->
             x.operation == y.operation && x.priority == y.priority && x.enabled == y.enabled &&
-                x.params.contentEquals(y.params)
+                x.params.contentEquals(y.params) && sameBytes(x.blend, y.blend) && Masks.formsEqual(x.masks, y.masks)
         }
+
+    private fun sameBytes(a: ByteArray?, b: ByteArray?): Boolean =
+        (a == null && b == null) || (a != null && b != null && a.contentEquals(b))
 
     /** Continues from the sidecar that a verified save just published; the pending edits are now part of it. */
     fun rebase(published: OpenedSidecar) {
@@ -473,8 +631,15 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         if (!ModuleLayouts.supports(field, instance)) {
             Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
         } else {
-            val label = try { SidecarModules.labelOf(parsedOf(bytes), field.operation, priority) } catch (e: XmpFormatException) { "" }
+            val doc = parsedOf(bytes)
+            val label = try { SidecarModules.labelOf(doc, field.operation, priority) } catch (e: XmpFormatException) { "" }
+            val baselineBlend = try {
+                Masks.maskState(doc, field.operation, priority, formsOf(doc))?.blend?.toByteArray()
+            } catch (e: XmpFormatException) { null }
+            val baselineForms = try {
+                formsOf(doc).ifEmpty { null }
+            } catch (e: XmpFormatException) { null }
             Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf(),
-                baselineLabel = label))
+                baselineLabel = label, baselineBlend = baselineBlend, baselineForms = baselineForms))
         }
 }

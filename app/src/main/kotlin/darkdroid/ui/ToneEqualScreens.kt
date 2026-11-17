@@ -79,7 +79,9 @@ fun ToneEqualAdvancedPage(panel: ModulePanel, model: DarkroomViewModel, modifier
         val max = ToneEqualGeometry.SMOOTHING_SLIDER_MAX
         // a drag only shows its value; the edit (and the preview recompute) happens on release
         var dragSmoothing by remember { mutableStateOf<Float?>(null) }
-        val sv = ToneEqualGeometry.smoothingToSlider(dragSmoothing ?: smoothing.value)
+        // dragSmoothing is already in slider units; only the stored value needs the log conversion
+        // (converting a negative drag value again would give NaN and crash the slider's semantics)
+        val sv = dragSmoothing ?: ToneEqualGeometry.smoothingToSlider(smoothing.value)
         // the field id of the slider whose value is being typed in, or null
         var entering by remember { mutableStateOf<String?>(null) }
         if (entering == smoothing.field.id) ValueEntryDialog(

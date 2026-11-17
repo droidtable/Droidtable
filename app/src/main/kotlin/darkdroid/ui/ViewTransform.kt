@@ -32,6 +32,14 @@ class ViewTransform(val scale: Float = MIN_SCALE, val offsetX: Float = 0f, val o
     fun doubleTapped(focusX: Float, focusY: Float, viewW: Float, viewH: Float, fit: Fit): ViewTransform =
         if (zoomed) ViewTransform() else ViewTransform().zoomedBy(DOUBLE_TAP_SCALE, focusX, focusY, viewW, viewH, fit)
 
+    /**
+     * The view was resized (a panel appeared or disappeared, the device rotated). The image centre sits at
+     * `view/2 + offset` on screen, so the offset compensates half the size change to keep the centre where it
+     * was, then re-clamps for the new size; [fit] is the fit for the NEW size.
+     */
+    fun resizedTo(oldW: Float, oldH: Float, newW: Float, newH: Float, fit: Fit): ViewTransform =
+        ViewTransform(scale, offsetX + (oldW - newW) / 2, offsetY + (oldH - newH) / 2).clamped(newW, newH, fit)
+
     fun clamped(viewW: Float, viewH: Float, fit: Fit): ViewTransform {
         val limitX = max(0f, (scale * fit.width - viewW) / 2)
         val limitY = max(0f, (scale * fit.height - viewH) / 2)

@@ -18,6 +18,18 @@ object TestXmp {
         val handEdited: Boolean = false,
     )
 
+    /** One `darktable:masks_history` row with all attributes (Roadmap_mask.md M0 tests). */
+    class MaskEntry(
+        val num: Int,
+        val id: Int,
+        val type: Int,
+        val name: String = "form",
+        val version: Int = MaskForm.VERSION,
+        val points: String = "0011",
+        val nb: Int = 1,
+        val src: String = "0000000000000000",
+    )
+
     val exposureParams = "0000000000000000000000000000000000000000000000000000803f"
     val editedParams = "00000000000000000000003f0000000000000000000000000000803f"
     const val HASH_A = "00112233445566778899aabbccddeeff"
@@ -43,6 +55,7 @@ object TestXmp {
         orderVersion: String? = "4",
         orderList: String? = null,
         masks: List<Pair<Int, Int>> = emptyList(),
+        maskEntries: List<MaskEntry> = emptyList(),
     ): ByteArray {
         val lis = items.mapIndexed { index, item ->
             val a = listOf(
@@ -56,10 +69,18 @@ object TestXmp {
             "$indent$indent$indent<rdf:li ${(if (attributeOrderReversed) a.reversed() else a).joinToString(" ")}/>"
         }.joinToString("\n")
         val rightsXml = rights.joinToString("\n") { "$indent$indent$indent<rdf:li xml:lang=\"x-default\">$it</rdf:li>" }
-        val masksXml = if (masks.isEmpty()) "" else buildString {
+        val masksXml = if (masks.isEmpty() && maskEntries.isEmpty()) "" else buildString {
             append("$indent$indent<darktable:masks_history><rdf:Seq>\n")
             masks.forEach { (num, id) ->
                 append("$indent$indent$indent<rdf:li darktable:mask_num=\"$num\" darktable:mask_id=\"$id\" darktable:mask_points=\"0011\"/>\n")
+            }
+            maskEntries.forEach { m ->
+                append(
+                    "$indent$indent$indent<rdf:li darktable:mask_num=\"${m.num}\" darktable:mask_id=\"${m.id}\" " +
+                        "darktable:mask_type=\"${m.type}\" darktable:mask_name=\"${m.name}\" " +
+                        "darktable:mask_version=\"${m.version}\" darktable:mask_points=\"${m.points}\" " +
+                        "darktable:mask_nb=\"${m.nb}\" darktable:mask_src=\"${m.src}\"/>\n"
+                )
             }
             append("$indent$indent</rdf:Seq></darktable:masks_history>\n")
         }

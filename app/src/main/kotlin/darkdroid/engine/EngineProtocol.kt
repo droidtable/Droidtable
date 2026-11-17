@@ -12,9 +12,41 @@ object EngineProtocol {
      * (EngineResult.autoValue), so a pick box can also measure the color balance rgb mask fulcrums.
      * 7 adds the instance label to module edits (EngineEdit.name / SidecarEdit.name), so the darkroom
      * can rename a module instance like darktable does.
+     * 8 adds blend params and drawn mask forms to module edits (EngineEdit.blend / EngineEdit.masks,
+     * SidecarEdit.blend / SidecarEdit.masks), so the darkroom can draw masks like darktable does.
+     * 9 adds the drawn-mask geometry to session info (InfoRequest.maskGeometryGrid + InfoRequest.edits,
+     * EngineResult.maskGeometry, dd_host_mask_geometry), so the mask editor draws stored forms where
+     * darktable does (through rawprepare's sensor crop, lens, rotation, orientation, canvas and crop).
+     * 10 adds the exact mask preview to preview renders (RenderRequest.maskOperation / maskPriority,
+     * dd_host_render_mask): the module's mask — drawn forms, parametric blendif, combine modes, opacity and
+     * mask blur/feathering — rendered by darktable itself as the preview PNG, for the mask editor's overlay.
+     * 11 adds the open image's blending-capable module operations to every result (dd_host_blending_operations,
+     * EngineResult.blendingOperations): the engine's real IOP_FLAGS_SUPPORTS_BLENDING set decides which module
+     * rows show the mask button, so modules darktable can mask get the button here too.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 7
+    const val VERSION = 11
+
+    /**
+     * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
+     * DD_EDIT_CAPABILITY_MASKS bit in its history report). Client and engine ship in one APK and the
+     * pin moves with the protocol, so the version is the runtime guard; a mixed state degrades to
+     * read-only masks instead of failing.
+     */
+    const val MASKS_SUPPORTED = VERSION >= 8
+
+    /**
+     * Whether the engine of this APK can render a module's mask as the preview PNG (protocol 10,
+     * dd_host_render_mask), for the mask editor's "show mask" overlay.
+     */
+    const val MASK_PREVIEW_SUPPORTED = VERSION >= 10
+
+    /**
+     * Whether the engine of this APK reports the blending-capable operations (protocol 11,
+     * dd_host_blending_operations, EngineResult.blendingOperations), which drive the mask button
+     * on module rows.
+     */
+    const val BLENDING_OPS_SUPPORTED = VERSION >= 11
 
     /**
      * Values of InfoRequest.pickTarget: the parameter a pick box is measured for. `exposure` is the
@@ -31,6 +63,11 @@ object EngineProtocol {
     val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE
     const val MAX_DIMENSION = 32768
 
+    /** Grid sizes the engine accepts for the mask geometry (DD_MASK_GRID_MIN..MAX in darkdroid_host.h). */
+    val MASK_GEOMETRY_GRIDS = 2..129
+    /** The grid the mask editor asks for: 65 x 65 samples each way, about 34 KB over Binder. */
+    const val MASK_GEOMETRY_GRID = 65
+
     /**
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
      * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
@@ -39,6 +76,11 @@ object EngineProtocol {
      */
     const val MAX_EDITS = 26
     const val MAX_PARAMS_BYTES = 4096
+    /**
+     * Mask form TLV per edit (Masks.MAX_TLV_BYTES is 1 MiB, but one Binder transaction carries all edits
+     * of a request, so each edit's blob gets a quarter of the ~1 MiB transaction budget).
+     */
+    const val MAX_MASK_BYTES = 262144
     val EDITABLE_OPERATIONS =
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",

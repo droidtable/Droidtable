@@ -4,11 +4,15 @@ package darkdroid.ui
 import kotlin.math.min
 
 /**
- * Where the full-screen crop editor draws the uncropped image: an [imageWidth] x [imageHeight] image fitted into a
+ * Where a full-screen editor draws the image: an [imageWidth] x [imageHeight] image fitted into a
  * [canvasWidth] x [canvasHeight] area, [inset] pixels from each side so the handles on the image border stay
- * touchable. Converts between touch pixels and the [CropEditor]'s image fractions.
+ * touchable. [scale]/[offsetX]/[offsetY] zoom and pan the image about the canvas centre (a [ViewTransform]);
+ * at the default 1/0/0 the plain fit is drawn. Converts between touch pixels and the image's fractions.
  */
-class CropViewport(canvasWidth: Float, canvasHeight: Float, imageWidth: Int, imageHeight: Int, inset: Float) {
+class CropViewport(
+    canvasWidth: Float, canvasHeight: Float, imageWidth: Int, imageHeight: Int, inset: Float,
+    scale: Float = 1f, offsetX: Float = 0f, offsetY: Float = 0f,
+) {
     val width: Float
     val height: Float
     val left: Float
@@ -17,11 +21,11 @@ class CropViewport(canvasWidth: Float, canvasHeight: Float, imageWidth: Int, ima
     init {
         val availableW = (canvasWidth - 2 * inset).coerceAtLeast(0f)
         val availableH = (canvasHeight - 2 * inset).coerceAtLeast(0f)
-        val scale = if (imageWidth <= 0 || imageHeight <= 0) 0f else min(availableW / imageWidth, availableH / imageHeight)
-        width = imageWidth * scale
-        height = imageHeight * scale
-        left = (canvasWidth - width) / 2
-        top = (canvasHeight - height) / 2
+        val fit = if (imageWidth <= 0 || imageHeight <= 0) 0f else min(availableW / imageWidth, availableH / imageHeight)
+        width = imageWidth * fit * scale
+        height = imageHeight * fit * scale
+        left = (canvasWidth - width) / 2 + offsetX
+        top = (canvasHeight - height) / 2 + offsetY
     }
 
     /** Whether the image has a drawable size. */

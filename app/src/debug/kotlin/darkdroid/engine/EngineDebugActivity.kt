@@ -9,8 +9,10 @@ import android.util.Log
 import darkdroid.export.ExportFormat
 import darkdroid.export.ExportSettings
 import darkdroid.settings.Workflow
+import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
 import darkdroid.storage.EngineSidecarStager
+import darkdroid.storage.Masks
 import darkdroid.storage.FilePrivateBackups
 import darkdroid.storage.FileSidecarLocation
 import darkdroid.storage.SessionOpenResult
@@ -37,9 +39,17 @@ import java.util.concurrent.TimeUnit
  * Step 4d options: `exposure=DELTA` renders with the exposure of instance 0 changed by DELTA EV;
  * adding `save` writes that edit into the XMP through the safe save flow (engine stages, SidecarStore
  * validates, backs up, publishes, verifies) and logs the SaveReport instead of rendering.
+ * Mask options (Roadmap_mask.md M3): `mask=NAME` applies the mask edit built by
+ * `tools/prepare_mask_edit.py` — `NAME.blend.bin` and, for drawn edits, `NAME.forms.tlv` in the
+ * external files directory — to instance `maskop=OPERATION` (default exposure), `maskprio=N`
+ * (default 0) via `EditSession.setMask`, then renders with the edit or saves it; the outcome is
+ * logged as `maskOutcome=`.
  * Workflow options: `workflow=sigmoid|filmic|agx|display|none` sends darktable's workflow preference with the job's
  * requests (default: sigmoid); `defaults` asks the engine for the default sidecar of the RAW, writes it to
  * `default-n.xmp` and logs its history operations and module order version instead of rendering.
+ * `geometry` asks the open preview session for the drawn-mask geometry (session info, dd_host_mask_geometry, grid 65,
+ * with the job's edits) and writes it to `geometry-n.txt` in the probe's format (grid, then one float per line)
+ * instead of rendering.
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -49,12 +59,15 @@ class EngineDebugActivity : Activity() {
         val label: String, val raw: String, val xmp: String, val max: Int,
         val readOnlyOutput: Boolean, val timeoutMillis: Long,
         val exposureDelta: Float? = null, val save: Boolean = false,
+        /** Mask edit prefix (`mask=NAME`): `NAME.blend.bin` + optional `NAME.forms.tlv` in the files dir. */
+        val maskPrefix: String? = null, val maskOp: String = "exposure", val maskPrio: Int = 0,
         /** Step 4e fault injection: `conflict` changes the XMP after it was opened, `failwrite` fails the publish half way. */
         val conflict: Boolean = false, val failWrite: Boolean = false,
         /** Step 5 export: `export=MODULE` exports with that format module, `max` as both size bounds. */
         val exportFormat: String? = null,
         val workflow: Workflow = Workflow.DEFAULT,
         val defaults: Boolean = false,
+        val geometry: Boolean = false,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,12 +92,17 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("timeout=") }?.substringAfter('=')?.toLong()
                         ?: EngineClient.DEFAULT_TIMEOUT_MILLIS,
                     options.firstOrNull { it.startsWith("exposure=") }?.substringAfter('=')?.toFloat(),
-                    "save" in options, "conflict" in options, "failwrite" in options,
+                    "save" in options,
+                    options.firstOrNull { it.startsWith("mask=") }?.substringAfter('='),
+                    options.firstOrNull { it.startsWith("maskop=") }?.substringAfter('=') ?: "exposure",
+                    options.firstOrNull { it.startsWith("maskprio=") }?.substringAfter('=')?.toInt() ?: 0,
+                    "conflict" in options, "failwrite" in options,
                     options.firstOrNull { it.startsWith("export=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("workflow=") }?.substringAfter('=')?.let {
                         Workflow.ofShortName(it) ?: error("unknown workflow $it")
                     } ?: Workflow.DEFAULT,
                     "defaults" in options,
+                    "geometry" in options,
                 )
             }
         }
@@ -109,9 +127,24 @@ class EngineDebugActivity : Activity() {
             exportImage(job, n, raw, xmp, rawHash, started)
             return
         }
-        val session = job.exposureDelta?.let { openSession(raw, xmp, it, job.workflow) }
+        val session = if (job.exposureDelta != null || job.maskPrefix != null) openSession(raw, xmp, job.workflow) else null
+        session?.let { s ->
+            job.exposureDelta?.let { s.adjustExposure(it) }
+            job.maskPrefix?.let { prefix ->
+                val blend = File(directory, "$prefix.blend.bin").readBytes()
+                val formsFile = File(directory, "$prefix.forms.tlv")
+                val forms = if (formsFile.exists()) Masks.decodeForms(formsFile.readBytes()) else null
+                val outcome = s.setMask(job.maskOp, job.maskPrio, blend, forms)
+                Log.i(TAG, "#$n case=${job.label} maskOutcome=$outcome op=${job.maskOp} prio=${job.maskPrio} forms=${forms?.size ?: -1}")
+                if (outcome != EditOutcome.APPLIED) s.reset()
+            }
+        }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
+            return
+        }
+        if (job.geometry) {
+            writeGeometry(job, n, raw, xmp, directory, rawHash, session, started)
             return
         }
         // A RAW without sidecar renders from the engine's default; with an edit the engine's default sidecar is the
@@ -190,12 +223,41 @@ class EngineDebugActivity : Activity() {
         )
     }
 
+    /** The drawn-mask geometry of the session for [raw] + [xmp] with the job's edits, as `geometry-n.txt`. */
+    private fun writeGeometry(job: Job, n: Int, raw: File, xmp: File, directory: File, rawHash: String, session: EditSession?, started: Long) {
+        val output = File(directory, "geometry-$n.txt").also { it.delete() }
+        val request = SafRequests.createInfo(
+            contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), sessionKey = Uri.fromFile(raw).toString(),
+            workflow = job.workflow.value, maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = session?.edits.orEmpty(),
+        )
+        val result = try {
+            client.sessionInfo(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            SafRequests.closeInfo(request)
+        }
+        val values = result?.maskGeometry
+        if (values != null) {
+            output.writeText(buildString {
+                append(EngineProtocol.MASK_GEOMETRY_GRID).append('\n')
+                values.forEach { append(it).append('\n') }
+            })
+        }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.i(
+            TAG,
+            "#$n case=${job.label} geometry outcome=${result?.outcome} values=${values?.size} ms=$ms " +
+                "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+        )
+    }
+
     /** Opens the sidecar, or for a RAW without one the engine's default sidecar (the first save creates the file). */
-    private fun openSession(raw: File, xmp: File, delta: Float, workflow: Workflow): EditSession? {
+    private fun openSession(raw: File, xmp: File, workflow: Workflow): EditSession? {
         val store = SidecarStore(FilePrivateBackups(File(filesDir, "sidecar-backups")))
         val engine = AndroidSidecarEngine(client, contentResolver, Uri.fromFile(raw), File(cacheDir, "sidecar-save"), workflow.value)
         return when (val opened = SessionOpener(store, defaults = engine).open(FileSidecarLocation(xmp))) {
-            is SessionOpenResult.Ready -> opened.session.also { it.adjustExposure(delta) }
+            is SessionOpenResult.Ready -> opened.session
             is SessionOpenResult.Failed -> {
                 Log.i(TAG, "session open failed: ${opened.message}")
                 null

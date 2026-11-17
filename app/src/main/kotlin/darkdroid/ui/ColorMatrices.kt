@@ -11,7 +11,8 @@ object ColorMatrices {
         doubleArrayOf(-0.7502, 1.7135, 0.0367),
         doubleArrayOf(0.0389, -0.0685, 1.0296),
     )
-    private val D50 = doubleArrayOf(0.9642, 1.0, 0.8249)
+    /** The D50 white point (XYZ, Y = 1) of the ICC profile connection space. */
+    val D50 = doubleArrayOf(0.9642, 1.0, 0.8249)
     private val SRGB = arrayOf(doubleArrayOf(0.64, 0.33), doubleArrayOf(0.30, 0.60), doubleArrayOf(0.15, 0.06))
 
     fun xyToXYZ(x: Double, y: Double) = doubleArrayOf(x / y, 1.0, (1.0 - x - y) / y)

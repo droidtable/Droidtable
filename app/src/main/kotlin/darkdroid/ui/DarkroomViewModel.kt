@@ -39,6 +39,7 @@ import darkdroid.storage.PrefsFolderStore
 import darkdroid.storage.SafExportWriter
 import darkdroid.storage.SafPhotoFolder
 import darkdroid.storage.InstanceState
+import darkdroid.storage.Masks
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.SessionOpenResult
 import darkdroid.storage.SessionOpener
@@ -73,6 +74,12 @@ class AutoPick(val fieldId: String, val bitmap: Bitmap, val instance: Int = 0)
 
 /** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
 class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
+
+/**
+ * The open full-screen mask editor: the card's id, the editor state, the preview↔module coordinate
+ * mapping and the preview bitmap it is drawn on.
+ */
+class MaskEditing(val panelId: String, val editor: MaskEditor, val mapping: MaskMapping, val bitmap: Bitmap)
 
 /**
  * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
@@ -149,6 +156,16 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The open vignette overlay editor, drawn on the current preview bitmap, or null. */
     var vignetteEditing by mutableStateOf<VignetteEditing?>(null)
         private set
+    /** The open full-screen mask editor, drawn on the current preview bitmap, or null. */
+    var maskEditing by mutableStateOf<MaskEditing?>(null)
+    /** True while the mask editor waits for the engine's mask geometry. */
+    private var maskOpening = false
+        private set
+    /**
+     * The mask editor's "show mask" overlay: the engine-rendered mask of the edited instance (dd_host_render_mask)
+     * as a yellow bitmap, alpha = mask value, at the preview's size; null while hidden.
+     */
+    var maskOverlay by mutableStateOf<Bitmap?>(null)
     var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
         private set
     /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
@@ -246,6 +263,21 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The selected group's modules the app cannot edit yet (scene-referred only), shown as name-only headers. */
     val missingModules: List<ModuleGroups.Missing>
         get() = if (model == null) emptyList() else ModuleGroups.missing(workflow, selectedGroup, panels.map { it.operation })
+
+    /**
+     * Protocol 11: the open image's blending-capable module operations (the engine's
+     * IOP_FLAGS_SUPPORTS_BLENDING set); a module row shows its "Masks" button exactly when its
+     * operation is in this set — for editable cards and missing-module headers alike.
+     */
+    val blendingOps: Set<String>
+        get() = model?.blendingOps ?: Masks.BLENDING_OPERATIONS
+
+    /** The first active instance priority of [operation] in the opened history (0 when it has none). */
+    fun instancePriorityOf(operation: String): Int =
+        model?.session?.instancePriorities(operation)?.firstOrNull() ?: 0
+
+    /** A missing-module row's mask summary for its "Masks" button; `null` when the operation cannot be masked. */
+    fun maskSummaryOf(operation: String, priority: Int): MaskSummary? = model?.maskSummary(operation, priority)
 
     fun selectGroup(group: ModuleGroup) {
         val next = ModuleGroups.tapped(selectedGroup, group)
@@ -347,6 +379,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         rotateEditing = null
         autoPick = null
         vignetteEditing = null
+        maskEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -365,6 +398,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             when (result) {
                 is SessionOpenResult.Ready -> {
                     val opened = DarkroomModel(result.session)
+                    // the default blend colorspace of RGB modules follows the photo's workflow (turn-on masks)
+                    result.session.sceneReferred = photoWorkflow != Workflow.DISPLAY_REFERRED
                     opened.xTrans = DarkroomModel.isXTrans(photo.raw.name)
                     opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
                         ?.let(ImageOrientation::fromExif)
@@ -723,6 +758,141 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.request()
     }
 
+    /**
+     * The "Masks" button of a module card: asks the engine for the drawn-mask geometry of the current preview
+     * (dd_host_mask_geometry, with the same edits the preview renders), then opens the full-screen mask editor on it,
+     * like desktop's mask manager. The check button ([acceptMaskEditor]) applies the edited blend
+     * and form list as one mask edit through the normal edit path (DarkroomModel.acceptMaskEditor).
+     */
+    /**
+     * The "Masks" button of a missing-module header (a module the app cannot edit yet, which has no
+     * [ModulePanel]): the same flow as [openMaskEditor], on the operation's first active instance.
+     */
+    fun openMaskEditorForOperation(operation: String) {
+        openMaskEditor(operation + "#" + instancePriorityOf(operation))
+    }
+
+    fun openMaskEditor(panelId: String) {
+        val m = model ?: return
+        val photo = current ?: return
+        if (maskOpening) return
+        val editor = m.openMaskEditor(panelId)
+            ?: run { message = "This module cannot carry a mask for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The mask editor needs the preview first."; return }
+        val edits = m.session.edits.toList()
+        val app = getApplication<Application>()
+        maskOpening = true
+        maskOverlay = null
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            try {
+                baselineFile.writeBytes(m.session.baseline.bytes)
+                val request = try {
+                    SafRequests.createInfo(
+                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
+                    )
+                } catch (e: Exception) {
+                    message = "The mask editor cannot be opened: ${e.message}"
+                    return@launch
+                }
+                try {
+                    val result = await(client.sessionInfo(request))
+                    if (model !== m) return@launch
+                    val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
+                        ?.let(MaskMapping::fromEngine)
+                    if (mapping == null) {
+                        message = "The mask editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        return@launch
+                    }
+                    editor.space = mapping.space
+                    maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap)
+                } finally {
+                    SafRequests.closeInfo(request)
+                }
+            } finally {
+                baselineFile.delete()
+                maskOpening = false
+            }
+        }
+    }
+
+    /** The mask editor's check button. */
+    fun acceptMaskEditor() {
+        val m = model ?: return
+        val editing = maskEditing ?: return
+        maskEditing = null
+        maskOverlay = null
+        val outcome = m.acceptMaskEditor(editing.editor)
+        message = when (outcome) {
+            EditOutcome.APPLIED -> m.takeNotice()
+            EditOutcome.MASK_SAVE_LIMIT -> "Only one drawn mask can be saved at a time; save first, then mask another module."
+            EditOutcome.NOT_MASKABLE -> "This module does not support masks."
+            else -> "The mask cannot be changed for this photo ($outcome)."
+        }
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The mask editor's X button and the back gesture: nothing changes. */
+    fun cancelMaskEditor() {
+        maskEditing = null
+        maskOverlay = null
+    }
+
+    /**
+     * Renders the mask of the mask editor's instance ([panelId] = "operation#priority") through the engine
+     * (protocol 10, dd_host_render_mask — darktable's own "show mask" output, drawn + parametric + blur/feather)
+     * with the editor's current in-progress forms applied; the engine composites the mask in yellow exactly
+     * like desktop's gamma module (full strength, no dimming) and the PNG is drawn as-is.
+     * Null on failure; the message says why. The engine drops its preview cache for this,
+     * so the next normal preview re-renders fully.
+     */
+    suspend fun renderMaskOverlay(panelId: String): Bitmap? {
+        val m = model ?: return null
+        val photo = current ?: return null
+        val editing = maskEditing ?: return null
+        if (!EngineProtocol.MASK_PREVIEW_SUPPORTED) return null
+        val operation = panelId.substringBefore('#')
+        val priority = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
+        // the editor's current forms, as the wire edit they would produce, plus the other pending edits
+        val editor = editing.editor
+        val preview = m.session.maskPreviewEdit(operation, priority, editor.blendBytes(), editor.forms())
+        val edits = m.session.edits.filter { it.operation != operation || it.priority != priority } + listOfNotNull(preview)
+        val app = getApplication<Application>()
+        val maskFile = File.createTempFile("mask", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val request = try {
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(maskFile),
+                PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                maskOperation = operation, maskPriority = priority,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            maskFile.delete()
+            message = "The mask preview cannot be requested: ${e.message}"
+            return null
+        }
+        try {
+            val result = await(client.render(request))
+            if (result.outcome != EngineOutcome.SUCCESS) {
+                message = "The mask preview failed: ${result.outcome}: ${result.message}"
+                return null
+            }
+            // the engine already composited the mask in yellow (gamma.c _mask_display formula,
+            // full-strength yellow where the mask is 1) — draw the PNG as-is
+            return BitmapFactory.decodeFile(maskFile.path)
+        } finally {
+            SafRequests.close(request)
+            baselineFile.delete()
+            maskFile.delete()
+        }
+    }
+
     /** The editor's check button; [widthPx] x [heightPx] is the image's size on screen. */
     fun acceptRotateEditor(widthPx: Float, heightPx: Float) {
         val m = model ?: return
@@ -868,6 +1038,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         try {
             val result = await(client.render(request))
             if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed("${result.outcome}: ${result.message}")
+            // protocol 11: adopt the engine's blending-capable operations (IOP_FLAGS_SUPPORTS_BLENDING),
+            // which drive the mask buttons; null on an older engine keeps the hardcoded fallback
+            result.blendingOperations?.let { ops ->
+                m.blendingOps = ops.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)

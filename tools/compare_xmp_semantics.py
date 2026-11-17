@@ -282,13 +282,106 @@ EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmi
                        "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer"}
 
 
+# --- mask form list TLV (Roadmap_mask.md M1/M2; the same wire format the Kotlin side uses in
+# darkdroid.storage.Masks.encodeForms/decodeForms) -------------------------------------
+# u32 version (=1), u32 count, then per form: i32 formid, i32 type, char[128] name (UTF-8,
+# zero-padded), i32 version, f32 source[2], i32 nb, u8 points[nb * pointStructSize(shape)].
+MASK_POINT_SIZES = {1: 16, 2: 36, 4: 16, 16: 28, 32: 28, 64: 44}  # circle, path, group, gradient, ellipse, brush
+MASK_SHAPE_MASK = 0x77  # the shape bits of dt_masks_type_t, CLONE/NON_CLONE stripped
+MASK_TLV_VERSION = 1
+MASK_TLV_MAX_FORMS = 1024
+MASK_TLV_MAX_BYTES = 1024 * 1024
+MASK_GROUP = 4
+
+
+def decode_mask_forms(data):
+    """Decode the mask form list TLV; every byte must be consumed and form ids unique and positive."""
+    if len(data) < 8 or len(data) > MASK_TLV_MAX_BYTES:
+        raise XmpError("invalid mask forms TLV size")
+    version, count = struct.unpack_from("<II", data, 0)
+    if version != MASK_TLV_VERSION:
+        raise XmpError("unsupported mask forms TLV version")
+    if count > MASK_TLV_MAX_FORMS:
+        raise XmpError("invalid mask forms count")
+    pos = 8
+    forms = []
+    for _ in range(count):
+        if pos + 152 > len(data):
+            raise XmpError("truncated mask form header")
+        formid, ftype = struct.unpack_from("<ii", data, pos)
+        name = data[pos + 8:pos + 136].split(b"\0", 1)[0].decode("utf-8")
+        fversion, = struct.unpack_from("<i", data, pos + 136)
+        source = struct.unpack_from("<ff", data, pos + 140)
+        nb, = struct.unpack_from("<i", data, pos + 148)
+        blob_len = nb * MASK_POINT_SIZES.get(ftype & MASK_SHAPE_MASK, 0)
+        if nb < 0 or pos + 152 + blob_len > len(data):
+            raise XmpError("truncated mask form points")
+        forms.append({
+            "formid": formid, "type": ftype, "name": name, "version": fversion,
+            "source": source, "nb": nb, "points": bytes(data[pos + 152:pos + 152 + blob_len]),
+        })
+        pos += 152 + blob_len
+    if pos != len(data):
+        raise XmpError("trailing bytes in mask forms TLV")
+    ids = [f["formid"] for f in forms]
+    if any(i <= 0 for i in ids) or len(set(ids)) != len(ids):
+        raise XmpError("invalid or duplicate mask form id")
+    return forms
+
+
+def encode_mask_forms(forms):
+    """Encode a form list (dicts as returned by decode_mask_forms) to the TLV wire format."""
+    if len(forms) > MASK_TLV_MAX_FORMS:
+        raise XmpError("too many mask forms")
+    out = bytearray(struct.pack("<II", MASK_TLV_VERSION, len(forms)))
+    for f in forms:
+        name = f["name"].encode("utf-8")[:128].ljust(128, b"\0")
+        out += struct.pack("<ii", f["formid"], f["type"])
+        out += name
+        out += struct.pack("<i", f["version"])
+        out += struct.pack("<ff", *f["source"])
+        out += struct.pack("<i", f["nb"])
+        out += f["points"]
+    if len(out) > MASK_TLV_MAX_BYTES:
+        raise XmpError("mask forms TLV too large")
+    return bytes(out)
+
+
+def _append_mask_rows(description, forms, num):
+    """Append the expected masks_history rows of a mask edit: one per form, all with [num]."""
+    if not forms:
+        return
+    dt, rdf = f"{{{DT_NS}}}", f"{{{RDF_NS}}}"
+    masks = description.find(f"./{dt}masks_history")
+    if masks is None:
+        masks = ET.SubElement(description, f"{dt}masks_history")
+    seq = masks.find(f"./{rdf}Seq")
+    if seq is None:
+        seq = ET.SubElement(masks, f"{rdf}Seq")
+    for f in forms:
+        li = ET.SubElement(seq, f"{rdf}li")
+        li.set(dt + "mask_num", str(num))
+        li.set(dt + "mask_id", str(f["formid"]))
+        li.set(dt + "mask_type", str(f["type"]))
+        li.set(dt + "mask_name", f["name"])
+        li.set(dt + "mask_version", str(f["version"]))
+        li.set(dt + "mask_points", f["points"].hex())
+        li.set(dt + "mask_nb", str(f["nb"]))
+        li.set(dt + "mask_src", struct.pack("<ff", *f["source"]).hex())
+
+
 def compare_edits(before, after, edits):
     """Allow exactly the listed edits, in order, one appended history item each.
 
     Each edit is {"operation", "params" (path), "priority", "enabled" (bool, default true; not for new), "new" (bool),
     "modversion" (new only)}. An edit of an
     instance already in the history copies its last item; a new instance (a module the history did not contain,
-    switched on by its first edit) is a copy of the last history item with the documented defaults."""
+    switched on by its first edit) is a copy of the last history item with the documented defaults.
+
+    A mask edit (Roadmap_mask.md M1-M3) additionally carries "blend" (path to the new 420-byte
+    blendop_params) and optionally "masks_tlv" (path to the complete resulting form list in the TLV
+    format of encode_mask_forms/decode_mask_forms): the appended (or in-place folded) history item
+    gets the new blendop blob, and masks_history gains one row per form with that item's num."""
     canonical_xmp(before)
     canonical_xmp(after)
     source = ET.parse(before).getroot()
@@ -299,11 +392,30 @@ def compare_edits(before, after, edits):
     history = description.find(f"./{dt}history/{rdf}Seq")
     if history is None or int(description.get(dt + "history_end")) != len(history):
         raise XmpError("edit requires a complete active history")
+    if sum(1 for edit in edits if edit.get("masks_tlv")) > 1:
+        raise XmpError("at most one edit with drawn mask forms can be saved together")
     for edit in edits:
         operation, priority = edit["operation"], int(edit["priority"])
         if operation not in EDITABLE_OPERATIONS:
             raise XmpError("unsupported edit operation")
         params = Path(edit["params"]).read_bytes().hex()
+        blend = None
+        mask_forms = None
+        if edit.get("blend") is not None:
+            blend = Path(edit["blend"]).read_bytes()
+            if len(blend) != 420:
+                raise XmpError("blend params must be 420 bytes at version 14")
+        if edit.get("masks_tlv") is not None:
+            if blend is None:
+                raise XmpError("mask forms require blend params")
+            mask_forms = decode_mask_forms(Path(edit["masks_tlv"]).read_bytes())
+            mask_id = struct.unpack_from("<i", blend, 24)[0]
+            if not mask_forms:
+                if mask_id != 0:
+                    raise XmpError("clearing all forms requires mask_id 0")
+            elif mask_id != 0 and not any(f["formid"] == mask_id and (f["type"] & MASK_SHAPE_MASK) == MASK_GROUP
+                                         for f in mask_forms):
+                raise XmpError("drawn mask requires its group form in the list")
         if edit.get("new"):
             if any(item.get(dt + "operation") == operation and int(item.get(dt + "multi_priority")) == priority
                    for item in history):
@@ -360,6 +472,11 @@ def compare_edits(before, after, edits):
                 if name is not None:
                     last.set(dt + "multi_name", name)
                     last.set(dt + "multi_name_hand_edited", "0" if not name else "1")
+                if blend is not None:
+                    last.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
+                    last.set(dt + "blendop_params", blend.hex())
+                    if mask_forms is not None:
+                        _append_mask_rows(description, mask_forms, int(last.get(dt + "num", str(len(history) - 1))))
                 continue
             appended = copy.deepcopy(matches[-1])
             # "enabled" (default true) is the instance's state after the edit; switching a module off or on is an edit
@@ -369,6 +486,11 @@ def compare_edits(before, after, edits):
         if edit.get("name") is not None:
             appended.set(dt + "multi_name", edit["name"])
             appended.set(dt + "multi_name_hand_edited", "0" if not edit["name"] else "1")
+        if blend is not None:
+            appended.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
+            appended.set(dt + "blendop_params", blend.hex())
+            if mask_forms is not None:
+                _append_mask_rows(description, mask_forms, len(history))
         history.append(appended)
     description.set(dt + "history_end", str(len(history)))
     current_hash = actual.get(dt + "history_current_hash")

@@ -7,7 +7,7 @@ import zlib
 from pathlib import Path
 
 from compare_xmp_semantics import (DEFAULT_BLEND_PARAMS, XmpError, canonical_xmp, compare_edit, compare_edits,
-                                   compare_xmp)
+                                   compare_xmp, decode_mask_forms, encode_mask_forms)
 from prepare_host_edit_params import prepare
 
 
@@ -215,6 +215,192 @@ class CompareXmpSemanticsTest(unittest.TestCase):
         )
         self.assertNotIn("Private before", str(report))
         self.assertNotIn("Private after", str(report))
+
+
+class MaskEditsTest(unittest.TestCase):
+    """Roadmap_mask.md M1: mask edits (blend blob + form list TLV) in compare_edits and the TLV codec."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+
+    def write(self, name, data):
+        path = self.root / name
+        path.write_bytes(data if isinstance(data, bytes) else data.encode())
+        return path
+
+    def mask_li(self, formid, ftype, name, points, nb, num, version="6", src="0000000000000000"):
+        return (f'<rdf:li dt:mask_num="{num}" dt:mask_id="{formid}" dt:mask_type="{ftype}" '
+                f'dt:mask_name="{name}" dt:mask_version="{version}" dt:mask_points="{points.hex()}" '
+                f'dt:mask_nb="{nb}" dt:mask_src="{src}"/>')
+
+    def document(self, items, end, masks="", current_hash="00112233445566778899aabbccddeeff"):
+        return sidecar("".join(items), masks).replace(
+            b'dt:history_end="1"', f'dt:history_end="{end}" dt:history_current_hash="{current_hash}"'.encode())
+
+    def item(self, operation, params, number, priority="0", blend=DEFAULT_BLEND_PARAMS, modversion="7"):
+        return (f'<rdf:li dt:num="{number}" dt:operation="{operation}" dt:enabled="1" dt:modversion="{modversion}" '
+                f'dt:params="{params}" dt:multi_name="" dt:multi_name_hand_edited="0" dt:multi_priority="{priority}" '
+                f'dt:blendop_version="14" dt:blendop_params="{blend}"/>')
+
+    @staticmethod
+    def blend(mask_mode, mask_id, blendif=0):
+        b = bytearray.fromhex(DEFAULT_BLEND_PARAMS)
+        struct.pack_into("<I", b, 0, mask_mode)
+        struct.pack_into("<i", b, 24, mask_id)
+        struct.pack_into("<I", b, 28, blendif)
+        return bytes(b)
+
+    def circle_form(self, formid, num, cx=0.5, cy=0.5, r=0.1, border=0.02):
+        return self.mask_li(formid, 1, f"circle #{formid}", struct.pack("<ffff", cx, cy, r, border), 1, num)
+
+    def group_form(self, formid, num, children):
+        points = b"".join(struct.pack("<iiif", fid, formid, state, 1.0) for fid, state in children)
+        return self.mask_li(formid, 12, f"group `{formid}'", points, len(children), num)
+
+    def test_tlv_round_trip_and_rejections(self):
+        forms = [
+            {"formid": 101, "type": 1, "name": "circle #1", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<ffff", 0.25, 0.5, 0.1, 0.02)},
+            {"formid": 102, "type": 12, "name": "group `x'", "version": 6, "source": (0.5, 0.25), "nb": 2,
+             "points": struct.pack("<iiif", 101, 102, 3, 1.0) + struct.pack("<iiif", 103, 102, 11, 0.5)},
+            {"formid": 103, "type": 64, "name": "brush #1", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<10fi", *([0.1] * 10), 1)},
+        ]
+        tlv = encode_mask_forms(forms)
+        decoded = decode_mask_forms(tlv)
+        self.assertEqual([f["formid"] for f in forms], [f["formid"] for f in decoded])
+        self.assertEqual(forms, decoded)
+        self.assertEqual(tlv, encode_mask_forms(decoded))
+        with self.assertRaises(XmpError):
+            decode_mask_forms(tlv[:-1])
+        with self.assertRaises(XmpError):
+            decode_mask_forms(tlv + b"\x00")
+        with self.assertRaises(XmpError):
+            decode_mask_forms(struct.pack("<II", 2, 0))
+        with self.assertRaises(XmpError):
+            decode_mask_forms(encode_mask_forms([forms[0], forms[0]]))
+        with self.assertRaises(XmpError):
+            decode_mask_forms(encode_mask_forms([dict(forms[0], formid=0)]))
+
+    def test_mask_edit_folded_into_last_item_appends_form_rows_at_its_num(self):
+        drawn = self.blend(3, 100)  # ENABLED | MASK, group 100
+        base = [self.item("exposure", "0000803f", 0), self.item("exposure", "22", 1, blend=drawn.hex())]
+        old_masks = self.circle_form(50, 1) + self.group_form(100, 1, [(50, 3)])
+        before = self.write("before.xmp", self.document(base, 2, f"<dt:masks_history><rdf:Seq>{old_masks}</rdf:Seq></dt:masks_history>"))
+
+        new_blend = self.blend(7, 100, blendif=0x400)  # drawn + parametric
+        params = self.write("params.bin", bytes.fromhex("22"))  # unchanged params -> folded in place
+        blend_file = self.write("blend.bin", new_blend)
+        forms = [
+            {"formid": 50, "type": 1, "name": "circle #50", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<ffff", 0.6, 0.6, 0.2, 0.02)},
+            {"formid": 100, "type": 12, "name": "group `100'", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<iiif", 50, 100, 3, 1.0)},
+        ]
+        masks_tlv = self.write("masks.tlv", encode_mask_forms(forms))
+
+        new_rows = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 1, [(50, 3)])
+        after = self.write("after.xmp", self.document(
+            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{new_rows}</rdf:Seq></dt:masks_history>"))
+        edits = [{"operation": "exposure", "params": str(params), "priority": 0,
+                  "blend": str(blend_file), "masks_tlv": str(masks_tlv)}]
+        self.assertTrue(compare_edits(before, after, edits)["equal"])
+
+        # wrong blend bytes in the staged item
+        wrong = after.read_bytes().replace(new_blend.hex().encode(), self.blend(3, 100).hex().encode())
+        after.write_bytes(wrong)
+        self.assertFalse(compare_edits(before, after, edits)["equal"])
+        after.write_bytes(self.document(
+            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{new_rows}</rdf:Seq></dt:masks_history>"))
+        # a missing form row
+        short = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02)
+        after.write_bytes(self.document(
+            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{short}</rdf:Seq></dt:masks_history>"))
+        self.assertFalse(compare_edits(before, after, edits)["equal"])
+        # rows at the wrong num
+        wrong_num = self.circle_form(50, 0, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 0, [(50, 3)])
+        after.write_bytes(self.document(
+            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{wrong_num}</rdf:Seq></dt:masks_history>"))
+        self.assertFalse(compare_edits(before, after, edits)["equal"])
+
+    def test_mask_edit_with_new_params_appends_item_and_rows_at_new_num(self):
+        drawn = self.blend(3, 100)
+        base = [self.item("exposure", "0000803f", 0), self.item("exposure", "22", 1, blend=drawn.hex())]
+        before = self.write("before.xmp", self.document(base, 2))
+        new_blend = self.blend(3, 200)
+        params = self.write("params.bin", bytes.fromhex("33"))
+        blend_file = self.write("blend.bin", new_blend)
+        forms = [
+            {"formid": 150, "type": 1, "name": "circle #150", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<ffff", 0.3, 0.3, 0.05, 0.01)},
+            {"formid": 200, "type": 12, "name": "group `200'", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<iiif", 150, 200, 3, 1.0)},
+        ]
+        masks_tlv = self.write("masks.tlv", encode_mask_forms(forms))
+        rows = self.circle_form(150, 2, 0.3, 0.3, 0.05, 0.01) + self.group_form(200, 2, [(150, 3)])
+        after = self.write("after.xmp", self.document(
+            base + [self.item("exposure", "33", 2, blend=new_blend.hex())], 3,
+            f"<dt:masks_history><rdf:Seq>{rows}</rdf:Seq></dt:masks_history>"))
+        edits = [{"operation": "exposure", "params": str(params), "priority": 0,
+                  "blend": str(blend_file), "masks_tlv": str(masks_tlv)}]
+        self.assertTrue(compare_edits(before, after, edits)["equal"])
+
+    def test_parametric_only_edit_changes_no_mask_rows(self):
+        drawn = self.blend(3, 100)
+        base = [self.item("exposure", "0000803f", 0, blend=drawn.hex())]
+        old_masks = self.circle_form(50, 0) + self.group_form(100, 0, [(50, 3)])
+        before = self.write("before.xmp", self.document(base, 1, f"<dt:masks_history><rdf:Seq>{old_masks}</rdf:Seq></dt:masks_history>"))
+        new_blend = self.blend(7, 100, blendif=0x600)
+        params = self.write("params.bin", bytes.fromhex("0000803f"))
+        blend_file = self.write("blend.bin", new_blend)
+        after = self.write("after.xmp", self.document(
+            [self.item("exposure", "0000803f", 0, blend=new_blend.hex())], 1,
+            f"<dt:masks_history><rdf:Seq>{old_masks}</rdf:Seq></dt:masks_history>"))
+        edits = [{"operation": "exposure", "params": str(params), "priority": 0, "blend": str(blend_file)}]
+        self.assertTrue(compare_edits(before, after, edits)["equal"])
+        # extra rows the edit did not request are rejected
+        extra = self.document(
+            [self.item("exposure", "0000803f", 0, blend=new_blend.hex())], 1,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{self.circle_form(50, 0, 0.9, 0.9, 0.3, 0.02)}</rdf:Seq></dt:masks_history>")
+        after.write_bytes(extra)
+        self.assertFalse(compare_edits(before, after, edits)["equal"])
+
+    def test_mask_edit_payload_rules_are_enforced(self):
+        base = [self.item("exposure", "0000803f", 0)]
+        before = self.write("before.xmp", self.document(base, 1))
+        after = self.write("after.xmp", self.document(base, 1))
+        params = self.write("params.bin", bytes.fromhex("0000803f"))
+        blend_file = self.write("blend.bin", self.blend(3, 100))
+        short_blend = self.write("short.bin", self.blend(3, 100)[:-1])
+        forms = [{"formid": 50, "type": 1, "name": "c", "version": 6, "source": (0.0, 0.0), "nb": 1,
+                  "points": struct.pack("<ffff", 0.5, 0.5, 0.1, 0.02)}]
+        masks_tlv = self.write("masks.tlv", encode_mask_forms(forms))
+        with self.assertRaises(XmpError):  # masks without blend
+            compare_edits(before, after, [{"operation": "exposure", "params": str(params), "priority": 0,
+                                           "masks_tlv": str(masks_tlv)}])
+        with self.assertRaises(XmpError):  # blend of the wrong size
+            compare_edits(before, after, [{"operation": "exposure", "params": str(params), "priority": 0,
+                                           "blend": str(short_blend), "masks_tlv": str(masks_tlv)}])
+        with self.assertRaises(XmpError):  # mask id 100 has no group in the list
+            compare_edits(before, after, [{"operation": "exposure", "params": str(params), "priority": 0,
+                                           "blend": str(blend_file), "masks_tlv": str(masks_tlv)}])
+        with self.assertRaises(XmpError):  # two mask edits in one save
+            compare_edits(before, after, [
+                {"operation": "exposure", "params": str(params), "priority": 0,
+                 "blend": str(blend_file), "masks_tlv": str(masks_tlv)},
+                {"operation": "bilat", "params": str(params), "priority": 0,
+                 "blend": str(blend_file), "masks_tlv": str(masks_tlv)}])
+        # empty form list with a stale mask id
+        empty_tlv = self.write("empty.tlv", encode_mask_forms([]))
+        with self.assertRaises(XmpError):
+            compare_edits(before, after, [{"operation": "exposure", "params": str(params), "priority": 0,
+                                           "blend": str(blend_file), "masks_tlv": str(empty_tlv)}])
 
 
 if __name__ == "__main__":

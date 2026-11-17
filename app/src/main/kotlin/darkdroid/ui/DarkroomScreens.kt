@@ -115,6 +115,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
                 model.rotateEditing != null -> RotateEditorScreen(model)
                 model.autoPick != null -> AutoPickEditorScreen(model)
                 model.vignetteEditing != null -> VignetteEditorScreen(model)
+                model.maskEditing != null -> MaskEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -585,7 +586,7 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
         val groupPanels = model.groupPanels
         if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
         groupPanels.forEach { panel -> ModuleCard(panel, model) }
-        model.missingModules.forEach { MissingModuleHeader(it) }
+        model.missingModules.forEach { MissingModuleHeader(it, model) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
     }
 }
@@ -660,14 +661,41 @@ private val ORIENTATION_BUTTONS = listOf(
     OrientationButton(null, R.drawable.ic_orient_auto, "Auto: follow the photo's own orientation"),
 )
 
-/** A module the app cannot edit yet: only its darktable name, in red, without controls (see [ModuleGroups.missing]). */
+/**
+ * A module the app cannot edit yet: its darktable name, in red, without controls (see [ModuleGroups.missing]).
+ * When the engine says the module can carry a mask (protocol 11: the operation is in [DarkroomViewModel.blendingOps])
+ * and it has an active instance, the header still gets the "Masks" button, like darktable's module list.
+ */
 @Composable
-private fun MissingModuleHeader(missing: ModuleGroups.Missing) {
+private fun MissingModuleHeader(missing: ModuleGroups.Missing, model: DarkroomViewModel) {
+    val priority = model.instancePriorityOf(missing.operation)
+    val mask = model.maskSummaryOf(missing.operation, priority)
     Card(Modifier.fillMaxWidth().semantics { contentDescription = "${missing.name}: not available in Darkdroid yet" }) {
-        Text(
-            missing.name.replaceFirstChar { it.uppercase() }, color = Color.Red,
-            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                missing.name.replaceFirstChar { it.uppercase() }, color = Color.Red,
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+            )
+            if (mask != null) {
+                // an instance that carries a mask gets an identifiable background; without a mask the button stays plain
+                val active = mask.active
+                IconButton(
+                    onClick = { model.openMaskEditorForOperation(missing.operation) }, modifier = Modifier.size(32.dp),
+                    colors = if (active) IconButtonDefaults.iconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) else IconButtonDefaults.iconButtonColors(),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_mask), "Masks of ${missing.name}" + if (active) " (active)" else "",
+                        Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -691,6 +719,19 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     }
                     IconButton(onClick = { model.openLabelEditor(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
                         Icon(painterResource(R.drawable.ic_edit), "Rename ${panel.title}", Modifier.size(20.dp))
+                    }
+                    if (panel.mask != null) {
+                        // an instance that carries a mask gets an identifiable background; without a mask the button stays plain
+                        val active = panel.mask.active
+                        IconButton(
+                            onClick = { model.openMaskEditor(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp),
+                            colors = if (active) IconButtonDefaults.iconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ) else IconButtonDefaults.iconButtonColors(),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_mask), "Masks of ${panel.title}" + if (active) " (active)" else "", Modifier.size(20.dp))
+                        }
                     }
                     Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
                 }

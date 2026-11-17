@@ -94,6 +94,39 @@ class ViewTransformTest {
     }
 
     @Test
+    fun resizingKeepsTheImageCentreAtItsScreenPosition() {
+        val t = ViewTransform(3f, 120f, -60f).clamped(w, h, fit)
+        val newW = 800f
+        val newH = 500f
+        val newFit = ViewTransform.fit(newW, newH, 1024, 683)
+        val r = t.resizedTo(w, h, newW, newH, newFit)
+        assertEquals(3f, r.scale, 0f)
+        // the image centre sits at view/2 + offset on screen and must not move
+        assertEquals(w / 2 + t.offsetX, newW / 2 + r.offsetX, 0.01f)
+        assertEquals(h / 2 + t.offsetY, newH / 2 + r.offsetY, 0.01f)
+    }
+
+    @Test
+    fun resizingReclampsWhenTheNewViewIsTighter() {
+        val t = ViewTransform(2f, 500f, 0f) // at the right edge in the 1000-wide view
+        val newW = 600f
+        val newFit = ViewTransform.fit(newW, h, 1024, 683) // 600 x 400
+        val r = t.resizedTo(w, h, newW, h, newFit)
+        // the compensated offset would be 500 + 200 = 700, but the new limit is (2*600 - 600)/2 = 300
+        assertEquals(300f, r.offsetX, 0.01f)
+        assertEquals(0f, r.offsetY, 0.01f)
+    }
+
+    @Test
+    fun resizingAtTheFitStaysCentred() {
+        val newFit = ViewTransform.fit(700f, 400f, 1024, 683)
+        val r = ViewTransform().resizedTo(w, h, 700f, 400f, newFit)
+        assertEquals(1f, r.scale, 0f)
+        assertEquals(0f, r.offsetX, 0f)
+        assertEquals(0f, r.offsetY, 0f)
+    }
+
+    @Test
     fun aZeroSizedViewportNeverProducesNaN() {
         val none = ViewTransform.fit(0f, 0f, 0, 0)
         val t = ViewTransform().zoomedBy(2f, 0f, 0f, 0f, 0f, none)

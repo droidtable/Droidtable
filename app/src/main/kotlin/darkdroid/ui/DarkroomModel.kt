@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.ui
 
+import darkdroid.engine.EngineProtocol
+import darkdroid.storage.BlendParams
 import darkdroid.storage.ColorCalibration
 import darkdroid.storage.ColorHarmonizerMath
 import darkdroid.storage.EditOutcome
 import darkdroid.storage.EditSession
+import darkdroid.storage.GroupPoint
 import darkdroid.storage.InstanceState
+import darkdroid.storage.MaskForm
+import darkdroid.storage.MaskState
+import darkdroid.storage.MaskType
+import darkdroid.storage.Masks
 import darkdroid.storage.ModuleLayouts
 import darkdroid.storage.ImageOrientation
 import darkdroid.storage.OrientationAction
@@ -75,9 +82,24 @@ class ModulePanel(
     val operation: String = id,
     /** Rotate and perspective only: whether "Edit" (the full-screen straightening editor) can open. */
     val canStraighten: Boolean = false,
+    /**
+     * The instance's mask state for the card's "Masks" button (Roadmap_mask.md M3); `null` when the
+     * module cannot carry a mask (not in [blendingOps]) or has no instance in the history.
+     */
+    val mask: MaskSummary? = null,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
+}
+
+/**
+ * One module instance's mask summary for the card: the mode bits and the drawn form count of the
+ * pending (or opened) mask state, and whether a mask edit is pending. Read-only display; the
+ * full-screen editor is [DarkroomModel.openMaskEditor].
+ */
+data class MaskSummary(val drawn: Boolean, val parametric: Boolean, val formCount: Int, val edited: Boolean) {
+    /** Whether the instance currently carries a mask — saved (drawn or parametric) or a pending mask edit. */
+    val active: Boolean get() = drawn || parametric || edited
 }
 
 /** One row of the history panel: a saved sidecar history step ([saved]) or a pending edit step. */
@@ -115,6 +137,17 @@ class DarkroomModel(val session: EditSession) {
 
     private val selectedPages = HashMap<String, String>()
     private var ccState: ColorCalibration.GuiState? = null
+
+    /**
+     * Protocol 11: the open image's blending-capable module operations — the engine's real
+     * IOP_FLAGS_SUPPORTS_BLENDING set (dd_host_blending_operations), stored on the session. Until the
+     * engine reports it, the hardcoded [Masks.BLENDING_OPERATIONS] stands in. Which module rows show
+     * the "Masks" button (including missing-module headers) follows this set, so every module
+     * darktable can mask gets the button here too.
+     */
+    var blendingOps: Set<String>
+        get() = session.maskableOperations
+        set(value) { session.maskableOperations = value }
 
     /** The module a card id belongs to: card ids carry the instance as `module#priority` (base instance: plain id). */
     private fun moduleOf(panelId: String) = MODULES.firstOrNull { it.id == panelId.substringBefore('#') }
@@ -283,6 +316,7 @@ class DarkroomModel(val session: EditSession) {
                     notes, m.pages, page, instance = instance, editable = editable,
                     canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
                     operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
+                    mask = if (EngineProtocol.MASKS_SUPPORTED) maskSummary(m.operation, instance) else null,
                 )
             }
         }
@@ -687,6 +721,78 @@ class DarkroomModel(val session: EditSession) {
         if (outcome != EditOutcome.APPLIED) return outcome
         return session.setEnabled(CROP_OPERATION, true)
     }
+
+    // ---- masks (Roadmap_mask.md M3) ------------------------------------------------------
+
+    /**
+     * The mask state of one instance, pending edit first: a pending blend/forms pair wins over the
+     * opened sidecar, so the card and the editor show what the preview renders. `null` when the
+     * instance has no active history item.
+     */
+    private fun maskStateOf(operation: String, priority: Int): MaskState? {
+        val pending = session.pendingEdit(operation, priority)
+        if (pending != null && (pending.blend != null || pending.masks != null)) {
+            val blend = pending.blend?.let { BlendParams.parse(it) }
+            val forms = pending.masks ?: session.effectiveForms()
+            val group = blend?.let { b -> forms.firstOrNull { it.formid == b.maskId && it.shape == MaskType.GROUP } }
+            val children = group?.points.orEmpty().filterIsInstance<GroupPoint>()
+                .map { darkdroid.storage.GroupChild(it, forms.firstOrNull { f -> f.formid == it.formId }) }
+            return MaskState(blend, group, children)
+        }
+        session.maskState(operation, priority)?.let { return it }
+        // a module switched on in this session that the opened history lacks (the turn-on case; a pending
+        // edit of an absent instance exists only while it is on) starts its mask from the default blend and
+        // no forms — the save appends it as a new history item
+        if (pending != null && priority == 0 && ModuleLayouts.canAddAbsent(operation)) {
+            return MaskState(BlendParams.parse(session.defaultBlend(operation)), null, emptyList())
+        }
+        return null
+    }
+
+    /**
+     * The card's mask summary; `null` when the module cannot carry a mask (not in [blendingOps]) and has
+     * neither an active instance in the opened history nor a pending turn-on, so the "Masks" button stays hidden.
+     */
+    fun maskSummary(operation: String, priority: Int): MaskSummary? {
+        if (operation !in blendingOps) return null
+        val state = maskStateOf(operation, priority) ?: return null
+        // an instance without a blend blob in the opened history cannot take a mask edit (setMask: NO_SUCH_INSTANCE)
+        if (state.blend == null) return null
+        val pending = session.pendingEdit(operation, priority)
+        val edited = pending != null && (pending.blend != null || pending.masks != null)
+        return MaskSummary(state.drawn, state.parametric, state.children.size, edited)
+    }
+
+    /**
+     * Opens the full-screen mask editor on the card's instance; `null` while the module cannot be
+     * masked or the engine lacks the mask capability. The panel id carries the instance as
+     * `operation#priority`; a panel id of a missing module (no [moduleOf]) is read the same way.
+     */
+    fun openMaskEditor(panelId: String): MaskEditor? {
+        val operation = moduleOf(panelId)?.operation ?: panelId.substringBefore('#')
+        return openMaskEditorForOperation(operation, instanceOf(panelId))
+    }
+
+    /**
+     * Opens the full-screen mask editor on one instance's pending (or opened) mask state — also for a
+     * module the app cannot edit yet (a missing-module header, which has no [ModulePanel]); `null`
+     * while the operation cannot be masked or the engine lacks the mask capability.
+     */
+    fun openMaskEditorForOperation(operation: String, priority: Int): MaskEditor? {
+        if (operation !in blendingOps || !EngineProtocol.MASKS_SUPPORTED) return null
+        val state = maskStateOf(operation, priority) ?: return null
+        val pending = session.pendingEdit(operation, priority)
+        val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
+        // a turned-on instance the history lacks starts with no forms; the sidecar's form snapshot belongs
+        // to whichever instance last wrote a mask
+        val forms = pending?.masks
+            ?: if (session.maskState(operation, priority) != null) session.effectiveForms() else emptyList()
+        return MaskEditor(operation, priority, blendBytes, forms)
+    }
+
+    /** The editor's check button: one mask edit (blend + complete form list) through the edit session. */
+    fun acceptMaskEditor(editor: MaskEditor): EditOutcome =
+        session.setMask(editor.operation, editor.priority, editor.blendBytes(), editor.forms())
 
     /**
      * The wand button of a toneequal compensation slider: computes the auto-adjust value from the preview's

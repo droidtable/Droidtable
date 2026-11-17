@@ -724,3 +724,15 @@ pipettes. `tools\Test-HostColorHarmonizer.ps1` edits rule, pull, anchor, width +
 saturation + smoothing per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and
 the HQ render; the probe reports bit 24 set and prints the hue auto value (in [0,1), deterministic across two runs
 per fixture).
+
+### Drawn-mask geometry (dd.35, 2026-11-15)
+
+`dd_host_mask_geometry(image, grid, out, out_count, error)` (grid 2..129, `out_count` =
+`DD_MASK_GEOMETRY_COUNT(grid)` = 4 + 4 grid²) answers where darktable's mask GUI draws stored form points on the
+interactive preview. Forms are stored as fractions of the pipe input (`pipe->iwidth` x `iheight`, before rawprepare's
+sensor crop); the call synchs the preview pipe with the current history and computes its full-scale dimensions (no
+render), then maps a grid x grid lattice through `dt_dev_distort_transform_plus(DIR_ALL)` (stored -> preview fractions)
+and a preview lattice through `dt_dev_distort_backtransform_plus(DIR_ALL)` (preview -> stored). `out` = input w, h,
+preview w, h, the forward pairs, the backward pairs (row-major, y outer). The probe dumps it with
+`DD_PROBE_MASK_GEOMETRY=GRID` (`mask-geometry.txt`, after all edits); `tools\Test-HostMaskGeometry.ps1` checks the
+round trip, an analytic rawprepare + orientation (+ crop) golden and the rendered position of a circle mask.

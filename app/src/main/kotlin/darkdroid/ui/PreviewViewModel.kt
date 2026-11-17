@@ -112,6 +112,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
             EditOutcome.TOO_MANY_EDITS -> "Too many modules changed for one save."
             EditOutcome.OUT_OF_RANGE -> "That value is out of range."
             EditOutcome.MALFORMED_SIDECAR -> "The sidecar cannot be edited."
+            EditOutcome.NOT_MASKABLE -> "This module cannot carry a drawn mask."
+            EditOutcome.MASK_SAVE_LIMIT -> "Only one drawn mask per save is supported."
         }
         exposureEv = current.exposure()
         hasPendingEdit = current.edit != null

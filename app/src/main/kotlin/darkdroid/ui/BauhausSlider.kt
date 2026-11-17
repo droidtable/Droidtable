@@ -24,8 +24,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 /** darktable's default theme colors (data/themes/darktable.css) for the bauhaus widgets and graphs. */
 object DarktableColors {
@@ -51,10 +56,11 @@ object DarktableColors {
 
 /** The pure math of [BauhausSlider] (JVM-tested in BauhausSliderTest), after bauhaus.c. */
 object BauhausSliderGeometry {
-    /** The value's position in 0..1 along the slider's (soft) range. */
+    /** The value's position in 0..1 along the slider's (soft) range. NaN maps to 0: the semantics'
+     *  ProgressBarRangeInfo rejects a NaN current and would crash the composition. */
     fun fraction(value: Float, range: ClosedFloatingPointRange<Float>): Float {
         val span = range.endInclusive - range.start
-        return if (span <= 0f) 0f else ((value - range.start) / span).coerceIn(0f, 1f)
+        return if (span <= 0f || value.isNaN()) 0f else ((value - range.start) / span).coerceIn(0f, 1f)
     }
 
     /** The value at x on a slider of `width`. */
@@ -72,7 +78,7 @@ object BauhausSliderGeometry {
 
     /** dt_bauhaus_slider_get_text: a "+" sign when the hard range spans 0, then the unit. */
     fun format(value: Float, digits: Int, unit: String, hardMin: Float, hardMax: Float): String =
-        (if (hardMin * hardMax < 0f) "%+.${digits}f" else "%.${digits}f").format(value) + unit
+        String.format(Locale.ROOT, if (hardMin * hardMax < 0f) "%+.${digits}f" else "%.${digits}f", value) + unit
 
     /**
      * Whether a tap at ([x], [y]) hits the value text, which opens numeric entry: above [textBottom] (the text line)
@@ -122,7 +128,24 @@ fun BauhausSlider(
         Box(Modifier.weight(1f)) {
             Canvas(
                 Modifier.fillMaxWidth().height(40.dp)
-                    .semantics { contentDescription = label; stateDescription = valueText }
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = valueText
+                        // a range info plus setProgress makes this an adjustable slider for TalkBack
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = BauhausSliderGeometry.fraction(value, range), range = 0f..1f,
+                        )
+                        if (enabled) {
+                            setProgress { f ->
+                                onChange(
+                                    currentRange.start + f.coerceIn(0f, 1f) * (currentRange.endInclusive - currentRange.start),
+                                )
+                                true
+                            }
+                        } else {
+                            disabled()
+                        }
+                    }
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
                         detectTapGestures {
@@ -136,7 +159,10 @@ fun BauhausSlider(
                     }
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        detectHorizontalDragGestures(onDragEnd = { onEnd?.invoke() }) { change, _ ->
+                        detectHorizontalDragGestures(
+                            onDragEnd = { onEnd?.invoke() },
+                            onDragCancel = { onEnd?.invoke() }, // commit the last drag value on cancel too
+                        ) { change, _ ->
                             change.consume()
                             val v = BauhausSliderGeometry.valueAt(change.position.x, size.width.toFloat(), currentRange)
                             val drag = onDrag
@@ -171,7 +197,6 @@ fun BauhausSlider(
                     blendMode = if (gradient != null) BlendMode.Screen else BlendMode.SrcOver,
                 )
 
-                var valueWidth = 0f
                 if (enabled) {
                     // the triangle marker, pointing up and centered on the baseline
                     val r = (baselineSize + border) * 0.95f
@@ -184,9 +209,10 @@ fun BauhausSlider(
                     }
                     drawPath(triangle(r), DarktableColors.indicatorBorder, style = Stroke(border, join = StrokeJoin.Round))
                     drawPath(triangle(r - border), DarktableColors.bauhausFg)
-                    valueWidth = valueLayout.size.width.toFloat()
-                    drawText(valueLayout, topLeft = Offset(w - valueWidth, top))
                 }
+                // the value text is always drawn, dimmed when disabled (textColor)
+                val valueWidth = valueLayout.size.width.toFloat()
+                drawText(valueLayout, topLeft = Offset(w - valueWidth, top))
                 textBounds[0] = if (enabled) w - valueWidth else -1f
                 textBounds[1] = top + lineHeight + pad
                 val labelWidth = (w - valueWidth - pad).toInt()

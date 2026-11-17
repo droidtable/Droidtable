@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine
 
+import darkdroid.storage.BlendParams
+import darkdroid.storage.CirclePoint
+import darkdroid.storage.MaskForm
+import darkdroid.storage.MaskPoints
+import darkdroid.storage.MaskType
+import darkdroid.storage.Masks
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -80,6 +87,12 @@ class EngineWorkerTest {
             return result(renderStatus, 7)
         }
 
+        override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult {
+            calls += "mask:$handle:$operation:$priority:$maxDimension"
+            if (renderStatus == 0) File(output).writeText("MASK-DATA")
+            return result(renderStatus, 7)
+        }
+
         var lensDefaultsFound = false
         var lensDefaultsParams = ByteArray(0)
 
@@ -108,8 +121,31 @@ class EngineWorkerTest {
             return NativeValueResult(0, 0, 0, "", hueValue)
         }
 
+        var geometryStatus = 0
+
+        override fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult {
+            calls += "maskGeometry:$handle:$grid"
+            if (geometryStatus != 0) return NativeFloatsResult(geometryStatus, 7, 0, "geometry failure", FloatArray(0))
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(4 + 4 * grid * grid) { it.toFloat() })
+        }
+
+        var blendingOpsValue: String? = "exposure,denoise,sharpen"
+        /** Recorded apart from [calls] so the exact call-list assertions stay comparable. */
+        val blendingOpsCalls = mutableListOf<String>()
+
+        override fun blendingOps(handle: Long): String? {
+            blendingOpsCalls += "blendingOps:$handle"
+            return blendingOpsValue
+        }
+
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}" + (name?.let { ":$it" } ?: "")
+            enabledStates += enabled
+            return result(setParamsStatus, 5)
+        }
+
+        override fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?): NativeResult {
+            calls += "maskedit:$handle:$operation:$priority:${params.size}:${blend?.size}:${masks?.size}" + (name?.let { ":$it" } ?: "")
             enabledStates += enabled
             return result(setParamsStatus, 5)
         }
@@ -175,11 +211,14 @@ class EngineWorkerTest {
         pickBox: DoubleArray? = null,
         pickTarget: String? = null,
         targetL: Double = 50.0,
+        maskGeometryGrid: Int = 0,
+        maskOperation: String? = null,
+        maskPriority: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
         sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
-        targetLightness = targetL,
+        targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -357,6 +396,63 @@ class EngineWorkerTest {
     fun rejectsAnOverlongInstanceLabel() {
         val result = worker.handle(request(edits = listOf(WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, "x".repeat(200)))))
         assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    private fun maskEdit(blend: ByteArray? = ByteArray(BlendParams.SIZE) { 7 }, masks: ByteArray? = Masks.encodeForms(
+        listOf(MaskForm(0, 101, MaskType.CIRCLE, "circle", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(CirclePoint(0.5f, 0.5f, 0.2f, 0.01f))), 1)),
+    )) = WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, null, blend, masks)
+
+    @Test
+    fun routesAMaskEditThroughSetModuleMask() {
+        val result = worker.handle(request(edits = listOf(maskEdit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        val tlv = Masks.encodeForms(listOf(MaskForm(0, 101, MaskType.CIRCLE, "circle", MaskForm.VERSION,
+            floatArrayOf(0f, 0f), MaskPoints.encode(listOf(CirclePoint(0.5f, 0.5f, 0.2f, 0.01f))), 1)))
+        assertTrue(bridge.calls.any { it == "maskedit:7:exposure:0:28:420:${tlv.size}" })
+        assertFalse(bridge.calls.any { it.startsWith("edit:") })
+    }
+
+    @Test
+    fun aParametricOnlyMaskEditIsJustABlendEdit() {
+        val result = worker.handle(request(edits = listOf(maskEdit(masks = null))))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.any { it == "maskedit:7:exposure:0:28:420:null" })
+    }
+
+    @Test
+    fun rejectsMaskFormsWithoutBlendParams() {
+        val result = worker.handle(request(edits = listOf(maskEdit(blend = null))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+        assertTrue(bridge.calls.none { it.startsWith("maskedit") || it.startsWith("edit:") })
+    }
+
+    @Test
+    fun rejectsAWrongSizedBlendBlob() {
+        val result = worker.handle(request(edits = listOf(maskEdit(blend = ByteArray(100)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    @Test
+    fun rejectsOversizedMaskForms() {
+        val result = worker.handle(request(edits = listOf(maskEdit(masks = ByteArray(EngineProtocol.MAX_MASK_BYTES + 1)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    @Test
+    fun aSessionReappliesAnEditWhoseMaskChanged() {
+        val first = maskEdit()
+        worker.handle(request(id = "a", session = "img", edits = listOf(first)))
+        assertTrue(bridge.calls.any { it.startsWith("maskedit") })
+        assertEquals(1, bridge.calls.count { it == "open" })
+        bridge.calls.clear()
+        val changedMask = maskEdit(masks = Masks.encodeForms(emptyList()))
+        worker.handle(request(id = "b", session = "img", edits = listOf(changedMask)))
+        assertTrue("the changed mask must be re-applied", bridge.calls.any { it.startsWith("maskedit") })
+        bridge.calls.clear()
+        worker.handle(request(id = "c", session = "img", edits = listOf(changedMask)))
+        assertFalse("an unchanged mask edit must not be re-applied", bridge.calls.any { it.startsWith("maskedit") })
+        assertEquals("the session stays open", 0, bridge.calls.count { it == "open" })
     }
 
     @Test
@@ -694,6 +790,104 @@ class EngineWorkerTest {
         assertEquals(EngineOutcome.SUCCESS, third.outcome)
         assertFalse(third.lensFound)
         assertEquals(0, third.lensParams!!.size)
+    }
+
+    @Test
+    fun maskGeometryAppliesThePendingEditsToTheSessionFirst() {
+        // the preview rendered with a crop edit; the geometry request carries the same edits
+        val crop = valued("crop", 3)
+        worker.handle(request(id = "prev-1", session = "s1", edits = listOf(crop)))
+        val opens = bridge.calls.count { it == "open" }
+        val same = worker.handleSessionInfo(request(id = "geo-1", session = "s1", edits = listOf(crop), maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.SUCCESS, same.outcome)
+        assertEquals(4 + 4 * 25, same.maskGeometry!!.size)
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:crop") }) // already applied: not again
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // a changed edit is applied before the geometry is sampled, and the next preview does not apply it again
+        val flip = valued("flip", 1)
+        val changed = worker.handleSessionInfo(request(id = "geo-2", session = "s1", edits = listOf(crop, flip), maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.SUCCESS, changed.outcome)
+        val flipAt = bridge.calls.indexOfFirst { it.startsWith("edit:7:flip") }
+        assertTrue(flipAt in 0 until bridge.calls.lastIndexOf("maskGeometry:7:5"))
+        worker.handle(request(id = "prev-2", session = "s1", edits = listOf(crop, flip)))
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:flip") })
+        assertEquals(opens, bridge.calls.count { it == "open" })
+    }
+
+    @Test
+    fun maskGeometryRejectsBadGridsAndReportsNativeFailures() {
+        val tooSmall = worker.handleSessionInfo(request(id = "geo-1", session = "s1", maskGeometryGrid = 1))
+        assertEquals(EngineOutcome.INVALID_REQUEST, tooSmall.outcome)
+        val tooLarge = worker.handleSessionInfo(request(id = "geo-2", session = "s1", maskGeometryGrid = 130))
+        assertEquals(EngineOutcome.INVALID_REQUEST, tooLarge.outcome)
+        val badEdit = worker.handleSessionInfo(
+            request(id = "geo-3", session = "s1", edits = listOf(WorkEdit("nosuchop", 0, ByteArray(4))), maskGeometryGrid = 5),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, badEdit.outcome)
+        assertFalse(bridge.calls.any { it.startsWith("maskGeometry") })
+        bridge.geometryStatus = 11
+        val failed = worker.handleSessionInfo(request(id = "geo-4", session = "s1", maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(11, failed.status)
+        assertNull(failed.maskGeometry)
+        // without a grid the request stays a lens-defaults request
+        val lens = worker.handleSessionInfo(request(id = "geo-5", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, lens.outcome)
+        assertNull(lens.maskGeometry)
+    }
+
+    @Test
+    fun blendingOpsAreQueriedOnOpenAndCarriedBySessionResults() {
+        val preview = worker.handle(request(id = "r-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, preview.outcome)
+        assertEquals("exposure,denoise,sharpen", preview.blendingOps)
+        assertEquals(listOf("blendingOps:7"), bridge.blendingOpsCalls)
+
+        // session info reuses the open session's ops without re-querying
+        val info = worker.handleSessionInfo(request(id = "i-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, info.outcome)
+        assertEquals("exposure,denoise,sharpen", info.blendingOps)
+        assertEquals(1, bridge.blendingOpsCalls.size)
+
+        // a failed query degrades to empty, not an error
+        bridge.blendingOpsValue = null
+        val reopened = worker.handle(request(id = "r-2", session = "other"))
+        assertEquals(EngineOutcome.SUCCESS, reopened.outcome)
+        assertEquals("", reopened.blendingOps)
+    }
+
+    @Test
+    fun maskPreviewRendersTheInstanceMaskThroughTheSession() {
+        val crop = valued("crop", 3)
+        worker.handle(request(id = "prev-1", session = "s1", edits = listOf(crop)))
+        val out = ByteArrayOutputStream()
+        val mask = worker.handle(request(
+            id = "mask-1", session = "s1", edits = listOf(crop), maskOperation = "exposure", maskPriority = 1, output = out,
+        ))
+        assertEquals(EngineOutcome.SUCCESS, mask.outcome)
+        assertEquals("MASK-DATA", out.toString())
+        assertTrue(bridge.calls.any { it == "mask:7:exposure:1:2048" })
+        // the edits were already applied: not again, and no extra preview render
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:crop") })
+        assertEquals(1, bridge.calls.count { it.startsWith("preview:") })
+        // the next normal preview renders the image again
+        worker.handle(request(id = "prev-2", session = "s1", edits = listOf(crop)))
+        assertEquals(2, bridge.calls.count { it.startsWith("preview:") })
+    }
+
+    @Test
+    fun maskPreviewValidationAndNativeFailure() {
+        val noSession = worker.handle(request(id = "m-1", maskOperation = "exposure"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noSession.outcome)
+        val badOp = worker.handle(request(id = "m-2", session = "s1", maskOperation = "nosuchop"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, badOp.outcome)
+        val badPriority = worker.handle(request(id = "m-3", session = "s1", maskOperation = "exposure", maskPriority = -1))
+        assertEquals(EngineOutcome.INVALID_REQUEST, badPriority.outcome)
+        assertFalse(bridge.calls.any { it.startsWith("mask:") })
+        bridge.renderStatus = 11
+        val failed = worker.handle(request(id = "m-4", session = "s1", maskOperation = "exposure"))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(11, failed.status)
     }
 
     @Test

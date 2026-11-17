@@ -98,6 +98,9 @@ static void redirect_output(void)
 #ifndef DARKDROID_NATIVE_VALUE_RESULT_CLASS
 #define DARKDROID_NATIVE_VALUE_RESULT_CLASS "darkdroid/engine/NativeValueResult"
 #endif
+#ifndef DARKDROID_NATIVE_FLOATS_RESULT_CLASS
+#define DARKDROID_NATIVE_FLOATS_RESULT_CLASS "darkdroid/engine/NativeFloatsResult"
+#endif
 
 static jclass result_class;
 static jmethodID result_constructor;
@@ -106,6 +109,8 @@ static jclass lens_result_class;
 static jmethodID lens_result_constructor;
 static jclass value_result_class;
 static jmethodID value_result_constructor;
+static jclass floats_result_class;
+static jmethodID floats_result_constructor;
 
 static jobject make_result(JNIEnv *env, dd_status status, const dd_error *error, dd_image_handle handle)
 {
@@ -216,6 +221,29 @@ static jobject native_render_preview(JNIEnv *env, jclass type, jlong handle, jst
   return render_with(env, handle, output, max_dimension, dd_host_render_preview);
 }
 
+static jobject native_render_mask(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
+                                  jstring output, jint max_dimension)
+{
+  (void)type;
+  char *op = copy_string(env, operation);
+  char *path = copy_string(env, output);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!op || !path || max_dimension < 0) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_status status = dd_host_render_mask((dd_image_handle)handle, op, (int32_t)priority,
+                                             path, (uint32_t)max_dimension, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(op);
+  free(path);
+  return result;
+}
+
 static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
                                         jbyteArray params, jboolean enabled, jstring label)
 {
@@ -239,6 +267,46 @@ static jobject native_set_module_params(JNIEnv *env, jclass type, jlong handle, 
         (*env)->ReleaseByteArrayElements(env, params, bytes, JNI_ABORT);
         result = make_result(env, status, &error, 0);
       }
+    }
+  }
+  free(name);
+  free(instance_label);
+  return result;
+}
+
+static jobject native_set_module_mask(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
+                                      jbyteArray params, jboolean enabled, jstring label,
+                                      jbyteArray blend, jbyteArray forms)
+{
+  (void)type;
+  char *name = copy_string(env, operation);
+  char *instance_label = label ? copy_string(env, label) : NULL;
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    jsize size = params ? (*env)->GetArrayLength(env, params) : 0;
+    jsize blend_size = blend ? (*env)->GetArrayLength(env, blend) : 0;
+    jsize forms_size = forms ? (*env)->GetArrayLength(env, forms) : 0;
+    if(!name || size <= 0) result = invalid_argument(env);
+    else
+    {
+      jbyte *bytes = (*env)->GetByteArrayElements(env, params, NULL);
+      jbyte *blend_bytes = blend ? (*env)->GetByteArrayElements(env, blend, NULL) : NULL;
+      jbyte *forms_bytes = forms ? (*env)->GetByteArrayElements(env, forms, NULL) : NULL;
+      if(bytes && (!blend || blend_bytes) && (!forms || forms_bytes))
+      {
+        dd_error error = { 0 };
+        dd_status status = dd_host_set_module_mask((dd_image_handle)handle, name, (int32_t)priority,
+                                                   (const uint8_t *)bytes, (uint32_t)size,
+                                                   enabled ? 1 : 0, instance_label,
+                                                   (const uint8_t *)blend_bytes, (uint32_t)blend_size,
+                                                   (const uint8_t *)forms_bytes, (uint32_t)forms_size, &error);
+        result = make_result(env, status, &error, 0);
+      }
+      else if(!result) result = invalid_argument(env);
+      if(bytes) (*env)->ReleaseByteArrayElements(env, params, bytes, JNI_ABORT);
+      if(blend_bytes) (*env)->ReleaseByteArrayElements(env, blend, blend_bytes, JNI_ABORT);
+      if(forms_bytes) (*env)->ReleaseByteArrayElements(env, forms, forms_bytes, JNI_ABORT);
     }
   }
   free(name);
@@ -361,6 +429,53 @@ static jobject native_hue_auto(JNIEnv *env, jclass type, jlong handle, jdoubleAr
   return result;
 }
 
+static jobject native_mask_geometry(JNIEnv *env, jclass type, jlong handle, jint grid)
+{
+  (void)type;
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    dd_error error = { 0 };
+    dd_status status;
+    float *values = NULL;
+    uint32_t count = 0;
+    if(grid < DD_MASK_GRID_MIN || grid > DD_MASK_GRID_MAX)
+    {
+      status = DD_INVALID_ARGUMENT;
+      error.code = status;
+      snprintf(error.message, sizeof(error.message), "Mask geometry grid out of range");
+    }
+    else
+    {
+      count = DD_MASK_GEOMETRY_COUNT(grid);
+      values = calloc(count, sizeof(float));
+      if(values)
+        status = dd_host_mask_geometry((dd_image_handle)handle, (uint32_t)grid, values, count, &error);
+      else
+      {
+        status = DD_MEMORY_FAILED;
+        error.code = status;
+        snprintf(error.message, sizeof(error.message), "Cannot allocate the mask geometry");
+      }
+    }
+    const jsize length = status == DD_OK ? (jsize)count : 0;
+    jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+    jfloatArray array = (*env)->NewFloatArray(env, length);
+    if(message && array)
+    {
+      if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, values);
+      result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                                  (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                  (jint)(status == DD_OK ? 0 : error.native_code), message, array);
+    }
+    free(values);
+    if(message) (*env)->DeleteLocalRef(env, message);
+    if(array) (*env)->DeleteLocalRef(env, array);
+    if(!result) result = invalid_argument(env);
+  }
+  return result;
+}
+
 static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstring staging_path)
 {
   (void)type;
@@ -380,6 +495,19 @@ static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstr
   return result;
 }
 
+static jstring native_blending_ops(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  if(!(*env)->ExceptionCheck(env) && handle)
+  {
+    char buffer[2048];
+    dd_error error = { 0 };
+    dd_status status = dd_host_blending_operations((dd_image_handle)handle, buffer, sizeof(buffer), &error);
+    if(status != DD_OK) return NULL;
+    return (*env)->NewStringUTF(env, buffer);
+  }
+  return NULL;
+}
 static jobject native_set_workflow(JNIEnv *env, jclass type, jstring workflow)
 {
   (void)type;
@@ -496,24 +624,28 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   jclass local_result = (*env)->FindClass(env, DARKDROID_NATIVE_RESULT_CLASS);
   jclass local_lens_result = (*env)->FindClass(env, DARKDROID_NATIVE_LENS_RESULT_CLASS);
   jclass local_value_result = (*env)->FindClass(env, DARKDROID_NATIVE_VALUE_RESULT_CLASS);
+  jclass local_floats_result = (*env)->FindClass(env, DARKDROID_NATIVE_FLOATS_RESULT_CLASS);
   jclass engine = (*env)->FindClass(env, DARKDROID_NATIVE_ENGINE_CLASS);
-  if(!local_result || !local_lens_result || !local_value_result || !engine) return JNI_ERR;
+  if(!local_result || !local_lens_result || !local_value_result || !local_floats_result || !engine) return JNI_ERR;
   result_class = (*env)->NewGlobalRef(env, local_result);
   lens_result_class = (*env)->NewGlobalRef(env, local_lens_result);
   value_result_class = (*env)->NewGlobalRef(env, local_value_result);
+  floats_result_class = (*env)->NewGlobalRef(env, local_floats_result);
   result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;J)V");
   named_result_constructor = (*env)->GetMethodID(env, result_class, "<init>", "(IIILjava/lang/String;JLjava/lang/String;)V");
   lens_result_constructor = (*env)->GetMethodID(env, lens_result_class, "<init>", "(IIILjava/lang/String;Z[B)V");
   value_result_constructor = (*env)->GetMethodID(env, value_result_class, "<init>", "(IIILjava/lang/String;D)V");
+  floats_result_constructor = (*env)->GetMethodID(env, floats_result_class, "<init>", "(IIILjava/lang/String;[F)V");
   if(!result_class || !result_constructor || !named_result_constructor || !lens_result_class || !lens_result_constructor
-     || !value_result_class || !value_result_constructor)
+     || !value_result_class || !value_result_constructor || !floats_result_class || !floats_result_constructor)
     return JNI_ERR;
 
   const char *result = "L" DARKDROID_NATIVE_RESULT_CLASS ";";
   char initialize_signature[160], open_signature[160], render_signature[160], close_signature[160],
-      shutdown_signature[160], set_params_signature[160], write_sidecar_signature[160], export_signature[200],
-      workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
-      color_balance_auto_signature[160], hue_auto_signature[160];
+      shutdown_signature[160], set_params_signature[160], set_mask_signature[200], write_sidecar_signature[160],
+      export_signature[200], workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
+      color_balance_auto_signature[160], hue_auto_signature[160], mask_geometry_signature[160],
+      render_mask_signature[200], blending_ops_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -522,6 +654,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(workflow_signature, sizeof(workflow_signature), "(Ljava/lang/String;)%s", result);
   snprintf(shutdown_signature, sizeof(shutdown_signature), "()%s", result);
   snprintf(set_params_signature, sizeof(set_params_signature), "(JLjava/lang/String;I[BZLjava/lang/String;)%s", result);
+  snprintf(set_mask_signature, sizeof(set_mask_signature), "(JLjava/lang/String;I[BZLjava/lang/String;[B[B)%s", result);
   snprintf(write_sidecar_signature, sizeof(write_sidecar_signature), "(JLjava/lang/String;)%s", result);
   snprintf(export_signature, sizeof(export_signature),
            "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;IIZDZZIILjava/lang/String;)%s", result);
@@ -533,18 +666,27 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            "(J[DI)L%s;", DARKDROID_NATIVE_VALUE_RESULT_CLASS);
   snprintf(hue_auto_signature, sizeof(hue_auto_signature),
            "(J[D)L%s;", DARKDROID_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(mask_geometry_signature, sizeof(mask_geometry_signature),
+           "(JI)L%s;", DARKDROID_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(render_mask_signature, sizeof(render_mask_signature),
+           "(JLjava/lang/String;ILjava/lang/String;I)%s", result);
+  snprintf(blending_ops_signature, sizeof(blending_ops_signature), "(J)Ljava/lang/String;");
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
     { "render", render_signature, (void *)native_render },
     { "renderPreview", render_signature, (void *)native_render_preview },
+    { "renderMask", render_mask_signature, (void *)native_render_mask },
+    { "blendingOps", blending_ops_signature, (void *)native_blending_ops },
     { "setModuleParams", set_params_signature, (void *)native_set_module_params },
+    { "setModuleMask", set_mask_signature, (void *)native_set_module_mask },
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },
     { "setWorkflow", workflow_signature, (void *)native_set_workflow },
     { "lensDefaults", lens_defaults_signature, (void *)native_lens_defaults },
     { "exposureAuto", exposure_auto_signature, (void *)native_exposure_auto },
     { "colorBalanceAuto", color_balance_auto_signature, (void *)native_color_balance_auto },
     { "hueAuto", hue_auto_signature, (void *)native_hue_auto },
+    { "maskGeometry", mask_geometry_signature, (void *)native_mask_geometry },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

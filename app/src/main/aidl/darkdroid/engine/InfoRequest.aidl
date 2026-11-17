@@ -2,6 +2,7 @@
 package darkdroid.engine;
 
 import android.os.ParcelFileDescriptor;
+import darkdroid.engine.EngineEdit;
 
 /**
  * Session information request (protocol version 6), no output file: the engine answers from its open
@@ -42,4 +43,12 @@ parcelable InfoRequest {
     String pickTarget;
     /** Target lightness L for the exposure-auto pick (50 is middle grey). */
     double targetLightness;
+    /**
+     * Protocol 9: > 0 asks for the drawn-mask geometry of the preview (dd_host_mask_geometry) with this grid size
+     * (EngineProtocol.MASK_GEOMETRY_GRIDS), delivered as EngineResult.maskGeometry. The edits are applied to the
+     * session first, exactly like a preview render with the same edits, so the geometry matches that preview.
+     */
+    int maskGeometryGrid;
+    /** Protocol 9: the pending edits for maskGeometryGrid (same rules as RenderRequest.edits); null = none. */
+    EngineEdit[] edits;
 }

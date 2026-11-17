@@ -21,6 +21,7 @@
 #include "develop/blend.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
+#include "develop/masks.h"
 #include "develop/pixelpipe_hb.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
@@ -68,7 +69,8 @@ static struct
 
 static dd_status create_preview(int levels, dd_error *error);
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
-                                 dd_error *error);
+                                 dt_iop_module_t *mask_module, dd_error *error);
+static dd_status expect_mask_rows(const uint8_t *forms_tlv, uint32_t forms_size, int num, dd_error *error);
 
 static xmlNode *expected_description(void)
 {
@@ -651,6 +653,7 @@ report_done:
     else if(!strcmp(module->op, "colorequal"))
       report->editable_modules |= DD_EDIT_CAPABILITY_COLOREQUAL;
   }
+  report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
 }
 
@@ -732,8 +735,20 @@ static dd_status expect_new_instance(xmlNode *sequence, xmlNode *description, in
   return DD_OK;
 }
 
+/* Sets the expected blendop properties of the history item a mask edit changed (blend is the raw
+ * 420-byte blob; NULL leaves the cloned item's blend state, like a plain parameter edit). */
+static void expect_blend(xmlNode *item, xmlNs *dt, const uint8_t *blend)
+{
+  if(!blend) return;
+  char *encoded = dt_exif_xmp_encode(blend, (int)sizeof(dt_develop_blend_params_t), NULL);
+  xmlSetNsProp(item, dt, BAD_CAST "blendop_version", BAD_CAST "14");
+  xmlSetNsProp(item, dt, BAD_CAST "blendop_params", BAD_CAST encoded);
+  free(encoded);
+}
+
 static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_instance, gboolean merged,
-                                    gboolean enabled, dd_error *error)
+                                    gboolean enabled, const uint8_t *blend, const uint8_t *forms_tlv,
+                                    uint32_t forms_size, dd_error *error)
 {
   xmlNode *description = expected_description(), *sequence = NULL, *previous = NULL, *last_item = NULL;
   for(xmlNode *node = description->children; node; node = node->next)
@@ -768,6 +783,14 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
     char *edited = g_strdup_printf("%d", module->multi_name_hand_edited ? 1 : 0);
     set_dt_property(previous, dt, "multi_name_hand_edited", edited);
     g_free(edited);
+    expect_blend(previous, dt, blend);
+    if(forms_tlv)
+    {
+      int num;
+      if(!integer_property(previous, "num", &num)) return result(error, DD_UNSUPPORTED_EDIT, "Missing expected item num");
+      dd_status rows = expect_mask_rows(forms_tlv, forms_size, num, error);
+      if(rows != DD_OK) return rows;
+    }
     --count;
   }
   else if(new_instance)
@@ -788,6 +811,19 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
       }
       g_list_free_full(order_list, free);
     }
+    /* a mask edit on a newly added instance: the appended item is the sequence's last child */
+    xmlNode *appended_last = NULL;
+    for(xmlNode *node = sequence->children; node; node = node->next)
+      if(node->type == XML_ELEMENT_NODE) appended_last = node;
+    if(appended_last)
+    {
+      expect_blend(appended_last, dt, blend);
+      if(forms_tlv)
+      {
+        dd_status rows = expect_mask_rows(forms_tlv, forms_size, count, error);
+        if(rows != DD_OK) return rows;
+      }
+    }
   }
   else
   {
@@ -805,6 +841,12 @@ static dd_status expect_module_edit(const dt_iop_module_t *module, gboolean new_
     char *edited = g_strdup_printf("%d", module->multi_name_hand_edited ? 1 : 0);
     set_dt_property(next, dt, "multi_name_hand_edited", edited);
     g_free(edited);
+    expect_blend(next, dt, blend);
+    if(forms_tlv)
+    {
+      dd_status rows = expect_mask_rows(forms_tlv, forms_size, count, error);
+      if(rows != DD_OK) return rows;
+    }
   }
   number = g_strdup_printf("%d", count + 1);
   xmlSetNsProp(description, dt, BAD_CAST "history_end", BAD_CAST number);
@@ -1171,6 +1213,43 @@ dd_status dd_host_open(const char *raw, const char *sidecar, dd_image_handle *im
   return status;
 }
 
+dd_status dd_host_blending_operations(dd_image_handle image, char *out, size_t out_size, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the blending operations");
+  else if(!out || out_size < 2)
+    status = result(error, DD_INVALID_ARGUMENT, "The blending operations buffer is too small");
+  else
+  {
+    /* the iop list is loaded by the edit develop (like every other query: lens defaults, edits, ...);
+       without it active_develop.iop is empty right after the open */
+    dd_history_report report;
+    status = fill_history_report(&report, error);
+    if(status == DD_OK) status = initialize_edit_develop(&report, error);
+    if(status == DD_OK)
+    {
+      size_t used = 0;
+      out[0] = '\0';
+      for(GList *entry = active_develop.iop; entry; entry = entry->next)
+      {
+        const dt_iop_module_t *module = entry->data;
+        if(!(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING)) continue;
+        const size_t len = strlen(module->op);
+        if(used + len + 2 > out_size) break;
+        if(used) out[used++] = ',';
+        memcpy(out + used, module->op, len);
+        used += len;
+        out[used] = '\0';
+      }
+      status = result(error, DD_OK, "ok");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
 dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *report, dd_error *error)
 {
   G_LOCK(engine);
@@ -1228,7 +1307,7 @@ static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const do
     /* one plain run first, so the pipe has its processed dimensions */
     uint16_t *warmup = NULL;
     int warmup_w = 0, warmup_h = 0;
-    status = process_preview(1024, &warmup, &warmup_w, &warmup_h, error);
+    status = process_preview(1024, &warmup, &warmup_w, &warmup_h, NULL, error);
     g_free(warmup);
 
     if(status == DD_OK)
@@ -1287,7 +1366,7 @@ static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const do
         preview.pipe.status = DT_DEV_PIXELPIPE_DIRTY;
         uint16_t *pixels = NULL;
         int width = 0, height = 0;
-        status = process_preview(1024, &pixels, &width, &height, error);
+        status = process_preview(1024, &pixels, &width, &height, NULL, error);
         const float *backbuf = (const float *)preview.pipe.backbuf;
         if(status == DD_OK && (!backbuf || width < 1 || height < 1))
           status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "No pixels at the module input");
@@ -1467,6 +1546,83 @@ dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *h
   G_UNLOCK(engine);
   return status;
 }
+
+/* Fills [grid] x [grid] points (row-major, y outer) spaced evenly over 0..1 and scaled by [w] x [h]. */
+static void mask_grid_points(float *points, uint32_t grid, float w, float h)
+{
+  for(uint32_t j = 0; j < grid; j++)
+    for(uint32_t i = 0; i < grid; i++)
+    {
+      const size_t k = 2 * ((size_t)j * grid + i);
+      points[k] = w * (float)i / (float)(grid - 1);
+      points[k + 1] = h * (float)j / (float)(grid - 1);
+    }
+}
+
+dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out, uint32_t out_count,
+                                dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  const size_t count = (size_t)grid * grid;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the mask geometry");
+  else if(!out || grid < DD_MASK_GRID_MIN || grid > DD_MASK_GRID_MAX || out_count != DD_MASK_GEOMETRY_COUNT(grid))
+    status = result(error, DD_INVALID_ARGUMENT, "The mask geometry needs a grid of %d..%d and a matching buffer",
+                    DD_MASK_GRID_MIN, DD_MASK_GRID_MAX);
+  else if(!preview.ready)
+    status = create_preview(0, error);
+  float *points = NULL;
+  if(status == DD_OK)
+  {
+    /* the same pipe state the next preview renders: history synched, full-scale dimensions */
+    dt_dev_pixelpipe_t *pipe = &preview.pipe;
+    dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+    dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                    &pipe->processed_width, &pipe->processed_height);
+    const float iw = pipe->iwidth, ih = pipe->iheight;
+    const float pw = pipe->processed_width, ph = pipe->processed_height;
+    points = g_try_malloc(sizeof(float) * 2 * count);
+    if(iw < 1.f || ih < 1.f || pw < 1.f || ph < 1.f)
+      status = result(error, DD_EXPORT_FAILED, "The preview pipe has no dimensions");
+    else if(!points)
+      status = result(error, DD_MEMORY_FAILED, "Cannot allocate the mask geometry grid");
+    else
+    {
+      out[0] = iw;
+      out[1] = ih;
+      out[2] = pw;
+      out[3] = ph;
+      float *forward = out + 4;
+      float *backward = forward + 2 * count;
+      /* Forms are stored normalized by the pipe input (circle.c: backtransform, then / iwidth, iheight) and drawn
+       * through every distorting module (dt_dev_distort_transform, DIR_ALL), as darktable's mask GUI does. */
+      dt_dev_pixelpipe_t *saved_preview_pipe = preview.dev.preview_pipe;
+      preview.dev.preview_pipe = pipe;
+      mask_grid_points(points, grid, iw, ih);
+      gboolean ok = dt_dev_distort_transform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, count);
+      for(size_t k = 0; ok && k < count; k++)
+      {
+        forward[2 * k] = points[2 * k] / pw;
+        forward[2 * k + 1] = points[2 * k + 1] / ph;
+      }
+      mask_grid_points(points, grid, pw, ph);
+      if(ok) ok = dt_dev_distort_backtransform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, count);
+      for(size_t k = 0; ok && k < count; k++)
+      {
+        backward[2 * k] = points[2 * k] / iw;
+        backward[2 * k + 1] = points[2 * k + 1] / ih;
+      }
+      preview.dev.preview_pipe = saved_preview_pipe;
+      status = ok ? result(error, DD_OK, "Mask geometry computed")
+                  : result(error, DD_EXPORT_FAILED, "Cannot map the mask geometry through the pipe");
+    }
+  }
+  g_free(points);
+  G_UNLOCK(engine);
+  return status;
+}
+
 dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error)
 {
   G_LOCK(engine);
@@ -1591,12 +1747,278 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
     free_preview();
 }
 
+/* ---- mask edit wire format (Roadmap_mask.md M1/M2; same layout as Masks.encodeForms in Kotlin and
+ * encode_mask_forms in tools/compare_xmp_semantics.py), all integers little-endian -------------- */
+#define DD_MASK_TLV_VERSION 1
+#define DD_MASK_TLV_MAX_FORMS 1024
+#define DD_MASK_TLV_MAX_BYTES (1024u * 1024u)
+/* the shape bits of dt_masks_type_t (CLONE/NON_CLONE flag bits stripped) */
+#define DD_MASK_SHAPE_MASK 0x77
+
+static int mask_point_struct_size(int32_t type)
+{
+  switch(type & DD_MASK_SHAPE_MASK)
+  {
+    case DT_MASKS_CIRCLE: return (int)sizeof(dt_masks_point_circle_t);
+    case DT_MASKS_PATH: return (int)sizeof(dt_masks_point_path_t);
+    case DT_MASKS_GROUP: return (int)sizeof(dt_masks_point_group_t);
+    case DT_MASKS_GRADIENT: return (int)sizeof(dt_masks_point_gradient_t);
+    case DT_MASKS_ELLIPSE: return (int)sizeof(dt_masks_point_ellipse_t);
+    case DT_MASKS_BRUSH: return (int)sizeof(dt_masks_point_brush_t);
+    default: return 0;
+  }
+}
+
+static uint32_t le32(const uint8_t *p)
+{
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* Parses the mask form list TLV into a newly allocated GList of dt_masks_form_t (formid/name/version/
+ * source/points filled in, points as raw structs). The list is the complete resulting form set.
+ * Fails closed on any malformed input; [out] is NULL on failure. */
+static dd_status parse_mask_forms(const uint8_t *tlv, uint32_t size, GList **out, dd_error *error)
+{
+  *out = NULL;
+  if(size < 8 || size > DD_MASK_TLV_MAX_BYTES)
+    return result(error, DD_INVALID_ARGUMENT, "Invalid mask forms TLV size");
+  if(le32(tlv) != DD_MASK_TLV_VERSION)
+    return result(error, DD_INVALID_ARGUMENT, "Unsupported mask forms TLV version");
+  const uint32_t count = le32(tlv + 4);
+  if(count > DD_MASK_TLV_MAX_FORMS)
+    return result(error, DD_INVALID_ARGUMENT, "Invalid mask forms count");
+  GList *forms = NULL;
+  uint32_t pos = 8;
+  dd_status status = DD_OK;
+  for(uint32_t i = 0; i < count && status == DD_OK; i++)
+  {
+    if(pos + 152 > size) { status = result(error, DD_INVALID_ARGUMENT, "Truncated mask form header"); break; }
+    const int32_t formid = (int32_t)le32(tlv + pos);
+    const int32_t type = (int32_t)le32(tlv + pos + 4);
+    const int32_t version = (int32_t)le32(tlv + pos + 136);
+    float source[2];
+    memcpy(source, tlv + pos + 140, 8); /* host is little-endian, like the wire format */
+    const int32_t nb = (int32_t)le32(tlv + pos + 148);
+    const int point_size = mask_point_struct_size(type);
+    if(formid <= 0 || point_size <= 0 || version != DEVELOP_MASKS_VERSION || nb < 0
+       || (uint64_t)nb * (uint64_t)point_size > (uint64_t)(size - pos - 152))
+    {
+      status = result(error, DD_INVALID_ARGUMENT, "Invalid mask form in TLV");
+      break;
+    }
+    for(GList *existing = forms; existing; existing = existing->next)
+      if(((dt_masks_form_t *)existing->data)->formid == formid)
+      {
+        status = result(error, DD_INVALID_ARGUMENT, "Duplicate mask form id in TLV");
+        break;
+      }
+    if(status != DD_OK) break;
+    /* the TLV is the complete resulting form set, so ids may repeat ones already in dev->forms */
+    dt_masks_form_t *form = dt_masks_create((dt_masks_type_t)type);
+    if(!form) { status = result(error, DD_MEMORY_FAILED, "Cannot create mask form"); break; }
+    form->formid = formid;
+    form->version = version;
+    g_strlcpy(form->name, (const char *)tlv + pos + 8, sizeof(form->name));
+    memcpy(form->source, source, sizeof(form->source));
+    const uint8_t *points = tlv + pos + 152;
+    for(int32_t p = 0; p < nb; p++)
+    {
+      void *point = g_malloc(point_size);
+      memcpy(point, points + (size_t)p * point_size, point_size);
+      form->points = g_list_append(form->points, point);
+    }
+    forms = g_list_append(forms, form);
+    pos += 152 + (uint32_t)nb * (uint32_t)point_size;
+  }
+  if(status == DD_OK && pos != size)
+    status = result(error, DD_INVALID_ARGUMENT, "Trailing bytes in mask forms TLV");
+  if(status != DD_OK)
+  {
+    g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
+    return status;
+  }
+  *out = forms;
+  return DD_OK;
+}
+
+/* Serializes a form's points exactly like dt_masks_write_masks_history_item does (raw point structs). */
+static uint8_t *form_points_blob(const dt_masks_form_t *form, uint32_t *out_len)
+{
+  const size_t point_size = form->functions ? form->functions->point_struct_size : 0;
+  const guint nb = g_list_length(form->points);
+  uint8_t *blob = g_malloc(nb * point_size ? nb * point_size : 1);
+  size_t pos = 0;
+  for(GList *p = form->points; p; p = p->next)
+  {
+    memcpy(blob + pos, p->data, point_size);
+    pos += point_size;
+  }
+  *out_len = (uint32_t)pos;
+  return blob;
+}
+
+static gboolean form_equal(const dt_masks_form_t *a, const dt_masks_form_t *b)
+{
+  if(a->formid != b->formid || a->type != b->type || a->version != b->version
+     || strcmp(a->name, b->name) || memcmp(a->source, b->source, sizeof(a->source))
+     || g_list_length(a->points) != g_list_length(b->points))
+    return FALSE;
+  uint32_t la = 0, lb = 0;
+  uint8_t *ba = form_points_blob(a, &la), *bb = form_points_blob(b, &lb);
+  const gboolean equal = la == lb && !memcmp(ba, bb, la);
+  g_free(ba);
+  g_free(bb);
+  return equal;
+}
+
+static gboolean forms_equal(GList *a, GList *b)
+{
+  if(g_list_length(a) != g_list_length(b)) return FALSE;
+  for(GList *ea = a, *eb = b; ea && eb; ea = ea->next, eb = eb->next)
+    if(!form_equal(ea->data, eb->data)) return FALSE;
+  return TRUE;
+}
+
+/* Appends the expected masks_history rows of a mask edit to the in-memory expected sidecar (the one
+ * dd_host_write_sidecar compares the native candidate against): one row per TLV form, all with
+ * [num]. Blob properties are encoded like the native writer does; the semantic model decodes them. */
+static dd_status expect_mask_rows(const uint8_t *forms_tlv, uint32_t forms_size, int num, dd_error *error)
+{
+  GList *forms = NULL;
+  dd_status status = parse_mask_forms(forms_tlv, forms_size, &forms, error);
+  if(status != DD_OK) return status;
+  xmlNode *description = expected_description();
+  xmlNs *dt = xmlSearchNsByHref(expected_sidecar, description, DT_NS);
+  xmlNs *rdf = xmlSearchNsByHref(expected_sidecar, description, RDF_NS);
+  xmlNode *masks = NULL, *seq = NULL;
+  for(xmlNode *child = description->children; child; child = child->next)
+    if(child->type == XML_ELEMENT_NODE && child->ns && !xmlStrcmp(child->ns->href, DT_NS)
+       && !xmlStrcmp(child->name, BAD_CAST "masks_history"))
+      masks = child;
+  if(!masks)
+  {
+    masks = xmlNewChild(description, NULL, BAD_CAST "masks_history", NULL);
+    masks->ns = dt;
+  }
+  for(xmlNode *child = masks->children; child; child = child->next)
+    if(child->type == XML_ELEMENT_NODE && child->ns && !xmlStrcmp(child->ns->href, RDF_NS)
+       && !xmlStrcmp(child->name, BAD_CAST "Seq"))
+      seq = child;
+  if(!seq)
+  {
+    seq = xmlNewChild(masks, NULL, BAD_CAST "Seq", NULL);
+    seq->ns = rdf;
+  }
+  char text[64];
+  for(GList *entry = forms; entry && status == DD_OK; entry = entry->next)
+  {
+    dt_masks_form_t *form = entry->data;
+    xmlNode *li = xmlNewChild(seq, NULL, BAD_CAST "li", NULL);
+    li->ns = rdf;
+    snprintf(text, sizeof(text), "%d", num);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_num", BAD_CAST text);
+    snprintf(text, sizeof(text), "%d", form->formid);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_id", BAD_CAST text);
+    snprintf(text, sizeof(text), "%d", (int)form->type);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_type", BAD_CAST text);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_name", BAD_CAST form->name);
+    snprintf(text, sizeof(text), "%d", form->version);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_version", BAD_CAST text);
+    uint32_t blob_len = 0;
+    uint8_t *blob = form_points_blob(form, &blob_len);
+    char *encoded = dt_exif_xmp_encode(blob, (int)blob_len, NULL);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_points", BAD_CAST encoded);
+    free(encoded);
+    g_free(blob);
+    snprintf(text, sizeof(text), "%u", (unsigned)g_list_length(form->points));
+    xmlSetNsProp(li, dt, BAD_CAST "mask_nb", BAD_CAST text);
+    char *src = dt_exif_xmp_encode((const unsigned char *)form->source, (int)sizeof(form->source), NULL);
+    xmlSetNsProp(li, dt, BAD_CAST "mask_src", BAD_CAST src);
+    free(src);
+  }
+  g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
+  return status;
+}
+
+/* Read-back check after dt_dev_write_history_ext: the DB rows the XMP writer will serialize must be
+ * exactly the requested mask edit — the history item carries the blend blob, and masks_history holds one
+ * row per TLV form with the item's num. Fail closed on any difference. */
+static dd_status verify_mask_edit(gboolean merged, int item_num, const uint8_t *blend,
+                                  const uint8_t *forms_tlv, uint32_t forms_size, dd_error *error)
+{
+  (void)merged;
+  dd_status status = DD_OK;
+  if(blend)
+  {
+    sqlite3_stmt *row = NULL;
+    if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+        "SELECT blendop_params, blendop_version FROM main.history WHERE imgid=?1 AND num=?2",
+        -1, &row, NULL) != SQLITE_OK
+       || sqlite3_bind_int(row, 1, active_id) != SQLITE_OK
+       || sqlite3_bind_int(row, 2, item_num) != SQLITE_OK
+       || sqlite3_step(row) != SQLITE_ROW
+       || sqlite3_column_bytes(row, 0) != (int)sizeof(dt_develop_blend_params_t)
+       || memcmp(sqlite3_column_blob(row, 0), blend, sizeof(dt_develop_blend_params_t))
+       || sqlite3_column_int(row, 1) != DEVELOP_BLEND_VERSION)
+    {
+      status = result(error, DD_UNSUPPORTED_EDIT, "Native history item does not carry the requested blend params");
+    }
+    sqlite3_finalize(row);
+  }
+  if(status == DD_OK && forms_tlv)
+  {
+    GList *forms = NULL;
+    status = parse_mask_forms(forms_tlv, forms_size, &forms, error);
+    if(status == DD_OK)
+    {
+      sqlite3_stmt *count_row = NULL;
+      if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+          "SELECT count(*) FROM main.masks_history WHERE imgid=?1 AND num=?2", -1, &count_row, NULL) != SQLITE_OK
+         || sqlite3_bind_int(count_row, 1, active_id) != SQLITE_OK
+         || sqlite3_bind_int(count_row, 2, item_num) != SQLITE_OK
+         || sqlite3_step(count_row) != SQLITE_ROW
+         || sqlite3_column_int(count_row, 0) != (int)g_list_length(forms))
+        status = result(error, DD_UNSUPPORTED_EDIT, "Native masks_history row count differs from the request");
+      sqlite3_finalize(count_row);
+      for(GList *entry = forms; status == DD_OK && entry; entry = entry->next)
+      {
+        const dt_masks_form_t *form = entry->data;
+        sqlite3_stmt *row = NULL;
+        uint32_t blob_len = 0;
+        uint8_t *blob = form_points_blob(form, &blob_len);
+        if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+            "SELECT form, name, version, points, points_count, source FROM main.masks_history"
+            " WHERE imgid=?1 AND num=?2 AND formid=?3", -1, &row, NULL) != SQLITE_OK
+           || sqlite3_bind_int(row, 1, active_id) != SQLITE_OK
+           || sqlite3_bind_int(row, 2, item_num) != SQLITE_OK
+           || sqlite3_bind_int(row, 3, form->formid) != SQLITE_OK
+           || sqlite3_step(row) != SQLITE_ROW
+           || sqlite3_column_int(row, 0) != (int)form->type
+           || strcmp((const char *)sqlite3_column_text(row, 1), form->name)
+           || sqlite3_column_int(row, 2) != form->version
+           || sqlite3_column_bytes(row, 3) != (int)blob_len
+           || memcmp(sqlite3_column_blob(row, 3), blob, blob_len)
+           || sqlite3_column_int(row, 4) != (int)g_list_length(form->points)
+           || sqlite3_column_bytes(row, 5) != (int)sizeof(form->source)
+           || memcmp(sqlite3_column_blob(row, 5), form->source, sizeof(form->source)))
+          status = result(error, DD_UNSUPPORTED_EDIT, "Native masks_history row differs from the request");
+        sqlite3_finalize(row);
+        g_free(blob);
+      }
+      g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
+    }
+  }
+  return status;
+}
+
 /* enabled_request: -1 keeps the instance's enabled state, 0 and 1 switch it off or on with the edit.
  * label: NULL keeps the instance's multi_name, otherwise it becomes the instance label (multi_name_hand_edited
- * set when non-empty), like darktable's rename action. */
+ * set when non-empty), like darktable's rename action.
+ * blend/forms_tlv: the mask edit payload of dd_host_set_module_mask (both NULL for plain edits). */
 static dd_status set_module_state(dd_image_handle image, const char *operation, int32_t instance_priority,
                                   const uint8_t *params, uint32_t params_size, int enabled_request,
-                                  const char *label, dd_error *error)
+                                  const char *label, const uint8_t *blend, uint32_t blend_size,
+                                  const uint8_t *forms_tlv, uint32_t forms_size, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status;
@@ -1658,6 +2080,52 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
     if(status == DD_OK && module && params_size != module->params_size)
       status = result(error, DD_INVALID_ARGUMENT, "Native parameter size does not match the current module version");
 
+    /* the mask edit payload: blend replaces the module's blend params, forms_tlv the image's whole form set */
+    GList *mask_forms = NULL;
+    dt_develop_blend_params_t new_blend;
+    memset(&new_blend, 0, sizeof(new_blend));
+    const gboolean has_blend = blend != NULL;
+    const gboolean has_forms = forms_tlv != NULL && forms_size > 0;
+    if(status == DD_OK && has_forms && !has_blend)
+      status = result(error, DD_INVALID_ARGUMENT, "Mask forms require blend params");
+    if(status == DD_OK && has_blend && module)
+    {
+      if(blend_size != sizeof(dt_develop_blend_params_t))
+        status = result(error, DD_INVALID_ARGUMENT, "Blend params must be 420 bytes at the pinned blend version");
+      else if(!(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+        status = result(error, DD_UNSUPPORTED_EDIT, "This module does not support blending or masks");
+      else
+      {
+        memcpy(&new_blend, blend, sizeof(new_blend));
+        if(new_blend.blend_cst == DEVELOP_BLEND_CS_NONE)
+          status = result(error, DD_INVALID_ARGUMENT, "Blend colorspace must not be none");
+      }
+    }
+    if(status == DD_OK && has_forms)
+      status = parse_mask_forms(forms_tlv, forms_size, &mask_forms, error);
+    if(status == DD_OK && has_blend && has_forms)
+    {
+      /* the drawn group the blend points at must be in the new form list; clearing all forms requires mask_id 0 */
+      if(g_list_length(mask_forms) == 0 && new_blend.mask_id != NO_MASKID)
+        status = result(error, DD_INVALID_ARGUMENT, "Clearing all forms requires mask_id 0");
+      else if(new_blend.mask_id != NO_MASKID)
+      {
+        gboolean found = FALSE;
+        for(GList *e = mask_forms; e; e = e->next)
+        {
+          const dt_masks_form_t *f = e->data;
+          if(f->formid == new_blend.mask_id && (f->type & DT_MASKS_GROUP)) found = TRUE;
+        }
+        if(!found)
+          status = result(error, DD_INVALID_ARGUMENT, "Drawn mask requires its group form in the form list");
+      }
+    }
+    if(status != DD_OK && mask_forms)
+    {
+      g_list_free_full(mask_forms, (GDestroyNotify)dt_masks_free_form);
+      mask_forms = NULL;
+    }
+
     gboolean active_instance = FALSE, new_instance = FALSE;
     if(status == DD_OK)
     {
@@ -1692,17 +2160,23 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
     const gboolean want_enabled = enabled_request < 0 ? previous_enabled : enabled_request != 0;
     if(status == DD_OK && !memcmp(module->params, params, params_size)
        && (new_instance ? module->enabled : want_enabled == previous_enabled)
-       && (!label || !g_strcmp0(module->multi_name, label)))
-      status = result(error, DD_NO_CHANGES, "Module parameters, state and label are unchanged");
+       && (!label || !g_strcmp0(module->multi_name, label))
+       && (!has_blend || !memcmp(module->blend_params, blend, blend_size))
+       && (!has_forms || forms_equal(active_develop.forms, mask_forms)))
+      status = result(error, DD_NO_CHANGES, "Module parameters, state, label and mask are unchanged");
 
     if(status == DD_OK)
     {
       uint8_t *previous_params = g_memdup2(module->params, params_size);
+      dt_develop_blend_params_t previous_blend;
+      memcpy(&previous_blend, module->blend_params, sizeof(previous_blend));
+      GList *previous_forms = has_forms ? dt_masks_dup_forms_deep(active_develop.forms, NULL) : NULL;
       const gboolean previous_focus_hash = active_develop.focus_hash;
       const dt_dev_history_item_t *last_item = g_list_last(active_develop.history)
                                                 ? g_list_last(active_develop.history)->data : NULL;
-      /* The params equal to the last history item of the same instance: darktable changes that item in place. */
-      const gboolean merged = !new_instance && last_item && last_item->module == module
+      /* The params equal to the last history item of the same instance: darktable changes that item in place.
+       * A drawn-mask edit never merges: include_masks forces a new item that snapshots the form set. */
+      const gboolean merged = !has_forms && !new_instance && last_item && last_item->module == module
                               && last_item->multi_priority == instance_priority && last_item->params
                               && !memcmp(last_item->params, params, params_size);
       memcpy(module->params, params, params_size);
@@ -1712,16 +2186,42 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
         g_strlcpy(module->multi_name, label, sizeof(module->multi_name));
         module->multi_name_hand_edited = label[0] ? TRUE : FALSE;
       }
+      if(has_blend)
+      {
+        memcpy(module->blend_params, blend, sizeof(dt_develop_blend_params_t));
+        dt_iop_commit_blend_params(module, module->blend_params);
+      }
+      if(has_forms)
+      {
+        g_list_free_full(active_develop.forms, (GDestroyNotify)dt_masks_free_form);
+        active_develop.forms = mask_forms;
+        mask_forms = NULL; /* ownership moved to the develop */
+      }
       if(last_item) active_develop.focus_hash = !last_item->focus_hash;
-      dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : want_enabled, TRUE);
+      /* with drawn forms the history item must snapshot the form set (include_masks), like the mask manager;
+       * no_image=TRUE: the engine's develop has no gui pipes, and no_image=FALSE would dereference them */
+      if(has_forms)
+        dt_dev_add_masks_history_item_ext(&active_develop, module, new_instance ? TRUE : want_enabled, TRUE);
+      else
+        dt_dev_add_history_item_ext(&active_develop, module, new_instance ? TRUE : want_enabled, TRUE);
       active_develop.focus_hash = previous_focus_hash;
 
       const uint32_t grows = merged ? 0 : 1;
+      /* hist->num is only set for items read from the database, so a merged (in-place) item is addressed by
+       * its list index: the last item, history_end == history_count here. */
+      const int item_num = merged ? (int)report.history_count - 1 : (int)report.history_count;
       if(active_develop.history_end != report.history_end + grows
          || g_list_length(active_develop.history) != report.history_count + grows)
       {
         memcpy(module->params, previous_params, params_size);
         module->enabled = previous_enabled;
+        if(has_blend) memcpy(module->blend_params, &previous_blend, sizeof(previous_blend));
+        if(has_forms)
+        {
+          g_list_free_full(active_develop.forms, (GDestroyNotify)dt_masks_free_form);
+          active_develop.forms = previous_forms;
+          previous_forms = NULL;
+        }
         status = result(error, DD_UNSUPPORTED_EDIT, "Native engine did not append a history item");
       }
       else
@@ -1729,15 +2229,32 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
         dt_database_start_transaction(darktable.db);
         dt_dev_write_history_ext(&active_develop, active_id);
         dt_database_release_transaction(darktable.db);
-        status = expect_module_edit(module, new_instance, merged, new_instance ? TRUE : want_enabled, error);
+        status = expect_module_edit(module, new_instance, merged, new_instance ? TRUE : want_enabled,
+                                    has_blend ? blend : NULL, has_forms ? forms_tlv : NULL,
+                                    has_forms ? forms_size : 0, error);
+        if(status == DD_OK)
+          status = verify_mask_edit(merged, item_num, has_blend ? blend : NULL,
+                                    has_forms ? forms_tlv : NULL, has_forms ? forms_size : 0, error);
         if(status == DD_OK)
         {
-          mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows, label);
+          if(has_blend || has_forms) free_preview(); /* the cached pipe does not know the new mask */
+          else mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows, label);
           status = result(error, DD_OK, "Appended native module history");
         }
-        else free_preview();
+        else
+        {
+          free_preview();
+          if(has_forms && active_develop.forms)
+          {
+            g_list_free_full(active_develop.forms, (GDestroyNotify)dt_masks_free_form);
+            active_develop.forms = previous_forms;
+            previous_forms = NULL;
+          }
+        }
       }
       g_free(previous_params);
+      if(previous_forms) g_list_free_full(previous_forms, (GDestroyNotify)dt_masks_free_form);
+      if(mask_forms) g_list_free_full(mask_forms, (GDestroyNotify)dt_masks_free_form);
     }
   }
   G_UNLOCK(engine);
@@ -1748,14 +2265,24 @@ dd_status dd_host_set_module_params(dd_image_handle image, const char *operation
                                     int32_t instance_priority, const uint8_t *params,
                                     uint32_t params_size, const char *label, dd_error *error)
 {
-  return set_module_state(image, operation, instance_priority, params, params_size, -1, label, error);
+  return set_module_state(image, operation, instance_priority, params, params_size, -1, label, NULL, 0, NULL, 0, error);
 }
 
 dd_status dd_host_set_module_state(dd_image_handle image, const char *operation,
                                    int32_t instance_priority, const uint8_t *params,
                                    uint32_t params_size, int32_t enabled, const char *label, dd_error *error)
 {
-  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, label, error);
+  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, label, NULL, 0, NULL, 0, error);
+}
+
+dd_status dd_host_set_module_mask(dd_image_handle image, const char *operation,
+                                  int32_t instance_priority, const uint8_t *params,
+                                  uint32_t params_size, int32_t enabled, const char *label,
+                                  const uint8_t *blend, uint32_t blend_size,
+                                  const uint8_t *forms_tlv, uint32_t forms_size, dd_error *error)
+{
+  return set_module_state(image, operation, instance_priority, params, params_size, enabled ? 1 : 0, label,
+                          blend, blend_size, forms_tlv, forms_size, error);
 }
 
 /* Locates a difference of two semantic models in the log (tag DarkdroidNative on Android). The models
@@ -2275,10 +2802,36 @@ static double preview_scale(int width, int height)
 /* Runs the steps of a non-high-quality export (downscaling right after demosaic) on the persistent pipe and
  * converts its float output to 16-bit RGB like the export does, into a buffer of its own. */
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
-                                 dd_error *error)
+                                 dt_iop_module_t *mask_module, dd_error *error)
 {
   dt_dev_pixelpipe_t *pipe = &preview.pipe;
   dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+  /* Mask render: run the pipe only up to [mask_module] and honor its request_mask_display (engine build,
+     blend.c engine guard), so the blend writes the module's mask into the buffer alpha and the pipe output
+     IS that buffer. Disabling happens after synch_all, which would otherwise re-enable from history. */
+  GList *disabled_after = NULL;
+  if(mask_module)
+  {
+    pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+    /* mask_display is not part of the piece hash, so a warm cache could serve the target's output from the
+       previous normal render and skip the blend; flush it like the GUI does on a mask-display toggle */
+    pipe->cache_obsolete = TRUE;
+    mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK;
+    gboolean past_target = FALSE;
+    for(GList *node = pipe->nodes; node; node = node->next)
+    {
+      dt_dev_pixelpipe_iop_t *piece = node->data;
+      if(piece->module == mask_module) { past_target = TRUE; continue; }
+      /* like the GUI's mask-display bypass: distorting modules (crop, lens, ...) must still run so the
+         mask render has the same geometry as the preview; only pixel-content modules after the target
+         are disabled, so the mask alpha survives to the pipe output */
+      if(past_target && piece->enabled && !(piece->module->operation_tags() & IOP_TAG_DISTORT))
+      {
+        piece->enabled = FALSE;
+        disabled_after = g_list_append(disabled_after, piece);
+      }
+    }
+  }
   dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
                                   &pipe->processed_width, &pipe->processed_height);
   int width = max_dimension, height = max_dimension;
@@ -2314,6 +2867,13 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width,
                                                             processed_height, scale);
   if(finalscale) finalscale->enabled = TRUE;
+  if(mask_module)
+  {
+    for(GList *l = disabled_after; l; l = l->next) ((dt_dev_pixelpipe_iop_t *)l->data)->enabled = TRUE;
+    g_list_free(disabled_after);
+    mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+    pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+  }
   const float *output = (const float *)pipe->backbuf;
   if(failed || !output)
     return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
@@ -2323,10 +2883,30 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
   if(!converted)
     return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
+  /* Mask render: composite exactly like gamma.c _mask_display (what desktop shows for "show mask"):
+     the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask), and
+     out = srgb(mix*(m-lum)+lum)*(1-m) + yellow*m with mix = darkroom/ui/develop_mask_mix. */
+  const float mix = mask_module ? CLAMP(dt_conf_get_float("darkroom/ui/develop_mask_mix"), 0.0f, 1.0f) : 0.0f;
   for(size_t k = 0; k < count; k++)
   {
-    for(int i = 0; i < 3; i++) converted[4 * k + i] = roundf(CLAMP(output[4 * k + i] * 0xffff, 0, 0xffff));
-    converted[4 * k + 3] = 0;
+    if(mask_module)
+    {
+      const float m = CLAMP(output[4 * k + 3], 0.0f, 1.0f);
+      const float lum = 0.3f * output[4 * k] + 0.59f * output[4 * k + 1] + 0.11f * output[4 * k + 2];
+      const float gray = mix * (m - lum) + lum;
+      const float s = gray <= 0.0031308f ? 12.92f * gray : 1.055f * powf(gray, 1.0f / 2.4f) - 0.055f;
+      for(int i = 0; i < 3; i++)
+      {
+        const float mask_color = (i == 2) ? 0.0f : 1.0f; /* yellow */
+        converted[4 * k + i] = roundf(CLAMP(s * (1.0f - m) + mask_color * m, 0.0f, 1.0f) * 0xffff);
+      }
+      converted[4 * k + 3] = 0;
+    }
+    else
+    {
+      for(int i = 0; i < 3; i++) converted[4 * k + i] = roundf(CLAMP(output[4 * k + i] * 0xffff, 0, 0xffff));
+      converted[4 * k + 3] = 0;
+    }
   }
   *pixels = converted;
   *out_width = processed_width;
@@ -2334,10 +2914,12 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   return DD_OK;
 }
 
-dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint32_t max_dimension,
-                                 dd_error *error)
+/* Shared body of dd_host_render_preview and dd_host_render_mask. With [mask_module] non-NULL the pipe renders
+ * that module's mask (request_mask_display, blend.c) instead of the image, like darktable's "show mask"; the
+ * preview cache is dropped afterwards because it then holds mask output. */
+static dd_status render_preview_png(dd_image_handle image, const char *output, uint32_t max_dimension,
+                                    dt_iop_module_t *mask_module, dd_error *error)
 {
-  G_LOCK(engine);
   char *temporary_output = NULL;
   dd_status status = check_render_request(image, output, max_dimension, error);
   if(status == DD_OK) status = stage_output(output, &temporary_output, error);
@@ -2354,7 +2936,13 @@ dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint
       status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate PNG format parameters");
     else if(!preview.ready)
       status = create_preview(format->levels(parameters), error);
-    if(status == DD_OK) status = process_preview(max_dimension, &pixels, &width, &height, error);
+    /* Mask render: process_preview runs the pipe only up to [mask_module] with request_mask_display set
+       (honored headless in the engine build, blend.c engine guard), so the blend writes the module's mask
+       into the pipe output alpha; the mask is exactly what darktable would tint yellow in the GUI. */
+    if(status == DD_OK)
+      status = process_preview(max_dimension, &pixels, &width, &height, mask_module, error);
+    /* mask render: the PNG is already the yellow-composited image (gamma.c _mask_display formula),
+       exactly what desktop shows for "show mask"; the app draws it as-is */
     if(status == DD_OK)
     {
       parameters->max_width = parameters->max_height = max_dimension;
@@ -2365,14 +2953,50 @@ dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint
                              active_id, 1, 1, &preview.pipe, FALSE))
         status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "PNG writer failed for the preview");
       else
-        status = publish_output(temporary_output, output, "Rendered RGB48 preview PNG", error);
+        status = publish_output(temporary_output, output,
+                                mask_module ? "Rendered RGB48 mask preview PNG" : "Rendered RGB48 preview PNG", error);
     }
     g_free(pixels);
     if(parameters) format->free_params(format, parameters);
-    if(status != DD_OK) free_preview();
+    if(status != DD_OK || mask_module) free_preview();
     status = discard_staged(status, temporary_output, error);
     g_free(temporary_output);
   }
+  return status;
+}
+
+dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint32_t max_dimension,
+                                 dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = render_preview_png(image, output, max_dimension, NULL, error);
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int32_t priority,
+                              const char *output, uint32_t max_dimension, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = check_render_request(image, output, max_dimension, error);
+  dt_iop_module_t *module = NULL;
+  if(status == DD_OK && (!operation || !*operation || priority < 0))
+    status = result(error, DD_INVALID_ARGUMENT, "The mask preview needs an operation and a priority >= 0");
+  else if(status == DD_OK && !preview.ready)
+    status = create_preview(0, error);
+  if(status == DD_OK && operation)
+  {
+    for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
+    {
+      dt_iop_module_t *candidate = entry->data;
+      if(!strcmp(candidate->op, operation) && candidate->multi_priority == priority) module = candidate;
+    }
+    if(!module)
+      status = result(error, DD_UNSUPPORTED_EDIT, "No such module instance in the preview pipe");
+    else if(!(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+      status = result(error, DD_UNSUPPORTED_EDIT, "The module cannot carry a mask");
+  }
+  if(status == DD_OK) status = render_preview_png(image, output, max_dimension, module, error);
   G_UNLOCK(engine);
   return status;
 }

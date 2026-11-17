@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package darkdroid.engine
 
+import darkdroid.storage.BlendParams
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -33,12 +34,22 @@ class WorkRequest(
     val pickTarget: String? = null,
     /** Session info only: the target lightness L for an exposure-auto pick. */
     val targetLightness: Double = 50.0,
+    /** Session info only: > 0 asks for the drawn-mask geometry (dd_host_mask_geometry) with this grid size. */
+    val maskGeometryGrid: Int = 0,
+    /** Preview renders only (protocol 10): render this module instance's mask (dd_host_render_mask) as the PNG; null = normal preview. */
+    val maskOperation: String? = null,
+    /** Protocol 10: the instance priority of [maskOperation]. */
+    val maskPriority: Int = 0,
 )
 
-/** One module edit: complete native params of an existing instance (see EngineEdit.aidl). */
+/** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
 class WorkEdit(
     val operation: String, val priority: Int, val params: ByteArray, val enabled: Boolean = true,
     val name: String? = null,
+    /** New blend params (420 bytes); null = the opened blend state is preserved. */
+    val blend: ByteArray? = null,
+    /** The complete drawn mask form list as a TLV blob; null = drawn forms unchanged. */
+    val masks: ByteArray? = null,
 )
 
 class WorkResult(
@@ -56,6 +67,10 @@ class WorkResult(
     val lensParams: ByteArray? = null,
     /** Session info only: the region-based auto value for the request's pick box and [WorkRequest.pickTarget]; NaN when not requested. */
     val autoValue: Double = Double.NaN,
+    /** Session info only: the drawn-mask geometry for [WorkRequest.maskGeometryGrid] (layout in darkdroid_host.h); null when not requested. */
+    val maskGeometry: FloatArray? = null,
+    /** Protocol 11: the open image's blending-capable module operations, comma-separated (dd_host_blending_operations); null when not queried. */
+    val blendingOps: String? = null,
 )
 
 /**
@@ -111,6 +126,8 @@ class EngineWorker(
         val workflow: String,
         val directory: File,
         val handle: Long,
+        /** Protocol 11: the open image's blending-capable operations, comma-separated; empty when the query failed. */
+        val blendingOps: String,
     ) {
         val applied = HashMap<Pair<String, Int>, WorkEdit>()
     }
@@ -134,13 +151,14 @@ class EngineWorker(
      * [WorkResult.lensFound] and [WorkResult.lensParams] carry the lens correction defaults of the open
      * image (dd_host_lens_defaults). With [WorkRequest.pickBox]: [WorkResult.autoValue] carries the
      * region-based auto value for [WorkRequest.pickTarget] (dd_host_exposure_auto / dd_host_color_balance_auto).
+     * With [WorkRequest.maskGeometryGrid]: the request's edits are applied to the session first (like a preview
+     * render), then [WorkResult.maskGeometry] carries dd_host_mask_geometry for exactly that state.
      */
     @Synchronized
     fun handleSessionInfo(request: WorkRequest): WorkResult {
         val id = request.requestId
-        if (request.protocolVersion != EngineProtocol.VERSION || !EngineProtocol.REQUEST_ID.matches(id) ||
-            !EngineProtocol.EXTENSION.matches(request.rawExtension) || request.sessionKey.isEmpty() ||
-            request.sessionKey.length > MAX_SESSION_KEY_LENGTH || request.workflow !in EngineProtocol.WORKFLOWS
+        if (validateCommon(request, writesSidecar = false) != null || request.sessionKey.isEmpty() ||
+            (request.maskGeometryGrid != 0 && request.maskGeometryGrid !in EngineProtocol.MASK_GEOMETRY_GRIDS)
         ) {
             return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid session info request")
         }
@@ -157,6 +175,15 @@ class EngineWorker(
         return when (current) {
             is Session -> {
                 faults.at("edit")
+                if (request.maskGeometryGrid > 0) {
+                    applyChanged(current, request)?.let { return it }
+                    val geometry = bridge.maskGeometry(current.handle, request.maskGeometryGrid)
+                    return if (!geometry.ok) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, geometry.status, geometry.stage, geometry.nativeCode, geometry.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, maskGeometry = geometry.values, blendingOps = current.blendingOps)
+                    }
+                }
                 val box = request.pickBox
                 if (box != null) {
                     if (box.size != 4 || box.any { it < 0.0 || it > 1.0 } || box[2] <= box[0] || box[3] <= box[1]) {
@@ -172,7 +199,7 @@ class EngineWorker(
                     if (!auto.ok) {
                         WorkResult(id, EngineOutcome.NATIVE_ERROR, auto.status, auto.stage, auto.nativeCode, auto.message)
                     } else {
-                        WorkResult(id, EngineOutcome.SUCCESS, autoValue = auto.value)
+                        WorkResult(id, EngineOutcome.SUCCESS, autoValue = auto.value, blendingOps = current.blendingOps)
                     }
                 } else if (request.pickTarget != null) {
                     return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "A pick target needs a pick box")
@@ -181,7 +208,7 @@ class EngineWorker(
                     if (!defaults.ok) {
                         WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
                     } else {
-                        WorkResult(id, EngineOutcome.SUCCESS, lensFound = defaults.found, lensParams = defaults.params)
+                        WorkResult(id, EngineOutcome.SUCCESS, lensFound = defaults.found, lensParams = defaults.params, blendingOps = current.blendingOps)
                     }
                 }
             }
@@ -253,11 +280,13 @@ class EngineWorker(
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) return nativeError(id, opened)
+        // protocol 11: which modules of this image can carry a mask
+        val ops = bridge.blendingOps(opened.handle)
         try {
             if (request.edits.isNotEmpty()) faults.at("edit")
             var appliedEdits = 0
             for (edit in request.edits) {
-                val applied = bridge.setModuleParams(opened.handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name)
+                val applied = applyEdit(opened.handle, edit)
                 when {
                     // An edit equal to the opened params adds nothing; the others are still applied.
                     applied.status == NativeStatus.NO_CHANGES -> Unit
@@ -281,8 +310,8 @@ class EngineWorker(
             bridge.close(opened.handle)
         }
         faults.at("deliver")
-        val delivered = deliver(id, product, request.output)
-        return if (delivered.outcome == EngineOutcome.SUCCESS) WorkResult(id, delivered.outcome, outputName = outputName) else delivered
+        val delivered = deliver(id, product, request.output, ops)
+        return if (delivered.outcome == EngineOutcome.SUCCESS) WorkResult(id, delivered.outcome, outputName = outputName, blendingOps = ops) else delivered
     }
 
     /** Closes the open preview session, if any; it is reopened by the next preview. */
@@ -326,34 +355,47 @@ class EngineWorker(
         val ensured = ensureSession(request)
         if (ensured !is Session) return ensured as WorkResult
         val current = ensured
-
-        val changed = request.edits.filter { edit ->
-            val previous = current.applied[edit.operation to edit.priority]
-            previous == null || previous.enabled != edit.enabled || !previous.params.contentEquals(edit.params) ||
-                previous.name != edit.name
-        }
-        if (changed.isNotEmpty()) faults.at("edit")
-        for (edit in changed) {
-            val applied = bridge.setModuleParams(current.handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name)
-            if (applied.status != NativeStatus.NO_CHANGES && !applied.ok) {
-                closeSession()
-                return nativeError(id, applied)
-            }
-            current.applied[edit.operation to edit.priority] = edit
-        }
+        applyChanged(current, request)?.let { return it }
         faults.at("render")
         val png = File(current.directory, "render.png")
         try {
-            val produced = bridge.renderPreview(current.handle, png.path, request.maxDimension)
+            // protocol 10: a mask preview renders the module's mask (dd_host_render_mask) as the PNG
+            val produced = if (request.maskOperation != null)
+                bridge.renderMask(current.handle, request.maskOperation, request.maskPriority, png.path, request.maxDimension)
+            else
+                bridge.renderPreview(current.handle, png.path, request.maxDimension)
             if (!produced.ok) {
                 closeSession()
                 return nativeError(id, produced)
             }
             faults.at("deliver")
-            return deliver(id, png, request.output)
+            return deliver(id, png, request.output, current.blendingOps)
         } finally {
             png.delete()
         }
+    }
+
+    /**
+     * Applies the request's edits that differ from the ones already applied to the open session; a failure closes the
+     * session and returns the error result.
+     */
+    private fun applyChanged(current: Session, request: WorkRequest): WorkResult? {
+        val changed = request.edits.filter { edit ->
+            val previous = current.applied[edit.operation to edit.priority]
+            previous == null || previous.enabled != edit.enabled || !previous.params.contentEquals(edit.params) ||
+                previous.name != edit.name || !sameBytes(previous.blend, edit.blend) ||
+                !sameBytes(previous.masks, edit.masks)
+        }
+        if (changed.isNotEmpty()) faults.at("edit")
+        for (edit in changed) {
+            val applied = applyEdit(current.handle, edit)
+            if (applied.status != NativeStatus.NO_CHANGES && !applied.ok) {
+                closeSession()
+                return nativeError(request.requestId, applied)
+            }
+            current.applied[edit.operation to edit.priority] = edit
+        }
+        return null
     }
 
     /** Returns the new [Session] or the failure [WorkResult]. */
@@ -385,7 +427,8 @@ class EngineWorker(
             directory.deleteRecursively()
             return nativeError(id, opened)
         }
-        return Session(request.sessionKey, name, sidecarBytes, request.workflow, directory, opened.handle).also { session = it }
+        val ops = bridge.blendingOps(opened.handle) ?: ""
+        return Session(request.sessionKey, name, sidecarBytes, request.workflow, directory, opened.handle, ops).also { session = it }
     }
 
     /** Sets the request's workflow in darktable when it differs; no image is open here. */
@@ -400,10 +443,10 @@ class EngineWorker(
         return null
     }
 
-    private fun deliver(id: String, product: File, output: OutputStream): WorkResult = try {
+    private fun deliver(id: String, product: File, output: OutputStream, blendingOps: String? = null): WorkResult = try {
         product.inputStream().use { it.copyTo(output) }
         output.flush()
-        WorkResult(id, EngineOutcome.SUCCESS)
+        WorkResult(id, EngineOutcome.SUCCESS, blendingOps = blendingOps)
     } catch (e: IOException) {
         WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot deliver the result: ${e.message}")
     }
@@ -449,6 +492,16 @@ class EngineWorker(
             invalidExport(export!!)?.let { return it }
         } else if (export != null) {
             return "Export options are only valid for an export"
+        }
+        if (kind == Kind.RENDER) {
+            val maskOp = request.maskOperation
+            when {
+                maskOp == null -> Unit
+                maskOp.isEmpty() -> return "An empty mask operation is not a mask preview"
+                request.sessionKey.isEmpty() -> return "A mask preview is a preview render and needs a session key"
+                maskOp !in EngineProtocol.EDITABLE_OPERATIONS -> return "Unsupported mask operation: $maskOp"
+                request.maskPriority < 0 -> return "Negative mask instance priority"
+            }
         }
         return validateCommon(request, writesSidecar)
     }
@@ -499,8 +552,20 @@ class EngineWorker(
         edit.priority < 0 -> "Negative instance priority"
         edit.params.isEmpty() || edit.params.size > EngineProtocol.MAX_PARAMS_BYTES -> "Invalid edit parameter size"
         edit.name != null && edit.name.length > 127 -> "Invalid instance label"
+        edit.blend != null && edit.blend.size != BlendParams.SIZE -> "Invalid blend parameter size"
+        edit.masks != null && edit.blend == null -> "Mask forms require blend params"
+        edit.masks != null && edit.masks.size > EngineProtocol.MAX_MASK_BYTES -> "Invalid mask forms size"
         else -> null
     }
+
+    /** A mask edit goes through dd_host_set_module_mask; a plain edit through dd_host_set_module_params. */
+    private fun applyEdit(handle: Long, edit: WorkEdit): NativeResult =
+        if (edit.blend != null || edit.masks != null)
+            bridge.setModuleMask(handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name, edit.blend, edit.masks)
+        else bridge.setModuleParams(handle, edit.operation, edit.priority, edit.params, edit.enabled, edit.name)
+
+    private fun sameBytes(a: ByteArray?, b: ByteArray?): Boolean =
+        (a == null && b == null) || (a != null && b != null && a.contentEquals(b))
 
     private fun copy(source: InputStream, destination: File) {
         source.use { input -> destination.outputStream().use { input.copyTo(it) } }

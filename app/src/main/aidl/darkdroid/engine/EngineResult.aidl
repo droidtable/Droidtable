@@ -25,4 +25,16 @@ parcelable EngineResult {
      * (dd_host_exposure_auto / dd_host_color_balance_auto), NaN when not requested.
      */
     double autoValue;
+    /**
+     * Session info only (protocol 9): the drawn-mask geometry for InfoRequest.maskGeometryGrid, null when not
+     * requested. Layout of dd_host_mask_geometry (darkdroid_host.h): input w, h, preview w, h, then the forward
+     * (input -> preview fractions) and backward grids.
+     */
+    float[] maskGeometry;
+    /**
+     * Protocol 11: the open image's blending-capable module operations, comma-separated
+     * (dd_host_blending_operations, IOP_FLAGS_SUPPORTS_BLENDING) — exactly the modules darktable
+     * shows a mask button for. Null when the engine did not report them.
+     */
+    String blendingOperations;
 }

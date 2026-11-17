@@ -7,18 +7,52 @@ import org.w3c.dom.Element
  * One edit the owner approved for a save: the complete params of a module instance, whether it is switched on
  * afterwards, and optionally its label (multi_name; null = unchanged, empty = cleared).
  * A module that is not in the history yet can only be switched on.
+ *
+ * A mask edit (Roadmap_mask.md M1-M3) additionally carries [blend] (the instance's complete new
+ * `dt_develop_blend_params_t`, 420 bytes at version 14) and, when the drawn forms change, [masks]:
+ * the complete form list after the edit (the engine snapshots the whole list per mask write), in the
+ * TLV wire format of [Masks.encodeForms]. [masks] = null means the drawn forms are unchanged
+ * (a parametric-only edit); an empty list clears all forms and requires `blend.maskId == 0`.
  */
 class SidecarEdit(
     val operation: String, params: ByteArray, val priority: Int, val enabled: Boolean = true,
     val name: String? = null,
+    blend: ByteArray? = null,
+    masks: List<MaskForm>? = null,
 ) {
     val params: ByteArray = params.copyOf()
+
+    /** The new blend params (420 bytes, version 14); null = the opened blend state is preserved. */
+    val blend: ByteArray? = blend?.copyOf()
+
+    /** The complete form list after the edit; null = drawn forms unchanged. */
+    val masks: List<MaskForm>? = masks?.map {
+        MaskForm(it.num, it.formid, it.type, it.name, it.version, it.source.copyOf(), it.pointsBlob.copyOf(), it.nb)
+    }
 
     init {
         require(operation in EDITABLE_OPERATIONS) { "unsupported edit operation: $operation" }
         require(params.isNotEmpty() && params.size <= XmpCanonical.MAX_PARAMETER_BYTES) { "invalid parameter size" }
         require(priority >= 0) { "negative instance priority" }
         require(name == null || name.length <= MAX_LABEL_LENGTH) { "instance label too long" }
+        if (blend != null) {
+            require(this.blend!!.size == BlendParams.SIZE) {
+                "blend params must be ${BlendParams.SIZE} bytes at version ${BlendParams.VERSION}"
+            }
+        }
+        if (masks != null) {
+            require(this.blend != null) { "mask forms require blend params" }
+            require(this.masks!!.all { it.version == MaskForm.VERSION }) { "unsupported mask form version" }
+            require(Masks.encodeForms(this.masks!!).size <= Masks.MAX_TLV_BYTES) { "mask forms too large" }
+            val b = BlendParams.parse(this.blend!!)
+            if (this.masks!!.isEmpty()) {
+                require(b.maskId == 0) { "clearing all forms requires mask_id 0" }
+            } else if (b.maskId != 0) {
+                require(this.masks!!.any { it.formid == b.maskId && it.shape == MaskType.GROUP }) {
+                    "drawn mask requires its group form in the list"
+                }
+            }
+        }
     }
 
     companion object {
@@ -167,6 +201,9 @@ object SidecarValidator {
         if (edits.map { it.operation to it.priority }.toSet().size != edits.size) {
             throw EditException("two edits of the same instance cannot be saved together")
         }
+        if (edits.count { it.masks != null } > 1) {
+            throw EditException("at most one edit with drawn mask forms can be saved together")
+        }
         for (edit in edits) {
             val items = elements(history)
             val template = items.lastOrNull {
@@ -184,6 +221,14 @@ object SidecarValidator {
                     if (edit.name != null) {
                         template.setAttributeNS(dt, "darktable:multi_name", edit.name)
                         template.setAttributeNS(dt, "darktable:multi_name_hand_edited", if (edit.name.isEmpty()) "0" else "1")
+                    }
+                    if (edit.blend != null) {
+                        template.setAttributeNS(dt, "darktable:blendop_version", BlendParams.VERSION.toString())
+                        template.setAttributeNS(dt, "darktable:blendop_params", XmpCanonical.hex(edit.blend))
+                        if (edit.masks != null) {
+                            val num = template.getAttributeNS(dt, "num").toIntOrNull() ?: items.size - 1
+                            appendMaskRows(description, edit.masks, num)
+                        }
                     }
                     continue
                 }
@@ -231,6 +276,11 @@ object SidecarValidator {
                 appended.setAttributeNS(dt, "darktable:multi_name", edit.name)
                 appended.setAttributeNS(dt, "darktable:multi_name_hand_edited", if (edit.name.isEmpty()) "0" else "1")
             }
+            if (edit.blend != null) {
+                appended.setAttributeNS(dt, "darktable:blendop_version", BlendParams.VERSION.toString())
+                appended.setAttributeNS(dt, "darktable:blendop_params", XmpCanonical.hex(edit.blend))
+                if (edit.masks != null) appendMaskRows(description, edit.masks, items.size)
+            }
             history.appendChild(appended)
         }
         description.setAttributeNS(dt, "darktable:history_end", elements(history).size.toString())
@@ -240,6 +290,42 @@ object SidecarValidator {
         }
         description.setAttributeNS(dt, "darktable:history_current_hash", currentHash)
         return opened
+    }
+
+    /**
+     * Appends the expected `masks_history` rows of a mask edit to [description]: one row per form in
+     * [forms], all with [num] (the history item the native writer snapshots them with), in list order
+     * (the XMP writer orders by num; within one num, insertion order). Blob attributes are set as plain
+     * hex; the canonical comparison decodes them, so a gz-compressed staged file matches.
+     */
+    private fun appendMaskRows(description: Element, forms: List<MaskForm>, num: Int) {
+        if (forms.isEmpty()) return
+        val dt = XmpCanonical.DT_NS
+        val rdf = XmpCanonical.RDF_NS
+        var masks = childElement(description, dt, "masks_history")
+        if (masks == null) {
+            masks = description.ownerDocument.createElementNS(dt, "darktable:masks_history")
+            description.appendChild(masks)
+        }
+        var seq = childElement(masks, rdf, "Seq")
+        if (seq == null) {
+            seq = description.ownerDocument.createElementNS(rdf, "rdf:Seq")
+            masks.appendChild(seq)
+        }
+        for (form in forms) {
+            val li = description.ownerDocument.createElementNS(rdf, "rdf:li")
+            val src = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putFloat(form.source[0]).putFloat(form.source[1]).array()
+            li.setAttributeNS(dt, "darktable:mask_num", num.toString())
+            li.setAttributeNS(dt, "darktable:mask_id", form.formid.toString())
+            li.setAttributeNS(dt, "darktable:mask_type", form.type.toString())
+            li.setAttributeNS(dt, "darktable:mask_name", form.name)
+            li.setAttributeNS(dt, "darktable:mask_version", form.version.toString())
+            li.setAttributeNS(dt, "darktable:mask_points", XmpCanonical.hex(form.pointsBlob))
+            li.setAttributeNS(dt, "darktable:mask_nb", form.nb.toString())
+            li.setAttributeNS(dt, "darktable:mask_src", XmpCanonical.hex(src))
+            seq.appendChild(li)
+        }
     }
 
     private fun newModuleVersion(operation: String): Int =

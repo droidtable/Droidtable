@@ -108,6 +108,8 @@ class EngineService : Service() {
                     lensFound = result.lensFound
                     lensParams = result.lensParams
                     autoValue = result.autoValue
+                    maskGeometry = result.maskGeometry
+                    blendingOperations = result.blendingOps
                 },
             )
         } catch (e: Exception) {
@@ -165,10 +167,12 @@ class EngineService : Service() {
             rawName = fields.rawName ?: "",
             sessionKey = fields.sessionKey ?: "",
             edits = fields.edits?.map {
-                WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name)
+                WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),
             export = fields.export,
             workflow = fields.workflow ?: "",
+            maskOperation = (request as? RenderRequest)?.maskOperation?.takeUnless { it.isEmpty() },
+            maskPriority = (request as? RenderRequest)?.maskPriority ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
@@ -206,6 +210,10 @@ class EngineService : Service() {
             pickBox = request.pickBox,
             pickTarget = request.pickTarget,
             targetLightness = request.targetLightness,
+            maskGeometryGrid = request.maskGeometryGrid,
+            edits = request.edits?.map {
+                WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
+            }.orEmpty(),
         )
         return engine.handleSessionInfo(work)
     }

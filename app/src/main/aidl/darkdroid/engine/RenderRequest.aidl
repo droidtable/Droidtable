@@ -35,6 +35,15 @@ parcelable RenderRequest {
      */
     String sessionKey;
     /**
+     * Protocol 10, preview renders only (non-empty sessionKey): render the mask of this module instance
+     * (dd_host_render_mask) as the preview PNG instead of the image — darktable's own "show mask" output,
+     * drawn forms + parametric blendif + mask blur/feathering. The edits are applied first, so the mask
+     * matches the preview rendered with the same edits. Empty string: a normal preview.
+     */
+    String maskOperation;
+    /** Protocol 10: the instance priority (multi_priority) of [maskOperation]; required when it is non-empty. */
+    int maskPriority;
+    /**
      * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
      * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
      */

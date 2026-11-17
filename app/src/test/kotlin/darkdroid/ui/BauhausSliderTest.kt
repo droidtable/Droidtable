@@ -21,6 +21,9 @@ class BauhausSliderTest {
         assertEquals(4f, BauhausSliderGeometry.valueAt(500f, 200f, r), 0f)
         assertEquals(-4f, BauhausSliderGeometry.valueAt(10f, 0f, r), 0f) // no width yet
         assertEquals(0f, BauhausSliderGeometry.fraction(1f, 1f..1f), 0f) // empty range
+        // a NaN value must not reach ProgressBarRangeInfo (it throws "current must not be NaN")
+        assertEquals(0f, BauhausSliderGeometry.fraction(Float.NaN, r), 0f)
+        androidx.compose.ui.semantics.ProgressBarRangeInfo(BauhausSliderGeometry.fraction(Float.NaN, r), 0f..1f)
     }
 
     @Test
@@ -45,6 +48,18 @@ class BauhausSliderTest {
             assertEquals("+0.50 EV", BauhausSliderGeometry.format(0.5f, 2, " EV", -16f, 16f))
             assertEquals("-1.25 EV", BauhausSliderGeometry.format(-1.25f, 2, " EV", -16f, 16f))
             assertEquals("+0.00", BauhausSliderGeometry.format(0f, 2, "", -2.33f, 1.67f))
+            assertEquals("5.0%", BauhausSliderGeometry.format(5f, 1, "%", 0f, 100f))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun formatAlwaysUsesADotDecimalSeparator() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY) // decimal comma
+            assertEquals("+1.50 EV", BauhausSliderGeometry.format(1.5f, 2, " EV", -16f, 16f))
             assertEquals("5.0%", BauhausSliderGeometry.format(5f, 1, "%", 0f, 100f))
         } finally {
             java.util.Locale.setDefault(before)

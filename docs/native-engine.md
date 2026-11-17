@@ -1788,6 +1788,69 @@ bit 24 set; plus two `dd_host_hue_auto` runs per fixture reporting the picked me
 JVM: `ColorHarmonizerTest`, `ColorHarmonizerGeometryTest`, the RYB vectorscope test in `ScopesTest`,
 `DarkroomModelTest.switchingTheHarmonyRuleToCustomSeedsTheNodesFromThePreviousRule` (675 tests, 0 failures).
 
+## Drawn-mask coordinate geometry (dd.35, 2026-11-15)
+
+Stored drawn masks showed in the wrong place in the mask editor. darktable stores form points as fractions of the
+pixelpipe input (`pipe->iwidth` x `iheight`, the full sensor before rawprepare's border crop; radii and borders as
+fractions of `MIN(iwidth, iheight)`) and its GUI draws them through every distorting module
+(`dt_dev_distort_transform`). The first Kotlin mapping modelled only crop, orientation and rotate-and-perspective, so
+it missed rawprepare's crop (266 px left / 38 px top on the EOS M5 fixtures), lens, enlarge canvas and custom pipe
+orders, and its overlay scaled radii per axis. New host call `dd_host_mask_geometry(image, grid, out, count)`: on the
+preview pipe, after `dt_dev_pixelpipe_synch_all` + `get_dimensions` (no render), it samples
+`dt_dev_distort_transform_plus` / `..._backtransform_plus(DIR_ALL)` on a grid x grid lattice both ways and returns the
+input size, the preview size and both grids (layout in `darkdroid_host.h`; JNI `maskGeometry` -> `NativeFloatsResult`,
+session info protocol 9 with `InfoRequest.maskGeometryGrid` and the pending edits). The app interpolates the 65 x 65
+grids (`MaskMapping`), so the editor is exact for every geometric module darktable has. Engine package dd.35 (tag
+`darkdroid-5.6.2-dd.35` at the same fork commit `47407f5804`, local, not pushed). Proof:
+`tools/Test-HostMaskGeometry.ps1` with `tools/check_mask_geometry.py`, three fixtures (IMG_7894 plain and with a crop
+edit, IMG_8136 with lens + crop, sample1 with ashift + lens): round trip < 5e-6, the forward grid equals an
+independent rawprepare + EXIF orientation (+ crop) formula to 4e-8 (5.6e-4 with crop), and a hard +2 EV circle mask
+drawn through `dd_host_set_module_mask` changes only pixels inside the outline the grid predicts (>= 99.8 %).
+
+## Mask preview render (dd.37, 2026-11-15)
+
+The mask editor's "show mask" toggle must show exactly what desktop darktable shows (yellow overlay), including
+parametric (blendif) masks, combine modes and the blend's mask blur/feathering — a Kotlin rasterizer cannot
+reproduce all of that. New host call `dd_host_render_mask(image, operation, priority, output, max_dimension,
+error)`: it finds the module instance in `preview.dev.iop` by op + multi_priority (requires
+`IOP_FLAGS_SUPPORTS_BLENDING`, else fails closed), sets `module->request_mask_display =
+DT_DEV_PIXELPIPE_DISPLAY_MASK` — darktable's own "show mask" path on the preview pipe, shared with
+`dd_host_render_preview` via a common `render_preview_png(..., mask_module, ...)` — runs `process_preview`,
+writes an RGB48 PNG, then resets the flag and calls `free_preview()`. The adapter additionally disables every
+non-distorting pipe piece after the target module (after `synch_all`, which would re-enable from history) —
+distort modules like crop/lens still run, matching the GUI mask-display bypass, so the mask render has exactly
+the preview's geometry — and flushes the
+pipe cache (`cache_obsolete`, mask_display is not in the piece hash), so the pipe output IS the target's
+buffer and its alpha channel carries the mask (the blend row functions always write `out[BCH] = mask`); the
+adapter then composites exactly like gamma.c `_mask_display` (srgb(mix*(m-lum)+lum)*(1-m) + yellow*m, mix =
+`darkroom/ui/develop_mask_mix`), so the RGB48 PNG is the yellow mask view darktable itself shows, at full
+strength. JNI `renderMask` -> `NativeBytesResult`;
+session info protocol 10 (`InfoRequest`/`WorkRequest` carry `maskOperation` + `maskPriority`; the app gates the
+toggle on `EngineProtocol.MASK_PREVIEW_SUPPORTED`). The in-progress editor state rides along non-mutating via
+`EditSession.maskPreviewEdit`. Engine package dd.37 (tag `darkdroid-5.6.2-dd.37` at fork commit `dddf6ace04`, local, not pushed; the fork
+adds an engine-only guard in blend.c so `request_mask_display` is honored headless — desktop is unchanged). Proof: `tools/Test-HostMaskPreview.ps1` with `tools/check_mask_preview.py` —
+drawn masks non-trivial, parametric-only (sample1 exposure:1) yields the expected ramp (~99 % mid grey), a repeat
+is pixel-identical, and rejections ("No such module instance", module without blending) fail closed without
+touching RAW/XMP. All 44 checks PASS (each mask render must differ from the plain render and have the same size as it — the dd.36 bug rendered the photo uncropped): latest `compatibility/local/host-mask-preview/20261116T075059732Z`.
+
+## Blending-capable operations (protocol 11, 2026-11-16)
+
+The mask button used to be gated on the hardcoded `Masks.BLENDING_OPERATIONS`, and modules the app cannot edit
+yet render as red name-only headers with no buttons at all — so many modules that darktable can mask showed no
+button here. New host call `dd_host_blending_operations(image, out, out_size, error)`: loads the edit develop's
+iop list (like every other query — right after the open `active_develop.iop` is empty) and returns the
+comma-separated `module->op` of every module with `IOP_FLAGS_SUPPORTS_BLENDING`, i.e. exactly the set darktable
+shows a mask button for (70 ops on the 8136 fixture; `flip`, `crop`, `temperature`, ... genuinely have no
+mask in darktable and stay button-less). JNI `blendingOps` -> jstring. Wire: protocol 11 carries it in every
+result as `EngineResult.blendingOperations` (the worker queries it once per open and reuses it for the session;
+`WorkResult.blendingOps`), and the app adopts it into `EditSession.maskableOperations` /
+`DarkroomModel.blendingOps` — the mask button on module cards AND on missing-module headers, plus the
+`setMask`/`maskPreviewEdit` gates, all follow the engine's set; until reported, the hardcoded set stands in.
+Probe hook `DD_PROBE_BLENDING_OPS=1` writes `blending-ops.txt`; verified against the 8136 fixture
+(70 ops, `exposure` present, `flip`/`crop` absent). Proof: `EngineWorkerTest.blendingOpsAreQueriedOnOpenAndCarriedBySessionResults`,
+`DarkroomModelTest.maskGatesFollowTheEngineReportedBlendingOps`; full JVM run 772 tests, 0 failures;
+`tools/Test-HostMaskPreview.ps1` still 44/44.
+
 ## Lighttable image filters (2026-11-03)
 
 The Lighttable retains a full image/sidecar listing and applies session-only Kotlin filters (RAW-only by default,

@@ -49,6 +49,20 @@ class NativeLensResult(
     val ok: Boolean get() = status == 0
 }
 
+/**
+ * Result of a JNI call that returns a float array (dd_host_mask_geometry); [values] is empty on failure.
+ * Constructed from native code; keep the constructor signature in sync with darkdroid_jni.c.
+ */
+class NativeFloatsResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val values: FloatArray,
+) {
+    val ok: Boolean get() = status == 0
+}
+
 /** Fulcrum selectors for [NativeBridge.colorBalanceAuto]; keep in sync with DD_CB_FULCRUM_* in darkdroid_host.h. */
 const val CB_FULCRUM_WHITE = 0
 const val CB_FULCRUM_GRAY = 1
@@ -77,8 +91,21 @@ interface NativeBridge {
     /** Interactive preview from the image's persistent pipe (dd_host_render_preview). */
     fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
 
+    /**
+     * The mask of the module instance (operation, priority) rendered as the preview PNG (dd_host_render_mask):
+     * darktable's own "show mask" output, including drawn forms, parametric blendif and mask blur/feathering.
+     */
+    fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
+
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
     fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null): NativeResult
+
+    /**
+     * Appends a native history item with params and, when [blend] is non-null, the blend params and the
+     * drawn mask forms ([masks]: the TLV of Masks.encodeForms, null = drawn forms unchanged) of the same
+     * item (dd_host_set_module_mask).
+     */
+    fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null, blend: ByteArray? = null, masks: ByteArray? = null): NativeResult
 
     /** The lens module's defaults for the open image, with its EXIF + Lensfun database search (dd_host_lens_defaults). */
     fun lensDefaults(handle: Long): NativeLensResult
@@ -101,6 +128,18 @@ interface NativeBridge {
      * preview (x0, y0, x1, y1); the value is the mean region color's darktable UCS hue fraction [0,1).
      */
     fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+
+    /**
+     * The drawn-mask coordinate geometry of the open image's preview (dd_host_mask_geometry): pipe input and preview
+     * sizes plus [grid] x [grid] samples of darktable's input<->preview distort map (layout in darkdroid_host.h).
+     */
+    fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
+
+    /**
+     * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
+     * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
+     */
+    fun blendingOps(handle: Long): String?
 
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -149,11 +188,15 @@ object NativeLibrary {
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult
+    @JvmStatic external fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?): NativeResult
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
     @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
     @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
     @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+    @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
+    @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -173,8 +216,12 @@ object NativeEngine : NativeBridge {
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
     override fun renderPreview(handle: Long, output: String, maxDimension: Int) =
         NativeLibrary.renderPreview(handle, output, maxDimension)
+    override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int) =
+        NativeLibrary.renderMask(handle, operation, priority, output, maxDimension)
     override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?) =
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled, name)
+    override fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?) =
+        NativeLibrary.setModuleMask(handle, operation, priority, params, enabled, name, blend, masks)
 
     override fun lensDefaults(handle: Long) = NativeLibrary.lensDefaults(handle)
 
@@ -185,6 +232,9 @@ object NativeEngine : NativeBridge {
         NativeLibrary.colorBalanceAuto(handle, box, fulcrum)
 
     override fun hueAuto(handle: Long, box: DoubleArray) = NativeLibrary.hueAuto(handle, box)
+
+    override fun maskGeometry(handle: Long, grid: Int) = NativeLibrary.maskGeometry(handle, grid)
+    override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

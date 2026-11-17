@@ -16,4 +16,8 @@ parcelable EngineEdit {
     boolean enabled = true;
     /** The instance label (multi_name) after the edit; null leaves it unchanged, empty clears it. */
     String name;
+    /** Protocol 8: the new blend params (420 bytes, develop blend version 14); null preserves the opened blend state. */
+    byte[] blend;
+    /** Protocol 8: the complete drawn mask form list as a TLV blob (Masks.encodeForms); null leaves drawn forms unchanged. */
+    byte[] masks;
 }

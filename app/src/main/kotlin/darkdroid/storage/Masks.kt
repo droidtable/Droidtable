@@ -1,0 +1,559 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package darkdroid.storage
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+
+/**
+ * Read-only model of darktable 5.6.2 masks and blend params (Roadmap_mask.md M0). Layouts are the
+ * pinned ones at commit 20891f6c6f: `src/develop/masks.h` (form types, point structs, states),
+ * `src/develop/blend.h` (`dt_develop_blend_params_t`, 420 bytes at `DEVELOP_BLEND_VERSION` 14),
+ * and the sidecar serialization in `src/common/exif.cc` (`darktable:masks_history` rows and the
+ * `blendop_params` blob of each history item). Pure JVM; no engine calls.
+ */
+
+/** darktable's `dt_masks_type_t` (`src/develop/masks.h:41-53`). */
+object MaskType {
+    const val NONE = 0
+    const val CIRCLE = 1
+    const val PATH = 1 shl 1
+    const val GROUP = 1 shl 2
+    const val CLONE = 1 shl 3 // flag bit: the form may serve as a clone (retouch) source
+    const val GRADIENT = 1 shl 4
+    const val ELLIPSE = 1 shl 5
+    const val BRUSH = 1 shl 6
+    const val NON_CLONE = 1 shl 7 // flag bit
+    // DT_MASKS_OBJECT (1 shl 8) needs HAVE_AI, which the engine build disables.
+
+    /** The shape bits of a raw mask_type (CLONE/NON_CLONE stripped). */
+    const val SHAPE_MASK = CIRCLE or PATH or GROUP or GRADIENT or ELLIPSE or BRUSH
+
+    fun shapeOf(type: Int): Int = type and SHAPE_MASK
+    fun isClone(type: Int): Boolean = type and CLONE != 0
+    fun isNonClone(type: Int): Boolean = type and NON_CLONE != 0
+
+    /** sizeof of one point struct of the shape (`form->functions->point_struct_size`). */
+    fun pointStructSize(shape: Int): Int = when (shape) {
+        CIRCLE -> 16
+        PATH -> 36
+        GROUP -> 16
+        GRADIENT -> 28
+        ELLIPSE -> 28
+        BRUSH -> 44
+        else -> 0
+    }
+}
+
+/** darktable's `dt_masks_state_t` (`src/develop/masks.h:56-69`), used in group points. */
+object MaskStateBits {
+    const val NONE = 0
+    const val USE = 1
+    const val SHOW = 2
+    const val INVERSE = 4
+    const val UNION = 8
+    const val INTERSECTION = 16
+    const val DIFFERENCE = 32
+    const val EXCLUSION = 64
+    const val SUM = 128
+}
+
+/** darktable's `dt_masks_points_states_t` (`src/develop/masks.h:77-80`), stored in path/brush points. */
+object MaskPointState {
+    const val NORMAL = 1
+    const val USER = 2
+}
+
+/** darktable's `dt_develop_mask_mode_t` (`src/develop/blend.h:93-101`): the `mask_mode` bits of blend params. */
+object MaskMode {
+    const val DISABLED = 0
+    const val ENABLED = 1 // uniformly, no mask
+    const val MASK = 1 shl 1 // drawn mask
+    const val CONDITIONAL = 1 shl 2 // parametric mask ("blendif")
+    const val RASTER = 1 shl 3
+    const val MASK_CONDITIONAL = MASK or CONDITIONAL
+}
+
+/** darktable's `dt_develop_blend_colorspace_t` (`src/develop/blend.h:35-41`): the `blend_cst` field. */
+object BlendColorspace {
+    const val NONE = 0
+    const val RAW = 1
+    const val LAB = 2
+    const val RGB_DISPLAY = 3
+    const val RGB_SCENE = 4
+}
+
+/** darktable's `DEVELOP_BLENDIF_SIZE` and masks (`src/develop/blend.h:126-175`). */
+object Blendif {
+    const val SIZE = 16
+    const val ACTIVE = 31
+    const val LAB_MASK = 0x3377
+    const val RGB_MASK = 0x77FF
+    const val OUTPUT_MASK = 0xF0F0
+}
+
+/** One point of a drawn form; each subclass encodes to darktable's point struct (little-endian). */
+sealed class MaskPoint {
+    abstract val shape: Int
+    abstract fun encode(): ByteArray
+
+    protected fun buffer(size: Int) = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+}
+
+/** `dt_masks_point_circle_t` (`masks.h:157-161`): 16 bytes. */
+data class CirclePoint(
+    val centerX: Float, val centerY: Float, val radius: Float, val border: Float,
+) : MaskPoint() {
+    override val shape = MaskType.CIRCLE
+    override fun encode() = buffer(16).putFloat(centerX).putFloat(centerY).putFloat(radius).putFloat(border).array()
+}
+
+/** `dt_masks_point_ellipse_t` (`masks.h:164-170`): 28 bytes. */
+data class EllipsePoint(
+    val centerX: Float, val centerY: Float, val radiusX: Float, val radiusY: Float,
+    val rotation: Float, val border: Float, val flags: Int,
+) : MaskPoint() {
+    override val shape = MaskType.ELLIPSE
+    override fun encode() = buffer(28)
+        .putFloat(centerX).putFloat(centerY).putFloat(radiusX).putFloat(radiusY)
+        .putFloat(rotation).putFloat(border).putInt(flags).array()
+}
+
+/** `dt_masks_point_path_t` (`masks.h:178-184`): 36 bytes per corner. */
+data class PathPoint(
+    val cornerX: Float, val cornerY: Float,
+    val ctrl1X: Float, val ctrl1Y: Float, val ctrl2X: Float, val ctrl2Y: Float,
+    val borderX: Float, val borderY: Float, val state: Int,
+) : MaskPoint() {
+    override val shape = MaskType.PATH
+    override fun encode() = buffer(36)
+        .putFloat(cornerX).putFloat(cornerY).putFloat(ctrl1X).putFloat(ctrl1Y)
+        .putFloat(ctrl2X).putFloat(ctrl2Y).putFloat(borderX).putFloat(borderY).putInt(state).array()
+}
+
+/** `dt_masks_point_brush_t` (`masks.h:187-194`): 44 bytes per stroke point. */
+data class BrushPoint(
+    val cornerX: Float, val cornerY: Float,
+    val ctrl1X: Float, val ctrl1Y: Float, val ctrl2X: Float, val ctrl2Y: Float,
+    val borderX: Float, val borderY: Float, val density: Float, val hardness: Float, val state: Int,
+) : MaskPoint() {
+    override val shape = MaskType.BRUSH
+    override fun encode() = buffer(44)
+        .putFloat(cornerX).putFloat(cornerY).putFloat(ctrl1X).putFloat(ctrl1Y)
+        .putFloat(ctrl2X).putFloat(ctrl2Y).putFloat(borderX).putFloat(borderY)
+        .putFloat(density).putFloat(hardness).putInt(state).array()
+}
+
+/** `dt_masks_point_gradient_t` (`masks.h:197-203`): one anchor, 28 bytes. */
+data class GradientPoint(
+    val anchorX: Float, val anchorY: Float, val rotation: Float, val compression: Float,
+    val steepness: Float, val curvature: Float, val state: Int,
+) : MaskPoint() {
+    override val shape = MaskType.GRADIENT
+    override fun encode() = buffer(28)
+        .putFloat(anchorX).putFloat(anchorY).putFloat(rotation).putFloat(compression)
+        .putFloat(steepness).putFloat(curvature).putInt(state).array()
+}
+
+/** `dt_masks_point_group_t` (`masks.h:206-211`): one child reference of a group, 16 bytes. */
+data class GroupPoint(
+    val formId: Int, val parentId: Int, val state: Int, val opacity: Float,
+) : MaskPoint() {
+    override val shape = MaskType.GROUP
+    override fun encode() = buffer(16).putInt(formId).putInt(parentId).putInt(state).putFloat(opacity).array()
+}
+
+/** Decodes/encodes the point blob of a form (`mask_points`), whose layout is the shape's point struct. */
+object MaskPoints {
+    /** Decodes [blob] into points of [shape]; [blob] must be exactly `nb * pointStructSize(shape)` bytes. */
+    fun decode(shape: Int, blob: ByteArray, nb: Int): List<MaskPoint> {
+        val size = MaskType.pointStructSize(shape)
+        if (size == 0) return emptyList()
+        if (blob.size != nb * size) {
+            throw XmpFormatException("mask point blob is ${blob.size} bytes, expected ${nb * size} for $nb point(s) of shape $shape")
+        }
+        return (0 until nb).map { i -> decodeOne(shape, blob, i * size) }
+    }
+
+    private fun decodeOne(shape: Int, blob: ByteArray, offset: Int): MaskPoint {
+        // absolute gets on the full blob: slice-relative buffers are error-prone across JDKs
+        val b = ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN)
+        return when (shape) {
+            MaskType.CIRCLE -> CirclePoint(
+                b.getFloat(offset + 0), b.getFloat(offset + 4), b.getFloat(offset + 8), b.getFloat(offset + 12),
+            )
+            MaskType.ELLIPSE -> EllipsePoint(
+                b.getFloat(offset + 0), b.getFloat(offset + 4), b.getFloat(offset + 8), b.getFloat(offset + 12),
+                b.getFloat(offset + 16), b.getFloat(offset + 20), b.getInt(offset + 24),
+            )
+            MaskType.PATH -> PathPoint(
+                b.getFloat(offset + 0), b.getFloat(offset + 4), b.getFloat(offset + 8), b.getFloat(offset + 12),
+                b.getFloat(offset + 16), b.getFloat(offset + 20), b.getFloat(offset + 24), b.getFloat(offset + 28),
+                b.getInt(offset + 32),
+            )
+            MaskType.BRUSH -> BrushPoint(
+                b.getFloat(offset + 0), b.getFloat(offset + 4), b.getFloat(offset + 8), b.getFloat(offset + 12),
+                b.getFloat(offset + 16), b.getFloat(offset + 20), b.getFloat(offset + 24), b.getFloat(offset + 28),
+                b.getFloat(offset + 32), b.getFloat(offset + 36), b.getInt(offset + 40),
+            )
+            MaskType.GRADIENT -> GradientPoint(
+                b.getFloat(offset + 0), b.getFloat(offset + 4), b.getFloat(offset + 8), b.getFloat(offset + 12),
+                b.getFloat(offset + 16), b.getFloat(offset + 20), b.getInt(offset + 24),
+            )
+            MaskType.GROUP -> GroupPoint(
+                b.getInt(offset + 0), b.getInt(offset + 4), b.getInt(offset + 8), b.getFloat(offset + 12),
+            )
+            else -> throw XmpFormatException("unknown mask shape $shape")
+        }
+    }
+
+    fun encode(points: List<MaskPoint>): ByteArray {
+        val out = ByteArray(points.sumOf { it.encode().size })
+        var pos = 0
+        for (p in points) {
+            val e = p.encode()
+            System.arraycopy(e, 0, out, pos, e.size)
+            pos += e.size
+        }
+        return out
+    }
+}
+
+/**
+ * One `darktable:masks_history` row: a drawn form as darktable serializes it (`exif.cc:4734-4770`).
+ * [pointsBlob] is the decoded `mask_points` payload; [points] the typed view (empty for unknown shapes).
+ */
+class MaskForm(
+    val num: Int,
+    val formid: Int,
+    val type: Int,
+    val name: String,
+    val version: Int,
+    val source: FloatArray,
+    val pointsBlob: ByteArray,
+    val nb: Int,
+) {
+    val shape: Int get() = MaskType.shapeOf(type)
+    val points: List<MaskPoint> =
+        if (MaskType.pointStructSize(shape) > 0) MaskPoints.decode(shape, pointsBlob, nb) else emptyList()
+
+    init {
+        require(source.size == 2) { "mask source must be 2 floats" }
+    }
+
+    /** A copy with defensive copies of the mutable arrays (the form is otherwise immutable). */
+    fun copy() = MaskForm(num, formid, type, name, version, source.copyOf(), pointsBlob.copyOf(), nb)
+
+    companion object {
+        /** darktable's `DEVELOP_MASKS_VERSION` (`src/develop/masks.h:33`). */
+        const val VERSION = 6
+
+        fun parse(entry: Element): MaskForm {
+            val dt = XmpCanonical.DT_NS
+            fun attr(local: String): String? = entry.getAttributeNS(dt, local).ifEmpty { null }
+            val type = attr("mask_type")?.toIntOrNull() ?: MaskType.NONE
+            val pointsBlob = XmpCanonical.decodeBlob(attr("mask_points") ?: "")
+            val size = MaskType.pointStructSize(MaskType.shapeOf(type))
+            val nb = attr("mask_nb")?.toIntOrNull()
+                ?: if (size > 0) pointsBlob.size / size else 0
+            val srcBlob = XmpCanonical.decodeBlob(attr("mask_src") ?: "")
+            if (srcBlob.size != 8) throw XmpFormatException("mask_src must decode to 2 floats")
+            val src = ByteBuffer.wrap(srcBlob).order(ByteOrder.LITTLE_ENDIAN)
+            return MaskForm(
+                num = attr("mask_num")?.toIntOrNull() ?: -1,
+                formid = attr("mask_id")?.toIntOrNull() ?: -1,
+                type = type,
+                name = attr("mask_name") ?: "",
+                version = attr("mask_version")?.toIntOrNull() ?: 0,
+                source = floatArrayOf(src.getFloat(0), src.getFloat(4)),
+                pointsBlob = pointsBlob,
+                nb = nb,
+            )
+        }
+    }
+}
+
+/**
+ * `dt_develop_blend_params_t` at `DEVELOP_BLEND_VERSION` 14 (`src/develop/blend.h:180-222`):
+ * 420 bytes, little-endian, the `blendop_params` blob of a history item. The fields are mutable
+ * views over the backing bytes; [copy] clones.
+ */
+class BlendParams private constructor(private val bytes: ByteArray) {
+    private fun buf() = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+
+    var maskMode: Int
+        get() = buf().getInt(0)
+        set(value) { buf().putInt(0, value) }
+    var blendCst: Int
+        get() = buf().getInt(4)
+        set(value) { buf().putInt(4, value) }
+    var blendMode: Int
+        get() = buf().getInt(8)
+        set(value) { buf().putInt(8, value) }
+    var blendParameter: Float
+        get() = buf().getFloat(12)
+        set(value) { buf().putFloat(12, value) }
+    var opacity: Float
+        get() = buf().getFloat(16)
+        set(value) { buf().putFloat(16, value) }
+    var maskCombine: Int
+        get() = buf().getInt(20)
+        set(value) { buf().putInt(20, value) }
+    var maskId: Int
+        get() = buf().getInt(24)
+        set(value) { buf().putInt(24, value) }
+    var blendif: Int
+        get() = buf().getInt(28)
+        set(value) { buf().putInt(28, value) }
+    var featheringRadius: Float
+        get() = buf().getFloat(32)
+        set(value) { buf().putFloat(32, value) }
+    var featheringGuide: Int
+        get() = buf().getInt(36)
+        set(value) { buf().putInt(36, value) }
+    var blurRadius: Float
+        get() = buf().getFloat(40)
+        set(value) { buf().putFloat(40, value) }
+    var contrast: Float
+        get() = buf().getFloat(44)
+        set(value) { buf().putFloat(44, value) }
+    var brightness: Float
+        get() = buf().getFloat(48)
+        set(value) { buf().putFloat(48, value) }
+    var details: Float
+        get() = buf().getFloat(52)
+        set(value) { buf().putFloat(52, value) }
+    var featherVersion: Int
+        get() = buf().getInt(56)
+        set(value) { buf().putInt(56, value) }
+
+    /** `blendif_parameters[4 * DEVELOP_BLENDIF_SIZE]`, 64 floats at offset 68: channel `c`, slot `i` at `68 + (c * 4 + i) * 4`. */
+    val blendifParameters: FloatArray
+        get() = FloatArray(4 * Blendif.SIZE) { buf().getFloat(68 + it * 4) }
+
+    /** `blendif_boost_factors[DEVELOP_BLENDIF_SIZE]`, 16 floats at offset 324. */
+    val blendifBoostFactors: FloatArray
+        get() = FloatArray(Blendif.SIZE) { buf().getFloat(324 + it * 4) }
+
+    /** `raster_mask_source`, `char[20]` at offset 388, zero-terminated UTF-8. */
+    val rasterMaskSource: String
+        get() {
+            var end = 388 + 20
+            for (i in 388 until end) if (bytes[i] == 0.toByte()) { end = i; break }
+            return bytes.decodeToString(388, end)
+        }
+    var rasterMaskInstance: Int
+        get() = buf().getInt(408)
+        set(value) { buf().putInt(408, value) }
+    var rasterMaskId: Int
+        get() = buf().getInt(412)
+        set(value) { buf().putInt(412, value) }
+    var rasterMaskInvert: Int
+        get() = buf().getInt(416)
+        set(value) { buf().putInt(416, value) }
+
+    val drawn: Boolean get() = maskMode and MaskMode.MASK != 0
+    val parametric: Boolean get() = maskMode and MaskMode.CONDITIONAL != 0
+    val raster: Boolean get() = maskMode and MaskMode.RASTER != 0
+
+    fun copy(): BlendParams = BlendParams(bytes.copyOf())
+    fun toByteArray(): ByteArray = bytes.copyOf()
+
+    companion object {
+        const val SIZE = 420
+        const val VERSION = 14
+
+        /** Parses the `blendop_params` blob; requires the pinned 5.6.2 layout (420 bytes). */
+        fun parse(bytes: ByteArray): BlendParams {
+            if (bytes.size != SIZE) {
+                throw XmpFormatException("blendop_params must be $SIZE bytes at version $VERSION, got ${bytes.size}")
+            }
+            return BlendParams(bytes.copyOf())
+        }
+    }
+}
+
+/** One child of a module's mask group: the group point plus the referenced form. */
+class GroupChild(val point: GroupPoint, val form: MaskForm?)
+
+/**
+ * The mask state of one module instance's active history item: its blend params and, when
+ * `blend.maskId` points at a group form, the group's children. Resolved like darktable does on
+ * load (`dt_masks_read_masks_history`, `src/develop/masks/masks.c:921`): only rows with
+ * `mask_num < history_end` count, and of those the ones with the highest `mask_num` are the
+ * current snapshot of all forms (each mask write snapshots the full form list).
+ */
+class MaskState(
+    val blend: BlendParams?,
+    val group: MaskForm?,
+    val children: List<GroupChild>,
+) {
+    val drawn: Boolean get() = blend != null && blend.drawn && group != null
+    val parametric: Boolean get() = blend != null && blend.parametric
+    val raster: Boolean get() = blend != null && blend.raster
+}
+
+/** Sidecar-level reading of `masks_history` and per-instance mask state (Roadmap_mask.md M0). */
+object Masks {
+    /** All `masks_history` rows in file order. */
+    fun entries(document: Document): List<MaskForm> {
+        val seq = childSeq(XmpCanonical.versionedDescription(document), "masks_history") ?: return emptyList()
+        return elements(seq).map { MaskForm.parse(it) }
+    }
+
+    /** The current form snapshot: the rows with the highest `mask_num` below `history_end`. */
+    fun effectiveForms(document: Document): List<MaskForm> {
+        val description = XmpCanonical.versionedDescription(document)
+        val end = historyEnd(description)
+        val rows = entries(document).filter { it.num in 0 until end }
+        val maxNum = rows.maxOfOrNull { it.num } ?: return emptyList()
+        return rows.filter { it.num == maxNum }
+    }
+
+    /** [maskState] on raw sidecar bytes. */
+    fun maskState(sidecar: ByteArray, operation: String, priority: Int): MaskState? =
+        maskState(XmpCanonical.parse(sidecar), operation, priority)
+
+    /**
+     * The mask state of the last active history item of (operation, priority), like
+     * [SidecarModules.instanceState] resolves the instance; `null` when the instance has no active
+     * item. The group is looked up by `blend.maskId` in [effectiveForms].
+     */
+    fun maskState(document: Document, operation: String, priority: Int): MaskState? =
+        maskState(document, operation, priority, effectiveForms(document))
+
+    /** [maskState] with a precomputed [forms] snapshot, e.g. the cached one of [EditSession.effectiveForms]. */
+    fun maskState(document: Document, operation: String, priority: Int, forms: List<MaskForm>): MaskState? {
+        val description = XmpCanonical.versionedDescription(document)
+        val item = lastActiveItem(description, operation, priority) ?: return null
+        val dt = XmpCanonical.DT_NS
+        val blend = item.getAttributeNS(dt, "blendop_params").ifEmpty { null }?.let { blob ->
+            BlendParams.parse(XmpCanonical.decodeBlob(blob))
+        }
+        val group = blend?.let { b -> forms.firstOrNull { it.formid == b.maskId && it.shape == MaskType.GROUP } }
+        val children = group?.points.orEmpty().map { point ->
+            GroupChild(point as GroupPoint, forms.firstOrNull { it.formid == point.formId })
+        }
+        return MaskState(blend, group, children)
+    }
+
+    /** The sidecar's `history_end` (the active item count); all items when absent. */
+    private fun historyEnd(description: Element): Int {
+        val dt = XmpCanonical.DT_NS
+        val seq = childSeq(description, "history")
+        return description.getAttributeNS(dt, "history_end").toIntOrNull()
+            ?: (seq?.let { elements(it).size } ?: 0)
+    }
+
+    /** The last item within `history_end` for (operation, priority), like [SidecarModules.instanceState]. */
+    private fun lastActiveItem(description: Element, operation: String, priority: Int): Element? {
+        val dt = XmpCanonical.DT_NS
+        val seq = childSeq(description, "history") ?: return null
+        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: elements(seq).size
+        return elements(seq).take(end).lastOrNull {
+            it.getAttributeNS(dt, "operation") == operation && it.getAttributeNS(dt, "multi_priority").toIntOrNull() == priority
+        }
+    }
+
+    /**
+     * The wire format of a mask edit's form list (Roadmap_mask.md M1/M2): the complete form list
+     * after the edit, as the engine will snapshot it. Little-endian:
+     * `u32 version (=1)`, `u32 count`, then per form `i32 formid`, `i32 type`, `char[128] name`
+     * (UTF-8, zero-padded), `i32 version`, `f32 source[2]`, `i32 nb`, `u8 points[nb * pointStructSize]`.
+     * The history num is not part of the TLV; the engine assigns it (the new item's num).
+     */
+    const val TLV_VERSION = 1
+    const val MAX_FORMS = 1024
+    const val MAX_TLV_BYTES = 1024 * 1024
+
+    fun encodeForms(forms: List<MaskForm>): ByteArray {
+        require(forms.size <= MAX_FORMS) { "too many mask forms" }
+        val points = forms.map { it.pointsBlob }
+        val size = 8 + forms.sumOf { 152 + it.pointsBlob.size }
+        require(size <= MAX_TLV_BYTES) { "mask forms TLV too large" }
+        val out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+        out.putInt(TLV_VERSION).putInt(forms.size)
+        for ((form, blob) in forms.zip(points)) {
+            out.putInt(form.formid).putInt(form.type)
+            val name = form.name.toByteArray(Charsets.UTF_8).copyOf(128)
+            out.put(name)
+            out.putInt(form.version).putFloat(form.source[0]).putFloat(form.source[1]).putInt(form.nb)
+            out.put(blob)
+        }
+        return out.array()
+    }
+
+    /** Decodes [encodeForms] output; every byte must be consumed and form ids must be unique and valid. */
+    fun decodeForms(bytes: ByteArray): List<MaskForm> {
+        if (bytes.size < 8 || bytes.size > MAX_TLV_BYTES) throw XmpFormatException("invalid mask forms TLV size")
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        if (b.getInt(0) != TLV_VERSION) throw XmpFormatException("unsupported mask forms TLV version")
+        val count = b.getInt(4)
+        if (count < 0 || count > MAX_FORMS) throw XmpFormatException("invalid mask forms count")
+        var pos = 8
+        val forms = ArrayList<MaskForm>(count)
+        repeat(count) {
+            if (pos + 152 > bytes.size) throw XmpFormatException("truncated mask form header")
+            val formid = b.getInt(pos)
+            val type = b.getInt(pos + 4)
+            val nameBytes = bytes.copyOfRange(pos + 8, pos + 136)
+            val name = nameBytes.decodeToString(0, nameBytes.indexOfFirst { it == 0.toByte() }.let { if (it < 0) 128 else it })
+            val version = b.getInt(pos + 136)
+            val source = floatArrayOf(b.getFloat(pos + 140), b.getFloat(pos + 144))
+            val nb = b.getInt(pos + 148)
+            val pointSize = MaskType.pointStructSize(MaskType.shapeOf(type))
+            val blobSize = nb * pointSize
+            if (nb < 0 || blobSize < 0 || pos + 152 + blobSize > bytes.size) {
+                throw XmpFormatException("truncated mask form points")
+            }
+            val blob = bytes.copyOfRange(pos + 152, pos + 152 + blobSize)
+            pos += 152 + blobSize
+            forms += MaskForm(num = -1, formid = formid, type = type, name = name, version = version, source = source, pointsBlob = blob, nb = nb)
+        }
+        if (pos != bytes.size) throw XmpFormatException("trailing bytes in mask forms TLV")
+        val ids = forms.map { it.formid }
+        if (ids.any { it <= 0 } || ids.distinct().size != ids.size) throw XmpFormatException("invalid or duplicate mask form id")
+        return forms
+    }
+
+    /** Two form lists are the same when every form matches field by field, including the point blob. */
+    fun formsEqual(a: List<MaskForm>?, b: List<MaskForm>?): Boolean {
+        if (a == null || b == null) return a == null && b == null
+        if (a.size != b.size) return false
+        return a.zip(b).all { (x, y) ->
+            x.formid == y.formid && x.type == y.type && x.name == y.name && x.version == y.version &&
+                x.source.contentEquals(y.source) && x.nb == y.nb && x.pointsBlob.contentEquals(y.pointsBlob)
+        }
+    }
+
+    /**
+     * The editable operations whose module has `IOP_FLAGS_SUPPORTS_BLENDING` in the pinned 5.6.2 fork
+     * (dumped from the iop source directory, intersected with [darkdroid.engine.EngineProtocol.EDITABLE_OPERATIONS];
+     * the module's op name is its source file's base name). Only these can carry a mask; the UI hides
+     * the mask button for the others. Note: temperature, flip, crop, ashift, lens, cacorrect and
+     * enlargecanvas are NOT in the set.
+     */
+    val BLENDING_OPERATIONS = setOf(
+        "exposure", "bilat", "sharpen", "channelmixerrgb", "colorbalancergb", "highlights", "vignette",
+        "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels",
+        "cacorrectrgb", "grain", "censorize", "blurs", "colorharmonizer",
+    )
+
+    /** The `rdf:Seq` child of the description's `darktable:[localName]` element (as in [SidecarModules]). */
+    private fun childSeq(description: Element, localName: String): Element? =
+        description.getElementsByTagNameNS(XmpCanonical.RDF_NS, "Seq").let { seqs ->
+            (0 until seqs.length).map { seqs.item(it) as Element }
+                .firstOrNull { (it.parentNode as? Element)?.let { p -> p.namespaceURI == XmpCanonical.DT_NS && p.localName == localName } == true }
+        }
+
+    private fun elements(parent: Element): List<Element> {
+        val out = mutableListOf<Element>()
+        var node = parent.firstChild
+        while (node != null) {
+            if (node is Element) out += node
+            node = node.nextSibling
+        }
+        return out
+    }
+}

@@ -100,7 +100,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_BLURS = 1u << 22,
   DD_EDIT_CAPABILITY_ENLARGE_CANVAS = 1u << 23,
   DD_EDIT_CAPABILITY_COLOR_HARMONIZER = 1u << 24,
-  DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15
+  DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15,
+  DD_EDIT_CAPABILITY_MASKS = 1u << 25
 } dd_edit_capability;
 
 typedef struct dd_history_report
@@ -153,6 +154,13 @@ DD_API dd_status dd_host_open(const char *raw, const char *sidecar,
 DD_API dd_status dd_host_get_history_report(dd_image_handle image,
                                             dd_history_report *report,
                                             dd_error *error);
+
+/**
+ * Fills [out] (NUL-terminated, comma-separated) with the operation names of the open image's modules that
+ * support blending (IOP_FLAGS_SUPPORTS_BLENDING) -- exactly the modules darktable shows a mask button for.
+ * [out_size] must be at least 2048. Requires an open image.
+ */
+DD_API dd_status dd_host_blending_operations(dd_image_handle image, char *out, size_t out_size, dd_error *error);
 /* The lens correction defaults of the open image (see dd_lens_defaults): runs the module's
  * reload_defaults, so the EXIF data and the Lensfun database search happen exactly like on the desktop.
  * For a photo without any correction source, found is 0. */
@@ -181,6 +189,22 @@ DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double 
  * module's pipe input exactly like dd_host_exposure_auto samples for the exposure module. [hue_out] receives the
  * mean region color's darktable UCS hue fraction [0,1); the app shows it as RYB wheel degrees. */
 DD_API dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *hue_out, dd_error *error);
+/* Grid sizes and output length of dd_host_mask_geometry. */
+#define DD_MASK_GRID_MIN 2
+#define DD_MASK_GRID_MAX 129
+#define DD_MASK_GEOMETRY_COUNT(grid) (4u + 4u * (uint32_t)(grid) * (uint32_t)(grid))
+/* The coordinate geometry of drawn masks for the open image's interactive preview (Roadmap_mask.md M3).
+ * darktable stores drawn form points normalized by the pixelpipe INPUT (pipe->iwidth x iheight: the full
+ * sensor before rawprepare's border crop) and draws them through every distorting module (rawprepare,
+ * lens, ashift, flip, enlarge canvas, crop, ...; dt_dev_distort_transform), so this samples that map with
+ * darktable's own distort_transform/distort_backtransform on the preview pipe, with the current history.
+ * [out] receives DD_MASK_GEOMETRY_COUNT(grid) floats: out[0..3] = pipe input width, input height, preview
+ * (processed) width, preview height in pixels; then grid*grid (x, y) pairs FORWARD: input fractions
+ * (i/(grid-1), j/(grid-1)), row-major with j (y) outer, mapped to preview fractions; then grid*grid pairs
+ * BACKWARD: preview fractions on the same lattice mapped to input fractions. Fractions may lie outside 0..1
+ * (a point the crop removes, or the sensor border). */
+DD_API dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out, uint32_t out_count,
+                                       dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes
@@ -209,6 +233,29 @@ DD_API dd_status dd_host_set_module_state(dd_image_handle image,
                                           int32_t enabled,
                                           const char *label,
                                           dd_error *error);
+/* Like dd_host_set_module_state, and additionally applies a mask edit (Roadmap_mask.md M2):
+ * `blend` (may be NULL) is the instance's complete new dt_develop_blend_params_t (420 bytes,
+ * DEVELOP_BLEND_VERSION 14), copied into the module before the history item is appended, so the
+ * item carries it; the module must support blending. `forms_tlv` (may be NULL) is the complete
+ * resulting form list in the M1 wire format (u32 version=1, u32 count, per form: i32 formid,
+ * i32 type, char[128] name, i32 version, f32 source[2], i32 nb, u8 points[nb*point_struct_size]);
+ * it replaces the image's current form set and is snapshotted into masks_history with the new
+ * history item's num, exactly like the desktop's mask manager. forms_tlv requires blend; when
+ * blend's mask_id is non-zero, the forms must contain that group form; an empty form list requires
+ * mask_id 0. With forms_tlv NULL, only the blend params change and no masks_history rows are added
+ * (a parametric-only edit). The module params, enabled state and label follow dd_host_set_module_state. */
+DD_API dd_status dd_host_set_module_mask(dd_image_handle image,
+                                         const char *operation,
+                                         int32_t instance_priority,
+                                         const uint8_t *params,
+                                         uint32_t params_size,
+                                         int32_t enabled,
+                                         const char *label,
+                                         const uint8_t *blend,
+                                         uint32_t blend_size,
+                                         const uint8_t *forms_tlv,
+                                         uint32_t forms_size,
+                                         dd_error *error);
 /* Serialize an engine-private candidate seeded from the opened XMP snapshot.
  * Verify native history and all semantic state against the snapshot plus explicit
  * edits before delivering to a new staging path. Lossy candidates are deleted.
@@ -228,6 +275,13 @@ DD_API dd_status dd_host_render(dd_image_handle image, const char *output,
  * output of the modules before the edited one. Output rules match dd_host_render. */
 DD_API dd_status dd_host_render_preview(dd_image_handle image, const char *output,
                                         uint32_t max_dimension, dd_error *error);
+/* Mask preview: renders the mask of the module instance (operation, multi_priority) instead of the image —
+ * module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK, exactly darktable's "show mask" display, so
+ * drawn forms, the parametric blendif, combine modes, opacity and mask blur/feathering are all included.
+ * The mask comes out in preview (processed) pixel space as an RGB48 PNG like dd_host_render_preview; the
+ * preview pipe cache is dropped afterwards. Output rules match dd_host_render_preview. */
+DD_API dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int32_t priority,
+                                     const char *output, uint32_t max_dimension, dd_error *error);
 
 typedef struct dd_export_setting
 {

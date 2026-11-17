@@ -66,6 +66,18 @@ object SidecarModules {
         (instanceState(sidecar, operation, priority) as? InstanceState.Active)?.instance
 
     /**
+     * The mask/blend state of an instance's active history item (Roadmap_mask.md M0): its
+     * `blendop_params` and, when `mask_id` points at a group form, the group's children resolved
+     * from `masks_history`. `null` when the instance has no active item.
+     */
+    fun maskState(sidecar: ByteArray, operation: String, priority: Int): MaskState? =
+        Masks.maskState(sidecar, operation, priority)
+
+    /** [maskState] on an already parsed [document] (see [EditSession.parsedOf]). */
+    fun maskState(document: Document, operation: String, priority: Int): MaskState? =
+        Masks.maskState(document, operation, priority)
+
+    /**
      * Whether the sidecar's module order has a place for instance [priority] of [operation], so that the module can be
      * switched on without changing the order: always in a standard order (iop_order_version 1 to 5), and in a custom
      * one (0) when its `iop_order_list` already holds the entry (darktable lists every module there).

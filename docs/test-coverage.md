@@ -762,3 +762,54 @@ changed pixels for every step, pixel-identical desktop preview reloads, an uncha
 reload, capability bit 24, untouched inputs, and two `dd_host_hue_auto` runs per fixture (hue in [0,1), deterministic
 across runs). All PASS: `compatibility\local\host-colorharmonizer\20261114T134826453Z`. The module card, the RYB
 vectorscope overlay and the wheel drag are Compose UI, checked on the phone.
+
+## Drawn-mask coordinate geometry (dd.35, 2026-11-15)
+
+`MaskGeometryTest` covers parsing and repairing the engine's grids, bilinear interpolation (exact for affine maps,
+linear extrapolation outside), the IMG_7894 golden (sensor crop 266/38 px + EXIF 8: stored (0.5, 0.5) shows at
+(0.4953, 0.5221)), `MaskSpace`'s `MIN(w, h)` units, darktable's outlines (circle radius, ellipse major axis and
+rotation, gradient line at `-rotation` with the handle on the rising side, Bézier paths and brushes) and the drag
+shapes. `MaskEditorTest` adds hit testing in mask units on a 3:2 input, Bézier-path hits, resize between two points and
+rotating ellipses/gradients toward a touch. `EngineWorkerTest` proves the geometry request applies only changed pending
+edits before sampling (and the next preview does not apply them again), rejects bad grids and edits, and reports native
+failures. Full JVM run: **756 tests, 0 failures, 9 skipped**.
+
+Native proof: `tools\Test-HostMaskGeometry.ps1` (see `docs/native-engine.md`): grid round trip, the analytic
+rawprepare/orientation/crop golden and the rendered position of a circle mask, IMG_7894 plain + crop, IMG_8136
+(lens + crop), sample1 (ashift + lens). All PASS: `compatibility\local\host-mask-geometry\20261115T072648049Z`. On the
+Fairphone 6, `tools\Test-AndroidMasks.ps1` (dd.35) adds job 6: the geometry through Binder + JNI passes the same round
+trip and golden checks (`compatibility\local\android-masks\20261115T073640612Z`, all 16 checks PASS). Drawing and touch
+wiring are Compose UI, checked on the phone.
+
+## Mask preview overlay (dd.37, 2026-11-15)
+
+The mask editor's "show mask" toggle uses darktable's exact mask render, not a Kotlin rasterizer: native
+`dd_host_render_mask` sets `request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK` on the preview pipe (drawn
+shapes + parametric blendif + combine modes + blend mask blur/feathering), rendered through the shared
+`render_preview_png` and returned as an RGB48 PNG; the PNG is already the yellow-composited mask view (gamma.c `_mask_display` formula, full-strength yellow) and
+the app draws it as-is (`DarkroomViewModel.renderMaskOverlay`, debounced 400 ms while dragging, `EditSession.maskPreviewEdit` feeds the
+in-progress editor state non-mutating). Wire level: protocol 10 carries `maskOperation`/`maskPriority` through
+`RenderRequest`/`WorkRequest`/`SafRequests`; the toggle is gated on `EngineProtocol.MASK_PREVIEW_SUPPORTED`.
+JVM: `EngineWorkerTest.maskPreviewRendersTheInstanceMaskThroughTheSession`,
+`maskPreviewValidationAndNativeFailure`, `EditSessionMaskTest.maskPreviewEditBuildsTheWireEditWithoutApplyingIt`;
+full JVM run: **770 tests, 0 failures, 9 skipped**. Native proof: `tools/Test-HostMaskPreview.ps1` +
+`tools/check_mask_preview.py` — drawn masks non-trivial, parametric-only ramp ~99 % mid, repeat pixel-identical,
+fail-closed rejections, inputs untouched; 32 checks PASS (`compatibility\local\host-mask-preview\20261115T100045567Z`).
+Engine package `darkdroid-engine-5.6.2-dd.37` (tag `darkdroid-5.6.2-dd.37` at fork commit `dddf6ace04`, local; engine-only blend.c guard). The overlay drawing in the
+zoomable canvas is Compose UI, checked on the phone.
+
+## Engine-driven mask-button visibility (protocol 11, 2026-11-16)
+
+The mask button was gated on the hardcoded `Masks.BLENDING_OPERATIONS` and missing-module headers had no buttons
+at all; now `dd_host_blending_operations` reports the engine's real `IOP_FLAGS_SUPPORTS_BLENDING` set per open
+image, protocol 11 carries it as `EngineResult.blendingOperations` in every result, and cards plus
+missing-module headers show the button exactly for that set (active instance + blend blob still required).
+JVM: `EngineWorkerTest.blendingOpsAreQueriedOnOpenAndCarriedBySessionResults` (queried once per open, reused by
+session info, null degrades to empty),
+`DarkroomModelTest.maskGatesFollowTheEngineReportedBlendingOps` (the reported set replaces the fallback for
+`maskSummary`, `openMaskEditor`, `openMaskEditorForOperation`); full JVM run: **772 tests, 0 failures, 9
+skipped**. Native: probe hook `DD_PROBE_BLENDING_OPS=1` on `host_default_probe.c` wrote `blending-ops.txt` with 70
+ops for the 8136 fixture (`exposure` in, `flip`/`crop`/`temperature` out — they have no mask in darktable);
+`tools/Test-HostMaskPreview.ps1` rerun after the native change: 44/44 PASS
+(`compatibility\local\host-mask-preview61116T075059732Z`). APK check: `libdarkdroid_host.so` /
+`libdarkdroid_jni.so` in `app-debug.apk` export `dd_host_blending_operations`.

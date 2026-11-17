@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import darkdroid.storage.Masks
 import darkdroid.storage.SidecarEdit
 import java.io.File
 import java.io.FileNotFoundException
@@ -29,6 +30,8 @@ object SafRequests {
         edits: List<SidecarEdit> = emptyList(),
         sessionKey: String = "",
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+        maskOperation: String? = null,
+        maskPriority: Int = 0,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -49,6 +52,8 @@ object SafRequests {
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
                 this.sessionKey = sessionKey
                 this.workflow = workflow
+                this.maskOperation = maskOperation ?: ""
+                this.maskPriority = maskPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -72,6 +77,8 @@ object SafRequests {
         pickBox: DoubleArray? = null,
         pickTarget: String? = null,
         targetLightness: Double = 50.0,
+        maskGeometryGrid: Int = 0,
+        edits: List<SidecarEdit> = emptyList(),
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -91,6 +98,8 @@ object SafRequests {
                 this.pickBox = pickBox
                 this.pickTarget = pickTarget
                 this.targetLightness = targetLightness
+                this.maskGeometryGrid = maskGeometryGrid
+                this.edits = edits.map(::toEngineEdit).toTypedArray()
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -210,6 +219,12 @@ object SafRequests {
         params = edit.params
         enabled = edit.enabled
         name = edit.name
+        blend = edit.blend
+        masks = edit.masks?.let { forms ->
+            Masks.encodeForms(forms).also { tlv ->
+                require(tlv.size <= EngineProtocol.MAX_MASK_BYTES) { "mask forms too large for one Binder transaction" }
+            }
+        }
     }
 
     /** The decoder is chosen by file name extension, so the engine needs it; invalid names become "raw". */

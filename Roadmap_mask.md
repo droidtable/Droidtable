@@ -1,0 +1,501 @@
+# Darkdroid masking roadmap (drawn + parametric masks)
+
+Referenced from `ROADMAP.md` Step 5 ("Masking ... not implemented"). This file is
+the detailed plan. Every step is independently shippable: each one is its own
+change with its own tests, and the app keeps working (masks stay read-only or
+fail closed with a clear note) until the step that activates them lands.
+
+Source of truth for darktable behavior: the pinned checkout
+`D:\privat\Programming\darkdroid-build\source` (release-5.6.2, commit
+`20891f6c6f`). App code: `app/src/main/kotlin/darkdroid/...`; native adapter:
+`native/host/darkdroid_host.[ch]`.
+
+## 1. How darktable 5.6.2 masking works (evidence)
+
+### 1.1 The two halves of a mask
+
+A mask on a module instance is **two things stored in the sidecar**:
+
+1. **Blend params** on the history item itself: `darktable:blendop_params`
+   (base64, possibly zlib-`gz`-prefixed, of `dt_develop_blend_params_t`, 420
+   bytes at `blendop_version` 14) — `src/develop/blend.h:180-222`. Key fields:
+   - `mask_mode` (u32 bitmask, `blend.h:93-101`): `DISABLED=0`, `ENABLED=1`
+     (uniform), `MASK=2` (drawn), `CONDITIONAL=4` (parametric/"blendif"),
+     `RASTER=8`; drawn+parametric = 6.
+   - `mask_id`: formid of the module's **group** form (0/`NO_MASKID` = none).
+   - `blendif` (u32 bitmask over the 16 `DEVELOP_BLENDIF_*` channels,
+     `blend.h:126-171`), `blendif_parameters[4*16]` floats,
+     `blendif_boost_factors[16]` floats — the parametric mask.
+   - `opacity`, `mask_combine`, `feathering_radius`, `feathering_guide`,
+     `blur_radius`, `contrast`, `brightness`, `details`, `blend_cst`,
+     `blend_mode`, `blend_parameter`, raster-mask fields.
+2. **The drawn forms** in the image-wide `darktable:masks_history` rdf:Seq
+   (`src/common/exif.cc:4706-4790` writes it; `_read_masks_v3` reads it). Each
+   `rdf:li` carries `mask_num` (the history item num the form belongs to),
+   `mask_id`, `mask_type` (bitmask, `src/develop/masks.h:41-53`: circle=1,
+   path=2, group=4, clone=8, gradient=16, ellipse=32, brush=64, plus
+   `NON_CLONE=128`/`CLONE=...` — fixtures show 72 = brush|NON_CLONE,
+   12 = group|NON_CLONE), `mask_name`, `mask_version` (6 =
+   `DEVELOP_MASKS_VERSION`), `mask_points` (base64/gz blob of the point
+   structs, layouts below), `mask_nb` (point count), `mask_src` (2 floats,
+   clone source).
+
+### 1.2 Forms and groups
+
+- Form point structs (`masks.h:155-205`), little-endian, packed:
+  - circle: `{center[2], radius, border}` = 16 B
+  - ellipse: `{center[2], radius[2], rotation, border, flags}` = 28 B
+  - path: per point `{corner[2], ctrl1[2], ctrl2[2], border[2], state}` = 36 B
+  - brush: per point `{corner[2], ctrl1[2], ctrl2[2], border[2], density,
+    hardness, state}` = 44 B
+  - gradient: one anchor `{anchor[2], rotation, compression, steepness,
+    curvature, state}` = 28 B
+  - group: per child `{formid, parentid, state, opacity}` = 16 B; `state` bits
+    (`masks.h:56-69`): `USE=1`, `SHOW=2`, `INVERSE=4`, combine ops
+    `UNION=8`, `INTERSECTION=16`, `DIFFERENCE=32`, `EXCLUSION=64`, `SUM=128`.
+- A module's mask is always a **group** form; `blend_params.mask_id` points at
+  it. Adding a shape: create form, append to group with `UNION` (or `SUM` for
+  brushes), save — `dt_masks_gui_form_save_creation`
+  (`src/develop/masks/masks.c:336-417`) and `_group_create`
+  (`masks.c:305-317`, sets `module->blend_params->mask_id = grp->formid`).
+- Point coordinates are **normalized 0..1 over the pixelpipe INPUT**
+  (`pipe->iwidth` x `iheight`: for a RAW the full sensor *before* rawprepare's
+  border crop), y down, for every module regardless of its pipe position: the
+  GUI backtransforms a drawn point through the whole pipe and divides by
+  `iwidth`/`iheight` (`src/develop/masks/circle.c:282`, `dt_masks_get_image_size`
+  in `masks.h`), and `get_mask` transforms the stored points forward through the
+  modules before the masked one. Radii, borders and brush/path widths are
+  fractions of `MIN(iwidth, iheight)` (`circle.c:678`, `ellipse.c:234`,
+  `path.c:1403`, `brush.c:809`); an ellipse's `radius[0]` lies along `rotation`
+  (degrees, measured in input pixels, y down) and `radius[1]` perpendicular to
+  it (`ellipse.c:219-245` draws the larger one as the major axis, at
+  `rotation - 90°` when `radius[1]` is larger); a gradient's line runs at
+  `-rotation` and the mask rises along `(-sin r, -cos r)` in input pixels
+  (`gradient.c:700`, `get_mask` 1216), so rotation 0 rises upwards. (Corrected
+  2026-11-15: the first version of this note said "the module's input ROI" and
+  "a module after crop maps 1:1", which is wrong.)
+- Rasterization is headless already: each shape has a `dt_masks_functions_t`
+  table with `get_mask`/`get_mask_roi` (`src/develop/masks/*.c`), used by
+  `src/develop/blend.c` + `src/develop/blends/blendif_*.c` in the pixelpipe.
+  The engine renders the masked fixtures bit-exact (Step 1d), so **no
+  processing change is needed** — only the editing/serialization path.
+- Which modules can mask: `IOP_FLAGS_SUPPORTS_BLENDING = 1<<1`
+  (`src/develop/imageop.h:90`); the host adapter already checks it when
+  duplicating instances (`darkdroid_host.c:1650`).
+
+### 1.3 How desktop edits masks natively
+
+`src/libs/masks.c` (GUI) drives the same core calls we will use headless:
+`dt_masks_create(type)` → set points → `_check_id` (formids start above 100,
+`masks.c:282`) → append to `dev->forms` → get/create the module's group →
+`dt_masks_group_add_form` → `dt_dev_add_masks_history_item(dev, module, TRUE)`
+→ `_dev_add_history_item_ext(..., make_visible=TRUE)` (`develop.c:1458`),
+which writes **one history item with the module's current `blend_params`
+(including `mask_id`)** and all forms as `masks_history` rows with
+`num` = that item's num (`develop.c:1103`, `dt_masks_write_masks_history_item`
+`masks.c:1043`). The XMP writer then serializes DB → XMP (`exif.cc`).
+
+### 1.4 What the app already does with masks today
+
+- The engine imports/exports masks losslessly: Step 1d fixtures
+  `canon-cr2-masks-7894/8136` (brush, group, ellipse/circle, drawn+parametric,
+  retouch clone) render bit-exact on desktop and within ARM tolerance on the
+  phone; `validate_masks` (`darkdroid_host.c:268-298`) already compares imported
+  `masks_history` rows against the sidecar on every open.
+- `dd_host_set_module_state` (`darkdroid_host.c:1597`) appends a history item
+  **preserving the instance's existing blend/mask state** (the header comment
+  says so; the item copies `module->blend_params`). So param edits on masked
+  modules already keep their masks. What is missing is *changing* the mask.
+- Kotlin: `XmpCanonical.decodeBlob` already decodes plain and `gz`-compressed
+  base64 (`XmpCanonical.kt:112-175`), and `mask_points`/`mask_src` are in the
+  blob attribute list, so `SidecarValidator` already compares them by decoded
+  bytes. `SidecarModules` reads `masks_history` (`SidecarModules.kt:130`) for
+  the history report only; there is no form-level model yet.
+- Edit path (generic today): `EditSession.edits: List<SidecarEdit>` →
+  `EngineEdit` (AIDL) → `EngineWorker.processStaged` → `NativeBridge
+  .setModuleParams` → JNI → `dd_host_set_module_state`. Save path:
+  `dd_host_write_sidecar` stages a candidate → `SidecarValidator.validate`
+  (staged == opened + approved edits) → `SidecarStore` publishes safely.
+  Preview: persistent session + `dd_host_render_preview` (incremental;
+  `mirror_preview_edit` replays edits; a mask change can simply drop the
+  preview cache — `free_preview` — desktop does the same for details masks).
+- UI: `DarkroomModel.panels()` builds one `ModulePanel` per module instance;
+  `ModuleCard` (`DarkroomScreens.kt:676`) renders it. Full-screen editors over
+  the preview already exist as a pattern: `CropEditor`/`CropViewport`,
+  `RotateEditor`. `ViewTransform` maps viewport ↔ preview pixels;
+  `CropFrameKey`/`CropGeometry`/`AshiftGeometry`/`ImageOrientation` model the
+  crop, rotate/perspective and orientation edits. (Correction 2026-11-15: they
+  are *not* enough to map masks — they do not cover rawprepare's sensor crop,
+  lens, enlarge canvas or reordered pipes; the mask editor uses the engine's
+  `dd_host_mask_geometry` instead, see M3.)
+
+## 2. Generic vs per-module — the answer
+
+**Masks are generic; no per-module native work is needed.** One edit kind, one
+native apply function, one validator rule, one editor component cover every
+blending-capable module:
+
+- Blend params ride on *every* history item; `masks_history` is image-global.
+  Any module with `IOP_FLAGS_SUPPORTS_BLENDING` can carry a mask — the native
+  apply is one function taking (operation, priority, blend blob, forms).
+- The only per-module facts are (a) "supports blending?" (a static flag — dumped
+  once like the module defaults, shown as the mask button's enabled state),
+  (b) the default blend colorspace (already per-module in
+  `ModuleLayouts.defaultBlendHex`). The coordinate space is **not** per module:
+  every module's forms are stored in the same pixelpipe-input space (§1.2), and
+  one generic engine call (`dd_host_mask_geometry`, M3) maps it to the preview
+  for any module. (Corrected 2026-11-15: this item used to say the space
+  depends on the module's pipe position and can be computed from
+  `PipelineOrder` plus the app's flip/crop/ashift models — both wrong.)
+- The UI hook is one button/section per `ModulePanel` (added in `ModuleCard` for
+  all blending operations) opening one shared full-screen `MaskEditor`
+  parameterized by (operation, priority).
+
+Per-module hand-written UI stays as it is for sliders; masks do not add any.
+
+## 3. Steps
+
+Conventions: every Kotlin change ships with JVM tests
+(`.\gradlew.bat testDebugUnitTest`, repo rule). Native changes are proven on
+the Windows host first (`tools\Test-HostMasks.ps1` style), then packaged
+(`tools\New-EnginePackage.ps1`, new `dd.NN` tag) and only then enabled in the
+UI. Protocol bump per step that crosses the boundary. Each step lists what the
+app does **before** the step lands, so steps are independent and can be done in
+any order across sessions without breaking anything.
+
+### M0 — Mask/blend data model in Kotlin (pure JVM, read-only) — no engine change
+
+Before: app unchanged; existing masks render (engine already imports them).
+
+**Done 2026-11-14** (`storage/Masks.kt`, `MasksTest`, `BlendParamsTest`; 695 JVM tests green,
+0 failures, 9 pre-existing skips). One correction to the plan found by the fixture
+tests: darktable's rule is not "latest row per formid" but "the rows of the single
+highest `mask_num < history_end`", because each mask write snapshots the *whole*
+form list (`develop.c:1280` `hist->forms = dt_masks_dup_forms_deep(dev->forms)`);
+`Masks.effectiveForms` implements that. Also noted for M3: ellipse/gradient
+rotations are stored in degrees, and `NO_MASKID` is 0 while `INVALID_MASKID` is -1.
+
+- [x] `storage/Masks.kt`: `MaskType` (values from `masks.h:41-53`), point struct
+  (de)serializers with the exact layouts in §1.2 (16/28/36/44/28/16 B,
+  little-endian), `MaskForm` (num, formid, type, name, version, source[2],
+  points blob, nb), group-point {formid, parentid, state, opacity}.
+- [x] `BlendParams` (420 B v14) parse/serialize with named field accessors
+  (offsets from `blend.h:180-222`, verified against `DEFAULT_BLEND_HEX` and the
+  fixtures: mask_mode@0, blend_cst@4, blend_mode@8, blend_parameter@12,
+  opacity@16 (100 = full), mask_combine@20, mask_id@24, blendif@28,
+  feathering_radius@32, feathering_guide@36, blur_radius@40, contrast@44,
+  brightness@48, details@52, feather_version@56, reserved@60,
+  blendif_parameters@68 (64 floats), blendif_boost_factors@324 (16),
+  raster_mask_source@388 (char[20]), raster_mask_instance@408,
+  raster_mask_id@412, raster_mask_invert@416).
+- [x] `SidecarModules.maskState(sidecar, operation, priority)` (delegate to
+  `Masks.maskState`): parses `masks_history` + the active item's
+  `blendop_params` → the instance's group form, its child forms with combine
+  states, mask_mode, parametric blendif, resolving the current form snapshot
+  like `dt_masks_read_masks_history` (`masks.c:921`).
+- [x] Tests: decode every form of `docs/IMG_7894.CR2.xmp` / `IMG_8136.CR2.xmp` /
+  `sample1.cr2.xmp` and assert exact struct sizes/values (brush 24x44 B,
+  ellipse rotation 219.98 deg, groups, circle, gradient, path 14x36 B);
+  round-trip serialize→parse byte equality for every form blob; blend params of
+  every history item (blendop_version 14, 420 B). `MasksTest`, `BlendParamsTest`.
+
+### M1 — Validator + oracle know mask edits (pure JVM) — no engine change
+
+Before: saves with mask edits are rejected fail-closed (validator only approves
+param edits), so nothing changes for the user.
+
+**Done 2026-11-14** (705 JVM tests green, 29 Python oracle tests green). The
+edit's form list is typed (`List<MaskForm>`) in `SidecarEdit`; the TLV wire
+format (`Masks.encodeForms`/`decodeForms`, version 1) is what crosses to the
+engine in M2. Validator rule implemented exactly as written below: one history
+item (appended, or folded in place when the params equal the last one) with
+`blendop_params` == edit.blend, plus one `masks_history` row per form of the
+complete resulting form list with `mask_num` == that item's num; at most one
+masks-carrying edit per save. The oracle (`compare_edits`) accepts per-edit
+`"blend"` (420-byte file) and `"masks_tlv"` (TLV file) with the same rules.
+
+- [x] `SidecarEdit` gains optional `blend: ByteArray?` (420 B v14) and
+  `masks: List<MaskForm>?` (null = drawn forms unchanged; empty = cleared,
+  requires mask_id 0); `require`s: blend size, form version 6, unique positive
+  form ids, group form present when `blend.maskId` references one, TLV size cap.
+- [x] `Masks.encodeForms`/`decodeForms`: TLV v1 — `u32 version, u32 count`,
+  per form `i32 formid, i32 type, char[128] name, i32 version, f32 source[2],
+  i32 nb, u8 points[nb*pointStructSize]`; exact-consumption and id checks.
+- [x] `SidecarValidator.applyEdits`: mask edits set `blendop_version`/`blendop_params`
+  on the appended (or in-place merged) item and append the expected
+  `masks_history` rows (`appendMaskRows`, creating the element when absent);
+  blob attributes compared by decoded bytes, so gz-compressed staged files match.
+  Tests (`MaskValidatorTest`): merged + appended mask edits accepted, parametric-only
+  (no rows), wrong blend/missing/extra/mis-numbered rows and changed point bytes
+  rejected, two mask edits rejected, masks_history created when absent.
+- [x] Python oracle `tools/compare_xmp_semantics.py` learns the same rule
+  (`decode_mask_forms`/`encode_mask_forms`, `_append_mask_rows`, `blend`/`masks_tlv`
+  edit fields); 5 new tests in `test_compare_xmp_semantics.py`. Parity against
+  real native-saved masked sidecars comes with the M2 host run.
+
+### M2 — Native adapter: apply a mask edit (host proof, then package) — no UI change
+
+Before: protocol < 8 → `EngineWorker` never sends mask edits; old engine answers
+`DD_UNSUPPORTED_EDIT` (handled as a recoverable error, like the dd.2/dd.3
+mismatch was).
+
+**Done 2026-11-14** (714 JVM tests green, 29 Python oracle tests green,
+`tools/Test-HostMasks.ps1` all PASS on the three mask fixtures). Two engine
+bugs found by the host proof and fixed: `dt_dev_add_masks_history_item_ext`
+must be called with `no_image=TRUE` in the engine (no gui pipes), and a
+merged history item's `num` is only set on DB read, so the in-place case is
+addressed by list index. Remaining: only the dd.34 Android engine package.
+
+- [x] `darkdroid_host.h/.c`: new `dd_host_set_module_mask(image, operation,
+  priority, params, params_size, enabled, label, blend_params(420B),
+  forms TLV, forms_size)`. TLV per form: `{formid, type, name[128], version,
+  source[2], points blob, nb}`. Implementation mirrors desktop:
+  find/duplicate the module instance (reuse `set_module_state` logic), build
+  each `dt_masks_form_t` with `dt_masks_create` + memcpy points (blob layout
+  == point struct layout), create or reuse the module's group (`blend_params.mask_id`),
+  append `dt_masks_point_group_t` with the requested state/opacity, copy the
+  blend blob over `module->blend_params`, `dt_iop_commit_blend_params`, then
+  `dt_dev_add_masks_history_item_ext` (drawn) or `dt_dev_add_history_item_ext`
+  (parametric-only) and `dt_dev_write_history_ext` — exactly the desktop
+  sequence in §1.3, with `no_image=TRUE` (the engine's develop has no gui
+  pipes). A drawn edit never merges into the last item (`include_masks`
+  forces a new item); a parametric-only edit merges like a plain edit.
+  Fail-closed validation: forms require blend, blend must be 420 bytes,
+  module must have `IOP_FLAGS_SUPPORTS_BLENDING`, `blend_cst != NONE`, empty
+  form list requires `mask_id 0`, non-zero `mask_id` requires its group in the
+  list; the engine DB is read back (`verify_mask_edit`) and the in-memory
+  expected sidecar is extended (`expect_mask_rows`) before `write_sidecar`
+  accepts. Preview pipe: `free_preview()` on mask edits (full re-render next
+  time), as planned.
+- [x] Capability: `DD_EDIT_CAPABILITY_MASKS = 1<<25` in `dd_edit_capability`,
+  set in `fill_history_report`.
+- [x] Protocol 8: `EngineEdit.blend`/`EngineEdit.masks` (nullable byte arrays),
+  `EngineProtocol.VERSION = 8` with `MAX_MASK_BYTES = 262144` (Binder budget),
+  `SafRequests.toEngineEdit` encodes forms via `Masks.encodeForms`,
+  `EngineWorker` routes mask edits through `NativeBridge.setModuleMask` (new
+  JNI entry `setModuleMask` in `darkdroid_jni.c`) and re-applies them in a
+  preview session when blend/masks differ; request validation rejects
+  wrong-sized blend, forms without blend, oversized TLV.
+- [x] Host proof `tools/Test-HostMasks.ps1` on IMG_7894.CR2 + IMG_8136.CR2 +
+  sample1 (2026-11-14, all PASS, `compatibility/local/host-masks/`):
+  circle/ellipse/brush/gradient/path draws on exposure/toneequal instances,
+  second shape UNION into the same group, invert, parametric-only (blendif),
+  clear (closes the Step 1d parametric caveat), and a 5-edit sequence in one
+  session; each single edit: oracle-accepted sidecar (`compare_xmp_semantics
+  --edits-json` with `blend`/`masks_tlv`), pixels measurably change,
+  `darktable-cli` reload pixel-identical, HQ render identical, repeat
+  unchanged, RAW/XMP untouched; rejection cases (no group in list, clear
+  with mask_id, forms without blend, short blend, mask on flip) fail closed
+  with the expected messages. Probe helper `tools/prepare_mask_edit.py`
+  builds params/blend/TLV from the opened sidecar + a JSON action spec;
+  the default probe takes `mask:PRIORITY BLEND_FILE FORMS_FILE` edit groups.
+- [x] JVM tests for the protocol mapping: `EngineWorkerTest` (mask edit
+  routed via `setModuleMask`, parametric-only = blend without TLV, three
+  rejection cases, session re-apply on mask change) and `SafRequestsTest`
+  (blend + TLV in the parcelable); full `testDebugUnitTest` green
+  (714 tests, 0 failures, 2026-11-14).
+- [x] Engine package `5.6.2-dd.34` (adapter-only change on the same fork
+  commit, like dd.10-dd.16): built locally with `New-EnginePackage.ps1
+  -AllowUnpublished` and used for the M3 phone check (see M3); the tag is not
+  pushed and the package not published yet. Superseded by dd.35 (M3 mask
+  geometry), also local only.
+
+### M3 — Generic drawn-mask UI (the mask button + full-screen editor)
+
+Before: M0 gives a read-only mask model (no display); without M2 the button is
+disabled with a note (capability bit). App otherwise unchanged.
+
+- [x] `ModulePanel` gains `mask: MaskSummary?` (null = module cannot blend, has
+  no active instance, or the instance has no blend blob in the history —
+  `setMask` would refuse it anyway; else mode bits + form count + "edited"
+  marker). `DarkroomModel.maskSummary` fills it from M0's `maskState`; the
+  blending-capable operations come from the engine (protocol 11,
+  `dd_host_blending_operations` → `EngineResult.blendingOperations` →
+  `EditSession.maskableOperations` / `DarkroomModel.blendingOps`), which
+  reports darktable's real `IOP_FLAGS_SUPPORTS_BLENDING` set of the open image
+  (previously the static `Masks.BLENDING_OPERATIONS` dump, kept as the fallback
+  until the engine reports). The mask button also appears on missing-module
+  headers (`MissingModuleHeader`) for blending-capable operations with an
+  active instance, via `DarkroomModel.openMaskEditorForOperation`. Capability guard:
+  `EngineProtocol.MASKS_SUPPORTED = VERSION >= 8` (one APK, the pin moves with
+  the protocol; the C bit `DD_EDIT_CAPABILITY_MASKS` is deliberately not
+  surfaced via JNI).
+- [x] `ModuleCard`: one "Masks" icon button per card (`ic_mask.xml`, next to
+  add-instance/rename), shown when `mask != null`, enabled when the panel is
+  available; opens `DarkroomViewModel.openMaskEditor`. When the instance has an
+  active mask (`MaskSummary.active`: drawn, parametric or a pending mask edit)
+  the button gets a `primaryContainer` background, otherwise it stays plain.
+- [x] `MaskEditor` full-screen over the preview (`MaskScreens.kt`, hosted in
+  `DarkdroidApp` while `maskEditing != null`): shape picker (circle, ellipse,
+  path, brush, gradient — desktop's set minus clone/AI; icon chips
+  `ic_shape_*.xml`, no text), drag to create (a
+  plain tap is ignored), handles to move/resize/rotate, the feather drawn as a
+  dashed outline one border outside the shape (`MaskOutlines.border`, draggable
+  to change the width: `Hit.FEATHER` → `featherSelectedTo`; gradients have no
+  border; ellipse feather follows ellipse.c's proportional flag — `r*(1+border)`
+  when set, `r+border` otherwise, the fixtures' ellipses have border 7.0 with the
+  flag set), per-shape feather +
+  opacity sliders, combine-mode dropdown (union/intersection/difference/
+  exclusion/sum) and invert per group child, form list with delete/duplicate/
+  rename; X/check top bar like crop's editor. Editor state is the pure-JVM
+  `MaskEditor` class (`ui/MaskEditor.kt`). Drag semantics (all lengths and
+  angles in darktable's mask units, `MaskSpace`): circle = center at the press,
+  radius = drag length; ellipse = center at the midpoint, `radius[0]` = half the
+  drag along its angle, `radius[1]` = 0.6 x that; gradient = anchor at the
+  press, the mask rises towards the release point; path/brush = a straight
+  two-point stroke (controls at a third, border 0.02 on both sides). Handles:
+  center/anchor moves, the outline resizes (ratio of the distances from the
+  center), the ellipse's major-axis end and the gradient's handle 0.1 units on
+  its rising side rotate; touch tolerance is converted to mask units at the
+  touch point (`MaskMapping.unitTolerance`).
+- [x] Zoom/pan in the mask editor canvas (2026-11-15): two-finger pinch zooms about the centroid and pans, a double tap zooms to 2.5x at the tap (or back to the fit), one finger pans when zoomed and no shape is hit, and a `1:1` button in the top bar resets. The same `ViewTransform` as the darkroom preview drives a zoom-aware `CropViewport` (new `scale`/`offsetX`/`offsetY` parameters; the defaults keep the crop editor unchanged), so the outlines, handles, rubber band and the touch tolerance all follow the zoom. `CropViewportTest` covers the zoomed viewport. The fit and zoom are computed against a fixed reference canvas size (the first layout; only a width change, e.g. rotation, gets a new reference via `ViewTransform.resizedTo`), so the selected form's sliders appearing — which only shrinks the canvas height — leaves the image pixel-identical (`ViewTransformTest`).
+- [x] Coordinate mapping (reworked 2026-11-15, protocol 9, engine dd.35): stored
+  forms showed in the wrong place. The analytic Kotlin chain (crop, flip,
+  ashift) missed rawprepare's sensor-border crop (IMG_7894/8136: 266 px left,
+  38 px top of a 6288 x 4056 sensor; sample1: 164 left, 72 top, 6 right,
+  8 bottom of 8896 x 5920), enlarge canvas,
+  lens distortion and custom pipe orders, and the overlay scaled radii by
+  width/height instead of darktable's `MIN(w, h)` (circles too wide by
+  width/height along the sensor's long side: 1.55x on the EOS M5 fixtures), drew ellipses/gradients with unmapped rotations (gradient angle
+  sign inverted) and paths as straight corner polylines. Now the engine samples
+  darktable's own distort chain: `dd_host_mask_geometry` returns the pipe input
+  and preview sizes plus a 65 x 65 forward (stored → preview) and backward grid
+  computed with `dt_dev_distort_transform/backtransform_plus(DIR_ALL)` on the
+  preview pipe after the pending edits (the info request now carries them).
+  `MaskMapping` (ui/MaskGeometry.kt) interpolates the grids; `MaskSpace` applies
+  the `MIN(w, h)` units; `MaskOutlines` reproduces circle.c/ellipse.c/
+  gradient.c/path.c/brush.c outlines (Bézier for paths/brushes) mapped point by
+  point; `MaskShapes` and `MaskEditor` (create, hit-test, resize, rotate) use the
+  same conventions, the gradient drag points to where the mask rises.
+  `tools/Test-HostMaskGeometry.ps1` proves it on all three fixtures: grid round
+  trip < 5e-6, the forward grid equals an independent rawprepare + EXIF
+  orientation (+ crop) formula to 4e-8 (5.6e-4 with crop), and a rendered +2 EV
+  circle mask lies inside the predicted outline (≥ 99.8 % of the changed
+  pixels; 7894 with and without crop, 8136 with lens + crop, sample1 with
+  ashift + lens); the pre-fix mapping's outline covered only 59-65 % changed
+  pixels there (too large). Interpolation is exact where the map is affine
+  (sensor crop, orientation, crop, canvas) and sub-pixel for lens/perspective.
+  The editor asks for the geometry when it opens (one session-info request
+  with the main preview's edits); the grid is not refreshed while it is open,
+  which is fine because the editor changes no geometric module. Lens note and
+  the old analytic chain (`lensNote`, `ImageOrientation.mapPoint/unmapPoint`,
+  `AshiftGeometry.invert`) were removed.
+  Proof run `compatibility/local/host-mask-geometry/20261115T072648049Z`; phone
+  `tools\Test-AndroidMasks.ps1 -Install` with dd.35 (job 6: geometry through
+  Binder + JNI, same golden) ALL 16 checks PASS
+  (`compatibility/local/android-masks/20261115T073640612Z`). Pending: the
+  owner's visual check of the editor overlay on IMG_7894/8136.
+- [x] `EditSession.setMask(operation, priority, blend, forms)`: new edit kind
+  on `Target` (baselineBlend/baselineForms captured in `found()`), coalescing
+  per instance (latest mask state wins; equal-to-baseline removes the edit
+  again), replayed with the param edits on every preview/save, so engine death
+  loses nothing; undo/redo/discard work through the existing paths. Guards:
+  `NOT_MASKABLE` for operations outside `BLENDING_OPERATIONS`,
+  `NO_SUCH_INSTANCE` without a history instance + blend blob,
+  `MASK_SAVE_LIMIT` when another instance already has drawn forms in the same
+  save (the validator's one-drawn-mask-per-save rule), and `require` fail-closed
+  on form versions/ids, group-required and mask_id-0-on-empty rules.
+- [x] `DarkroomViewModel` routes the editor's accept (`acceptMaskEditor`) to
+  one `setMask` call → one `SidecarEdit` with blend+forms →
+  `PreviewScheduler` re-render; cancel leaves everything untouched.
+- [x] Tests: `MaskGeometryTest` (grid parsing/repair/interpolation, the
+  IMG_7894 sensor-crop + EXIF 8 golden, `MaskSpace` units, darktable outlines
+  for circle/ellipse/gradient/path/brush, drag shapes), `EditSessionMaskTest`
+  (coalescing, wire edit content, baseline-removal, guards), `MaskEditorTest`
+  (drag-create, move/resize/rotate/feather, delete/duplicate/rename, hit
+  testing in mask units incl. Bézier paths, TLV round-trip, setMask
+  acceptance), `EngineWorkerTest` (mask geometry applies the pending edits
+  first; bad grids/edits rejected; native failure), `DarkroomModelTest` mask
+  summary/button/editor wiring — 756 tests, 0 failures (2026-11-15). Phone check
+  `tools\Test-AndroidMasks.ps1` (Fairphone 6, 2026-11-14) ALL PASS on the dd.34
+  engine package: a drawn circle on exposure prio 1 goes through the real
+  Binder path (`EditSession.setMask` → `dd_host_set_module_mask`), changes the
+  preview pixels, saves a verified XMP the Python oracle accepts as "original
+  + one mask edit", reloads pixel-identical to the edit preview, and desktop
+  darktable reloading the saved XMP matches the phone preview within the
+  Android tolerance; a mask edit on flip is refused (`NOT_MASKABLE`, no-op
+  save); no backups left, RAW and fixture XMP unchanged. The dd.34 package
+  only repackages the M2 adapter (JNI `setModuleMask` was already in the
+  tree); `compatibility/darktable-target.json` bumped to `5.6.2-dd.34` and a
+  local (unpushed) tag `darkdroid-5.6.2-dd.34` created in the fork worktree for
+  `New-EnginePackage.ps1 -AllowUnpublished`.
+
+### M4 — Parametric mask (blendif) on the same panel
+
+Before: drawn masks only; parametric section hidden.
+
+- [ ] The mask panel's "parametric" section: channel dropdown per
+  `blend_cst` (Lab L/a/b, RGB R/G/B/gray, HSL, JzCzHz — the
+  `DEVELOP_BLENDIF_*` tables in `blend.h:126-171`), in/out range sliders,
+  boost-factor sliders, plus opacity/feather/blur/contrast/brightness/details
+  sliders (blend.h fields) and the combine/invert toggles.
+- [ ] Same edit path as M3 (blend blob only, mask_mode |= CONDITIONAL);
+  native apply is the same M2 function. Desktop parity: compare against
+  `blend_gui.c` widget ranges.
+- [ ] Tests: `BlendParamsTest` extensions, validator parametric cases (M1),
+  host proof parametric-only + drawn+parametric on the two mask fixtures,
+  phone check.
+
+### M5 — Mask display overlay and manager polish (optional, after M3)
+
+Before: the full-screen editor (M3) draws the outlines of the instance's forms;
+the normal darkroom preview shows only the rendered effect.
+
+- [x] In the mask editor (2026-11-15): a "show mask" toggle (eye button
+  `ic_mask_show.xml`, highlighted while on, gated on `EngineProtocol.VERSION >= 10`)
+  overlays the mask in yellow using darktable's own render — native
+  `dd_host_render_mask(image, operation, priority, ...)` sets
+  `module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK` on the preview
+  pipe (the exact "show mask" path desktop uses: drawn shapes, parametric
+  blendif masks, combine modes, blur/feathering), runs `process_preview`, and
+  writes an RGB48 PNG already composited in yellow (gamma.c `_mask_display` formula, full strength); the app draws it as-is
+  (`DarkroomViewModel.renderMaskOverlay`, debounced 400 ms during drags, fed by
+  `EditSession.maskPreviewEdit` so in-progress editor state is included without
+  mutating it). Host proof: `tools/Test-HostMaskPreview.ps1` +
+  `tools/check_mask_preview.py` (drawn masks non-trivial, parametric-only ramp
+  ~99% mid, repeat pixel-identical, fail-closed rejections; 32 checks pass).
+  Engine package: protocol 10 ships in `darkdroid-engine-5.6.2-dd.37` (fork commit `dddf6ace04` adds an engine-only blend.c guard so `request_mask_display` is honored headless; the adapter renders the mask via the pipe output alpha with all modules after the target disabled).
+- [ ] Draw form outlines on the normal darkroom preview too, reusing M3's
+  `MaskOutlines` + `MaskMapping` (outlines must be mapped point by point,
+  never drawn as analytic circles/ellipses in preview space: lens and
+  perspective bend them); dashed border = feather (darktable's
+  `_get_points_border` with the border in `MIN(w, h)` units).
+- [ ] "Show mask" toggle on the normal darkroom preview (not just the editor):
+  same native `dd_host_render_mask` call as M5's editor toggle; the overlay must
+  follow the current preview's edits, so it re-renders with the preview (or the
+  preview re-renders after a mask-display toggle, as desktop does).
+- [ ] Manager list per instance: forms of the group with reorder (state ops),
+  delete, duplicate, rename; unused-form cleanup semantics mirroring
+  `dt_masks_cleanup_unused` (`masks.c:2209`) on the native side at save time.
+- [ ] Tests + host/phone checks as above.
+
+### M6 — Verification, docs, close-out
+
+- [ ] `tools\Test-AndroidMasks.ps1` end-to-end on the Fairphone 6 (draw, edit,
+  combine, parametric, save, conflict/failure injection like
+  `Test-AndroidEditFailures.ps1`).
+- [ ] Update `docs/test-coverage.md` (per-feature mask coverage; closes the
+  1d "parametric-only mask not exercised" caveat), `docs/compatibility.md`,
+  `ROADMAP.md` Step 5 status.
+- [ ] Out of scope, recorded: raster masks, clone/retouch source editing, AI
+  object masks (`HAVE_AI=OFF`). (Lens-distortion-aware mapping is no longer
+  out of scope: M3's engine geometry covers it.)
+
+## 4. Cross-step invariants
+
+- Never write masks without the full safe-save path (staging → validator →
+  backup → verified publish); the validator rule (M1) is the gate, the native
+  `validate_masks` and the Python oracle are the independent checkers.
+- Fail closed everywhere: unknown formid/blob/version, mask on a
+  non-blending module, engine without M2 → explicit `DD_UNSUPPORTED_EDIT` /
+  UI note, original sidecar untouched.
+- Protocol and engine package move together (client+engine in one APK); the
+  protocol version (`EngineProtocol.MASKS_SUPPORTED`) is the runtime guard —
+  the C capability bit `DD_EDIT_CAPABILITY_MASKS` exists but is not surfaced
+  through JNI (M3).
+- Mask coordinates: never re-derive darktable's geometry in Kotlin. Stored
+  points are pipe-input fractions with `MIN(w, h)` lengths (§1.2); the preview
+  mapping always comes from the engine (`dd_host_mask_geometry`) for exactly
+  the edits the preview was rendered with.
+- Rendering needs no change: the engine already rasterizes masks headless
+  (Step 1d fixtures); mask edits only invalidate the preview cache.

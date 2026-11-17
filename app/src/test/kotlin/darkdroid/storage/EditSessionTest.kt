@@ -555,4 +555,28 @@ class EditSessionTest {
         assertEquals(2, s.parseCount)
         assertEquals(0f, s.exposure()!!, 0f)
     }
+
+    @Test
+    fun decodesTheMaskHistoryOncePerSidecarVersionForRepeatedFieldReads() {
+        val xmp = TestXmp.build(
+            items = listOf(TestXmp.exposureItem(0f), TestXmp.localContrastItem(0.5f)),
+            maskEntries = listOf(TestXmp.MaskEntry(num = 0, id = 1, type = 2, points = "11".repeat(36), nb = 1)),
+        )
+        val s = EditSession(openedOf(xmp))
+        // like DarkroomModel.panels on every slider release and module toggle: every field's canEdit + value,
+        // plus the per-panel mask state — all on the same parsed sidecar
+        repeat(2) {
+            ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) }
+            s.maskState("exposure", 0)
+            s.effectiveForms()
+        }
+        assertEquals(1, s.parseCount)
+        assertEquals(1, s.formsCount)
+        // rewinding to a saved step truncates the baseline into new bytes: one more decode, then cached again
+        assertTrue(s.selectSavedStep(1))
+        assertTrue(s.rewound)
+        repeat(2) { ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) } }
+        assertEquals(2, s.parseCount)
+        assertEquals(2, s.formsCount)
+    }
 }
