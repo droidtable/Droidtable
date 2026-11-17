@@ -136,7 +136,7 @@ class SidecarModulesTest {
                 "02000000020000000400000001000000fa7eaa3efa7eaa3e00589c450000803f0100000002000000",
             XmpCanonical.hex(ModuleLayouts.defaultParams("channelmixerrgb", raw = false)!!),
         )
-        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer").forEach {
+        listOf("exposure", "temperature", "channelmixerrgb", "bilat", "sharpen", "colorbalancergb", "vignette", "toneequal", "sigmoid", "primaries", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer").forEach {
             assertTrue(it, ModuleLayouts.canAddAbsent(it))
         }
         assertFalse(ModuleLayouts.canAddAbsent("flip"))

@@ -71,8 +71,9 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      * appends it as a new history item with the edit's blend and mask rows).
      */
     private fun maskable(target: Target, operation: String, priority: Int): Boolean =
-        target.inHistory && target.baselineBlend != null ||
-            (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation))
+        operation !in ModuleLayouts.DEPRECATED_OPERATIONS &&
+            (target.inHistory && target.baselineBlend != null ||
+                (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation)))
 
     private class Target(
         val operation: String,
@@ -453,6 +454,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      */
     fun setMask(operation: String, priority: Int, blend: ByteArray, masks: List<MaskForm>?): EditOutcome {
         require(blend.size == BlendParams.SIZE) { "blend params must be ${BlendParams.SIZE} bytes at version ${BlendParams.VERSION}" }
+        if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return EditOutcome.NOT_MASKABLE
         if (operation !in maskableOperations) return EditOutcome.NOT_MASKABLE
         val field = representative(operation)
         val key = operation to priority
@@ -491,6 +493,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      * masked or the state equals the opened one (then no mask edit is needed for the preview).
      */
     fun maskPreviewEdit(operation: String, priority: Int, blend: ByteArray, masks: List<MaskForm>?): SidecarEdit? {
+        if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return null
         if (operation !in maskableOperations) return null
         val field = representative(operation)
         val key = operation to priority
@@ -504,6 +507,16 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         target.blend = savedBlend
         target.masks = savedMasks
         return edit
+    }
+
+    /**
+     * The distinct operations of the opened history's active items, in history order — used to list the
+     * deprecated modules a photo already uses (rendered/exported, shown as headers, never editable).
+     */
+    fun historyOperations(): List<String> = try {
+        SidecarModules.history(parsedOf(opened.bytes)).let { h -> h.items.take(h.end).map { it.operation } }.distinct()
+    } catch (e: XmpFormatException) {
+        emptyList()
     }
 
     /** The current label of one instance: the pending rename, else the opened history's multi_name. */

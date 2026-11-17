@@ -264,6 +264,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     val missingModules: List<ModuleGroups.Missing>
         get() = if (model == null) emptyList() else ModuleGroups.missing(workflow, selectedGroup, panels.map { it.operation })
 
+    /** The deprecated modules (IOP_FLAGS_DEPRECATED) the opened sidecar already uses: stop-sign headers, no buttons. */
+    val deprecatedModules: List<ModuleGroups.Missing>
+        get() = model?.deprecatedModules() ?: emptyList()
+
     /**
      * Protocol 11: the open image's blending-capable module operations (the engine's
      * IOP_FLAGS_SUPPORTS_BLENDING set); a module row shows its "Masks" button exactly when its

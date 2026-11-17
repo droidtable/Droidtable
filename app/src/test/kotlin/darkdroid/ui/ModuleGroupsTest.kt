@@ -2,7 +2,9 @@
 package darkdroid.ui
 
 import darkdroid.settings.Workflow
+import darkdroid.storage.ModuleLayouts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +12,7 @@ import org.junit.Test
 class ModuleGroupsTest {
     private val appOps = listOf(
         "temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop",
-        "lens", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer",
+        "lens", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer",
     )
 
     private fun panel(op: String, on: Boolean = false) = ModulePanel(op, op, emptyList(), false, on, operation = op)
@@ -44,9 +46,9 @@ class ModuleGroupsTest {
                 else listOf("channelmixerrgb", "colorbalancergb", "colorharmonizer")
             assertEquals(color, groups["color"])
             assertEquals(listOf("sharpen", "lens"), groups["correct"])
-            // blurs is only in the scene-referred effect group; censorize, enlargecanvas and grain in both
-            val effect = if (w == Workflow.DISPLAY_REFERRED) listOf("censorize", "enlargecanvas", "grain")
-                else listOf("blurs", "censorize", "enlargecanvas", "grain")
+            // blurs is only in the scene-referred effect group; borders, censorize, enlargecanvas and grain in both
+            val effect = if (w == Workflow.DISPLAY_REFERRED) listOf("borders", "censorize", "enlargecanvas", "grain")
+                else listOf("blurs", "borders", "censorize", "enlargecanvas", "grain")
             assertEquals(effect, groups["effect"]!!.sorted())
         }
     }
@@ -112,10 +114,10 @@ class ModuleGroupsTest {
         // the color group holds only app modules now: nothing is missing
         val missing = ModuleGroups.missing(Workflow.SIGMOID, color, ops)
         assertTrue(missing.isEmpty())
-        // effect: darktable's names, the last in the v5.0 pixelpipe first
+        // effect: darktable's names, the last in the v5.0 pixelpipe first ("borders" is an app module now)
         val effect = ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.preset(Workflow.SIGMOID)[3], ops)
         assertEquals(
-            listOf("watermark", "framing", "contrast equalizer", "diffuse or sharpen", "graduated density", "composite"),
+            listOf("watermark", "contrast equalizer", "diffuse or sharpen", "graduated density", "composite"),
             effect.map { it.name },
         )
         // the workflow's tone mapper: filmic is missing in the filmic workflow, none in sigmoid's
@@ -125,5 +127,17 @@ class ModuleGroupsTest {
         // never for display-referred, nor for the active modules
         assertTrue(ModuleGroups.missing(Workflow.DISPLAY_REFERRED, ModuleGroups.preset(Workflow.DISPLAY_REFERRED)[3], ops).isEmpty())
         assertTrue(ModuleGroups.missing(Workflow.SIGMOID, ModuleGroups.ACTIVE, ops).isEmpty())
+    }
+
+    @Test
+    fun deprecatedModuleNamesResolveForTheirHeaders() {
+        assertEquals("filmic", ModuleGroups.nameOf("filmic"))
+        assertEquals("crop and rotate", ModuleGroups.nameOf("clipping"))
+        assertEquals("legacy equalizer", ModuleGroups.nameOf("equalizer"))
+        assertEquals("somefuturemodule", ModuleGroups.nameOf("somefuturemodule"))
+        // headers are not deprecated by default
+        assertFalse(ModuleGroups.Missing("x", "X").deprecated)
+        assertEquals("filmic", ModuleLayouts.DEPRECATED_OPERATIONS.first { ModuleGroups.nameOf(it) == "filmic" })
+        assertEquals(16, ModuleLayouts.DEPRECATED_OPERATIONS.size)
     }
 }

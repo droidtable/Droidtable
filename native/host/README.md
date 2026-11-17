@@ -711,6 +711,18 @@ parameters; a new base instance gets the introspected defaults (no enlargement, 
 top + border color, left, bottom + border color per fixture: XMP oracle plus pixel-identical desktop reloads of
 every incremental preview and the HQ render; the probe reports bit 23 set.
 
+## Framing (borders) edits (dd.38, 2026-11-17)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `borders` (v4, 120 bytes; darktable's "framing"
+module); the capability report adds `DD_EDIT_CAPABILITY_BORDERS` (bit 26). The module is already in the engine and
+needs no fork change (tag `darkdroid-5.6.2-dd.38` points at the same fork commit `dddf6ace04`). Darkdroid edits all
+parameters the desktop's gui_init exposes (basis, size, aspect presets + custom slider, orientation, position,
+border color, frame line size/offset/color); `max_border_size` is legacy-only in v4. A new base instance gets the
+introspected defaults (white border, constant border, 10 % size, centered, no frame line) and the "no blending"
+default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). `tools\Test-HostFraming.ps1` edits size, aspect 16:9, position,
+then the frame line with a red frame color and width basis per fixture: XMP oracle plus pixel-identical desktop
+reloads of every incremental preview and the HQ render; the probe reports bit 26 set.
+
 ## Color harmonizer (colorharmonizer) edits (dd.33, 2026-11-14)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorharmonizer` (v1, 60 bytes); the capability

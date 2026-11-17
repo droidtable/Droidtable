@@ -36,7 +36,7 @@ class DarkroomModelTest {
     @Test
     fun offersTheModulesInPipelineOrderWithTheirSliders() {
         val panels = model().panels()
-        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Astrophoto denoise", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid", "Haze removal", "Hot pixels", "Raw chromatic aberrations", "Chromatic aberrations", "Grain", "Censorize", "Blurs", "Enlarge canvas", "Color harmonizer"), panels.map { it.title })
+        assertEquals(listOf("White balance", "Highlight reconstruction", "Exposure", "Color calibration", "Color balance rgb", "RGB primaries", "Astrophoto denoise", "Color equalizer", "Local contrast", "Sharpen", "Orientation", "Rotate and perspective", "Crop", "Lens correction", "Vignette", "Tone equalizer", "Sigmoid", "Haze removal", "Hot pixels", "Raw chromatic aberrations", "Chromatic aberrations", "Grain", "Censorize", "Blurs", "Enlarge canvas", "Framing", "Color harmonizer"), panels.map { it.title })
         assertEquals(listOf(3, 4, 33, 7, 3), listOf(panels[0], panels[2], panels[4], panels[8], panels[9]).map { it.sliders.size })
         assertEquals(
             listOf("exposure", "exposureBlack", "exposureCompensateBias", "exposureCompensateHilite"),
@@ -47,7 +47,7 @@ class DarkroomModelTest {
         // modules the history lacks show their defaults and can be switched on
         assertEquals(0.25f, panels[8].sliders[1].value, 0f)
         assertEquals(listOf(2f, 0.5f, 0.5f), panels[9].sliders.map { it.value })
-        assertEquals(listOf(false, false, true, false, true, true, true, true, true, true, false, true, true, false, true, true, true, true, true, true, true, true, true, true, true, true), panels.map { it.available })
+        assertEquals(listOf(false, false, true, false, true, true, true, true, true, true, false, true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true), panels.map { it.available })
         // white balance and color calibration have image-dependent defaults: only an existing instance is editable
         assertTrue(panels[0].notes.isEmpty())
     }
@@ -56,7 +56,7 @@ class DarkroomModelTest {
     fun panelsNameTheirOperationAndThePipelineOrderComesFromTheSidecar() {
         val m = model(order = "1")
         assertEquals(
-            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "nlmeans", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "colorharmonizer"),
+            listOf("temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "primaries", "nlmeans", "colorequal", "bilat", "sharpen", "flip", "ashift", "crop", "lens", "vignette", "toneequal", "sigmoid", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer"),
             m.panels().map { it.operation },
         )
         val order = m.pipelineOrder(displayReferred = false)
@@ -73,7 +73,7 @@ class DarkroomModelTest {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         assertEquals(1.2f, panels[9].sliders[1].value, 0f)
         assertTrue(m.hasPendingEdits)
         assertEquals(listOf("sharpen"), m.session.edits.map { it.operation })
@@ -101,9 +101,9 @@ class DarkroomModelTest {
     @Test
     fun modulesCanBeSwitchedOnAndOff() {
         val m = model()
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("sharpen", true))
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), m.panels().map { it.on })
         assertTrue(m.panels()[9].edited)
         assertEquals(EditOutcome.APPLIED, m.setModuleOn("exposure", false))
         assertFalse(m.panels()[2].on)
@@ -613,6 +613,30 @@ class DarkroomModelTest {
         assertNotNull(m.openMaskEditorForOperation("exposure", 0))
         assertNull(m.openMaskEditorForOperation("somefuturemodule", 0)) // no instance in the history
         assertNull(m.openMaskEditorForOperation("flip", 0)) // not in the engine's set
+    }
+
+    @Test
+    fun deprecatedModulesInTheSidecarGetAHeaderAndNoInteraction() {
+        // "levels" is IOP_FLAGS_DEPRECATED: the sidecar has it enabled, so it renders and exports — but the
+        // app shows only a stop-sign header and offers no interaction
+        val xmp = TestXmp.build(items = listOf(
+            TestXmp.exposureItem(0.5f),
+            TestXmp.Item("levels", 0, "00".repeat(48), modversion = 3, blend = ModuleLayouts.DEFAULT_BLEND_HEX),
+        ))
+        val m = DarkroomModel(EditSession(openedOf(xmp)))
+        // readable: panels and history work, and there is no card for levels
+        assertTrue(m.panels().none { it.operation == "levels" })
+        assertEquals(2, m.historySteps().size)
+        // the deprecated header
+        val dep = m.deprecatedModules()
+        assertEquals(listOf("levels"), dep.map { it.operation })
+        assertTrue(dep[0].deprecated)
+        assertEquals("levels", dep[0].name)
+        // no interaction, even if the engine's blending set includes the operation
+        m.blendingOps = setOf("levels")
+        assertNull(m.maskSummary("levels", 0))
+        assertNull(m.openMaskEditorForOperation("levels", 0))
+        assertNull(m.openMaskEditor("levels"))
     }
 
     @Test

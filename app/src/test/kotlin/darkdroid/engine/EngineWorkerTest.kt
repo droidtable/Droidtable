@@ -708,6 +708,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsBordersForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("borders", 0, 120)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:borders:0:120"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("borders", 0, 120)))).outcome)
+        assertEquals(listOf("open", "edit:7:borders:0:120", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))

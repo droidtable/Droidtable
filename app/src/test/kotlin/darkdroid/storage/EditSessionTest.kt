@@ -316,6 +316,7 @@ class EditSessionTest {
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.BL_RADIUS, 32f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EC_RIGHT, 25f))
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.CH_PULL_STRENGTH, 0.7f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.FR_SIZE, 0.2f))
         assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.ORIENTATION, 5f))
         // changing one that is already edited is always fine
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 2f))
@@ -553,6 +554,20 @@ class EditSessionTest {
         assertTrue(s.rewound)
         repeat(2) { ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) } }
         assertEquals(2, s.parseCount)
+        assertEquals(0f, s.exposure()!!, 0f)
+    }
+
+    @Test
+    fun aSidecarWithADeprecatedModuleEnabledOpensAndListsIt() {
+        // "filmic" is IOP_FLAGS_DEPRECATED in desktop: present in old histories, not addable to new images
+        val xmp = TestXmp.build(items = listOf(
+            TestXmp.exposureItem(0f),
+            TestXmp.Item("filmic", 0, "00".repeat(64), blend = "01", modversion = 4),
+        ))
+        val s = EditSession(openedOf(xmp))
+        assertEquals(listOf("exposure", "filmic"), s.historyOperations())
+        assertEquals(2, s.savedEnd)
+        // readable through the usual darkroom paths; the module itself is not editable
         assertEquals(0f, s.exposure()!!, 0f)
     }
 

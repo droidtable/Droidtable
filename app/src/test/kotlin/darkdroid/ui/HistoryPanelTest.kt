@@ -76,7 +76,7 @@ class HistoryPanelTest {
         assertEquals(1, SidecarModules.history(m.session.baseline.bytes).end)
         // the pending sharpen edit is undone for now
         val panels = m.panels()
-        assertEquals(listOf(false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         // out of range changes nothing
         assertFalse(m.selectHistoryStep(5))
         assertFalse(m.selectHistoryStep(-1))
@@ -134,7 +134,7 @@ class HistoryPanelTest {
         val steps = m.historySteps()
         assertEquals(listOf(false, false, true, false), steps.map { it.current })
         val panels = m.panels()
-        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
+        assertEquals(listOf(false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false), panels.map { it.edited })
         assertEquals(1f, panels[2].sliders[0].value, 0f)
         assertEquals(0.5f, panels[9].sliders[1].value, 0f) // sharpen back to default
         // and forward again redoes it

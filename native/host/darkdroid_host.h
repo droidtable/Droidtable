@@ -101,7 +101,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_ENLARGE_CANVAS = 1u << 23,
   DD_EDIT_CAPABILITY_COLOR_HARMONIZER = 1u << 24,
   DD_EDIT_CAPABILITY_COLOREQUAL = 1u << 15,
-  DD_EDIT_CAPABILITY_MASKS = 1u << 25
+  DD_EDIT_CAPABILITY_MASKS = 1u << 25,
+  DD_EDIT_CAPABILITY_BORDERS = 1u << 26
 } dd_edit_capability;
 
 typedef struct dd_history_report

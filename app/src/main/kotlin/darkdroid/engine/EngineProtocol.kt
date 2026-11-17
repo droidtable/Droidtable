@@ -70,11 +70,11 @@ object EngineProtocol {
 
     /**
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
-     * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer, framing of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 26
+    const val MAX_EDITS = 27
     const val MAX_PARAMS_BYTES = 4096
     /**
      * Mask form TLV per edit (Masks.MAX_TLV_BYTES is 1 MiB, but one Binder transaction carries all edits
@@ -85,7 +85,7 @@ object EngineProtocol {
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
             "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
-            "colorharmonizer")
+            "borders", "colorharmonizer")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

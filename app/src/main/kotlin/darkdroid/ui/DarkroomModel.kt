@@ -385,6 +385,7 @@ class DarkroomModel(val session: EditSession) {
         if (!value.isFinite()) return EditOutcome.OUT_OF_RANGE
         val choices = field.choices
         val target = when {
+            field.floatChoices != null -> field.coerceFloatChoice(value).coerceIn(field.min, field.max)
             choices != null -> {
                 val v = field.coerceChoice(value)
                 if (v in field.unselectable || v in hiddenChoices(field)) return EditOutcome.OUT_OF_RANGE
@@ -452,7 +453,7 @@ class DarkroomModel(val session: EditSession) {
 
     /** The plain field write: an enum change also resets the fields it shares with the other modes to their defaults. */
     private fun setPlain(module: Module, field: ModuleLayouts.Field, target: Float, priority: Int = 0): EditOutcome {
-        if (field.choices == null) return session.set(field, target, priority)
+        if (field.choices == null || field.floatChoices != null) return session.set(field, target, priority)
         val mode = Math.round(target)
         val previous = session.value(field, priority)?.let { Math.round(it) }
         val outcome = session.set(field, target, priority)
@@ -754,6 +755,7 @@ class DarkroomModel(val session: EditSession) {
      * neither an active instance in the opened history nor a pending turn-on, so the "Masks" button stays hidden.
      */
     fun maskSummary(operation: String, priority: Int): MaskSummary? {
+        if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return null
         if (operation !in blendingOps) return null
         val state = maskStateOf(operation, priority) ?: return null
         // an instance without a blend blob in the opened history cannot take a mask edit (setMask: NO_SUCH_INSTANCE)
@@ -779,6 +781,7 @@ class DarkroomModel(val session: EditSession) {
      * while the operation cannot be masked or the engine lacks the mask capability.
      */
     fun openMaskEditorForOperation(operation: String, priority: Int): MaskEditor? {
+        if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return null
         if (operation !in blendingOps || !EngineProtocol.MASKS_SUPPORTED) return null
         val state = maskStateOf(operation, priority) ?: return null
         val pending = session.pendingEdit(operation, priority)
@@ -879,6 +882,14 @@ class DarkroomModel(val session: EditSession) {
     }
 
     /**
+     * The deprecated modules (darktable's IOP_FLAGS_DEPRECATED) present in the opened history, as name-only
+     * headers with a stop sign: rendered and exported like desktop, but never editable or interactive.
+     */
+    fun deprecatedModules(): List<ModuleGroups.Missing> =
+        session.historyOperations().filter { it in ModuleLayouts.DEPRECATED_OPERATIONS }
+            .map { ModuleGroups.Missing(it, ModuleGroups.nameOf(it), deprecated = true) }
+
+    /**
      * The history panel's rows, read from the opened sidecar plus the session's pending edits: one row per active
      * sidecar history item (the saved steps), then one row per pending or undone edit in the order the modules were
      * first changed. [HistoryStep.current] marks the state the preview shows.
@@ -948,6 +959,7 @@ class DarkroomModel(val session: EditSession) {
         const val CENSORIZE = "censorize"
         const val BLURS = "blurs"
         const val ENLARGE_CANVAS = "enlargeCanvas"
+        const val FRAMING = "framing"
         const val COLOR_HARMONIZER = "colorharmonizer"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
@@ -1009,6 +1021,7 @@ class DarkroomModel(val session: EditSession) {
             Module(CENSORIZE, "Censorize", "censorize", ModuleLayouts.CENSORIZE),
             Module(BLURS, "Blurs", "blurs", ModuleLayouts.BLURS),
             Module(ENLARGE_CANVAS, "Enlarge canvas", "enlargecanvas", ModuleLayouts.ENLARGE_CANVAS),
+            Module(FRAMING, "Framing", "borders", ModuleLayouts.FRAMING),
             Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
         )
     }

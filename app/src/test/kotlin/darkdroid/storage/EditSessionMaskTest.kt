@@ -217,6 +217,15 @@ class EditSessionMaskTest {
         } catch (e: IllegalArgumentException) { }
     }
 
+    @Test
+    fun deprecatedModulesAreNeverMaskableEvenInTheEnginesBlendingSet() {
+        val s = session()
+        // even if the engine's real IOP_FLAGS_SUPPORTS_BLENDING set includes a deprecated module (e.g. levels)
+        s.maskableOperations = setOf("levels", "exposure")
+        assertEquals(EditOutcome.NOT_MASKABLE, s.setMask("levels", 0, maskBlend, listOf(circle50, group100)))
+        assertNull(s.maskPreviewEdit("levels", 0, maskBlend, listOf(circle50, group100)))
+    }
+
     // ---- turn-on case: a module the opened history lacks ----------------
 
     /** Opened sidecar without grain; grain is blending-capable and has image-independent defaults. */

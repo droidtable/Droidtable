@@ -1788,6 +1788,23 @@ bit 24 set; plus two `dd_host_hue_auto` runs per fixture reporting the picked me
 JVM: `ColorHarmonizerTest`, `ColorHarmonizerGeometryTest`, the RYB vectorscope test in `ScopesTest`,
 `DarkroomModelTest.switchingTheHarmonyRuleToCustomSeedsTheNodesFromThePreviousRule` (675 tests, 0 failures).
 
+## Framing (dd.38, 2026-11-17)
+
+The darkroom gets darktable's `borders` module (display name "framing", v4, 120 bytes: border color[3], aspect —
+float presets 0 = image, -1 = constant border, else w/h — orientation, size, position h/v, frame line
+size/offset, frame line color[3], legacy-only max_border_size, basis) as a "Framing" card in the effect group. Its
+pixelpipe position is 68 legacy / 76 v3.0/v5.0, after `vignette`, which is where the group view lists it. The aspect
+combobox is float-valued, so `ModuleLayouts.Field` gained a `floatChoices` kind (read/write as floats, dropdown
+matching within 0.01 like the desktop's `fabsf < 0.01f`) plus a custom-ratio slider on the same offset, hidden for
+image/constant border. Engine side: `EDITABLE_OPERATIONS` gains `borders` (MAX_EDITS 27), the host allowlists it with
+capability bit 26 (`DD_EDIT_CAPABILITY_BORDERS`), and the validator accepts the native "no blending" default blend
+(no `IOP_FLAGS_SUPPORTS_BLENDING`, so no mask button). Engine package dd.38 (tag `darkdroid-5.6.2-dd.38` at the same
+fork commit `dddf6ace04`; local package built, publishing pending the owner's run). Proof:
+`compatibility/local/host-framing/<timestamp>` (`tools/Test-HostFraming.ps1`: size 25 %, aspect 16:9, position
+1/4 + 3/4, then frame line 50 % at offset 20 % in red with width basis, edited step by step per fixture, XMP oracle
+plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 26 set).
+JVM: `FramingTest`, `EngineWorkerTest.acceptsBordersForPreviewAndSidecarWriting` (787 tests, 0 failures).
+
 ## Drawn-mask coordinate geometry (dd.35, 2026-11-15)
 
 Stored drawn masks showed in the wrong place in the mask editor. darktable stores form points as fractions of the

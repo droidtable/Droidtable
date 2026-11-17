@@ -587,6 +587,7 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
         if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
         groupPanels.forEach { panel -> ModuleCard(panel, model) }
         model.missingModules.forEach { MissingModuleHeader(it, model) }
+        model.deprecatedModules.forEach { MissingModuleHeader(it, model) }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
     }
 }
@@ -665,20 +666,34 @@ private val ORIENTATION_BUTTONS = listOf(
  * A module the app cannot edit yet: its darktable name, in red, without controls (see [ModuleGroups.missing]).
  * When the engine says the module can carry a mask (protocol 11: the operation is in [DarkroomViewModel.blendingOps])
  * and it has an active instance, the header still gets the "Masks" button, like darktable's module list.
+ * A deprecated module (darktable's IOP_FLAGS_DEPRECATED, desktop hides it from the module-adding UI) gets a stop
+ * sign and no button at all: it renders and exports from the sidecar, but is not interactive in any way.
  */
 @Composable
 private fun MissingModuleHeader(missing: ModuleGroups.Missing, model: DarkroomViewModel) {
     val priority = model.instancePriorityOf(missing.operation)
-    val mask = model.maskSummaryOf(missing.operation, priority)
-    Card(Modifier.fillMaxWidth().semantics { contentDescription = "${missing.name}: not available in Darkdroid yet" }) {
+    val mask = if (missing.deprecated) null else model.maskSummaryOf(missing.operation, priority)
+    Card(Modifier.fillMaxWidth().semantics {
+        contentDescription = "${missing.name}: " +
+            if (missing.deprecated) "deprecated module, cannot be edited" else "not available in Darkdroid yet"
+    }) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (missing.deprecated) {
+                Icon(
+                    painterResource(R.drawable.ic_stop), "Deprecated module",
+                    tint = Color.Red, modifier = Modifier.size(20.dp).padding(end = 8.dp),
+                )
+            }
             Text(
                 missing.name.replaceFirstChar { it.uppercase() }, color = Color.Red,
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
             )
+            if (missing.deprecated) {
+                Text("deprecated", color = Color.Red, style = MaterialTheme.typography.labelSmall)
+            }
             if (mask != null) {
                 // an instance that carries a mask gets an identifiable background; without a mask the button stays plain
                 val active = mask.active
@@ -801,22 +816,39 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         style = MaterialTheme.typography.labelMedium,
                     )
                 } else if (choices != null) {
+                    val floatC = s.field.floatChoices
                     Text(s.field.label, style = MaterialTheme.typography.bodyMedium)
                     var open by remember(s.field.id) { mutableStateOf(false) }
-                    val current = choices.indices.firstOrNull { s.field.choiceValue(it) == Math.round(s.value) }
+                    // a float-valued combobox (framing's aspect ratio): darktable matches its presets within
+                    // 0.01, anything else is a custom value from the slider
+                    val current = if (floatC != null) {
+                        choices.indices.firstOrNull { Math.abs(floatC[it] - s.value) < 0.01f }
+                    } else {
+                        choices.indices.firstOrNull { s.field.choiceValue(it) == Math.round(s.value) }
+                    }
                     Box {
                         OutlinedButton({ open = true }, Modifier.fillMaxWidth(), enabled = s.enabled) {
-                            Text(current?.let { choices[it] } ?: "unknown", Modifier.weight(1f))
+                            Text(
+                                if (floatC != null && current == null) "custom" else current?.let { choices[it] } ?: "unknown",
+                                Modifier.weight(1f),
+                            )
                             Text("\u25BE")
                         }
                         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                             choices.forEachIndexed { i, label ->
-                                val v = s.field.choiceValue(i)
-                                if (v in s.hiddenChoices) return@forEachIndexed
-                                DropdownMenuItem(
-                                    text = { Text(label) }, enabled = v !in s.field.unselectable,
-                                    onClick = { open = false; model.setSlider(s.field.id, v.toFloat(), s.instance) },
-                                )
+                                if (floatC != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = { open = false; model.setSlider(s.field.id, floatC[i], s.instance) },
+                                    )
+                                } else {
+                                    val v = s.field.choiceValue(i)
+                                    if (v in s.hiddenChoices) return@forEachIndexed
+                                    DropdownMenuItem(
+                                        text = { Text(label) }, enabled = v !in s.field.unselectable,
+                                        onClick = { open = false; model.setSlider(s.field.id, v.toFloat(), s.instance) },
+                                    )
+                                }
                             }
                         }
                     }

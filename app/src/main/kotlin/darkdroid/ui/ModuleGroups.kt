@@ -2,6 +2,7 @@
 package darkdroid.ui
 
 import darkdroid.settings.Workflow
+import darkdroid.storage.ModuleLayouts
 
 /** darktable's module-group icons (dtgtk/paint.c `dtgtk_cairo_paint_modulegroup_*`). */
 enum class ModuleGroupIcon { ACTIVE, BASIC, COLOR, CORRECT, EFFECT }
@@ -35,8 +36,22 @@ object ModuleGroups {
         "grain" to "grain", "borders" to "framing", "watermark" to "watermark",
     )
 
-    /** A module of darktable's group the app has no card for yet: its operation and darktable's name. */
-    class Missing(val operation: String, val name: String)
+    /** A module of darktable's group the app has no card for yet: its operation, darktable's name, and
+     *  whether darktable flags it deprecated (IOP_FLAGS_DEPRECATED — shown with a stop sign, never interactive). */
+    class Missing(val operation: String, val name: String, val deprecated: Boolean = false)
+
+    /** darktable's `name()` of the deprecated modules, for their headers. */
+    private val DEPRECATED_NAMES = mapOf(
+        "basicadj" to "basic adjustments", "channelmixer" to "channel mixer", "clahe" to "old local contrast",
+        "clipping" to "crop and rotate", "colisa" to "contrast brightness saturation", "colortransfer" to "color transfer",
+        "defringe" to "defringe", "equalizer" to "legacy equalizer", "filmic" to "filmic",
+        "globaltonemap" to "global tonemap", "invert" to "invert", "levels" to "levels", "relight" to "fill light",
+        "spots" to "spot removal", "vibrance" to "vibrance", "zonesystem" to "zone system",
+    )
+
+    /** darktable's `name()` of [operation] for a header, falling back to the operation itself. */
+    fun nameOf(operation: String): String =
+        SCENE_REFERRED_NAMES[operation] ?: DEPRECATED_NAMES[operation] ?: operation
 
     /**
      * Scene-referred workflows only (a development aid): the modules of [group] that are not among the app's
@@ -48,7 +63,7 @@ object ModuleGroups {
         val order = SCENE_REFERRED_NAMES.keys.toList()
         return group.operations.filter { it !in operations }
             .sortedByDescending { order.indexOf(it) }
-            .map { Missing(it, SCENE_REFERRED_NAMES[it] ?: it) }
+            .map { Missing(it, nameOf(it), it in ModuleLayouts.DEPRECATED_OPERATIONS) }
     }
 
     /** darktable's selected group by default: `plugins/darkroom/groups` = 2, the second named group. */

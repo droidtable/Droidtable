@@ -227,6 +227,11 @@ object ModuleLayouts {
         /** A 32-bit integer without a choice list (crop's aspect ratio terms); edits round to the nearest integer. */
         val integer: Boolean = false,
         /**
+         * Float-valued combobox (framing's aspect ratio): [choices] are the labels of the [floatChoices] values
+         * (0 = image aspect, -1 = constant border, otherwise width/height), read and written as floats, not ints.
+         */
+        val floatChoices: List<Float>? = null,
+        /**
          * A hue stored as a darktable UCS fraction [0,1) but edited in RYB wheel degrees [0,360) like the desktop
          * (color harmonizer); read/write convert through [ColorHarmonizerMath]'s lookup tables.
          */
@@ -242,6 +247,15 @@ object ModuleLayouts {
         fun coerceChoice(value: Float): Int {
             val n = choices?.size ?: return Math.round(value)
             val all = (0 until n).map { choiceValue(it) }
+            return all.minByOrNull { Math.abs(it - value) }!!
+        }
+
+        /** The float combobox value of entry [index]. */
+        fun floatChoiceValue(index: Int): Float = floatChoices!![index]
+
+        /** The valid [floatChoices] value closest to [value]. */
+        fun coerceFloatChoice(value: Float): Float {
+            val all = floatChoices ?: return value
             return all.minByOrNull { Math.abs(it - value) }!!
         }
     }
@@ -1050,6 +1064,78 @@ object ModuleLayouts {
     val ENLARGE_CANVAS = listOf(EC_LEFT, EC_RIGHT, EC_TOP, EC_BOTTOM, EC_COLOR)
 
     /**
+     * Framing (op "borders", v4, 120 bytes, darktable 5.6.2 borders.c — its `name()` is "framing"): the basis
+     * combobox and the border size in percent of it, the aspect ratio combobox (float presets: 0 = image aspect,
+     * -1 = constant border, otherwise width/height — [Field.floatChoices]) with a custom ratio slider for any
+     * other value, the orientation and the picture position in percent, then the border color and the frame
+     * line (size/offset in percent of the border, color). `max_border_size` (offset 112) only matters to
+     * legacy_params in v4 and gets no control. No blending support (no IOP_FLAGS_SUPPORTS_BLENDING).
+     */
+    private const val BORDERS = "borders"
+    const val FR_BORDER_SECTION = "border color"
+    const val FR_FRAME_SECTION = "frame line"
+    private fun frRgb(offset: Int, prefix: String, section: String, neutral: Float) =
+        listOf("Red", "Green", "Blue").mapIndexed { i, name ->
+            Field(
+                BORDERS, 4, 120, offset + 4 * i, id = prefix + name.first(), label = name,
+                min = 0f, max = 1f, neutral = neutral, section = section, decimals = 2,
+            )
+        }
+
+    val FR_BASIS = Field(
+        BORDERS, 4, 120, 116, id = "frBasis", label = "Basis", min = 0f, max = 4f, neutral = 0f,
+        choices = listOf("auto", "width", "height", "shorter side", "longer side"), decimals = 0,
+    )
+    val FR_SIZE = Field(
+        BORDERS, 4, 120, 40, id = "frSize", label = "Border size", min = 0f, max = 0.5f, neutral = 0.1f,
+        displayScale = 100f, decimals = 2,
+    )
+    val FR_ASPECT = Field(
+        BORDERS, 4, 120, 12, id = "frAspect", label = "Aspect ratio", min = -1f, max = 3f, neutral = -1f,
+        choices = listOf(
+            "image", "3:1", "95:33", "CinemaScope 2.39:1", "2:1", "16:9", "5:3", "US Legal 8.5x14", "golden cut",
+            "16:10", "3:2 (4x6, 10x15cm)", "A4", "DIN", "7:5", "4:3", "US Letter 8.5x11", "14:11", "5:4 (8x10)",
+            "square", "constant border",
+        ),
+        floatChoices = listOf(
+            0f, 3f, 95f / 33f, 2.39f, 2f, 16f / 9f, 5f / 3f, 14f / 8.5f, 1.61803398874989479f, 16f / 10f,
+            3f / 2f, 297f / 210f, 1.41421356237309504880.toFloat(), 7f / 5f, 4f / 3f, 11f / 8.5f, 14f / 11f,
+            5f / 4f, 1f, -1f,
+        ),
+        decimals = 2,
+    )
+    /** The same float as [FR_ASPECT], as a slider for a custom ratio; hidden for image/constant border. */
+    val FR_ASPECT_CUSTOM = Field(
+        BORDERS, 4, 120, 12, id = "frAspectCustom", label = "Custom aspect ratio", min = 1f, max = 3f, neutral = 1.5f,
+        shownWhen = { read -> read(FR_ASPECT) > 0f }, decimals = 2,
+    )
+    val FR_ORIENT = Field(
+        BORDERS, 4, 120, 36, id = "frOrient", label = "Orientation", min = 0f, max = 2f, neutral = 0f,
+        choices = listOf("auto", "portrait", "landscape"), decimals = 0,
+    )
+    val FR_POS_H = Field(
+        BORDERS, 4, 120, 44, id = "frPosH", label = "Horizontal position", min = 0f, max = 1f, neutral = 0.5f,
+        displayScale = 100f, decimals = 1,
+    )
+    val FR_POS_V = Field(
+        BORDERS, 4, 120, 68, id = "frPosV", label = "Vertical position", min = 0f, max = 1f, neutral = 0.5f,
+        displayScale = 100f, decimals = 1,
+    )
+    val FR_COLOR = frRgb(0, "frColor", FR_BORDER_SECTION, 1f)
+    val FR_FRAME_SIZE = Field(
+        BORDERS, 4, 120, 92, id = "frFrameSize", label = "Size", min = 0f, max = 1f, neutral = 0f,
+        section = FR_FRAME_SECTION, displayScale = 100f, decimals = 2,
+    )
+    val FR_FRAME_OFFSET = Field(
+        BORDERS, 4, 120, 96, id = "frFrameOffset", label = "Offset", min = 0f, max = 1f, neutral = 0.5f,
+        section = FR_FRAME_SECTION, displayScale = 100f, decimals = 2,
+    )
+    val FR_FRAME_COLOR = frRgb(100, "frFrameColor", FR_FRAME_SECTION, 0f)
+    /** Display order as in the desktop's gui_init: basis, size, aspect, orientation, position, colors, frame line. */
+    val FRAMING = listOf(FR_BASIS, FR_SIZE, FR_ASPECT, FR_ASPECT_CUSTOM, FR_ORIENT, FR_POS_H, FR_POS_V) +
+        FR_COLOR + listOf(FR_FRAME_SIZE, FR_FRAME_OFFSET) + FR_FRAME_COLOR
+
+    /**
      * Color harmonizer (colorharmonizer v1, 60 bytes, darktable 5.6.2 colorharmonizer.c): the harmony rule
      * combobox, the anchor hue, then — in custom mode — the node count and the per-node hue sliders, otherwise the
      * read-only swatch row (drawn by the panel, not a field); then pull strength, pull width, neutral color
@@ -1161,7 +1247,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        COLOR_HARMONIZER + COLOR_EQUALIZER
+        FRAMING + COLOR_HARMONIZER + COLOR_EQUALIZER
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1245,6 +1331,16 @@ object ModuleLayouts {
             .putInt(4, 8).putInt(8, 5).putFloat(12, 1f).putFloat(16, 1f).array()
         // enlargecanvas v1 defaults: no enlargement on any side, green border (image-independent)
         "enlargecanvas" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).array()
+        // borders v4 ("framing") defaults: white border, constant border (aspect -1), auto orientation, size
+        // 10 % of the basis, picture centered, no frame line, frame line offset centered, black frame line,
+        // max_border_size on (legacy-only in v4), auto basis (image-independent)
+        "borders" -> ByteBuffer.allocate(120).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 1f).putFloat(4, 1f).putFloat(8, 1f)
+            .putFloat(12, -1f)
+            .putInt(36, 0)
+            .putFloat(40, 0.1f).putFloat(44, 0.5f).putFloat(68, 0.5f)
+            .putFloat(96, 0.5f)
+            .putInt(112, 1).putInt(116, 0).array()
         // colorharmonizer v1 defaults: complementary rule, anchor hue 0.1 (UCS), pull width 1, neutral protection
         // 0.5, 4 custom nodes at hue 0, per-node saturation 1, no smoothing (image-independent)
         "colorharmonizer" -> ByteBuffer.allocate(60).order(ByteOrder.LITTLE_ENDIAN)
@@ -1299,7 +1395,18 @@ object ModuleLayouts {
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas")
+    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders")
+
+    /**
+     * darktable 5.6.2's `IOP_FLAGS_DEPRECATED` modules (`src/develop/imageop.h`): desktop hides them from the
+     * module-adding UI (`src/libs/modulegroups.c`), so they only exist in already-written histories. The app
+     * treats them the same: rendered and exported when the opened sidecar has them, never editable, addable or
+     * maskable — the UI shows a deprecated header only.
+     */
+    val DEPRECATED_OPERATIONS = setOf(
+        "basicadj", "channelmixer", "clahe", "clipping", "colisa", "colortransfer", "defringe", "equalizer",
+        "filmic", "globaltonemap", "invert", "levels", "relight", "spots", "vibrance", "zonesystem",
+    )
 
     /** Modules blending in the raw colorspace (their default_colorspace is raw, without a pipe), in both workflows. */
     val RAW_BLEND_OPERATIONS = setOf("highlights", "hotpixels")
@@ -1341,6 +1448,7 @@ object ModuleLayouts {
         return ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
+                field.floatChoices != null -> it.getFloat(field.offset)
                 field.choices != null || field.integer -> it.getInt(field.offset).toFloat()
                 field.ucsHue -> ColorHarmonizerMath.ucsToRyb(it.getFloat(field.offset)) * 360f
                 else -> it.getFloat(field.offset)
@@ -1356,6 +1464,7 @@ object ModuleLayouts {
         ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
+                field.floatChoices != null -> it.putFloat(field.offset, field.coerceFloatChoice(value))
                 field.choices != null -> it.putInt(field.offset, field.coerceChoice(value))
                 field.integer -> it.putInt(field.offset, Math.round(value))
                 field.ucsHue -> it.putFloat(field.offset, ColorHarmonizerMath.rybToUcs(value / 360f))
