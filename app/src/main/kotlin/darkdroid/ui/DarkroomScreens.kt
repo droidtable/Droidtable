@@ -116,6 +116,7 @@ fun DarkdroidApp(model: DarkroomViewModel) {
                 model.autoPick != null -> AutoPickEditorScreen(model)
                 model.vignetteEditing != null -> VignetteEditorScreen(model)
                 model.maskEditing != null -> MaskEditorScreen(model)
+                model.retouchEditing != null -> RetouchEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -193,7 +194,11 @@ private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Un
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
-    val thumbnail by produceState<Bitmap?>(null, photo.raw.uri) { value = model.thumbnail(photo) }
+    val thumbnail by produceState<Bitmap?>(null, photo.raw.uri, model.thumbnailRevision) {
+        value = model.thumbnail(photo)
+        // placeholder: a RAW without any decodable preview gets a small engine render stored for next time
+        if (value == null) model.ensureThumbnail(photo)
+    }
     val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -753,6 +758,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             }
             // Collapsing is visual only: the on/off switch above and the pending edits are untouched.
             if (!model.expanded.isOpen(panel.id)) return@Column
+            EditModuleButton(panel, model)
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
             if (panel.id == DarkroomModel.CROP) CropControls(model)
@@ -904,12 +910,28 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     )
                 }
             }
-            if (panel.id == DarkroomModel.ASHIFT) {
-                FilledTonalButton(model::openRotateEditor, Modifier.fillMaxWidth(), enabled = panel.canStraighten) { Text("Edit rotation") }
-            }
-            if (panel.id == DarkroomModel.VIGNETTE) {
-                FilledTonalButton(model::openVignetteEditor, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit vignette") }
-            }
+        }
+    }
+}
+
+/**
+ * The module's full-screen editor button ("Edit ..."), the first element of the card's settings, above the notes and
+ * sliders. Crop's button needs [DarkroomViewModel.cropState] (the card body renders nothing without it); the other
+ * modules key off the panel alone.
+ */
+@Composable
+private fun EditModuleButton(panel: ModulePanel, model: DarkroomViewModel) {
+    when (panel.id) {
+        DarkroomModel.ASHIFT ->
+            FilledTonalButton(model::openRotateEditor, Modifier.fillMaxWidth(), enabled = panel.canStraighten) { Text("Edit rotation") }
+        DarkroomModel.VIGNETTE ->
+            FilledTonalButton(model::openVignetteEditor, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit vignette") }
+        DarkroomModel.RETOUCH ->
+            FilledTonalButton({ model.openRetouchEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit retouch") }
+        DarkroomModel.CROP -> {
+            val state = model.cropState ?: return
+            FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }
+            if (!state.editable) Text("Available once the preview is shown.", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

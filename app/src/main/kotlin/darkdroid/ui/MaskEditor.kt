@@ -158,6 +158,10 @@ class MaskEditor(
     fun renameForm(id: Int, name: String) =
         withForm(id) { f -> MaskForm(f.num, f.formid, f.type, name, f.version, f.source, f.pointsBlob, f.nb) }
 
+    /** Sets a form's clone/heal source point (retouch's `form->source`, stored mask coordinates). */
+    fun setSource(id: Int, x: Float, y: Float) =
+        withForm(id) { f -> MaskForm(f.num, f.formid, f.type, f.name, f.version, floatArrayOf(x, y), f.pointsBlob, f.nb) }
+
     /** The combine mode of one group child (union/intersection/difference/exclusion/sum bits). */
     fun setChildState(id: Int, state: Int) {
         val g = group ?: return

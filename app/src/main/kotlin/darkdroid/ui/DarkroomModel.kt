@@ -756,6 +756,8 @@ class DarkroomModel(val session: EditSession) {
      */
     fun maskSummary(operation: String, priority: Int): MaskSummary? {
         if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return null
+        // retouch sets IOP_FLAGS_NO_MASKS: the card gets the dedicated retouch editor, not the generic mask button
+        if (operation == RETOUCH) return null
         if (operation !in blendingOps) return null
         val state = maskStateOf(operation, priority) ?: return null
         // an instance without a blend blob in the opened history cannot take a mask edit (setMask: NO_SUCH_INSTANCE)
@@ -796,6 +798,40 @@ class DarkroomModel(val session: EditSession) {
     /** The editor's check button: one mask edit (blend + complete form list) through the edit session. */
     fun acceptMaskEditor(editor: MaskEditor): EditOutcome =
         session.setMask(editor.operation, editor.priority, editor.blendBytes(), editor.forms())
+
+    // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
+
+    /**
+     * Opens the full-screen retouch editor on the card's instance; `null` while the module cannot be edited
+     * or the engine lacks the mask capability. Unlike the generic mask editor this one also carries the
+     * instance's params blob (the `rt_forms` array, synced with the group children on accept).
+     */
+    fun openRetouchEditor(panelId: String): RetouchEditor? {
+        val operation = moduleOf(panelId)?.operation ?: panelId.substringBefore('#')
+        if (operation != RETOUCH) return null
+        if (!EngineProtocol.MASKS_SUPPORTED) return null
+        val priority = instanceOf(panelId)
+        val state = maskStateOf(operation, priority) ?: return null
+        val pending = session.pendingEdit(operation, priority)
+        val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
+        val forms = pending?.masks
+            ?: if (session.maskState(operation, priority) != null) session.effectiveForms() else emptyList()
+        val params = pending?.params ?: session.paramsOf(operation, priority) ?: return null
+        return RetouchEditor(operation, priority, blendBytes, forms, params)
+    }
+
+    /**
+     * The editor's check button: one retouch edit — params (with `rt_forms` synced to the drawn forms),
+     * blend and the complete form list coalesce into one history item — and the module switched on.
+     */
+    fun acceptRetouchEditor(editor: RetouchEditor): EditOutcome {
+        val params = editor.params()
+        val outcome = session.setParams(editor.operation, editor.priority, params)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        val mask = session.setMask(editor.operation, editor.priority, editor.blendBytes(), editor.forms())
+        if (mask != EditOutcome.APPLIED) return mask
+        return session.setEnabled(editor.operation, true, editor.priority)
+    }
 
     /**
      * The wand button of a toneequal compensation slider: computes the auto-adjust value from the preview's
@@ -960,7 +996,9 @@ class DarkroomModel(val session: EditSession) {
         const val BLURS = "blurs"
         const val ENLARGE_CANVAS = "enlargeCanvas"
         const val FRAMING = "framing"
+        const val RETOUCH = "retouch"
         const val COLOR_HARMONIZER = "colorharmonizer"
+        const val DENOISEPROFILE = "denoiseprofile"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1022,7 +1060,10 @@ class DarkroomModel(val session: EditSession) {
             Module(BLURS, "Blurs", "blurs", ModuleLayouts.BLURS),
             Module(ENLARGE_CANVAS, "Enlarge canvas", "enlargecanvas", ModuleLayouts.ENLARGE_CANVAS),
             Module(FRAMING, "Framing", "borders", ModuleLayouts.FRAMING),
+            Module(RETOUCH, "Retouch", "retouch", ModuleLayouts.RETOUCH),
             Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
+            // the wavelet curve editor (x/y arrays) is phase 2: until then the card is marked not finished
+            Module(DENOISEPROFILE, "Denoise (profiled)", "denoiseprofile", ModuleLayouts.DENOISEPROFILE),
         )
     }
 }

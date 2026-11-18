@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -78,7 +77,7 @@ private fun CropAspectRow(aspectIndex: Int, portrait: Boolean, enabled: Boolean,
     }
 }
 
-/** The crop card's body: aspect, margins in percent and "Edit crop". */
+/** The crop card's body: aspect and the margins in percent. The "Edit crop" button sits at the top of the card (EditModuleButton). */
 @Composable
 fun CropControls(model: DarkroomViewModel) {
     val state = model.cropState ?: return
@@ -109,8 +108,6 @@ fun CropControls(model: DarkroomViewModel) {
                 valueRange = 0f..1f, enabled = state.editable,
             )
         }
-        FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }
-        if (!state.editable) Text("Available once the preview is shown.", style = MaterialTheme.typography.labelMedium)
     }
 }
 

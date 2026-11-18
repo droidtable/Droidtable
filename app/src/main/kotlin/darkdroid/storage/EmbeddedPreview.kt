@@ -30,7 +30,8 @@ object EmbeddedPreview {
     private const val MAX_JPEG_BYTES = 32 shl 20
     private const val MAX_IFDS = 16
     private const val MAX_ENTRIES = 512
-    private const val MAX_VALUES = 64
+    /** Phone DNGs commonly store one strip per row, so strip arrays can hold a whole image height. */
+    internal const val MAX_VALUES = 16384
     private const val MAX_SEGMENTS = 256
 
     fun candidates(source: ByteSource): List<EmbeddedJpeg> {
@@ -42,8 +43,10 @@ object EmbeddedPreview {
     }
 
     /**
-     * The EXIF orientation (1 to 8) of the RAW itself (first IFD of a TIFF-based RAW), `null` for other containers
-     * (RAF, CR3, ...) or when it is absent.
+     * The EXIF orientation (1 to 8) of the RAW itself, `null` for other containers (RAF, CR3, ...) or when no IFD
+     * carries a readable Orientation tag. TIFF-based RAWs are searched from IFD0 through the Exif SubIFD, the
+     * SubIFDs and the next-IFD chain, so phone DNGs that keep the raw image and its tags in a SubIFD are found too.
+     * An out-of-range tag value (some phones write 9) is reported as 1, like darktable's orientation mapping does.
      */
     fun rawOrientation(source: ByteSource): Int? = Tiff.open(source, 0)?.orientation()
 
@@ -137,24 +140,45 @@ object EmbeddedPreview {
     private const val TAG_STRIP_OFFSETS = 0x111
     private const val TAG_STRIP_COUNTS = 0x117
     private const val TAG_SUB_IFDS = 0x14A
+    private const val TAG_EXIF_IFD = 0x8769
     private const val TAG_JPEG_OFFSET = 0x201
     private const val TAG_JPEG_LENGTH = 0x202
 
-    private class Entry(val type: Int, val count: Long, val valueField: Long)
+    internal class Entry(val type: Int, val count: Long, val valueField: Long)
 
-    private class Ifd(val entries: Map<Int, Entry>, val next: Long) {
+    internal class Ifd(val entries: Map<Int, Entry>, val next: Long) {
         operator fun get(tag: Int): Entry? = entries[tag]
     }
 
     /** A TIFF structure starting at [base] (the file start, or the TIFF block inside a JPEG's Exif segment). */
-    private class Tiff private constructor(
+    internal class Tiff private constructor(
         private val source: ByteSource,
         private val base: Long,
-        private val big: Boolean,
+        internal val big: Boolean,
         val firstIfd: Long,
     ) {
-        fun orientation(): Int? =
-            ifd(firstIfd)?.get(TAG_ORIENTATION)?.let { values(it).firstOrNull() }?.toInt()?.takeIf { it in 1..8 }
+        /**
+         * The EXIF orientation (1 to 8) of the image: IFD0's tag when it has one (CR2, most DNGs), otherwise the
+         * first tag found in the Exif SubIFD, the SubIFDs or the next-IFD chain — some phone DNGs keep the raw
+         * image and its tags in a SubIFD while IFD0 holds only a preview. A tag with a value outside 1..8 (some
+         * phones write 9) counts as 1: darktable's `dt_image_orientation_to_flip_bits` maps every out-of-range
+         * value to "no rotation" through its default branch, and the app must agree with the engine's "auto".
+         * `null` when no IFD carries a readable tag at all.
+         */
+        fun orientation(): Int? {
+            val queue = ArrayDeque<Long>().apply { add(firstIfd) }
+            val seen = mutableSetOf<Long>()
+            while (queue.isNotEmpty() && seen.size < MAX_IFDS) {
+                val offset = queue.removeFirst()
+                if (!seen.add(offset)) continue
+                val ifd = ifd(offset) ?: continue
+                ifd[TAG_ORIENTATION]?.let { values(it).firstOrNull() }?.toInt()?.let { return if (it in 1..8) it else 1 }
+                values(ifd[TAG_EXIF_IFD]).forEach(queue::add)
+                values(ifd[TAG_SUB_IFDS]).forEach(queue::add)
+                ifd.next.takeIf { it > 0 }?.let(queue::add)
+            }
+            return null
+        }
 
         fun ifd(offset: Long): Ifd? {
             if (offset < 8 || base + offset + 2 > source.length) return null
@@ -184,6 +208,36 @@ object EmbeddedPreview {
             return List(entry.count.toInt()) { if (width == 2) u16(raw, it * 2, big).toLong() else u32(raw, it * 4, big) }
         }
 
+        /** The RATIONAL (type 5) or SRATIONAL (type 10) values of an entry as doubles (0 for a zero denominator); empty for other types or unreadable ranges. */
+        fun rationals(entry: Entry?): List<Double> {
+            if (entry == null || (entry.type != 5 && entry.type != 10) || entry.count <= 0 || entry.count > MAX_VALUES) return emptyList()
+            val total = entry.count.toInt() * 8
+            val raw = if (total <= 4) {
+                source.read(entry.valueField, total)
+            } else {
+                val pointer = source.read(entry.valueField, 4)?.let { u32(it, 0, big) } ?: return emptyList()
+                source.read(base + pointer, total)
+            } ?: return emptyList()
+            return List(entry.count.toInt()) { i ->
+                val numerator = u32(raw, i * 8, big).toInt()
+                val denominator = u32(raw, i * 8 + 4, big).toInt()
+                if (denominator == 0) 0.0 else numerator.toDouble() / denominator
+            }
+        }
+
+        /** The BYTE (type 1), SBYTE (6) or UNDEFINED (7) values of an entry (at most [MAX_VALUES]); empty for other types or unreadable ranges. */
+        fun bytes(entry: Entry?): List<Int> {
+            if (entry == null || (entry.type != 1 && entry.type != 6 && entry.type != 7) || entry.count <= 0 || entry.count > MAX_VALUES) return emptyList()
+            val total = entry.count.toInt()
+            val raw = if (total <= 4) {
+                source.read(entry.valueField, total)
+            } else {
+                val pointer = source.read(entry.valueField, 4)?.let { u32(it, 0, big) } ?: return emptyList()
+                source.read(base + pointer, total)
+            } ?: return emptyList()
+            return List(total) { raw[it].toInt() and 0xFF }
+        }
+
         companion object {
             fun open(source: ByteSource, base: Long): Tiff? {
                 val head = source.read(base, 8) ?: return null
@@ -200,13 +254,13 @@ object EmbeddedPreview {
     }
 }
 
-private fun u16(bytes: ByteArray, at: Int, bigEndian: Boolean): Int {
+internal fun u16(bytes: ByteArray, at: Int, bigEndian: Boolean): Int {
     val a = bytes[at].toInt() and 0xFF
     val b = bytes[at + 1].toInt() and 0xFF
     return if (bigEndian) (a shl 8) or b else (b shl 8) or a
 }
 
-private fun u32(bytes: ByteArray, at: Int, bigEndian: Boolean): Long {
+internal fun u32(bytes: ByteArray, at: Int, bigEndian: Boolean): Long {
     var value = 0L
     for (i in 0 until 4) {
         val b = bytes[at + if (bigEndian) i else 3 - i].toLong() and 0xFF

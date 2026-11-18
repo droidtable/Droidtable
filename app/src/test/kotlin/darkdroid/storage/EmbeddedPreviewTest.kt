@@ -124,6 +124,55 @@ class EmbeddedPreviewTest {
     }
 
     @Test
+    fun readsTheOrientationFromASubIfdWhenIfd0HasNone() {
+        // phone-DNG-like: IFD0 holds only a preview, the raw SubIFD carries the Orientation tag
+        val ifds = listOf(
+            listOf(E(0x103, 3, 6), E(0x14A, 4, V.IfdOffset(1))),
+            listOf(E(0x103, 3, 1), E(0x112, 3, 6)),
+        )
+        assertEquals(6, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(true, ifds, emptyList()))))
+        assertEquals(6, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(false, ifds, emptyList()))))
+    }
+
+    @Test
+    fun readsTheOrientationFromTheExifSubIfdWhenIfd0HasNone() {
+        val ifds = listOf(
+            listOf(E(0x8769, 4, V.IfdOffset(1))),
+            listOf(E(0x112, 3, 8)),
+        )
+        assertEquals(8, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(true, ifds, emptyList()))))
+    }
+
+    @Test
+    fun ifd0WinsOverASubIfdOrientation() {
+        val ifds = listOf(
+            listOf(E(0x112, 3, 1), E(0x14A, 4, V.IfdOffset(1))),
+            listOf(E(0x112, 3, 6)),
+        )
+        assertEquals(1, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(true, ifds, emptyList()))))
+    }
+
+    @Test
+    fun anOutOfRangeOrientationTagCountsAsNormalLikeDarktable() {
+        // some phones write 9 into the tag: darktable's dt_image_orientation_to_flip_bits maps any out-of-range
+        // value to "no rotation" (EXIF 1) through its default branch, so the app must read it as 1, not as unknown
+        val nine = listOf(listOf(E(0x103, 3, 1), E(0x112, 3, 9)))
+        assertEquals(1, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(true, nine, emptyList()))))
+        val zero = listOf(listOf(E(0x112, 3, 0)))
+        assertEquals(1, EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(false, zero, emptyList()))))
+    }
+
+    @Test
+    fun survivesOrientationSearchLoops() {
+        // the SubIFD points back to IFD0 and IFD0 has no tag: the walk must terminate
+        val ifds = listOf(
+            listOf(E(0x14A, 4, V.IfdOffset(1))),
+            listOf(E(0x14A, 4, V.IfdOffset(0))),
+        )
+        assertNull(EmbeddedPreview.rawOrientation(BytesSource(tiffBytes(true, ifds, emptyList()))))
+    }
+
+    @Test
     fun choosesTheSmallestPreviewThatIsBigEnough() {
         val found = EmbeddedPreview.candidates(BytesSource(cr2Like()))
         assertEquals(160, EmbeddedPreview.choose(found, 100)!!.width)

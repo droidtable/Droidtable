@@ -462,12 +462,13 @@ through clip, LCh, color, segmentation (recovery, strength), guided laplacians a
 enables the module on a JPEG; every candidate passes the XMP oracle, every preview changes and is pixel-identical to
 desktop darktable reloading the sidecar, and so is the final HQ render (`compatibility\local\host-highlights\`).
 
-## Rotate and perspective edits (dd.12, 2026-11-05)
+## Rotate and perspective edits (dd.12, 2026-11-05) — app side NOT finished (rotation only)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `ashift` (capability bit 9,
 `DD_EDIT_CAPABILITY_ASHIFT`). The tag `darkdroid-5.6.2-dd.12` points at the same fork commit (`47407f5804`): only the
 adapter changed. Params are v5 (892 bytes; the app edits rotation, the automatic cropping mode and the crop margins
-it fits like desktop's GUI). Every image gets a new instance without blending. `tools\Test-HostAshift.ps1` enables
+it fits like desktop's GUI — the perspective part, lens shift/shear/structure detection, is NOT implemented in the app
+yet, so the module is tracked as not finished). Every image gets a new instance without blending. `tools\Test-HostAshift.ps1` enables
 the module and steps it through largest area, original format, a negative angle and cropping off in one native
 session; every candidate passes the XMP oracle, every preview changes and is pixel-identical to desktop darktable
 reloading the sidecar, and so is the final HQ render (`compatibility\local\host-ashift\`).
@@ -723,6 +724,20 @@ default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). `tools\Test-HostFraming.ps1` e
 then the frame line with a red frame color and width basis per fixture: XMP oracle plus pixel-identical desktop
 reloads of every incremental preview and the HQ render; the probe reports bit 26 set.
 
+## Retouch edits (dd.39, 2026-11-17)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` / `dd_host_set_module_mask` accept `retouch` (v3, 13260
+bytes — above the old 4 KiB params cap, which the app raised to 16384); the capability report adds
+`DD_EDIT_CAPABILITY_RETOUCH` (bit 27) and `dd_host_blending_operations` lists retouch (it has
+`IOP_FLAGS_SUPPORTS_BLENDING`; the `NO_MASKS` flag only means the desktop hides its generic mask UI — the forms are
+ordinary blend-group forms, so the generic mask edit path applies unchanged). The module is already in the engine
+and needs no fork change (tag `darkdroid-5.6.2-dd.39` points at the same fork commit `dddf6ace04`). A new base
+instance gets the introspected defaults (no forms, algorithm heal, no wavelet scales, gaussian blur radius 10, fill
+erase black, max_heal_iter 2000) and the workflow-dependent RGB default blend. `tools\Test-HostRetouch.ps1` with
+`tools\prepare_retouch_edit.py` switches the module on per fixture (pixels unchanged when the history had no
+retouch), then applies clone, heal-on-a-wavelet-scale and blur+fill mask edits: XMP oracle with blend + masks_tlv
+plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 27 set.
+
 ## Color harmonizer (colorharmonizer) edits (dd.33, 2026-11-14)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorharmonizer` (v1, 60 bytes); the capability
@@ -748,3 +763,21 @@ and a preview lattice through `dt_dev_distort_backtransform_plus(DIR_ALL)` (prev
 preview w, h, the forward pairs, the backward pairs (row-major, y outer). The probe dumps it with
 `DD_PROBE_MASK_GEOMETRY=GRID` (`mask-geometry.txt`, after all edits); `tools\Test-HostMaskGeometry.ps1` checks the
 round trip, an analytic rawprepare + orientation (+ crop) golden and the rendered position of a circle mask.
+
+## Denoise (profiled) edits (dd.40, 2026-11-18) — app side NOT finished (wavelet curve editor open)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `denoiseprofile` (v12, 416 bytes; the layout was
+verified against the decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`: radius/nbhood/strength/shadows/bias/
+scattering/central_pixel_weight/overshooting floats at 0..28, the noise profile a[3]/b[3] at 32..55 with a[0] = -1
+autodetect, mode at 56, the wavelet curve arrays x[6][7]/y[6][7] at 60..395, then the toggles wb_adaptive_anscombe,
+fix_anscombe_and_nlmeans_norm, use_new_vst, wavelet_color_mode and compensate_hilite_pres at 396..412); the capability
+report adds `DD_EDIT_CAPABILITY_DENOISEPROFILE` (bit 28). The module is already in the engine and needs no fork
+change (tag `darkdroid-5.6.2-dd.40` points at the same fork commit `dddf6ace04`). A new base instance gets the
+introspected defaults (radius 1, nbhood 7, strength 1, mode wavelets, wavelet color mode Y0U0V0, x[c][b] = b/6,
+y = 0.5, all four toggles on) and the workflow-dependent RGB default blend (colorspace 4 scene / 3 display, as
+desktop writes). The app edits every control desktop's gui_init exposes except the wavelet curve arrays x/y, which
+have no editor yet (phase 2) — the module is tracked as not finished until then. `tools\Test-HostDenoiseprofile.ps1`
+starts from the defaults and edits strength, non-local-means mode with patch size/search radius/scattering,
+shadows/bias and the toggles per fixture, single-threaded (denoiseprofile output depends on the thread count): XMP
+oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports
+bit 28 set.

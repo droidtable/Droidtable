@@ -1335,7 +1335,11 @@ files hide guided laplacians (X-Trans). `MAX_EDITS` is 9. Engine package dd.11
 (`darkdroid-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
 `ca6a1529a86837026d921efb661efb751e3f4a2b8d5ebd3855b58690f8001ce9`; adapter capability bit 8, fork unchanged).
 
-## Rotate and perspective, rotation (dd.12, 2026-11-05)
+## Rotate and perspective, rotation (dd.12, 2026-11-05) — app module NOT finished
+
+The app implements only the rotation part (rotation slider, automatic cropping, straightening editor). The
+perspective part — `lensshift_v`/`lensshift_h`, `shear`, the structure detection and the fit buttons — is not
+implemented in the app's GUI yet; those params are stored in the sidecar format but stay at their defaults.
 
 `ashift` v5 is 892 bytes: `rotation`, `lensshift_v`, `lensshift_h`, `shear`, `f_length`, `crop_factor`,
 `orthocorr`, `aspect` (floats), `mode` and `cropmode` (ints), the crop margins `cl`, `cr`, `ct`, `cb`, then line and
@@ -1805,6 +1809,28 @@ fork commit `dddf6ace04`; local package built, publishing pending the owner's ru
 plus pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 26 set).
 JVM: `FramingTest`, `EngineWorkerTest.acceptsBordersForPreviewAndSidecarWriting` (787 tests, 0 failures).
 
+## Retouch (dd.39, 2026-11-17)
+
+The darkroom gets darktable's `retouch` module (v3, 13260 bytes: `rt_forms[300]` x 44 bytes at offset 0 — formid,
+scale, algorithm, blur_type, blur_radius, fill_mode, fill_color[3], fill_brightness, distort_mode — then the scalars
+at 13200+: algorithm (the default for newly drawn forms, heal per darktableconfig's default_algo), the wavelet bar
+num_scales/curr_scale/merge_from_scale (0 = original image, 1..15 = à trous detail scales, num_scales+1 = residual),
+blur_type/blur_radius, fill_mode/fill_color/fill_brightness, max_heal_iter) as a "Retouch" card in the effect group,
+with a dedicated full-screen "Edit retouch" editor instead of the generic mask button (the module has
+`IOP_FLAGS_NO_MASKS`; targets are ordinary drawn forms in the blend group, the clone/heal source point is the form's
+`mask_src`, and each form's per-form scale/algorithm/blur/fill lives in `rt_forms`). `MAX_PARAMS_BYTES` rose
+4096 -> 16384 because 13260 exceeds the old cap; `MAX_EDITS` 27 -> 28. Engine side: `EDITABLE_OPERATIONS` gains
+`retouch`, the host allowlists it with capability bit 27 (`DD_EDIT_CAPABILITY_RETOUCH`), and the blend path is the
+generic one (`IOP_FLAGS_SUPPORTS_BLENDING`, RGB colorspace 3/4 by workflow). Engine package dd.39 (tag
+`darkdroid-5.6.2-dd.39` at the same fork commit `dddf6ace04`; local package built, publishing pending the owner's
+run). Proof: `compatibility/local/host-retouch/<timestamp>` (`tools/Test-HostRetouch.ps1` with
+`tools/prepare_retouch_edit.py`: enable with no forms (pixels unchanged when the history had no retouch), then
+clone, heal on wavelet scale 1 of 2, and blur + fill steps per fixture, XMP oracle with blend + masks_tlv plus
+pixel-identical desktop reloads of every preview and the HQ render, capability bit 27 set, retouch in
+`dd_host_blending_operations`). JVM: `RetouchTest` (layout, defaults, rt_forms round-trip, sync, EditSession
+setParams, RetouchEditor params sync),
+`EngineWorkerTest.acceptsRetouchForPreviewAndSidecarWriting` (795 tests, 0 failures).
+
 ## Drawn-mask coordinate geometry (dd.35, 2026-11-15)
 
 Stored drawn masks showed in the wrong place in the mask editor. darktable stores form points as fractions of the
@@ -1900,3 +1926,27 @@ make/model preset exists.
 
 The app copies these bytes for non-raw sessions only (`SidecarModules.kt`). The sidecar validator accepts these
 appends with that blend, and RAW behavior is unchanged.
+
+## Denoise (profiled) (dd.40, 2026-11-18) — app module NOT finished (wavelet curve editor open)
+
+The darkroom gets darktable's `denoiseprofile` module ("denoise (profiled)", v12, 416 bytes; the layout was verified
+against the decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`) as a "Denoise (profiled)" card in the correct
+group, at its pixelpipe position after `hotpixels` (legacy 10.0, v5.0 9.0). The card mirrors desktop's GUI: the mode
+combobox lists darktable's enum in declaration order (non-local means, non-local means auto, wavelets, wavelets
+auto, compute variance) and the widgets follow `gui_update` — strength always, overshooting ("adjust autoset
+parameters") in the auto modes, shadows ("preserve shadows") and bias ("bias correction") in the manual modes, patch
+size/search radius/scattering in manual non-local means, central pixel weight in both nlmeans modes, the wavelet
+color mode combobox (RGB/Y0U0V0) in both wavelet modes, and the four toggles (whitebalance-adaptive transform, fix
+various bugs in algorithm, upgrade profiled transform, compensate highlight preservation). The noise profile
+autodetects from the EXIF (`a[0] = -1`), so there is no profile combobox (the 300+ camera database is not queryable,
+like Lensfun). NOT finished: the wavelet curve editor over the x/y arrays (offsets 60..395) is phase 2; until then
+the card is marked as not finished. Engine side: `EDITABLE_OPERATIONS` gains `denoiseprofile` (MAX_EDITS 28 -> 29),
+the host allowlists it with capability bit 28 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`), and the validator accepts the
+native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sidecars carry). Engine package dd.40
+(tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`). Proof:
+`compatibility/local/host-denoiseprofile/20261118T134633654Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,
+non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles, edited step by step per
+fixture, single-threaded because denoiseprofile output depends on the thread count; XMP oracle plus pixel-identical
+desktop reloads of every incremental preview and the HQ render, capability bit 28 set). JVM: `DenoiseprofileTest`
+(layout/defaults/mode-dependent visibility/blend/validator), `EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`
+(827 tests, 0 failures).

@@ -531,13 +531,14 @@ object Masks {
      * The editable operations whose module has `IOP_FLAGS_SUPPORTS_BLENDING` in the pinned 5.6.2 fork
      * (dumped from the iop source directory, intersected with [darkdroid.engine.EngineProtocol.EDITABLE_OPERATIONS];
      * the module's op name is its source file's base name). Only these can carry a mask; the UI hides
-     * the mask button for the others. Note: temperature, flip, crop, ashift, lens, cacorrect and
-     * enlargecanvas are NOT in the set.
+     * the mask button for the others. Note: temperature, flip, crop, ashift, lens, cacorrect, enlargecanvas and
+     * borders are NOT in the set. retouch is in the set (it blends) but gets the dedicated retouch editor instead
+     * of the generic mask button (IOP_FLAGS_NO_MASKS — see DarkroomModel).
      */
     val BLENDING_OPERATIONS = setOf(
         "exposure", "bilat", "sharpen", "channelmixerrgb", "colorbalancergb", "highlights", "vignette",
         "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels",
-        "cacorrectrgb", "grain", "censorize", "blurs", "colorharmonizer",
+        "cacorrectrgb", "grain", "censorize", "blurs", "colorharmonizer", "retouch",
     )
 
     /** The `rdf:Seq` child of the description's `darktable:[localName]` element (as in [SidecarModules]). */

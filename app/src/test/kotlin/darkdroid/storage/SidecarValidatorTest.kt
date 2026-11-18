@@ -207,7 +207,7 @@ class SidecarValidatorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun editRejectsUnsupportedOperation() {
-        SidecarEdit("denoiseprofile", byteArrayOf(1), 0)
+        SidecarEdit("liquify", byteArrayOf(1), 0)
     }
 
     @Test

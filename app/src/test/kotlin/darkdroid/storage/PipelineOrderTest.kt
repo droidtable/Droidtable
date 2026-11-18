@@ -9,19 +9,20 @@ class PipelineOrderTest {
     private fun sorted(positions: Map<String, Int>) = positions.entries.sortedBy { it.value }.map { it.key }
 
     private val v50 = listOf(
-        "temperature", "highlights", "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
-        "enlargecanvas", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs", "primaries",
-        "nlmeans", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "bilat", "grain", "borders",
+        "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
+        "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs",
+        "primaries", "nlmeans", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "bilat",
+        "grain", "borders",
     )
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
             listOf(
-                "temperature", "highlights", "cacorrect", "hotpixels", "exposure", "lens", "cacorrectrgb", "ashift", "flip",
-                "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize", "blurs", "primaries",
-                "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid", "sharpen", "grain",
-                "borders",
+                "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens", "cacorrectrgb",
+                "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize",
+                "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid",
+                "sharpen", "grain", "borders",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -44,8 +45,9 @@ class PipelineOrderTest {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
             listOf(
-                "cacorrect", "hotpixels", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "toneequal",
-                "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorharmonizer", "colorequal", "sigmoid", "grain", "borders", "temperature", "highlights", "sharpen",
+                "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "retouch",
+                "toneequal", "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorharmonizer",
+                "colorequal", "sigmoid", "grain", "borders", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },

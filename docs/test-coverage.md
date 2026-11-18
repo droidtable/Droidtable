@@ -52,7 +52,7 @@ Instance counts appear in parentheses.
 | Module | Operation | Status | RAW files (active instances) | Notes |
 | --- | --- | --- | --- | --- |
 | AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
-| rotate and perspective | `ashift` | ✅ tested | IMG_7894.CR2, jpeg7894.jpg | edits proven: rotation with every automatic cropping mode |
+| rotate and perspective | `ashift` | ⚠️ partial — NOT finished | IMG_7894.CR2, jpeg7894.jpg | app implements rotation with every automatic cropping mode + the straightening editor; the perspective part (lens shift, shear, structure detection) is NOT implemented yet |
 | contrast equalizer | `atrous` | — not tested | — |  |
 | base curve | `basecurve` | — not tested | — |  |
 | basic adjustments | `basicadj` | — not tested | — | deprecated in darktable |
@@ -115,6 +115,7 @@ Instance counts appear in parentheses.
 | monochrome | `monochrome` | — not tested | — |  |
 | negadoctor | `negadoctor` | — not tested | — |  |
 | astrophoto denoise | `nlmeans` | ✅ tested | all fixtures via the dd.24 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-nlmeans` run), on-device dd.24 PASS; Lab blend for new instances |
+| denoise (profiled) | `denoiseprofile` | ⚠️ partial — NOT finished | all fixtures via the dd.40 host proof | app edits all controls except the wavelet curve arrays x/y (phase 2 open); single-threaded proofs (output depends on thread count); RGB scene/display blend for new instances |
 | overexposed | `overexposed` | — not tested | — |  |
 | composite | `overlay` | — not tested | — |  |
 | rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks ported from darktable's painting code (`PrimariesGradientTest`, lcms reference values); drags commit on release (`PrimariesTest`) |
@@ -195,7 +196,7 @@ old sidecars.
 | Geometry | lens correction added on a RAW without an instance | ✅ | IMG_7894.CR2, IMG_8136.CR2 | engine `dd_host_lens_defaults` (EXIF + Lensfun DB search), found flag; not-found leaves the card disabled |
 | Exposure | auto exposure from a picked region | ✅ | IMG_8136.CR2 | engine `dd_host_exposure_auto` (spot-CORRECT math at the exposure input), oracle + desktop-reload pixel-identical |
 | Color | color balance rgb mask fulcrum auto from a picked region (white fulcrum EV, contrast gray fulcrum) | ✅ | IMG_8136.CR2 | engine `dd_host_color_balance_auto` (region sampled at the module's pipe input; `log2(Y)` / `Y/2^white_fulcrum`), dd.16 probe `evidence/dd16-color-balance-auto-probe.log`; on-device dd.16 package and app preview PASS |
-| Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective not exercised yet |
+| Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective part NOT implemented in the app yet (rotation only) |
 | Geometry | liquify | — | — | not exercised yet |
 | Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
 | Input | other Bayer brands, X-Trans, LibRaw-decoded formats (e.g. CR3), DNG | — | — | planned in fixtures.json |
@@ -699,7 +700,10 @@ orders reduced to the app's modules, the default per workflow, custom lists, rea
 Compose icon row and the icons drawn on a Canvas from desktop's cairo coordinates (Compose UI); their state comes from
 the tested classes. No engine change. Phone: owner check passed (2026-11-05).
 
-## Rotate and perspective, rotation (2026-11-05)
+## Rotate and perspective, rotation (2026-11-05) — module NOT finished
+
+Only the rotation part is implemented (slider, automatic cropping, straightening editor). The perspective part
+(lens shift, shear, structure detection, the fit buttons) has no GUI yet, so the module is tracked as not finished.
 
 JVM: `AshiftGeometryTest` (homography, fit frame, crop fitness and the automatic crop against golden values from
 desktop darktable 5.6.2's C code compiled verbatim, including portrait, 170 degrees and a lens-shifted case),
@@ -813,3 +817,24 @@ ops for the 8136 fixture (`exposure` in, `flip`/`crop`/`temperature` out — the
 `tools/Test-HostMaskPreview.ps1` rerun after the native change: 44/44 PASS
 (`compatibility\local\host-mask-preview61116T075059732Z`). APK check: `libdarkdroid_host.so` /
 `libdarkdroid_jni.so` in `app-debug.apk` export `dd_host_blending_operations`.
+
+## Denoise (profiled), all controls except the wavelet curves (dd.40, 2026-11-18) — module NOT finished
+
+JVM: `DenoiseprofileTest` (6: editable operation, v12/416-byte layout verified against the decoded
+`docs/IMG_8136.CR2.xmp` item, desktop defaults, the mode combobox in darktable's enum declaration order, the
+mode-dependent widget visibility of `gui_update`, the RGB scene/display default blend as desktop writes it, and a
+validator-accepted new-instance save) and `EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`;
+827 tests, 0 failures. The card mirrors desktop darktable 5.6.2's `denoiseprofile` GUI (mode combobox with all five
+modes, strength, overshooting in the auto modes, shadows/bias in the manual modes, patch size/search
+radius/scattering in manual non-local means, central pixel weight in both nlmeans modes, wavelet color mode in both
+wavelet modes, the four toggles); the noise profile autodetects from the EXIF (a[0] = -1), so no profile combobox.
+NOT finished: the wavelet curve editor over the x/y arrays (offsets 60..395) is phase 2 and tracked open in
+`ROADMAP.md`.
+
+Native proof (dd.40 adapter): `tools\Test-HostDenoiseprofile.ps1` starts from the introspected defaults and edits
+strength, non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles step by step
+per fixture, single-threaded (denoiseprofile output depends on the thread count — see the comparison-policy note on
+IMG_8136); each candidate passes the XMP oracle, each incremental preview changes and is pixel-identical to desktop
+darktable-cli reloading the sidecar, and the HQ render too; the probe reports capability bit 28. Run:
+`compatibility\local\host-denoiseprofile\20261118T134633654Z`. Engine package dd.40 (`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip`),
+tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`. Phone check: open.

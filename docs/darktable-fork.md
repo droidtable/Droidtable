@@ -276,10 +276,12 @@ report (bit 7); the processing module is unchanged.
 `darkdroid-5.6.2-dd.11` also points at `47407f5804`. The adapter adds `highlights` to its edit allowlist and
 capability report (bit 8); the processing module is unchanged.
 
-## Rotate and perspective edits (dd.12, 2026-11-05)
+## Rotate and perspective edits (dd.12, 2026-11-05) — app side NOT finished (rotation only)
 
 `darkdroid-5.6.2-dd.12` also points at `47407f5804`. The adapter adds `ashift` to its edit allowlist and capability
-report (bit 9); the processing module is unchanged.
+report (bit 9); the processing module is unchanged. The app's GUI edits only rotation, the automatic cropping mode
+and the fitted crop margins — the perspective part (lens shift, shear, structure detection) is not implemented yet,
+so the rotate-and-perspective module is tracked as not finished.
 
 ## Color harmonizer (dd.33, 2026-11-14)
 
@@ -288,3 +290,12 @@ report (bit 9); the processing module is unchanged.
 in the edit allowlist with capability bit 24 (`DD_EDIT_CAPABILITY_COLOR_HARMONIZER`) and the new
 `dd_host_hue_auto` pick call for the anchor/custom-hue pipettes. The tag exists locally only; push it to the fork
 (remote `origin`) to publish, then set `engineSource.status` back to `published` in `compatibility/darktable-target.json`.
+
+## Denoise (profiled) edits (dd.40, 2026-11-18) — app side NOT finished (wavelet curve editor open)
+
+`darkdroid-5.6.2-dd.40` also points at `dddf6ace04`: `src/iop/denoiseprofile.c` is already in the engine, so the
+fork is unchanged. Only the Darkdroid adapter changed: `denoiseprofile` in the edit allowlist with capability bit 28
+(`DD_EDIT_CAPABILITY_DENOISEPROFILE`). The app's GUI edits every control desktop exposes except the wavelet curve
+arrays (x/y per band and channel), which get an editor in a later step — until then the module is tracked as not
+finished. Push the tag to the fork (remote `origin`) to publish, then set `engineSource.status` back to `published`
+in `compatibility/darktable-target.json`.

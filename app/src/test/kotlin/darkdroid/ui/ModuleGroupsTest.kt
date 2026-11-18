@@ -12,7 +12,7 @@ import org.junit.Test
 class ModuleGroupsTest {
     private val appOps = listOf(
         "temperature", "highlights", "exposure", "channelmixerrgb", "colorbalancergb", "bilat", "sharpen", "flip", "crop",
-        "lens", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer",
+        "lens", "grain", "censorize", "blurs", "enlargecanvas", "borders", "retouch", "colorharmonizer",
     )
 
     private fun panel(op: String, on: Boolean = false) = ModulePanel(op, op, emptyList(), false, on, operation = op)
@@ -45,7 +45,7 @@ class ModuleGroupsTest {
             val color = if (w == Workflow.DISPLAY_REFERRED) listOf("channelmixerrgb", "colorbalancergb")
                 else listOf("channelmixerrgb", "colorbalancergb", "colorharmonizer")
             assertEquals(color, groups["color"])
-            assertEquals(listOf("sharpen", "lens"), groups["correct"])
+            assertEquals(listOf("sharpen", "lens", "retouch"), groups["correct"])
             // blurs is only in the scene-referred effect group; borders, censorize, enlargecanvas and grain in both
             val effect = if (w == Workflow.DISPLAY_REFERRED) listOf("borders", "censorize", "enlargecanvas", "grain")
                 else listOf("blurs", "borders", "censorize", "enlargecanvas", "grain")

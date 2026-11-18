@@ -636,6 +636,15 @@ class EngineWorkerTest {
     }
 
     @Test
+    fun acceptsDenoiseprofileForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("denoiseprofile", 0, 416)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:denoiseprofile:0:416"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("denoiseprofile", 0, 416)))).outcome)
+        assertEquals(listOf("open", "edit:7:denoiseprofile:0:416", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
     fun acceptsHotpixelsForPreviewAndSidecarWriting() {
         assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("hotpixels", 0, 16)))).outcome)
         assertTrue(bridge.calls.contains("edit:7:hotpixels:0:16"))
@@ -714,6 +723,16 @@ class EngineWorkerTest {
         bridge.calls.clear()
         assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("borders", 0, 120)))).outcome)
         assertEquals(listOf("open", "edit:7:borders:0:120", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsRetouchForPreviewAndSidecarWriting() {
+        // retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), above the old 4 KiB cap
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("retouch", 0, 13260)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:retouch:0:13260"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("retouch", 0, 13260)))).outcome)
+        assertEquals(listOf("open", "edit:7:retouch:0:13260", "write:7", "close:7"), bridge.calls)
     }
 
     @Test

@@ -17,7 +17,9 @@ object ImageOrientation {
 
     /**
      * darktable's flags for an EXIF orientation tag (`dt_image_orientation_to_flip_bits`); `null` for values outside
-     * 1..8. For the Canon CR2 fixtures (EXIF 1 and 8) the flags equal what "auto" renders, pixel for pixel.
+     * 1..8 (the reader, [EmbeddedPreview.rawOrientation], already reports an out-of-range tag value as 1, matching
+     * darktable's default branch, so "auto" agrees with the engine). For the Canon CR2 fixtures (EXIF 1 and 8) the
+     * flags equal what "auto" renders, pixel for pixel.
      */
     fun fromExif(tag: Int): Int? = when (tag) {
         1 -> 0

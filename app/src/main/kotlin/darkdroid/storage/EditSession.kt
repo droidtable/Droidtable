@@ -441,6 +441,11 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      */
     fun pendingEdit(operation: String, priority: Int): SidecarEdit? = targets[operation to priority]?.toEdit()
 
+    /** The pending or opened params blob of one instance, or `null` when it cannot be resolved. */
+    fun paramsOf(operation: String, priority: Int): ByteArray? =
+        targets[operation to priority]?.params
+            ?: (resolve(representative(operation), priority) as? Resolved.Found)?.target?.params
+
     /**
      * Sets the mask edit of one instance (Roadmap_mask.md M3): [blend] is the instance's complete new
      * blendop_params (420 bytes) and [masks] the complete resulting form list, or `null` for a
@@ -484,6 +489,35 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         target.masks = masks?.map { it.copy() }
         targets[key] = target
         if (!sameEdits(before, edits)) onNewBranch()
+        return EditOutcome.APPLIED
+    }
+
+    /**
+     * Replaces an instance's whole params blob (retouch's `rt_forms` array is not a single field, so it has no
+     * [ModuleLayouts.Field]); the scalar fields still go through [set]. Same resolve and edit-limit rules.
+     */
+    fun setParams(operation: String, priority: Int, params: ByteArray): EditOutcome {
+        val field = representative(operation)
+        require(params.size == field.size) { "unexpected parameter size" }
+        val before = edits
+        val outcome = applySetParams(operation, priority, params)
+        if (outcome == EditOutcome.APPLIED && !sameEdits(before, edits)) onNewBranch()
+        return outcome
+    }
+
+    private fun applySetParams(operation: String, priority: Int, params: ByteArray): EditOutcome {
+        val key = operation to priority
+        val existing = targets[key]
+        val target = existing ?: when (val r = resolve(representative(operation), priority)) {
+            is Resolved.Found -> r.target
+            is Resolved.Failed -> return r.outcome
+        }
+        val probe = Target(target.operation, target.priority, target.baseline, target.baselineEnabled, params.copyOf(),
+            target.explicit, target.inHistory, target.baselineLabel, target.label, target.baselineBlend,
+            target.baselineForms, target.blend, target.masks)
+        if (exceedsLimit(target, probe)) return EditOutcome.TOO_MANY_EDITS
+        target.params = params.copyOf()
+        targets[key] = target
         return EditOutcome.APPLIED
     }
 

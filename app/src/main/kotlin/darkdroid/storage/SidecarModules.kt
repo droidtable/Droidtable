@@ -179,7 +179,7 @@ object SidecarModules {
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
  * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes), cacorrectrgb v1
  * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes), enlargecanvas v1 (20 bytes) and
- * colorharmonizer v1 (60 bytes). Anything else is not editable.
+ * colorharmonizer v1 (60 bytes) and denoiseprofile v12 (416 bytes). Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -921,6 +921,60 @@ object ModuleLayouts {
     val HAZEREMOVAL = listOf(HZ_STRENGTH, HZ_DISTANCE, HZ_COMPATIBILITY, HZ_ADAPTIVE)
 
     /**
+     * Denoise (profiled) (denoiseprofile v12, 416 bytes, darktable 5.6.2 denoiseprofile.c; layout verified against the
+     * decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`). The mode combobox lists darktable's enum in declaration
+     * order (nlmeans, its auto variant, wavelets, its auto variant, compute variance); the sliders show per mode like
+     * desktop's `gui_update`: strength always, overshooting in the auto modes, shadows/bias in the manual modes,
+     * patch size/search radius/scattering in manual non-local means, central pixel weight in both nlmeans modes, the
+     * wavelet color mode in both wavelet modes. The wavelet curve arrays x/y (offsets 60..395) and the noise profile
+     * a/b (32..55, a[0] = -1 autodetects from the EXIF) have no editor yet — phase 2 adds the wavelet curve editor.
+     */
+    private fun dn(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        toggle: Boolean = false, choices: List<String>? = null, values: List<Int>? = null,
+        shownWhen: (((Field) -> Float) -> Boolean)? = null, decimals: Int = 2,
+    ) = Field(
+        "denoiseprofile", 12, 416, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        toggle = toggle, choices = choices, values = values, shownWhen = shownWhen, decimals = decimals,
+    )
+
+    /** darktable's `mode` enum values in declaration order (the combobox order of `dt_bauhaus_combobox_from_params`). */
+    val DN_MODE = dn(
+        56, "dnMode", "Mode", 0f, 4f, 1f, decimals = 0,
+        choices = listOf("non-local means", "non-local means auto", "wavelets", "wavelets auto", "compute variance"),
+        values = listOf(0, 3, 1, 4, 2),
+    )
+
+    private fun dnModeIs(vararg modes: Int): (((Field) -> Float) -> Boolean) =
+        { read -> Math.round(read(DN_MODE)) in modes }
+
+    private val DN_MANUAL = dnModeIs(0, 1) // non-local means, wavelets
+    private val DN_AUTO = dnModeIs(3, 4) // non-local means auto, wavelets auto
+    private val DN_NLMEANS = dnModeIs(0, 3)
+    private val DN_WAVELETS = dnModeIs(1, 4)
+
+    val DN_STRENGTH = dn(8, "dnStrength", "Strength", 0.001f, 1000f, 1f)
+    val DN_OVERSHOOTING = dn(28, "dnOvershooting", "Adjust autoset parameters", 0.001f, 1000f, 1f, shownWhen = DN_AUTO)
+    val DN_SHADOWS = dn(12, "dnShadows", "Preserve shadows", 0f, 1.8f, 1f, shownWhen = DN_MANUAL)
+    val DN_BIAS = dn(16, "dnBias", "Bias correction", -1000f, 100f, 0f, shownWhen = DN_MANUAL)
+    val DN_RADIUS = dn(0, "dnRadius", "Patch size", 0f, 12f, 1f, shownWhen = dnModeIs(0))
+    val DN_NBHOOD = dn(4, "dnNbhood", "Search radius", 1f, 30f, 7f, shownWhen = dnModeIs(0))
+    val DN_SCATTERING = dn(20, "dnScattering", "Scattering", 0f, 20f, 0f, shownWhen = dnModeIs(0))
+    val DN_CENTRAL = dn(24, "dnCentralPixelWeight", "Central pixel weight", 0f, 10f, 0.1f, shownWhen = DN_NLMEANS)
+    val DN_WAVELET_COLOR_MODE = dn(
+        408, "dnWaveletColorMode", "Color mode", 0f, 1f, 1f, decimals = 0, shownWhen = DN_WAVELETS,
+        choices = listOf("RGB", "Y0U0V0"), values = listOf(0, 1),
+    )
+    val DN_WB_ADAPTIVE = dn(396, "dnWbAdaptiveAnscombe", "Whitebalance-adaptive transform", 0f, 1f, 1f, toggle = true, decimals = 0)
+    val DN_FIX_ANS = dn(400, "dnFixAnscombeAndNlmeansNorm", "Fix various bugs in algorithm", 0f, 1f, 1f, toggle = true, decimals = 0)
+    val DN_NEW_VST = dn(404, "dnUseNewVst", "Upgrade profiled transform", 0f, 1f, 1f, toggle = true, decimals = 0)
+    val DN_COMP_HILITE = dn(412, "dnCompensateHilitePres", "Compensate highlight preservation", 0f, 1f, 1f, toggle = true, decimals = 0)
+    val DENOISEPROFILE = listOf(
+        DN_MODE, DN_STRENGTH, DN_OVERSHOOTING, DN_SHADOWS, DN_BIAS, DN_RADIUS, DN_NBHOOD, DN_SCATTERING, DN_CENTRAL,
+        DN_WAVELET_COLOR_MODE, DN_WB_ADAPTIVE, DN_FIX_ANS, DN_NEW_VST, DN_COMP_HILITE,
+    )
+
+    /**
      * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
      * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
      * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
@@ -1136,6 +1190,62 @@ object ModuleLayouts {
         FR_COLOR + listOf(FR_FRAME_SIZE, FR_FRAME_OFFSET) + FR_FRAME_COLOR
 
     /**
+     * Retouch (retouch v3, 13260 bytes, darktable 5.6.2 retouch.c): `rt_forms[300]` of 44 bytes each (formid, scale,
+     * algorithm, blur_type, blur_radius, fill_mode, fill_color[3], fill_brightness, distort_mode) at offset 0 —
+     * coded by [RetouchForms], not a [Field] — then the scalars at 13200+: algorithm (the desktop's default for
+     * newly drawn forms; heal per darktableconfig's default_algo), num_scales/curr_scale/merge_from_scale (the
+     * wavelet decompose bar: 0 = original image, 1..15 detail scales, num_scales+1 = residual), preview_levels[3]
+     * (single-scale preview only — no control), blur_type/blur_radius, fill_mode/fill_color/fill_brightness and
+     * max_heal_iter (no desktop slider). The blur/fill controls show only in their algorithm mode, like bilat's.
+     * RGB module with blending, but IOP_FLAGS_NO_MASKS: the card gets the dedicated retouch editor instead of the
+     * generic mask button.
+     */
+    private const val RT = "retouch"
+    const val RETOUCH_SIZE = 13260
+    const val RETOUCH_FORMS = 300
+    const val RETOUCH_FORM_SIZE = 44
+    const val RETOUCH_MAX_SCALES = 15
+    const val RT_ALGORITHM_NONE = 0
+    const val RT_ALGORITHM_CLONE = 1
+    const val RT_ALGORITHM_HEAL = 2
+    const val RT_ALGORITHM_BLUR = 3
+    const val RT_ALGORITHM_FILL = 4
+    private fun rt(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        choices: List<String>? = null, integer: Boolean = false, mode: Int? = null, decimals: Int = 2,
+        displayScale: Float = 1f, unselectable: Set<Int> = emptySet(),
+    ) = Field(
+        RT, 3, RETOUCH_SIZE, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        choices = choices, integer = integer, mode = mode, decimals = decimals, displayScale = displayScale,
+        unselectable = unselectable,
+    )
+
+    val RT_ALGORITHM = rt(
+        13200, "rtAlgorithm", "Algorithm", 0f, 4f, RT_ALGORITHM_HEAL.toFloat(),
+        choices = listOf("unused", "clone", "heal", "blur", "fill"), unselectable = setOf(RT_ALGORITHM_NONE), decimals = 0,
+    )
+    val RT_NUM_SCALES = rt(13204, "rtNumScales", "Number of scales", 0f, RETOUCH_MAX_SCALES.toFloat(), 0f, integer = true, decimals = 0)
+    val RT_CURR_SCALE = rt(13208, "rtCurrScale", "Current scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0)
+    val RT_MERGE_FROM = rt(13212, "rtMergeFrom", "Merge from scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0)
+    val RT_BLUR_TYPE = rt(
+        13228, "rtBlurType", "Blur type", 0f, 1f, 0f, choices = listOf("gaussian", "bilateral"), mode = RT_ALGORITHM_BLUR, decimals = 0,
+    )
+    val RT_BLUR_RADIUS = rt(13232, "rtBlurRadius", "Blur radius", 0.1f, 200f, 10f, mode = RT_ALGORITHM_BLUR)
+    val RT_FILL_MODE = rt(
+        13236, "rtFillMode", "Fill mode", 0f, 1f, 0f, choices = listOf("erase", "color"), mode = RT_ALGORITHM_FILL, decimals = 0,
+    )
+    val RT_FILL_COLOR = listOf("Red", "Green", "Blue").mapIndexed { i, name ->
+        rt(13240 + 4 * i, "rtFillColor" + name.first(), name, 0f, 1f, 0f, mode = RT_ALGORITHM_FILL)
+    }
+    val RT_FILL_BRIGHTNESS = rt(
+        13252, "rtFillBrightness", "Brightness", -1f, 1f, 0f, mode = RT_ALGORITHM_FILL, displayScale = 100f,
+    )
+    /** Display order as in the desktop's gui_init: algorithm, wavelet bar, then the blur/fill sections. */
+    val RETOUCH = listOf(
+        RT_ALGORITHM, RT_NUM_SCALES, RT_CURR_SCALE, RT_MERGE_FROM, RT_BLUR_TYPE, RT_BLUR_RADIUS, RT_FILL_MODE,
+    ) + RT_FILL_COLOR + listOf(RT_FILL_BRIGHTNESS)
+
+    /**
      * Color harmonizer (colorharmonizer v1, 60 bytes, darktable 5.6.2 colorharmonizer.c): the harmony rule
      * combobox, the anchor hue, then — in custom mode — the node count and the per-node hue sliders, otherwise the
      * read-only swatch row (drawn by the panel, not a field); then pull strength, pull width, neutral color
@@ -1247,7 +1357,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + COLOR_HARMONIZER + COLOR_EQUALIZER
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1314,6 +1424,21 @@ object ModuleLayouts {
         // hotpixels v1 defaults: strength 0.25, threshold 0.05, markfixed and permissive off (image-independent)
         "hotpixels" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 0.25f).putFloat(4, 0.05f).array()
+        // denoiseprofile v12 defaults (image-independent: the noise profile autodetects from the EXIF, a[0] = -1):
+        // patch size 1, search radius 7, strength 1, preserve shadows 1, bias 0, scattering 0, central pixel
+        // weight 0.1, overshooting 1, mode wavelets, wavelet color mode Y0U0V0, all four toggles on, wavelet
+        // curve x[c][b] = b/6 and y[c][b] = 0.5
+        "denoiseprofile" -> ByteBuffer.allocate(416).order(ByteOrder.LITTLE_ENDIAN).also { b ->
+            b.putFloat(0, 1f).putFloat(4, 7f).putFloat(8, 1f).putFloat(12, 1f).putFloat(16, 0f)
+                .putFloat(20, 0f).putFloat(24, 0.1f).putFloat(28, 1f)
+                .putFloat(32, -1f) // a[0]: autodetect the noise profile
+                .putInt(56, 1) // mode: wavelets
+            for (c in 0 until 6) for (band in 0 until 7) {
+                b.putFloat(60 + (c * 7 + band) * 4, band / 6f)
+                b.putFloat(228 + (c * 7 + band) * 4, 0.5f)
+            }
+            b.putInt(396, 1).putInt(400, 1).putInt(404, 1).putInt(408, 1).putInt(412, 1)
+        }.array()
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
@@ -1331,6 +1456,16 @@ object ModuleLayouts {
             .putInt(4, 8).putInt(8, 5).putFloat(12, 1f).putFloat(16, 1f).array()
         // enlargecanvas v1 defaults: no enlargement on any side, green border (image-independent)
         "enlargecanvas" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).array()
+        // retouch v3 defaults: no forms (rt_forms zeroed), algorithm heal (darktableconfig default_algo 2),
+        // no wavelet scales, gaussian blur radius 10, fill erase with black color, max_heal_iter 2000
+        // (image-independent)
+        "retouch" -> ByteBuffer.allocate(RETOUCH_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(13200, RT_ALGORITHM_HEAL)
+            .putInt(13228, 0)
+            .putFloat(13232, 10f)
+            .putInt(13236, 0)
+            .putFloat(13252, 0f)
+            .putInt(13256, 2000).array()
         // borders v4 ("framing") defaults: white border, constant border (aspect -1), auto orientation, size
         // 10 % of the basis, picture centered, no frame line, frame line offset centered, black frame line,
         // max_border_size on (legacy-only in v4), auto basis (image-independent)
@@ -1392,7 +1527,8 @@ object ModuleLayouts {
     /** Modules working in RGB that support blending: their default blend colorspace follows the workflow. */
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
-            "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer")
+            "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
+            "denoiseprofile")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders")
@@ -1494,5 +1630,115 @@ object ModuleLayouts {
         val bytes = value.toByteArray(Charsets.UTF_8).copyOf(field.stringLength)
         System.arraycopy(bytes, 0, copy, field.offset, field.stringLength)
         return copy
+    }
+}
+
+/**
+ * One entry of retouch's `rt_forms[300]` (44 bytes at `index * 44`, darktable 5.6.2 retouch.c
+ * `dt_iop_retouch_form_data_t`): formid, scale (0 = original image, 1..15 = wavelet detail scale, 16 = residual),
+ * algorithm (clone/heal/blur/fill — [ModuleLayouts.RT_ALGORITHM_*]), blur_type, blur_radius, fill_mode,
+ * fill_color[3], fill_brightness, distort_mode (2 for forms the app writes; 1 is the legacy mode).
+ */
+class RetouchForm(
+    val formId: Int,
+    val scale: Int,
+    val algorithm: Int,
+    val blurType: Int,
+    val blurRadius: Float,
+    val fillMode: Int,
+    val fillColor: FloatArray,
+    val fillBrightness: Float,
+    val distortMode: Int,
+) {
+    fun with(formId: Int = this.formId, scale: Int = this.scale, algorithm: Int = this.algorithm,
+             blurType: Int = this.blurType, blurRadius: Float = this.blurRadius, fillMode: Int = this.fillMode,
+             fillColor: FloatArray = this.fillColor, fillBrightness: Float = this.fillBrightness,
+             distortMode: Int = this.distortMode) =
+        RetouchForm(formId, scale, algorithm, blurType, blurRadius, fillMode, fillColor.copyOf(), fillBrightness, distortMode)
+}
+
+/** Reading and writing retouch's `rt_forms` array inside a 13260-byte params blob. */
+object RetouchForms {
+    private fun buffer(params: ByteArray) =
+        ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN)
+
+    /** The entry for [formId], or `null` when the form has none. */
+    fun get(params: ByteArray, formId: Int): RetouchForm? {
+        require(params.size == ModuleLayouts.RETOUCH_SIZE) { "unexpected parameter size" }
+        val buf = buffer(params)
+        for (i in 0 until ModuleLayouts.RETOUCH_FORMS) {
+            val off = i * ModuleLayouts.RETOUCH_FORM_SIZE
+            if (buf.getInt(off) == formId) {
+                return RetouchForm(
+                    formId, buf.getInt(off + 4), buf.getInt(off + 8), buf.getInt(off + 12), buf.getFloat(off + 16),
+                    buf.getInt(off + 20), floatArrayOf(buf.getFloat(off + 24), buf.getFloat(off + 28), buf.getFloat(off + 32)),
+                    buf.getFloat(off + 36), buf.getInt(off + 40),
+                )
+            }
+        }
+        return null
+    }
+
+    /** All non-free entries, in array order. */
+    fun all(params: ByteArray): List<RetouchForm> {
+        require(params.size == ModuleLayouts.RETOUCH_SIZE) { "unexpected parameter size" }
+        val buf = buffer(params)
+        return (0 until ModuleLayouts.RETOUCH_FORMS).mapNotNull { i ->
+            val off = i * ModuleLayouts.RETOUCH_FORM_SIZE
+            if (buf.getInt(off) == 0) null else get(params, buf.getInt(off))
+        }
+    }
+
+    /** Writes [form] into its slot (the slot of its formid, else the first free one); returns the new blob. */
+    fun put(params: ByteArray, form: RetouchForm): ByteArray {
+        require(params.size == ModuleLayouts.RETOUCH_SIZE) { "unexpected parameter size" }
+        val copy = params.copyOf()
+        val buf = buffer(copy)
+        var off = -1
+        for (i in 0 until ModuleLayouts.RETOUCH_FORMS) {
+            val o = i * ModuleLayouts.RETOUCH_FORM_SIZE
+            if (buf.getInt(o) == form.formId) { off = o; break }
+            if (off < 0 && buf.getInt(o) == 0) off = o
+        }
+        require(off >= 0) { "rt_forms is full" }
+        buf.putInt(off, form.formId)
+        buf.putInt(off + 4, form.scale)
+        buf.putInt(off + 8, form.algorithm)
+        buf.putInt(off + 12, form.blurType)
+        buf.putFloat(off + 16, form.blurRadius)
+        buf.putInt(off + 20, form.fillMode)
+        buf.putFloat(off + 24, form.fillColor.getOrElse(0) { 0f })
+        buf.putFloat(off + 28, form.fillColor.getOrElse(1) { 0f })
+        buf.putFloat(off + 32, form.fillColor.getOrElse(2) { 0f })
+        buf.putFloat(off + 36, form.fillBrightness)
+        buf.putInt(off + 40, form.distortMode)
+        return copy
+    }
+
+    /** Frees the slot of [formId] (formid 0); returns the new blob. */
+    fun remove(params: ByteArray, formId: Int): ByteArray {
+        require(params.size == ModuleLayouts.RETOUCH_SIZE) { "unexpected parameter size" }
+        val copy = params.copyOf()
+        val buf = buffer(copy)
+        for (i in 0 until ModuleLayouts.RETOUCH_FORMS) {
+            val off = i * ModuleLayouts.RETOUCH_FORM_SIZE
+            if (buf.getInt(off) == formId) {
+                for (j in off until off + ModuleLayouts.RETOUCH_FORM_SIZE) copy[j] = 0
+                break
+            }
+        }
+        return copy
+    }
+
+    /**
+     * Synchronizes the array with the group's children [formIds] (in group order): entries for forms that are
+     * gone are freed, and every child without an entry gets [newForm] (the editor supplies scale/algorithm from
+     * the module's current ones, distort_mode 2). Existing entries keep their per-form settings.
+     */
+    fun sync(params: ByteArray, formIds: List<Int>, newForm: (formId: Int) -> RetouchForm): ByteArray {
+        var out = params
+        for (f in all(out)) if (f.formId !in formIds) out = remove(out, f.formId)
+        for (id in formIds) if (get(out, id) == null) out = put(out, newForm(id))
+        return out
     }
 }
