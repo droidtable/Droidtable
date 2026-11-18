@@ -1,4 +1,4 @@
-# Darkdroid roadmap
+# Droidtable roadmap
 
 ## Goal and architecture
 
@@ -13,7 +13,7 @@ Kotlin UI (main app process)
         |
 Android IPC (bound engine service in :engine process)
         |
-JNI + Darkdroid-owned native worker
+JNI + Droidtable-owned native worker
         |
 Pinned darktable core and processing modules
 ```
@@ -26,9 +26,9 @@ Darktable is primarily C with C++ components. Its CLI can render without a displ
 but the upstream build still depends on desktop infrastructure, including GTK.
 An Android engine port is a feasibility project, not an existing embeddable SDK.
 
-Use `darkdroid` as the root Kotlin package and Android namespace, with subpackages
-such as `darkdroid.ui`, `darkdroid.engine`, `darkdroid.storage`, and
-`darkdroid.library`. The application ID is `darkdroid.app` (a single segment is invalid); changing it
+Use `droidtable` as the root Kotlin package and Android namespace, with subpackages
+such as `droidtable.ui`, `droidtable.engine`, `droidtable.storage`, and
+`droidtable.library`. The application ID is `droidtable.app` (a single segment is invalid); changing it
 changes the installed app's identity. Do not retain `com.michaeljakubec` in the
 eventual app package.
 
@@ -50,7 +50,7 @@ read `docs/development.md` (workspace, commands, machine pitfalls).
 | 2d GTK-free engine, all 93 modules | Complete, bit-exact with desktop | `docs/native-engine.md` |
 | 2e Android NDK toolchain | Complete | `docs/native-engine.md` |
 | 2f Engine on Android | Complete; renders all fixtures on the Fairphone 6 within tolerance | `docs/native-engine.md`, `docs/test-coverage.md` |
-| 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `darkdroid-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
+| 2g darktable fork and engine packages | Complete; fork `MichaelJakubec/darktable`, tag `droidtable-5.6.2-dd.1`, package published | `docs/darktable-fork.md` |
 | 2h Engine in the APK, `:engine` process, Binder contract | Complete (2026-10-24); engine `5.6.2-dd.2` pushed and published as a pre-release on the fork (13.7 MB zip, stripped; `dd.1` stays as history) | `docs/native-engine.md` |
 | 2i On-device validation | Complete (2026-10-24): renders, resilience, lifecycles, death and timeout | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Shell, SAF picking, native preview, cancel verified on the phone (2026-10-24); exit gate met | this file |
@@ -92,8 +92,8 @@ Standing facts:
   `compatibility/fixtures.json`.
 - Project-owned source is GPL-3.0-or-later (`COPYING`); the former Apache-2.0
   text is in `LICENSES`.
-- The Kotlin package and namespace are `darkdroid`; the application ID is `darkdroid.app`
-  (Android requires at least two segments, so a bare `darkdroid` is impossible; chosen
+- The Kotlin package and namespace are `droidtable`; the application ID is `droidtable.app`
+  (Android requires at least two segments, so a bare `droidtable` is impossible; chosen
   with the owner on 2026-10-24).
 
 - **Kotlin testing rule:** every piece of Kotlin app code needs a unit test in the same
@@ -268,7 +268,7 @@ protocol, supervisor, and process-level regression tests are documented in
 - [x] Separate only the required UI and processing surfaces, preserving native
   processing, module state, order, and existing history validation behavior.
   - [x] Core `lib_darktable` builds and links without GTK (engine-only branch
-    `darkdroid/5.6.2`).
+    `droidtable/5.6.2`).
   - [x] Engine-mode plugin build for the fixture's 11 operations (`rawprepare`,
     `demosaic`, `colorin`, `colorout`, `gamma`, `temperature`, `highlights`,
     `channelmixerrgb`, `exposure`, `flip`, `sigmoid`) plus the export
@@ -339,7 +339,7 @@ behavior-exact headless inlines. The next units are:
 - [x] Select/install a user-local Android NDK compatible with the project AGP,
   record NDK/CMake/API-level versions, and avoid system-wide changes.
   NDK r29 (29.0.14206865) and CMake 3.31.6 live in
-  `D:\privat\Programming\darkdroid-build\android-sdk`. The ABI is `arm64-v8a`
+  `D:\privat\Programming\droidtable-build\android-sdk`. The ABI is `arm64-v8a`
   and the minimum API is 35 (Android 15), by user decision; `app` `minSdk`
   is 35. The test device is a Fairphone 6.
 - [x] Cross-compile a minimal C/C++ `arm64-v8a` shared library and load/run it
@@ -376,7 +376,7 @@ this does not yet build or render darktable.
 - [x] Build core/modules from one pinned darktable revision with a compatible
   module ABI and an explicit CPU-only feature set. `tools\Build-AndroidEngine.ps1`
   builds `libdarktable.so`, all 93 IOP plugins, the PNG format, and the smoke
-  tool from `darkdroid/5.6.2` (OpenCL and optional formats off).
+  tool from `droidtable/5.6.2` (OpenCL and optional formats off).
 - [x] Resolve Android platform differences with minimal, documented patches;
   preserve upstream history and run link/symbol/size checks. Patches:
   - pthread cancellation is absent in bionic;
@@ -414,11 +414,11 @@ audited target dependency closure; no Android UI or sidecar write path yet.
 The darktable changes from 2d and 2f exist only in a local branch. The process
 is defined in `docs/darktable-fork.md`.
 
-- [x] Define the fork, branch, tag and commit rules, the Darkdroid pin, the
+- [x] Define the fork, branch, tag and commit rules, the Droidtable pin, the
   engine package format, and the upstream release adoption procedure with its
   validation gate (`docs/darktable-fork.md`).
 - [x] Prepare the local checkout: remote `upstream` for darktable-org, patch
-  queue branch renamed to `darkdroid/5.6.2`.
+  queue branch renamed to `droidtable/5.6.2`.
 - [x] Move the reusable GTK-guard helpers from the chat session into
   `tools/engine-port`, so future upstream updates can use them.
 - [x] Add `engineSource` to `compatibility/darktable-target.json` and build a
@@ -426,19 +426,19 @@ is defined in `docs/darktable-fork.md`.
 - [x] Create the GitHub fork `MichaelJakubec/darktable` (public, master only;
   created through the GitHub API with the user's git credential at the user's
   request). Upstream workflows stay disabled, as GitHub does for forks.
-- [x] Push `darkdroid/5.6.2`, tag `darkdroid-5.6.2-dd.1` and the base tag
+- [x] Push `droidtable/5.6.2`, tag `droidtable-5.6.2-dd.1` and the base tag
   `release-5.6.2` to the fork; the pin's status is `published`.
   `New-EnginePackage.ps1` checks that the fork serves the tag at the pinned
   commit and refuses unpublished pins unless `-AllowUnpublished` is given.
 - [x] Cache the Android dependency builds: `Build-AndroidDeps.ps1` uses a
-  vcpkg file binary cache (`darkdroid-build\vcpkg-binary-cache`, 51 packages,
+  vcpkg file binary cache (`droidtable-build\vcpkg-binary-cache`, 51 packages,
   87 MB). Measured: cold build 252 min, restore into an empty install 1.5 min
   with byte-identical libraries. The rebuilt dependencies render all fixtures
   on the device with unchanged metrics.
 - [x] Decide package publishing and upstream proposal (the user delegated both
   decisions). Packages are published as pre-releases on the fork tag with
-  license texts, `SOURCES.md` and a Darkdroid source archive, because the
-  Darkdroid repository is private (`tools\Publish-EnginePackage.ps1`). The
+  license texts, `SOURCES.md` and a Droidtable source archive, because the
+  Droidtable repository is private (`tools\Publish-EnginePackage.ps1`). The
   engine target is proposed upstream in stages after Step 2i and one upstream
   release adoption. Rationale in `docs/darktable-fork.md`.
 
@@ -464,7 +464,7 @@ tagged fork commit, and an engine package can be rebuilt from that pin.
 - [x] Add a minimal Kotlin engine service in a dedicated `:engine` process.
   Load JNI/native code only in that process; expose a versioned Binder/IPC
   request/result contract to the UI process (done: AIDL protocol v1,
-  `EngineService`, `EngineWorker`, `libdarkdroid_jni.so`).
+  `EngineService`, `EngineWorker`, `libdroidtable_jni.so`).
 - [x] Keep native handles and parameters inside the engine process; stage
   Storage Access Framework inputs/outputs safely and preserve URI permissions
   (done: descriptors only cross the boundary, `SafRequests`; the UI process calls
@@ -509,10 +509,10 @@ memory budget, per-device performance; not done in Step 2: the Windows-only suit
 ## Step 3: Establish the Kotlin Android shell
 
 - [x] Replace the Java starter with Kotlin and Jetpack Compose (done: `MainActivity`,
-  `darkdroid.ui.PreviewScreen`; Compose BOM 2025.04.01, Material 3, dark theme).
+  `droidtable.ui.PreviewScreen`; Compose BOM 2025.04.01, Material 3, dark theme).
 - [x] Migrate package declarations, Android namespace, application ID, manifest,
-  resources, tests, and any JNI naming consistently to `darkdroid` (done: namespace
-  `darkdroid`, application ID `darkdroid.app`, JNI class names in `darkdroid_jni.c`; the
+  resources, tests, and any JNI naming consistently to `droidtable` (done: namespace
+  `droidtable`, application ID `droidtable.app`, JNI class names in `droidtable_jni.c`; the
   engine package was rebuilt for it and the three fixtures re-verified on the Fairphone 6).
 - [x] Keep Groovy Gradle scripts unless a separate DSL migration is justified (done: `build.gradle`,
   `app/build.gradle` and `settings.gradle` stay Groovy; the Compose plugin was added in Groovy).
@@ -555,7 +555,7 @@ in parallel with 4b) -> 4d -> 4e.
 
 ### 4b. Desktop-host proof (Windows, existing host)
 
-- [x] Extend the C ABI (`native/host/darkdroid_host.h`) without exposing upstream layouts:
+- [x] Extend the C ABI (`native/host/droidtable_host.h`) without exposing upstream layouts:
   `dd_host_write_sidecar` (native `dt_exif_xmp_write` / `dt_image_write_sidecar_file`),
   a history/compatibility report, and a narrow mutation such as `dd_host_set_module_params`
   for exposure and local contrast through native `dt_dev_add_history_item`.
@@ -640,20 +640,20 @@ Step 4b is complete on the host.
   JVM and cover it with unit tests, including no-op, allowed-edit, lossy-change, and malformed
   staged-sidecar cases.
 - [x] Document providers (no atomic-replace assumption): backup beside the sidecar
-  (`<name>.xmp.darkdroid-bak-<timestamp>`) with app-private fallback; conflict detection
+  (`<name>.xmp.droidtable-bak-<timestamp>`) with app-private fallback; conflict detection
   via size, `lastModified` and content hash recorded at open and rechecked before publish;
   publish with a truncating descriptor and keep the backup until read-back verifies.
-- [x] Implement as a testable `SidecarStore` in `darkdroid.storage` with JVM unit tests and
+- [x] Implement as a testable `SidecarStore` in `droidtable.storage` with JVM unit tests and
   a fault-injecting fake provider.
 - [x] Decide whether companion files are needed for the 5.6 target (likely none beyond
   `.xmp`) and record it in `docs/compatibility.md`.
 
-**4c completion (2026-10-26):** `darkdroid.storage` (pure JVM, no Android classes) holds
+**4c completion (2026-10-26):** `droidtable.storage` (pure JVM, no Android classes) holds
 `SidecarValidator` (Kotlin port of the 4a.2 oracle: canonical RDF/XMP model, blobs compared by
 decoded bytes, DTD/size/blob limits, exactly one approved appended `exposure`/`bilat` history item
 with a native 16-byte hash, paths-only rejection reports) and `SidecarStore` (open records size,
 `lastModified` and SHA-256; save = validate -> conflict recheck -> backup beside the sidecar
-`<name>.xmp.darkdroid-bak-<UTC timestamp>` or app-private fallback -> truncating overwrite ->
+`<name>.xmp.droidtable-bak-<UTC timestamp>` or app-private fallback -> truncating overwrite ->
 read-back hash verify -> drop backup; on write or verify failure the original is written back
 and verified, and the backup is kept; no edit returns `NoChanges` without writing). The
 provider is the `SidecarLocation` interface; a SAF implementation is part of 4d because it needs
@@ -672,11 +672,11 @@ private fixtures). Decision: no companion files are needed beyond the `.xmp` for
   publishes). Done as protocol version 2 (`RenderRequest.edits`, `writeSidecar`).
 - [x] Decide edit-session durability: engine death loses in-process history, so keep a
   replayable edit list in the UI process (recommended).
-- [x] Rebuild the engine package as `5.6.2-dd.3` (2026-10-26): annotated tag `darkdroid-5.6.2-dd.3`
-  on the same fork commit as `dd.2` (the darktable queue is unchanged, the Darkdroid host adapter
+- [x] Rebuild the engine package as `5.6.2-dd.3` (2026-10-26): annotated tag `droidtable-5.6.2-dd.3`
+  on the same fork commit as `dd.2` (the darktable queue is unchanged, the Droidtable host adapter
   changed; pushed to the fork), pin updated, package built and used by the APK. Published on
   2026-10-26 as a pre-release (zip, checksum, source archive, manifest):
-  https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.3
+  https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.3
 - [x] Add a minimal debug action in `PreviewScreen` ("Exposure +/-, Save XMP").
 
 **4d completion without the phone (2026-10-26):** everything that can be proven on the PC is done;
@@ -688,7 +688,7 @@ the package and the phone checks remain.
   fault stages `edit` and `write`. `EngineProtocol.MAX_EDITS = 1`: one edit per request is what 4b
   proved; raising it needs a host proof of multi-instance history and a generalized validator.
   `EngineWorker.handleSidecar`, `NativeBridge.setModuleParams/writeSidecar` and the JNI entry
-  points (`darkdroid_jni.c`) are in; the Android cross-build compiles and the library exports them.
+  points (`droidtable_jni.c`) are in; the Android cross-build compiles and the library exports them.
 - **Durability decision (replayable edit list in the UI process).** The engine keeps no history
   between requests. `EditSession` (UI process) holds the opened `OpenedSidecar` and the pending
   edit; every preview and save replays it on the opened bytes, so an engine that dies mid-edit loses
@@ -811,7 +811,7 @@ Consequences to plan (not decided yet):
 
 - Lighttable needs a thumbnail source. A full engine render takes 25 to 80 s, so thumbnails need the embedded
   RAW preview or a small cached render, never one full render per image.
-- darktable keeps its library in a database; Darkdroid has none (the engine runs on an in-memory library per
+- darktable keeps its library in a database; Droidtable has none (the engine runs on an in-memory library per
   request), so the folder listing and any cache live in the app. Ratings, labels and tags would be read from
   and written to the XMP sidecar, which also keeps them desktop-compatible.
 - Open design questions for the owner: control panel style in the
@@ -979,7 +979,7 @@ Consequences to plan (not decided yet):
   for the photo's lens defaults (`dd_host_lens_defaults`: the lens module's `reload_defaults`, i.e. EXIF plus the
   Lensfun database search, `share/lensfun`), adds the module with those params, and leaves it disabled when
   nothing is found. Protocol version 5 (`sessionInfo` request; `EngineResult.lensFound`/`lensParams`); adapter dd.14,
-  host proof in `darkdroid-build/evidence/dd14-lens-defaults-probe.log` (found=1, correct camera/lens/focal for
+  host proof in `droidtable-build/evidence/dd14-lens-defaults-probe.log` (found=1, correct camera/lens/focal for
   IMG_7894.CR2 and IMG_8136.CR2, candidate lens item byte-identical to desktop's). [ ] Owner check on the phone.
 - [x] Exposure auto from a picked region (2026-11-09): "Auto exposure" on the exposure card opens a region
   editor over the preview (drag a rectangle, like desktop's spot picker); OK asks the engine
@@ -1035,9 +1035,9 @@ Consequences to plan (not decided yet):
   cases (e.g. `.*\\.[cC][rR]2`): RAW extensions are not in Android's `MimeTypeMap`, so file managers send them as
   `application/octet-stream`, and path matching is case-sensitive while camera files are usually uppercase
   (`IMG_1234.CR2`). A filter with both `mimeType` and `pathPattern` requires both to match, so JPEGs
-  (`image/jpeg`, `.jpg`) do not match and Darkdroid stays out of the chooser for ordinary photos. With the
-  filter in place the app appears in the system "Open with" chooser for a RAW; the user then picks Darkdroid →
-  "Always" (stored per mime type/extension) or via Settings → Apps → Darkdroid → Open by default — no extra code
+  (`image/jpeg`, `.jpg`) do not match and Droidtable stays out of the chooser for ordinary photos. With the
+  filter in place the app appears in the system "Open with" chooser for a RAW; the user then picks Droidtable →
+  "Always" (stored per mime type/extension) or via Settings → Apps → Droidtable → Open by default — no extra code
   for that. Handling: `MainActivity.onCreate`/`onNewIntent` pass `intent.data` of an `ACTION_VIEW` intent to a new
   `DarkroomViewModel.openExternal(uri)`, which reads the display name (`OpenableColumns.DISPLAY_NAME`), derives
   the parent SAF tree for ExternalStorage document URIs (document id `primary:DCIM/IMG_1234.CR2` → tree

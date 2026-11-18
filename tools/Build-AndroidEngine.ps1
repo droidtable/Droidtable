@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$CMakeVersion = '3.31.6',
     [string]$BuildDirectory,
@@ -13,13 +13,13 @@ param(
 # Builds lib_darktable, all IOP plugins, the export formats (PNG, JPEG, TIFF, PDF, PPM, PFM) and the host smoke tool.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $HostRoot 'source-darkdroid-2d'
+$source = Join-Path $HostRoot 'source-darktable-2d'
 $build = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $HostRoot 'build-android' }
 $ndk = Join-Path $HostRoot "android-sdk\ndk\$NdkVersion"
 $cmakeBin = Join-Path $HostRoot "android-sdk\cmake\$CMakeVersion\bin"
 $vcpkgRoot = Join-Path $HostRoot 'vcpkg'
 $installed = Join-Path $HostRoot 'android-deps'
-$triplet = 'arm64-android-darkdroid'
+$triplet = 'arm64-android-droidtable'
 $prefix = Join-Path $installed $triplet
 $log = Join-Path $HostRoot ('evidence\android-engine-' + (Split-Path -Leaf $build) + '-build.log')
 foreach ($path in @($source, $ndk, (Join-Path $prefix 'lib\pkgconfig'))) {
@@ -64,7 +64,7 @@ try {
     }
     $iops = @(Select-String -Path (Join-Path $source 'src\iop\CMakeLists.txt') -Pattern '^\s*add_iop\((\w+) ' |
         ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-    $targets = @('lib_darktable', 'png', 'jpeg', 'tiff', 'pdf', 'ppm', 'pfm', 'darkdroid_host_smoke', 'darkdroid_jni') + $iops
+    $targets = @('lib_darktable', 'png', 'jpeg', 'tiff', 'pdf', 'ppm', 'pfm', 'droidtable_host_smoke', 'droidtable_jni') + $iops
     & (Join-Path $cmakeBin 'ninja.exe') -C $build -k 0 @targets *> $log
     $code = $LASTEXITCODE
 } finally {

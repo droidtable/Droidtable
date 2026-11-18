@@ -7,7 +7,7 @@
  *
  * KEY=VALUE are format settings (keys relative to plugins/imageio/format/FORMAT/). DD_PROBE_SCALE=<factor> switches
  * to scaling mode. Exit code 0 only when the export succeeded. */
-#include "darkdroid_host.h"
+#include "droidtable_host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

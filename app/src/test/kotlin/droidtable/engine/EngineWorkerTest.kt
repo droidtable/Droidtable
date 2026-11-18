@@ -1,0 +1,1116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package droidtable.engine
+
+import droidtable.storage.BlendParams
+import droidtable.storage.CirclePoint
+import droidtable.storage.MaskForm
+import droidtable.storage.MaskPoints
+import droidtable.storage.MaskType
+import droidtable.storage.Masks
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+class EngineWorkerTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private lateinit var staging: File
+    private var unusable = false
+    private var prepareFailures = 0
+
+    private val files = object : EngineFiles {
+        override fun prepare(): EngineDirectories {
+            if (prepareFailures > 0) {
+                prepareFailures--
+                throw EngineStartupException(listOf(EngineDiagnostic("resource-missing", "cameras.xml is missing")))
+            }
+            return EngineDirectories(File("/share/darktable"), File("/modules"))
+        }
+
+        override fun newPrivateDirectories(runId: String) =
+            PrivateDirectories(File("/run/config"), File("/run/cache"), File("/run/tmp"))
+
+        override fun cleanupRuns() {}
+    }
+
+    private class FakeBridge : NativeBridge {
+        var initializeStatus = 0
+        var openStatus = 0
+        var renderStatus = 0
+        var setParamsStatus = 0
+        val enabledStates = mutableListOf<Boolean>()
+        var writeStatus = 0
+        val calls = mutableListOf<String>()
+        var stagedRaw: String? = null
+        var stagedSidecar: String? = null
+        var stagedName: String? = null
+
+        private fun result(status: Int, stage: Int = 0, handle: Long = 0) =
+            NativeResult(status, stage, 0, if (status == 0) "" else "native failure $status", handle)
+
+        override fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String): NativeResult {
+            calls += "initialize"
+            return result(initializeStatus, 1)
+        }
+
+        var openedWithoutSidecar = false
+
+        override fun open(raw: String, sidecar: String?): NativeResult {
+            calls += "open"
+            stagedRaw = File(raw).readText()
+            stagedSidecar = sidecar?.let { File(it).readText() }
+            openedWithoutSidecar = sidecar == null
+            stagedName = File(raw).name
+            if (sidecar != null) assertEquals(File(raw).name + ".xmp", File(sidecar).name)
+            return result(openStatus, 6, handle = 7)
+        }
+
+        override fun render(handle: Long, output: String, maxDimension: Int): NativeResult {
+            calls += "render:$handle:$maxDimension"
+            if (renderStatus == 0) File(output).writeText("PNG-DATA")
+            return result(renderStatus, 7)
+        }
+
+        override fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult {
+            calls += "preview:$handle:$maxDimension"
+            if (renderStatus == 0) File(output).writeText("PREVIEW-DATA")
+            return result(renderStatus, 7)
+        }
+
+        override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult {
+            calls += "mask:$handle:$operation:$priority:$maxDimension"
+            if (renderStatus == 0) File(output).writeText("MASK-DATA")
+            return result(renderStatus, 7)
+        }
+
+        var lensDefaultsFound = false
+        var lensDefaultsParams = ByteArray(0)
+
+        override fun lensDefaults(handle: Long): NativeLensResult {
+            calls += "lensDefaults"
+            return NativeLensResult(0, 0, 0, "", lensDefaultsFound, lensDefaultsParams)
+        }
+
+        var exposureAutoEv = 1.25
+
+        override fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult {
+            calls += "exposureAuto:${box.joinToString(",")}:$targetL"
+            return NativeValueResult(0, 0, 0, "", exposureAutoEv)
+        }
+
+        var colorBalanceValue = 0.5
+        var hueValue = 0.25
+
+        override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult {
+            calls += "colorBalanceAuto:${box.joinToString(",")}:$fulcrum"
+            return NativeValueResult(0, 0, 0, "", colorBalanceValue)
+        }
+
+        override fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult {
+            calls += "hueAuto:${box.joinToString(",")}"
+            return NativeValueResult(0, 0, 0, "", hueValue)
+        }
+
+        var geometryStatus = 0
+
+        override fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult {
+            calls += "maskGeometry:$handle:$grid"
+            if (geometryStatus != 0) return NativeFloatsResult(geometryStatus, 7, 0, "geometry failure", FloatArray(0))
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(4 + 4 * grid * grid) { it.toFloat() })
+        }
+
+        var blendingOpsValue: String? = "exposure,denoise,sharpen"
+        /** Recorded apart from [calls] so the exact call-list assertions stay comparable. */
+        val blendingOpsCalls = mutableListOf<String>()
+
+        override fun blendingOps(handle: Long): String? {
+            blendingOpsCalls += "blendingOps:$handle"
+            return blendingOpsValue
+        }
+
+        override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult {
+            calls += "edit:$handle:$operation:$priority:${params.size}" + (name?.let { ":$it" } ?: "")
+            enabledStates += enabled
+            return result(setParamsStatus, 5)
+        }
+
+        override fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?): NativeResult {
+            calls += "maskedit:$handle:$operation:$priority:${params.size}:${blend?.size}:${masks?.size}" + (name?.let { ":$it" } ?: "")
+            enabledStates += enabled
+            return result(setParamsStatus, 5)
+        }
+
+        override fun writeSidecar(handle: Long, stagingPath: String): NativeResult {
+            calls += "write:$handle"
+            assertFalse(File(stagingPath).exists())
+            if (writeStatus == 0) File(stagingPath).writeText("CANDIDATE-XMP")
+            return result(writeStatus, 8)
+        }
+
+        var exportStatus = 0
+        var exported: ExportOptions? = null
+
+        override fun export(handle: Long, output: String, options: ExportOptions): NativeResult {
+            calls += "export:$handle:${options.format}"
+            exported = options
+            if (exportStatus != 0) return result(exportStatus, 9)
+            File(output).writeText("EXPORTED")
+            return NativeResult(0, 9, 0, "", 0, "darktable_exported/${stagedName!!.substringBeforeLast('.')}.jpg")
+        }
+
+        override fun close(handle: Long): NativeResult {
+            calls += "close:$handle"
+            return result(0)
+        }
+
+        var workflowStatus = 0
+
+        /** Each set workflow with the number of [calls] made before it (kept apart so call lists stay comparable). */
+        val workflows = mutableListOf<Pair<String, Int>>()
+
+        override fun setWorkflow(workflow: String): NativeResult {
+            workflows += workflow to calls.size
+            return result(workflowStatus, 1)
+        }
+
+        override fun shutdown() = result(0)
+    }
+
+    private val bridge = FakeBridge()
+    private lateinit var worker: EngineWorker
+
+    @Before
+    fun setUp() {
+        staging = File(temp.root, "requests")
+        worker = EngineWorker(files, bridge, staging) { unusable = true }
+    }
+
+    private fun request(
+        id: String = "req-1",
+        extension: String = "CR2",
+        version: Int = EngineProtocol.VERSION,
+        max: Int = 2048,
+        output: ByteArrayOutputStream = ByteArrayOutputStream(),
+        edits: List<WorkEdit> = emptyList(),
+        rawName: String = "",
+        withSidecar: Boolean = true,
+        session: String = "",
+        sidecar: String = "XMP",
+        export: ExportOptions? = null,
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+        pickBox: DoubleArray? = null,
+        pickTarget: String? = null,
+        targetL: Double = 50.0,
+        maskGeometryGrid: Int = 0,
+        maskOperation: String? = null,
+        maskPriority: Int = 0,
+    ) = WorkRequest(
+        version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
+        if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
+        sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
+        targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
+    )
+
+    private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
+        WorkEdit(operation, 0, ByteArray(8) { value }, enabled)
+
+    private fun exportOptions(format: String = "jpeg", scaling: Boolean = false, factor: Double = 1.0) = ExportOptions(
+        format, listOf("quality" to "95"), 0, 0, scaling, factor, upscale = false, highQuality = false,
+        iccType = -1, iccIntent = 4, pattern = "\$(FILE_FOLDER)/darktable_exported/\$(FILE_NAME)",
+    )
+
+    private fun exportRequest(
+        id: String = "exp-1",
+        output: ByteArrayOutputStream = ByteArrayOutputStream(),
+        options: ExportOptions? = exportOptions(),
+        rawName: String = "IMG_1234.CR2",
+        edits: List<WorkEdit> = emptyList(),
+        session: String = "",
+        workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
+    ) = request(id, output = output, rawName = rawName, edits = edits, session = session, export = options, workflow = workflow)
+
+    @Test
+    fun anExportDeliversTheFileAndTheExpandedName() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleExport(exportRequest(output = output))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("darktable_exported/IMG_1234.jpg", result.outputName)
+        assertEquals("EXPORTED", output.toString())
+        assertEquals("IMG_1234.CR2", bridge.stagedName)
+        assertEquals(listOf("initialize", "open", "export:7:jpeg", "close:7"), bridge.calls)
+        assertEquals(listOf("quality" to "95"), bridge.exported!!.settings)
+        assertTrue(staging.list()!!.isEmpty())
+    }
+
+    @Test
+    fun anExportFailureDeliversNothing() {
+        bridge.exportStatus = 12
+        val output = ByteArrayOutputStream()
+        val result = worker.handleExport(exportRequest(output = output))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals("", result.outputName)
+        assertEquals(0, output.size())
+        assertEquals("close:7", bridge.calls.last())
+    }
+
+    @Test
+    fun invalidExportsAreRejectedBeforeTheEngineRuns() {
+        val invalid = listOf(
+            exportRequest(options = null),
+            exportRequest(edits = listOf(edit())),
+            exportRequest(session = "img"),
+            exportRequest(options = exportOptions(format = "webp")),
+            exportRequest(options = exportOptions(scaling = true, factor = 0.0)),
+            exportRequest(options = exportOptions().copy(pattern = " ")),
+            exportRequest(options = exportOptions().copy(maxWidth = -1)),
+            exportRequest(options = exportOptions().copy(settings = List(17) { "k" to "v" })),
+            exportRequest(options = exportOptions().copy(settings = listOf("" to "v"))),
+        )
+        for (request in invalid) {
+            assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleExport(request).outcome)
+        }
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(export = exportOptions())).outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun anExportClosesAnOpenPreviewSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handleExport(exportRequest())
+        assertEquals(listOf("close:7", "open", "export:7:jpeg", "close:7"), bridge.calls.takeLast(4))
+    }
+
+    @Test
+    fun aPreviewSessionKeepsTheImageOpenAndAppliesOnlyChangedEdits() {
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request("a", session = "img", output = output, edits = listOf(valued("exposure", 1)))).outcome)
+        assertEquals("PREVIEW-DATA", output.toString())
+        worker.handle(request("b", session = "img", edits = listOf(valued("exposure", 1), valued("bilat", 2))))
+        worker.handle(request("c", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2))))
+        worker.handle(request("d", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2, enabled = false))))
+        worker.handle(request("e", session = "img", edits = listOf(valued("exposure", 3), valued("bilat", 2, enabled = false))))
+        assertEquals(
+            listOf(
+                "initialize", "open", "edit:7:exposure:0:8", "preview:7:2048",
+                "edit:7:bilat:0:8", "preview:7:2048",
+                "edit:7:exposure:0:8", "preview:7:2048",
+                "edit:7:bilat:0:8", "preview:7:2048",
+                "preview:7:2048",
+            ),
+            bridge.calls,
+        )
+        assertEquals(listOf(".session"), staging.list()!!.toList())
+        assertEquals(listOf("image.CR2", "image.CR2.xmp"), File(staging, ".session").list()!!.sorted())
+    }
+
+    @Test
+    fun aRemovedEditOrADifferentImageOrSidecarReopens() {
+        worker.handle(request("a", session = "img", edits = listOf(valued("exposure", 1), valued("bilat", 2))))
+        worker.handle(request("b", session = "img", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        worker.handle(request("c", session = "other", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        worker.handle(request("d", session = "other", sidecar = "XMP2", edits = listOf(valued("bilat", 2))))
+        assertEquals(listOf("close:7", "open", "edit:7:bilat:0:8", "preview:7:2048"), bridge.calls.takeLast(4))
+        assertEquals("XMP2", bridge.stagedSidecar)
+        worker.handle(request("e", session = "other", withSidecar = false, edits = listOf(valued("bilat", 2))))
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals(4, bridge.calls.count { it == "close:7" })
+    }
+
+    @Test
+    fun otherRequestsAndFailuresCloseTheSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handle(request("b"))
+        assertEquals(listOf("close:7", "open", "render:7:2048", "close:7"), bridge.calls.takeLast(4))
+        assertTrue(staging.list()!!.isEmpty())
+
+        worker.handle(request("c", session = "img"))
+        worker.handleSidecar(request("d", edits = listOf(edit())))
+        assertEquals("close:7", bridge.calls[bridge.calls.lastIndexOf("preview:7:2048") + 1])
+
+        bridge.calls.clear()
+        worker.handle(request("e", session = "img"))
+        bridge.renderStatus = 11
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("f", session = "img")).outcome)
+        assertEquals(listOf("open", "preview:7:2048", "preview:7:2048", "close:7"), bridge.calls)
+        assertTrue(staging.list()!!.isEmpty())
+
+        bridge.renderStatus = 0
+        bridge.setParamsStatus = 4
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("g", session = "img", edits = listOf(edit()))).outcome)
+        assertEquals(listOf("open", "edit:7:exposure:0:28", "close:7"), bridge.calls)
+        bridge.setParamsStatus = 0
+        worker.handle(request("h", session = "img", edits = listOf(edit())))
+        assertEquals(listOf("open", "edit:7:exposure:0:28", "preview:7:2048"), bridge.calls.takeLast(3))
+    }
+
+    @Test
+    fun anEditEqualToTheOpenedParamsCountsAsAppliedInASession() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        worker.handle(request("a", session = "img", edits = listOf(edit())))
+        bridge.setParamsStatus = 0
+        worker.handle(request("b", session = "img", edits = listOf(edit())))
+        assertEquals(1, bridge.calls.count { it.startsWith("edit") })
+        assertEquals(1, bridge.calls.count { it == "open" })
+    }
+
+    @Test
+    fun rejectsAnOverlongSessionKey() {
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(session = "k".repeat(5000))).outcome)
+    }
+
+    private fun edit(operation: String = "exposure", priority: Int = 0, size: Int = 28) =
+        WorkEdit(operation, priority, ByteArray(size) { 1 })
+
+    @Test
+    fun forwardsTheRequestedEnabledStateOfEachEdit() {
+        val result = worker.handle(
+            request(edits = listOf(edit("exposure"), WorkEdit("bilat", 0, ByteArray(20) { 1 }, enabled = false))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(listOf(true, false), bridge.enabledStates)
+    }
+
+    @Test
+    fun forwardsTheInstanceLabelOfAnEdit() {
+        val result = worker.handle(
+            request(edits = listOf(WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, "renamed base"))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.any { it == "edit:7:exposure:0:28:renamed base" })
+    }
+
+    @Test
+    fun rejectsAnOverlongInstanceLabel() {
+        val result = worker.handle(request(edits = listOf(WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, "x".repeat(200)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    private fun maskEdit(blend: ByteArray? = ByteArray(BlendParams.SIZE) { 7 }, masks: ByteArray? = Masks.encodeForms(
+        listOf(MaskForm(0, 101, MaskType.CIRCLE, "circle", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(CirclePoint(0.5f, 0.5f, 0.2f, 0.01f))), 1)),
+    )) = WorkEdit("exposure", 0, ByteArray(28) { 1 }, true, null, blend, masks)
+
+    @Test
+    fun routesAMaskEditThroughSetModuleMask() {
+        val result = worker.handle(request(edits = listOf(maskEdit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        val tlv = Masks.encodeForms(listOf(MaskForm(0, 101, MaskType.CIRCLE, "circle", MaskForm.VERSION,
+            floatArrayOf(0f, 0f), MaskPoints.encode(listOf(CirclePoint(0.5f, 0.5f, 0.2f, 0.01f))), 1)))
+        assertTrue(bridge.calls.any { it == "maskedit:7:exposure:0:28:420:${tlv.size}" })
+        assertFalse(bridge.calls.any { it.startsWith("edit:") })
+    }
+
+    @Test
+    fun aParametricOnlyMaskEditIsJustABlendEdit() {
+        val result = worker.handle(request(edits = listOf(maskEdit(masks = null))))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.any { it == "maskedit:7:exposure:0:28:420:null" })
+    }
+
+    @Test
+    fun rejectsMaskFormsWithoutBlendParams() {
+        val result = worker.handle(request(edits = listOf(maskEdit(blend = null))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+        assertTrue(bridge.calls.none { it.startsWith("maskedit") || it.startsWith("edit:") })
+    }
+
+    @Test
+    fun rejectsAWrongSizedBlendBlob() {
+        val result = worker.handle(request(edits = listOf(maskEdit(blend = ByteArray(100)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    @Test
+    fun rejectsOversizedMaskForms() {
+        val result = worker.handle(request(edits = listOf(maskEdit(masks = ByteArray(EngineProtocol.MAX_MASK_BYTES + 1)))))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+    }
+
+    @Test
+    fun aSessionReappliesAnEditWhoseMaskChanged() {
+        val first = maskEdit()
+        worker.handle(request(id = "a", session = "img", edits = listOf(first)))
+        assertTrue(bridge.calls.any { it.startsWith("maskedit") })
+        assertEquals(1, bridge.calls.count { it == "open" })
+        bridge.calls.clear()
+        val changedMask = maskEdit(masks = Masks.encodeForms(emptyList()))
+        worker.handle(request(id = "b", session = "img", edits = listOf(changedMask)))
+        assertTrue("the changed mask must be re-applied", bridge.calls.any { it.startsWith("maskedit") })
+        bridge.calls.clear()
+        worker.handle(request(id = "c", session = "img", edits = listOf(changedMask)))
+        assertFalse("an unchanged mask edit must not be re-applied", bridge.calls.any { it.startsWith("maskedit") })
+        assertEquals("the session stays open", 0, bridge.calls.count { it == "open" })
+    }
+
+    @Test
+    fun rendersAndDeliversTheImageThenCleansUp() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("PNG-DATA", output.toString())
+        assertEquals("RAW", bridge.stagedRaw)
+        assertEquals("XMP", bridge.stagedSidecar)
+        assertEquals(listOf("initialize", "open", "render:7:2048", "close:7"), bridge.calls)
+        assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun stagesTheRawUnderItsRealNameSoDerivedFromIsReal() {
+        worker.handle(request(rawName = "IMG_0001.CR2"))
+        assertEquals("IMG_0001.CR2", bridge.stagedName)
+    }
+
+    @Test
+    fun unsafeOrInconsistentNamesFallBackToAGenericName() {
+        val unsafe = listOf("../x.CR2", "a/b.CR2", "a\\b.CR2", "..", ".", "a\u0000.CR2", "name.NEF", "noextension", "x".repeat(300) + ".CR2", "")
+        for (name in unsafe) {
+            bridge.stagedName = null
+            worker.handle(request(rawName = name))
+            assertEquals(name, "image.CR2", bridge.stagedName)
+        }
+        worker.handle(request(rawName = "Photo (1) \u00e9.cr2", extension = "cr2"))
+        assertEquals("Photo (1) \u00e9.cr2", bridge.stagedName)
+    }
+
+    @Test
+    fun initializesTheEngineOnlyOnce() {
+        worker.handle(request("a"))
+        worker.handle(request("b"))
+        assertEquals(1, bridge.calls.count { it == "initialize" })
+    }
+
+    @Test
+    fun rejectsInvalidRequestsWithoutTouchingTheEngine() {
+        val invalid = listOf(
+            request(id = "../evil"), request(id = ""), request(extension = "c/r2"), request(extension = ""),
+            request(version = 1), request(max = -1), request(max = 40000),
+        )
+        invalid.forEach { assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(it).outcome) }
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun anUnsupportedHistoryIsANativeErrorAndNeverRenders() {
+        bridge.openStatus = 9
+        val result = worker.handle(request())
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(9, result.status)
+        assertEquals(6, result.stage)
+        assertFalse(bridge.calls.any { it.startsWith("render") })
+        assertTrue(staging.listFiles()!!.isEmpty())
+        assertFalse(unusable)
+    }
+
+    @Test
+    fun aFailedRenderStillClosesTheImage() {
+        bridge.renderStatus = 11
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertTrue(bridge.calls.contains("close:7"))
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun aFailedInitializationMakesTheEngineUnusable() {
+        bridge.initializeStatus = 4
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("a")).outcome)
+        assertTrue(unusable)
+        assertEquals(EngineOutcome.ENGINE_UNUSABLE, worker.handle(request("b")).outcome)
+        assertEquals(1, bridge.calls.size)
+    }
+
+    @Test
+    fun anUnwritableOutputIsRejectedBeforeAnyWork() {
+        val result = worker.handle(
+            WorkRequest(
+                EngineProtocol.VERSION, "req-1", "CR2", ByteArrayInputStream(ByteArray(1)),
+                ByteArrayInputStream(ByteArray(1)), ByteArrayOutputStream(), 1024, outputWritable = { false },
+            ),
+        )
+        assertEquals(EngineOutcome.IO_ERROR, result.outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun reportsEveryStageToTheFaultHook() {
+        val stages = mutableListOf<String>()
+        val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
+        hooked.handle(request())
+        assertEquals(listOf("initialize", "stage", "open", "render", "deliver"), stages)
+    }
+
+    @Test
+    fun missingEngineFilesAreReportedAndRetried() {
+        prepareFailures = 1
+        val first = worker.handle(request("a"))
+        assertEquals(EngineOutcome.STARTUP_ERROR, first.outcome)
+        assertTrue(first.message.contains("cameras.xml"))
+        assertFalse(unusable)
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request("b")).outcome)
+    }
+
+    @Test
+    fun appliesTheEditBeforeRendering() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(listOf("initialize", "open", "edit:7:exposure:0:28", "render:7:2048", "close:7"), bridge.calls)
+        assertEquals("PNG-DATA", output.toString())
+    }
+
+    @Test
+    fun acceptsColorBalanceRgbForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorbalancergb", 0, 132)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:colorbalancergb:0:132"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("colorbalancergb", 0, 132)))).outcome)
+        assertEquals(listOf("open", "edit:7:colorbalancergb:0:132", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsVignetteForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("vignette", 0, 44)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:vignette:0:44"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("vignette", 0, 44)))).outcome)
+        assertEquals(listOf("open", "edit:7:vignette:0:44", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsToneEqualForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("toneequal", 0, 72)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:toneequal:0:72"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("toneequal", 0, 72)))).outcome)
+        assertEquals(listOf("open", "edit:7:toneequal:0:72", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsSigmoidForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("sigmoid", 0, 56)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:sigmoid:0:56"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("sigmoid", 0, 56)))).outcome)
+        assertEquals(listOf("open", "edit:7:sigmoid:0:56", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsPrimariesForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("primaries", 0, 32)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:primaries:0:32"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("primaries", 0, 32)))).outcome)
+        assertEquals(listOf("open", "edit:7:primaries:0:32", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsNlmeansForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("nlmeans", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:nlmeans:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("nlmeans", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:nlmeans:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsHazeremovalForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("hazeremoval", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:hazeremoval:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("hazeremoval", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:hazeremoval:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsDenoiseprofileForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("denoiseprofile", 0, 416)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:denoiseprofile:0:416"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("denoiseprofile", 0, 416)))).outcome)
+        assertEquals(listOf("open", "edit:7:denoiseprofile:0:416", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsHotpixelsForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("hotpixels", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:hotpixels:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("hotpixels", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:hotpixels:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsCacorrectForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("cacorrect", 0, 8)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:cacorrect:0:8"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("cacorrect", 0, 8)))).outcome)
+        assertEquals(listOf("open", "edit:7:cacorrect:0:8", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsCacorrectRgbForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("cacorrectrgb", 0, 20)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:cacorrectrgb:0:20"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("cacorrectrgb", 0, 20)))).outcome)
+        assertEquals(listOf("open", "edit:7:cacorrectrgb:0:20", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsGrainForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("grain", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:grain:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("grain", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:grain:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsCensorizeForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("censorize", 0, 16)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:censorize:0:16"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("censorize", 0, 16)))).outcome)
+        assertEquals(listOf("open", "edit:7:censorize:0:16", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsBlursForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("blurs", 0, 36)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:blurs:0:36"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("blurs", 0, 36)))).outcome)
+        assertEquals(listOf("open", "edit:7:blurs:0:36", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsEnlargeCanvasForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("enlargecanvas", 0, 20)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:enlargecanvas:0:20"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("enlargecanvas", 0, 20)))).outcome)
+        assertEquals(listOf("open", "edit:7:enlargecanvas:0:20", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsColorHarmonizerForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorharmonizer", 0, 60)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:colorharmonizer:0:60"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("colorharmonizer", 0, 60)))).outcome)
+        assertEquals(listOf("open", "edit:7:colorharmonizer:0:60", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsBordersForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("borders", 0, 120)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:borders:0:120"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("borders", 0, 120)))).outcome)
+        assertEquals(listOf("open", "edit:7:borders:0:120", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsRetouchForPreviewAndSidecarWriting() {
+        // retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), above the old 4 KiB cap
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("retouch", 0, 13260)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:retouch:0:13260"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("retouch", 0, 13260)))).outcome)
+        assertEquals(listOf("open", "edit:7:retouch:0:13260", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun acceptsColorEqualizerForPreviewAndSidecarWriting() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
+        assertTrue(bridge.calls.contains("edit:7:colorequal:0:128"))
+        bridge.calls.clear()
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSidecar(request(edits = listOf(edit("colorequal", 0, 128)))).outcome)
+        assertEquals(listOf("open", "edit:7:colorequal:0:128", "write:7", "close:7"), bridge.calls)
+    }
+
+    @Test
+    fun anUnchangedEditStillRendersTheOpenedHistory() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val result = worker.handle(request(edits = listOf(edit())))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.calls.contains("render:7:2048"))
+    }
+
+    @Test
+    fun anUnsupportedEditIsANativeErrorAndNeverRenders() {
+        bridge.setParamsStatus = NativeStatus.UNSUPPORTED_EDIT
+        val result = worker.handle(request(edits = listOf(edit())))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(NativeStatus.UNSUPPORTED_EDIT, result.status)
+        assertFalse(bridge.calls.any { it.startsWith("render") })
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun deliversTheCandidateSidecarAndCleansUp() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit("bilat", 0, 20))))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("CANDIDATE-XMP", output.toString())
+        assertEquals(listOf("initialize", "open", "edit:7:bilat:0:20", "write:7", "close:7"), bridge.calls)
+        assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun aSidecarWriteOfAnUnchangedEditReportsNoChangesAndDeliversNothing() {
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.NO_CHANGES, result.outcome)
+        assertEquals(0, output.size())
+        assertFalse(bridge.calls.any { it.startsWith("write") })
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun aFailedSidecarWriteDeliversNothing() {
+        bridge.writeStatus = 15
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit())))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(15, result.status)
+        assertEquals(0, output.size())
+        assertTrue(bridge.calls.contains("close:7"))
+    }
+
+    @Test
+    fun sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession() {
+        bridge.lensDefaultsFound = true
+        bridge.lensDefaultsParams = ByteArray(356) { 7 }
+        val first = worker.handleSessionInfo(request(id = "info-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, first.outcome)
+        assertTrue(first.lensFound)
+        assertArrayEquals(ByteArray(356) { 7 }, first.lensParams)
+        // the same session is reused, not reopened
+        val opens = bridge.calls.count { it == "open" }
+        val second = worker.handleSessionInfo(request(id = "info-2", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, second.outcome)
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // no session key: rejected before any staging
+        val invalid = worker.handleSessionInfo(request(id = "info-3", session = ""))
+        assertEquals(EngineOutcome.INVALID_REQUEST, invalid.outcome)
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // nothing found propagates as found=false with empty params
+        bridge.lensDefaultsFound = false
+        bridge.lensDefaultsParams = ByteArray(0)
+        val third = worker.handleSessionInfo(request(id = "info-4", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, third.outcome)
+        assertFalse(third.lensFound)
+        assertEquals(0, third.lensParams!!.size)
+    }
+
+    @Test
+    fun maskGeometryAppliesThePendingEditsToTheSessionFirst() {
+        // the preview rendered with a crop edit; the geometry request carries the same edits
+        val crop = valued("crop", 3)
+        worker.handle(request(id = "prev-1", session = "s1", edits = listOf(crop)))
+        val opens = bridge.calls.count { it == "open" }
+        val same = worker.handleSessionInfo(request(id = "geo-1", session = "s1", edits = listOf(crop), maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.SUCCESS, same.outcome)
+        assertEquals(4 + 4 * 25, same.maskGeometry!!.size)
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:crop") }) // already applied: not again
+        assertEquals(opens, bridge.calls.count { it == "open" })
+        // a changed edit is applied before the geometry is sampled, and the next preview does not apply it again
+        val flip = valued("flip", 1)
+        val changed = worker.handleSessionInfo(request(id = "geo-2", session = "s1", edits = listOf(crop, flip), maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.SUCCESS, changed.outcome)
+        val flipAt = bridge.calls.indexOfFirst { it.startsWith("edit:7:flip") }
+        assertTrue(flipAt in 0 until bridge.calls.lastIndexOf("maskGeometry:7:5"))
+        worker.handle(request(id = "prev-2", session = "s1", edits = listOf(crop, flip)))
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:flip") })
+        assertEquals(opens, bridge.calls.count { it == "open" })
+    }
+
+    @Test
+    fun maskGeometryRejectsBadGridsAndReportsNativeFailures() {
+        val tooSmall = worker.handleSessionInfo(request(id = "geo-1", session = "s1", maskGeometryGrid = 1))
+        assertEquals(EngineOutcome.INVALID_REQUEST, tooSmall.outcome)
+        val tooLarge = worker.handleSessionInfo(request(id = "geo-2", session = "s1", maskGeometryGrid = 130))
+        assertEquals(EngineOutcome.INVALID_REQUEST, tooLarge.outcome)
+        val badEdit = worker.handleSessionInfo(
+            request(id = "geo-3", session = "s1", edits = listOf(WorkEdit("nosuchop", 0, ByteArray(4))), maskGeometryGrid = 5),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, badEdit.outcome)
+        assertFalse(bridge.calls.any { it.startsWith("maskGeometry") })
+        bridge.geometryStatus = 11
+        val failed = worker.handleSessionInfo(request(id = "geo-4", session = "s1", maskGeometryGrid = 5))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(11, failed.status)
+        assertNull(failed.maskGeometry)
+        // without a grid the request stays a lens-defaults request
+        val lens = worker.handleSessionInfo(request(id = "geo-5", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, lens.outcome)
+        assertNull(lens.maskGeometry)
+    }
+
+    @Test
+    fun blendingOpsAreQueriedOnOpenAndCarriedBySessionResults() {
+        val preview = worker.handle(request(id = "r-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, preview.outcome)
+        assertEquals("exposure,denoise,sharpen", preview.blendingOps)
+        assertEquals(listOf("blendingOps:7"), bridge.blendingOpsCalls)
+
+        // session info reuses the open session's ops without re-querying
+        val info = worker.handleSessionInfo(request(id = "i-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, info.outcome)
+        assertEquals("exposure,denoise,sharpen", info.blendingOps)
+        assertEquals(1, bridge.blendingOpsCalls.size)
+
+        // a failed query degrades to empty, not an error
+        bridge.blendingOpsValue = null
+        val reopened = worker.handle(request(id = "r-2", session = "other"))
+        assertEquals(EngineOutcome.SUCCESS, reopened.outcome)
+        assertEquals("", reopened.blendingOps)
+    }
+
+    @Test
+    fun maskPreviewRendersTheInstanceMaskThroughTheSession() {
+        val crop = valued("crop", 3)
+        worker.handle(request(id = "prev-1", session = "s1", edits = listOf(crop)))
+        val out = ByteArrayOutputStream()
+        val mask = worker.handle(request(
+            id = "mask-1", session = "s1", edits = listOf(crop), maskOperation = "exposure", maskPriority = 1, output = out,
+        ))
+        assertEquals(EngineOutcome.SUCCESS, mask.outcome)
+        assertEquals("MASK-DATA", out.toString())
+        assertTrue(bridge.calls.any { it == "mask:7:exposure:1:2048" })
+        // the edits were already applied: not again, and no extra preview render
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:crop") })
+        assertEquals(1, bridge.calls.count { it.startsWith("preview:") })
+        // the next normal preview renders the image again
+        worker.handle(request(id = "prev-2", session = "s1", edits = listOf(crop)))
+        assertEquals(2, bridge.calls.count { it.startsWith("preview:") })
+    }
+
+    @Test
+    fun maskPreviewValidationAndNativeFailure() {
+        val noSession = worker.handle(request(id = "m-1", maskOperation = "exposure"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noSession.outcome)
+        val badOp = worker.handle(request(id = "m-2", session = "s1", maskOperation = "nosuchop"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, badOp.outcome)
+        val badPriority = worker.handle(request(id = "m-3", session = "s1", maskOperation = "exposure", maskPriority = -1))
+        assertEquals(EngineOutcome.INVALID_REQUEST, badPriority.outcome)
+        assertFalse(bridge.calls.any { it.startsWith("mask:") })
+        bridge.renderStatus = 11
+        val failed = worker.handle(request(id = "m-4", session = "s1", maskOperation = "exposure"))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(11, failed.status)
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheAutoExposure() {
+        bridge.exposureAutoEv = -0.75
+        val ok = worker.handleSessionInfo(
+            request(id = "auto-1", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7),
+                pickTarget = EngineProtocol.PICK_EXPOSURE, targetL = 50.0),
+        )
+        assertEquals(EngineOutcome.SUCCESS, ok.outcome)
+        assertEquals(-0.75, ok.autoValue, 0.0)
+        assertTrue(bridge.calls.any { it.startsWith("exposureAuto:0.2,0.3,0.6,0.7:50.0") })
+        // an invalid box is rejected without touching the engine
+        val bad = worker.handleSessionInfo(
+            request(id = "auto-2", session = "s1", pickBox = doubleArrayOf(0.9, 0.9, 0.1, 0.1),
+                pickTarget = EngineProtocol.PICK_EXPOSURE),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, bad.outcome)
+        // a pick box without a target (or with an unknown one) is rejected without touching the engine
+        val noTarget = worker.handleSessionInfo(request(id = "auto-3", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7)))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noTarget.outcome)
+        val unknownTarget = worker.handleSessionInfo(
+            request(id = "auto-4", session = "s1", pickBox = doubleArrayOf(0.2, 0.3, 0.6, 0.7), pickTarget = "cbBogus"),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, unknownTarget.outcome)
+        assertEquals(1, bridge.calls.count { it.startsWith("exposureAuto") })
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheColorBalanceFulcrums() {
+        bridge.colorBalanceValue = 3.5
+        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+        val white = worker.handleSessionInfo(
+            request(id = "cb-1", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM),
+        )
+        assertEquals(EngineOutcome.SUCCESS, white.outcome)
+        assertEquals(3.5, white.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("colorBalanceAuto:0.1,0.1,0.4,0.4:$CB_FULCRUM_WHITE"))
+        val gray = worker.handleSessionInfo(
+            request(id = "cb-2", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_CB_GRAY_FULCRUM),
+        )
+        assertEquals(EngineOutcome.SUCCESS, gray.outcome)
+        assertEquals(3.5, gray.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("colorBalanceAuto:0.1,0.1,0.4,0.4:$CB_FULCRUM_GRAY"))
+        // a target without a pick box is rejected without touching the engine
+        val noBox = worker.handleSessionInfo(request(id = "cb-3", session = "s1", pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noBox.outcome)
+        assertEquals(2, bridge.calls.count { it.startsWith("colorBalanceAuto") })
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheColorHarmonizerHue() {
+        bridge.hueValue = 0.31
+        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+        val result = worker.handleSessionInfo(
+            request(id = "ch-1", session = "s1", pickBox = box, pickTarget = "chAnchor"),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(0.31, result.autoValue, 0.0)
+        assertTrue(bridge.calls.contains("hueAuto:0.1,0.1,0.4,0.4"))
+        // every custom node hue field is a pick target too
+        val node = worker.handleSessionInfo(
+            request(id = "ch-2", session = "s1", pickBox = box, pickTarget = "chCustomHue2"),
+        )
+        assertEquals(EngineOutcome.SUCCESS, node.outcome)
+        assertEquals(2, bridge.calls.count { it.startsWith("hueAuto") })
+    }
+
+    @Test
+    fun rejectsInvalidEditsWithoutTouchingTheEngine() {
+        val invalid = listOf(
+            worker.handleSidecar(request()), // a sidecar write needs an edit
+            worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
+            worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
+            worker.handle(request(edits = listOf(edit("diffuse")))),
+            worker.handle(request(edits = listOf(edit(priority = -1)))),
+            worker.handle(request(edits = listOf(edit(size = 0)))),
+            worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),
+        )
+        invalid.forEach { assertEquals(EngineOutcome.INVALID_REQUEST, it.outcome) }
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun reportsEditAndWriteStagesToTheFaultHook() {
+        val stages = mutableListOf<String>()
+        val hooked = EngineWorker(files, bridge, staging, faults = { stages += it }) { unusable = true }
+        hooked.handleSidecar(request(edits = listOf(edit())))
+        assertEquals(listOf("initialize", "stage", "open", "edit", "write", "deliver"), stages)
+    }
+
+    @Test
+    fun setsTheWorkflowBeforeTheFirstOpenAndOnlyWhenItChanges() {
+        val filmic = "scene-referred (filmic)"
+        worker.handleSidecar(request("a", withSidecar = false, workflow = filmic))
+        assertEquals(listOf(filmic to bridge.calls.indexOf("open")), bridge.workflows)
+        worker.handle(request("b", workflow = filmic))
+        assertEquals(1, bridge.workflows.size)
+        worker.handleExport(exportRequest(workflow = "none"))
+        assertEquals(listOf(filmic, "none"), bridge.workflows.map { it.first })
+        assertEquals("open", bridge.calls[bridge.workflows.last().second])
+    }
+
+    @Test
+    fun aDifferentWorkflowReopensThePreviewSession() {
+        worker.handle(request("a", session = "img"))
+        worker.handle(request("b", session = "img"))
+        assertEquals(1, bridge.calls.count { it == "open" })
+        worker.handle(request("c", session = "img", workflow = "display-referred (legacy)"))
+        assertEquals(listOf("close:7", "open", "preview:7:2048"), bridge.calls.takeLast(3))
+        assertEquals(
+            listOf(EngineProtocol.DEFAULT_WORKFLOW, "display-referred (legacy)"),
+            bridge.workflows.map { it.first },
+        )
+    }
+
+    @Test
+    fun rejectsAnUnknownWorkflow() {
+        val result = worker.handle(request(workflow = "scene-referred (unknown)"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, result.outcome)
+        assertTrue(bridge.calls.isEmpty())
+        assertTrue(bridge.workflows.isEmpty())
+    }
+
+    @Test
+    fun aFailedWorkflowOpensNothingAndIsSetAgainNextTime() {
+        bridge.workflowStatus = 3
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("a", output = output)).outcome)
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request("b", session = "img")).outcome)
+        assertFalse("open" in bridge.calls)
+        assertEquals(0, output.size())
+        assertTrue(staging.listFiles().orEmpty().isEmpty())
+        bridge.workflowStatus = 0
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request("c")).outcome)
+        assertEquals(3, bridge.workflows.size)
+    }
+
+    @Test
+    fun createsTheDefaultSidecarOfARawWithoutOne() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, withSidecar = false))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals("CANDIDATE-XMP", output.toString())
+        assertEquals(listOf("initialize", "open", "write:7", "close:7"), bridge.calls)
+        assertTrue(staging.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun editsNeedTheOpenedSidecarAndAPresentSidecarNeedsAnEdit() {
+        // edits on a RAW without sidecar: create the default first and pass it back
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request(edits = listOf(edit()), withSidecar = false)).outcome)
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request()).outcome)
+        assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun aRenderWithoutSidecarOpensWithDefaults() {
+        val output = ByteArrayOutputStream()
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(output = output, withSidecar = false)).outcome)
+        assertTrue(bridge.openedWithoutSidecar)
+        assertEquals("PNG-DATA", output.toString())
+    }
+
+    @Test
+    fun aDefaultSidecarFailureDeliversNothing() {
+        bridge.openStatus = 10
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, withSidecar = false))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun appliesSeveralEditsInOrderAndWritesOnce() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(
+            request(output = output, edits = listOf(edit("exposure"), edit("bilat", 0, 20), edit("sharpen", 0, 12))),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(
+            listOf("initialize", "open", "edit:7:exposure:0:28", "edit:7:bilat:0:20", "edit:7:sharpen:0:12", "write:7", "close:7"),
+            bridge.calls,
+        )
+    }
+
+    @Test
+    fun anEditEqualToTheOpenedParamsIsSkippedButTheOthersStillCount() {
+        // the fake reports NO_CHANGES for every edit: nothing to write
+        bridge.setParamsStatus = NativeStatus.NO_CHANGES
+        val output = ByteArrayOutputStream()
+        val result = worker.handleSidecar(request(output = output, edits = listOf(edit("exposure"), edit("sharpen", 0, 12))))
+        assertEquals(EngineOutcome.NO_CHANGES, result.outcome)
+        assertEquals(0, output.size())
+        assertFalse(bridge.calls.any { it.startsWith("write") })
+    }
+}

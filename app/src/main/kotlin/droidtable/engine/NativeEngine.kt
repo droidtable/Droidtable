@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package droidtable.engine
+
+/**
+ * Result of one JNI call. Constructed from native code; keep both constructor signatures in sync with droidtable_jni.c.
+ * [outputName] is set by `export` only: the expanded file name relative to the RAW's folder.
+ */
+class NativeResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val handle: Long,
+    val outputName: String,
+) {
+    constructor(status: Int, stage: Int, nativeCode: Int, message: String, handle: Long) :
+        this(status, stage, nativeCode, message, handle, "")
+
+    val ok: Boolean get() = status == 0
+}
+
+/**
+ * Result of a JNI call that returns one double (dd_host_exposure_auto). Constructed from native code;
+ * keep the constructor signature in sync with droidtable_jni.c.
+ */
+class NativeValueResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val value: Double,
+) {
+    val ok: Boolean get() = status == 0
+}
+
+/**
+ * Result of the lens-defaults JNI call (dd_host_lens_defaults): the lens module's default params for the
+ * open image after its EXIF + Lensfun database search, and whether any correction source was found.
+ * Constructed from native code; keep the constructor signature in sync with droidtable_jni.c.
+ */
+class NativeLensResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val found: Boolean,
+    val params: ByteArray,
+) {
+    val ok: Boolean get() = status == 0
+}
+
+/**
+ * Result of a JNI call that returns a float array (dd_host_mask_geometry); [values] is empty on failure.
+ * Constructed from native code; keep the constructor signature in sync with droidtable_jni.c.
+ */
+class NativeFloatsResult(
+    val status: Int,
+    val stage: Int,
+    val nativeCode: Int,
+    val message: String,
+    val values: FloatArray,
+) {
+    val ok: Boolean get() = status == 0
+}
+
+/** Fulcrum selectors for [NativeBridge.colorBalanceAuto]; keep in sync with DD_CB_FULCRUM_* in droidtable_host.h. */
+const val CB_FULCRUM_WHITE = 0
+const val CB_FULCRUM_GRAY = 1
+
+/** dd_status values the worker interprets; keep in sync with droidtable_host.h. */
+object NativeStatus {
+    const val UNSUPPORTED_EDIT = 16
+    /** The submitted params equal the opened ones; nothing was appended. */
+    const val NO_CHANGES = 17
+}
+
+/** The native engine as the worker uses it; replaceable in tests. */
+interface NativeBridge {
+    fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String): NativeResult
+
+    /**
+     * Sets darktable's workflow preference (`plugins/darkroom/workflow`) for the next open (dd_host_set_workflow).
+     * Only valid while no image is open.
+     */
+    fun setWorkflow(workflow: String): NativeResult
+
+    /** [sidecar] `null` opens the RAW with the default history of a fresh import (dd_host_open with a NULL sidecar). */
+    fun open(raw: String, sidecar: String?): NativeResult
+    fun render(handle: Long, output: String, maxDimension: Int): NativeResult
+
+    /** Interactive preview from the image's persistent pipe (dd_host_render_preview). */
+    fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
+
+    /**
+     * The mask of the module instance (operation, priority) rendered as the preview PNG (dd_host_render_mask):
+     * darktable's own "show mask" output, including drawn forms, parametric blendif and mask blur/feathering.
+     */
+    fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
+
+    /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
+    fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null): NativeResult
+
+    /**
+     * Appends a native history item with params and, when [blend] is non-null, the blend params and the
+     * drawn mask forms ([masks]: the TLV of Masks.encodeForms, null = drawn forms unchanged) of the same
+     * item (dd_host_set_module_mask).
+     */
+    fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null, blend: ByteArray? = null, masks: ByteArray? = null): NativeResult
+
+    /** The lens module's defaults for the open image, with its EXIF + Lensfun database search (dd_host_lens_defaults). */
+    fun lensDefaults(handle: Long): NativeLensResult
+
+    /**
+     * The exposure (EV) desktop's spot CORRECT computes for a picked region (dd_host_exposure_auto):
+     * [box] normalized to the displayed preview (x0, y0, x1, y1), [targetL] the target lightness.
+     */
+    fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
+
+    /**
+     * The color balance rgb mask fulcrum a picked region implies (dd_host_color_balance_auto):
+     * [box] normalized to the displayed preview (x0, y0, x1, y1), [fulcrum] [CB_FULCRUM_WHITE] for the
+     * white fulcrum (EV) or [CB_FULCRUM_GRAY] for the contrast gray fulcrum (0..1).
+     */
+    fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
+
+    /**
+     * The color harmonizer's hue of a picked region (dd_host_hue_auto): [box] normalized to the displayed
+     * preview (x0, y0, x1, y1); the value is the mean region color's darktable UCS hue fraction [0,1).
+     */
+    fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+
+    /**
+     * The drawn-mask coordinate geometry of the open image's preview (dd_host_mask_geometry): pipe input and preview
+     * sizes plus [grid] x [grid] samples of darktable's input<->preview distort map (layout in droidtable_host.h).
+     */
+    fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
+
+    /**
+     * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
+     * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
+     */
+    fun blendingOps(handle: Long): String?
+
+    /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
+    fun writeSidecar(handle: Long, stagingPath: String): NativeResult
+
+    /** Exports the open image to the new file [output] (dd_host_export); the result carries the expanded name. */
+    fun export(handle: Long, output: String, options: ExportOptions): NativeResult
+    fun close(handle: Long): NativeResult
+    fun shutdown(): NativeResult
+}
+
+/**
+ * The options of darktable's export module the engine takes (dd_export_options): the format module name, its
+ * darktablerc settings (keys below `plugins/imageio/format/<format>/`), the size limits and the output profile.
+ * The caller derives them the way the export module does (see droidtable.export.ExportSettings).
+ */
+data class ExportOptions(
+    val format: String,
+    val settings: List<Pair<String, String>>,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val isScaling: Boolean,
+    val scaleFactor: Double,
+    val upscale: Boolean,
+    val highQuality: Boolean,
+    /** dt_colorspaces_color_profile_type_t; -1 (NONE) uses the image's output color profile settings. */
+    val iccType: Int,
+    /** dt_iop_color_intent_t; 4 (LAST) uses the image's settings. */
+    val iccIntent: Int,
+    val pattern: String,
+)
+
+/**
+ * JNI entry points (droidtable_jni.c registers them in JNI_OnLoad). Load this class only in the
+ * `:engine` process: a native fatal exit must never take the UI with it.
+ */
+object NativeLibrary {
+    init {
+        System.loadLibrary("droidtable_jni")
+    }
+
+    @JvmStatic external fun initialize(
+        config: String, cache: String, temporary: String, resources: String, modules: String,
+    ): NativeResult
+
+    @JvmStatic external fun setWorkflow(workflow: String): NativeResult
+    @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
+    @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult
+    @JvmStatic external fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?): NativeResult
+    @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
+    @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
+    @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
+    @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+    @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
+    @JvmStatic external fun blendingOps(handle: Long): String?
+    @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
+    @JvmStatic external fun export(
+        handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
+        maxHeight: Int, isScaling: Boolean, scaleFactor: Double, upscale: Boolean, highQuality: Boolean, iccType: Int,
+        iccIntent: Int, pattern: String,
+    ): NativeResult
+    @JvmStatic external fun close(handle: Long): NativeResult
+    @JvmStatic external fun shutdown(): NativeResult
+}
+
+object NativeEngine : NativeBridge {
+    override fun initialize(config: String, cache: String, temporary: String, resources: String, modules: String) =
+        NativeLibrary.initialize(config, cache, temporary, resources, modules)
+
+    override fun setWorkflow(workflow: String) = NativeLibrary.setWorkflow(workflow)
+    override fun open(raw: String, sidecar: String?) = NativeLibrary.open(raw, sidecar)
+    override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
+    override fun renderPreview(handle: Long, output: String, maxDimension: Int) =
+        NativeLibrary.renderPreview(handle, output, maxDimension)
+    override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int) =
+        NativeLibrary.renderMask(handle, operation, priority, output, maxDimension)
+    override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?) =
+        NativeLibrary.setModuleParams(handle, operation, priority, params, enabled, name)
+    override fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?) =
+        NativeLibrary.setModuleMask(handle, operation, priority, params, enabled, name, blend, masks)
+
+    override fun lensDefaults(handle: Long) = NativeLibrary.lensDefaults(handle)
+
+    override fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double) =
+        NativeLibrary.exposureAuto(handle, box, targetL)
+
+    override fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int) =
+        NativeLibrary.colorBalanceAuto(handle, box, fulcrum)
+
+    override fun hueAuto(handle: Long, box: DoubleArray) = NativeLibrary.hueAuto(handle, box)
+
+    override fun maskGeometry(handle: Long, grid: Int) = NativeLibrary.maskGeometry(handle, grid)
+    override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
+
+    override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
+    override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(
+        handle, output, options.format, options.settings.map { it.first }.toTypedArray(),
+        options.settings.map { it.second }.toTypedArray(), options.maxWidth, options.maxHeight, options.isScaling,
+        options.scaleFactor, options.upscale, options.highQuality, options.iccType, options.iccIntent, options.pattern,
+    )
+    override fun close(handle: Long) = NativeLibrary.close(handle)
+    override fun shutdown() = NativeLibrary.shutdown()
+}

@@ -6,7 +6,7 @@ lives, how to rebuild and test, and pitfalls of this machine. The plan is in
 
 ## Build workspace
 
-Everything outside this repository lives in `D:\privat\Programming\darkdroid-build`
+Everything outside this repository lives in `D:\privat\Programming\droidtable-build`
 (no administrator rights, no system-wide PATH changes).
 
 | Directory | Contents | Created by |
@@ -14,7 +14,7 @@ Everything outside this repository lives in `D:\privat\Programming\darkdroid-bui
 | `msys64` | MSYS2 with the UCRT64 compilers, CMake, Ninja, Python and darktable's desktop dependencies | `docs/desktop-source-build.md` |
 | `source` | Pristine darktable `release-5.6.2` checkout with submodules. Never modify. | `docs/desktop-source-build.md` §3 |
 | `build`, `install` | Pristine desktop build and install; the reference darktable-cli | `docs/desktop-source-build.md` §4 |
-| `source-darkdroid-2d` | Fork checkout, branch `darkdroid/5.6.2`; remotes `origin` (fork) and `upstream` (push disabled) | `docs/darktable-fork.md` |
+| `source-darktable-2d` | Fork checkout, branch `droidtable/5.6.2`; remotes `origin` (fork) and `upstream` (push disabled) | `docs/darktable-fork.md` |
 | `build-2d-desktop`, `install-2d-desktop` | Desktop build from the fork branch (validation gate) | `docs/desktop-source-build.md` §6 |
 | `build-2d` | x86 GTK-free engine build with the host adapter | see below |
 | `android-sdk` | NDK 29.0.14206865 and CMake 3.31.6 | `docs/native-engine.md` Step 2e |
@@ -35,11 +35,11 @@ Same options as the desktop build (`docs/desktop-source-build.md` §4) plus the
 engine switch and the host adapter hook, in UCRT64:
 
 ```bash
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
-cmake -G Ninja -S source-darkdroid-2d -B build-2d \
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
+cmake -G Ninja -S source-darktable-2d -B build-2d \
   -DCMAKE_BUILD_TYPE=Release -DBINARY_PACKAGE_BUILD=ON -DBUILD_MSYS2_INSTALL=ON \
   -DDARKTABLE_ENGINE_ONLY=ON \
-  "-DCMAKE_PROJECT_INCLUDE=D:/privat/Programming/darkdroid/Darkdroid/native/host/InjectHost.cmake" \
+  "-DCMAKE_PROJECT_INCLUDE=D:/privat/Programming/droidtable/Droidtable/native/host/InjectHost.cmake" \
   -DUSE_OPENCL=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF -DUSE_CAMERA_SUPPORT=OFF \
   -DUSE_COLORD=OFF -DBUILD_PRINT=OFF -DUSE_KWALLET=OFF -DUSE_LIBSECRET=OFF \
   -DUSE_PORTMIDI=OFF -DUSE_AI=OFF -DUSE_SDL2=OFF -DUSE_GMIC=OFF -DUSE_LIBRAW=ON
@@ -54,7 +54,7 @@ Run from the repository root in Windows PowerShell.
 
 | Purpose | Command |
 | --- | --- |
-| Engine package into the APK (`darkdroid.enginePackage` in `local.properties`) | `.\gradlew.bat assembleDebug` |
+| Engine package into the APK (`droidtable.enginePackage` in `local.properties`) | `.\gradlew.bat assembleDebug` |
 | Build the newest debug APK, install it on the Fairphone and start it (`-SkipBuild`, `-NoLaunch`) | `.\tools\Install-AppOnPhone.ps1` |
 | Kotlin unit tests (required for all new Kotlin code, see below) | `.\gradlew.bat testDebugUnitTest` |
 | Engine vs desktop, x86, all fixtures | `.\tools\Test-EngineHostAdapter.ps1` |
@@ -74,7 +74,7 @@ its logic in testable classes. Failing or missing tests mean the work is not don
 Test libraries: JUnit 4, `kotlin-test-junit` (assertions such as `assertFailsWith`) and
 `kotlinx-coroutines-test` (`runTest`, test dispatchers). Robolectric 4.14.1 (`@RunWith(RobolectricTestRunner::class)`,
 `@Config(sdk = [35])`) is used since Step 4d with the fake document provider
-`app/src/test/kotlin/darkdroid/storage/FakeDocumentProvider.kt` for SAF and view model tests; the first run
+`app/src/test/kotlin/droidtable/storage/FakeDocumentProvider.kt` for SAF and view model tests; the first run
 downloads Robolectric's Android jar. Compose UI tests come in Step 5. `EngineResourcesTest` is skipped
 where symbolic links are not permitted (this Windows machine without Developer Mode).
 
@@ -103,9 +103,9 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
 - **Long jobs.** A cold dependency build takes about 4 hours; full-size device
   tests about 10 minutes. Run them in the background and say so up front.
 - **Workspace location.** In this checkout the build workspace is
-  `D:\privat\Programming\darkdroid\darkdroid-build`. The CMake build trees and the
+  `D:\privat\Programming\droidtable\droidtable-build`. The CMake build trees and the
   fork worktree contain absolute paths to the documented
-  `D:\privat\Programming\darkdroid-build`, which is therefore a directory junction
+  `D:\privat\Programming\droidtable-build`, which is therefore a directory junction
   to it (`New-Item -ItemType Junction`). Do not delete it, and do not let a tool
   create a real directory there (remove it and recreate the junction if that happens).
 - **Python** for helper scripts: `msys64\ucrt64\bin\python.exe`.
@@ -117,25 +117,25 @@ IMG_7894 and IMG_8136 must be compared single-threaded (`OMP_NUM_THREADS=1`).
 
 ## Planned product changes
 
-- Done in Step 3 (2026-10-24): the Kotlin package and namespace are `darkdroid`; the
-  application ID is `darkdroid.app` (a single-segment ID is invalid on Android). The
-  installed app is a different app than the former `com.michaeljakubec.darkdroid`.
-- The engine package must be rebuilt when JNI class names change (`darkdroid_jni.c`);
+- Done in Step 3 (2026-10-24): the Kotlin package and namespace are `droidtable`; the
+  application ID is `droidtable.app` (a single-segment ID is invalid on Android). The
+  installed app is a different app than the former `com.michaeljakubec.droidtable`.
+- The engine package must be rebuilt when JNI class names change (`droidtable_jni.c`);
   the local build is `tools\New-EnginePackage.ps1 -OutputDirectory <dir>`, set in `local.properties`.
 - UI and product-scope decisions from Step 3 on are made with the owner.
 
 ## Pointing the APK at an engine package
 
-`local.properties` (git-ignored) holds `darkdroid.enginePackage=<zip>`; use the package `tools\New-EnginePackage.ps1`
-built (currently `darkdroid-build\packages\darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip`). After changing host adapter
+`local.properties` (git-ignored) holds `droidtable.enginePackage=<zip>`; use the package `tools\New-EnginePackage.ps1`
+built (currently `droidtable-build\packages\droidtable-engine-5.6.2-dd.3-arm64-v8a.zip`). After changing host adapter
 code run `New-EnginePackage.ps1`, then `.\gradlew.bat assembleDebug`, then `tools\Test-AndroidEdit.ps1 -Install`
 (edit and save on the phone) or `tools\Test-AndroidApp.ps1 -Install` (renders).
 
 ## Tablet emulator (Step 5.0, 2026-10-26)
 
 For checking the large-screen layout there is an Android 35 "Google APIs Tablet" x86_64 emulator (Pixel Tablet,
-2560x1600, 4 GB RAM) under `darkdroid-build`: `android-sdk\emulator`, `android-sdk\system-images`,
-`android-sdk\platform-tools` (a copy of the user SDK's adb) and the AVD in `avd\Darkdroid_Tablet`.
+2560x1600, 4 GB RAM) under `droidtable-build`: `android-sdk\emulator`, `android-sdk\system-images`,
+`android-sdk\platform-tools` (a copy of the user SDK's adb) and the AVD in `avd\Droidtable_Tablet`.
 `avdmanager` only sees the user SDK, so the AVD files were written by hand; recreate them from the existing
 `config.ini` if they are lost.
 

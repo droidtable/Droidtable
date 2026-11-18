@@ -6,7 +6,7 @@ porting the patch queue to new darktable releases (see
 `docs/darktable-fork.md`). All Python scripts edit files in place, keep line
 endings, and wrap code in `#ifndef DARKTABLE_ENGINE_ONLY` ... `#endif`. Run
 them with the MSYS2 Python
-(`D:\privat\Programming\darkdroid-build\msys64\ucrt64\bin\python.exe`) and
+(`D:\privat\Programming\droidtable-build\msys64\ucrt64\bin\python.exe`) and
 review every diff: they are text tools, not C parsers.
 
 ## Typical loop for a new or changed module

@@ -13,7 +13,7 @@ param(
 # on the Fairphone. Emulators and other devices are ignored; the phone is selected with adb -s.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $apk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
 
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
@@ -53,6 +53,6 @@ Write-Host "Installed $package on $device ($("$updated".Trim()))"
 
 if (-not $NoLaunch) {
     Invoke-Native $Adb @('-s', $device, 'shell', 'am', 'force-stop', $package) | Out-Null
-    Invoke-Native $Adb @('-s', $device, 'shell', 'am', 'start', '-n', "$package/darkdroid.MainActivity") | Out-Null
+    Invoke-Native $Adb @('-s', $device, 'shell', 'am', 'start', '-n', "$package/droidtable.MainActivity") | Out-Null
     Write-Host 'App started.'
 }

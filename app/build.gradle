@@ -13,8 +13,8 @@ plugins {
 def localProperties = new Properties()
 def localPropertiesFile = rootProject.file('local.properties')
 if (localPropertiesFile.isFile()) localPropertiesFile.withInputStream { localProperties.load(it) }
-def enginePackagePath = providers.gradleProperty('darkdroid.enginePackage')
-        .orElse(localProperties.getProperty('darkdroid.enginePackage') ?: '').get()
+def enginePackagePath = providers.gradleProperty('droidtable.enginePackage')
+        .orElse(localProperties.getProperty('droidtable.enginePackage') ?: '').get()
 def engineZip = enginePackagePath ? file(enginePackagePath) : null
 def engineRoot = layout.buildDirectory.dir('engine')
 def engineLayoutRoot = layout.buildDirectory.dir('engine-layout')
@@ -25,7 +25,7 @@ def formatPluginRename = { String name -> 'libdd_format_' + name.substring(3) }
 def requireEnginePackage = {
     if (engineZip == null || !engineZip.isFile()) {
         throw new GradleException(
-                'Set darkdroid.enginePackage (gradle.properties or local.properties) to the engine package zip ' +
+                'Set droidtable.enginePackage (gradle.properties or local.properties) to the engine package zip ' +
                 'made by tools\\New-EnginePackage.ps1; got: ' + (enginePackagePath ?: '<unset>'))
     }
 }
@@ -52,7 +52,7 @@ def prepareEngine = tasks.register('prepareEngine', Sync) {
         }
         from(zip) {
             include 'share/**', 'licenses/**', 'manifest.json', 'SOURCES.md'
-            eachFile { path = 'assets/darkdroid-engine/' + path }
+            eachFile { path = 'assets/droidtable-engine/' + path }
         }
     }
 }
@@ -60,7 +60,7 @@ def prepareEngine = tasks.register('prepareEngine', Sync) {
 // layout.json tells EngineResources which flat libraries are darktable modules.
 def generateEngineLayout = tasks.register('generateEngineLayout') {
     description = 'Describes the module tree EngineResources must build.'
-    def output = engineLayoutRoot.map { it.file('assets/darkdroid-engine/layout.json') }
+    def output = engineLayoutRoot.map { it.file('assets/droidtable-engine/layout.json') }
     outputs.file(output)
     doFirst { requireEnginePackage() }
     if (engineZip != null) inputs.file(engineZip)
@@ -99,11 +99,11 @@ def generateEngineLayout = tasks.register('generateEngineLayout') {
 }
 
 android {
-    namespace 'darkdroid'
+    namespace 'droidtable'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'darkdroid.app'
+        applicationId 'droidtable.app'
         minSdk 35
         targetSdk 35
         versionCode 1

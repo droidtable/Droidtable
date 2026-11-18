@@ -1,4 +1,4 @@
-# Darkdroid — agent instructions
+# Droidtable — agent instructions
 
 This file is read automatically in every new agent session for this repository.
 

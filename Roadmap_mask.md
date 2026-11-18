@@ -1,4 +1,4 @@
-# Darkdroid masking roadmap (drawn + parametric masks)
+# Droidtable masking roadmap (drawn + parametric masks)
 
 Referenced from `ROADMAP.md` Step 5 ("Masking ... not implemented"). This file is
 the detailed plan. Every step is independently shippable: each one is its own
@@ -6,9 +6,9 @@ change with its own tests, and the app keeps working (masks stay read-only or
 fail closed with a clear note) until the step that activates them lands.
 
 Source of truth for darktable behavior: the pinned checkout
-`D:\privat\Programming\darkdroid-build\source` (release-5.6.2, commit
-`20891f6c6f`). App code: `app/src/main/kotlin/darkdroid/...`; native adapter:
-`native/host/darkdroid_host.[ch]`.
+`D:\privat\Programming\droidtable-build\source` (release-5.6.2, commit
+`20891f6c6f`). App code: `app/src/main/kotlin/droidtable/...`; native adapter:
+`native/host/droidtable_host.[ch]`.
 
 ## 1. How darktable 5.6.2 masking works (evidence)
 
@@ -81,7 +81,7 @@ A mask on a module instance is **two things stored in the sidecar**:
   processing change is needed** — only the editing/serialization path.
 - Which modules can mask: `IOP_FLAGS_SUPPORTS_BLENDING = 1<<1`
   (`src/develop/imageop.h:90`); the host adapter already checks it when
-  duplicating instances (`darkdroid_host.c:1650`).
+  duplicating instances (`droidtable_host.c:1650`).
 
 ### 1.3 How desktop edits masks natively
 
@@ -100,9 +100,9 @@ which writes **one history item with the module's current `blend_params`
 - The engine imports/exports masks losslessly: Step 1d fixtures
   `canon-cr2-masks-7894/8136` (brush, group, ellipse/circle, drawn+parametric,
   retouch clone) render bit-exact on desktop and within ARM tolerance on the
-  phone; `validate_masks` (`darkdroid_host.c:268-298`) already compares imported
+  phone; `validate_masks` (`droidtable_host.c:268-298`) already compares imported
   `masks_history` rows against the sidecar on every open.
-- `dd_host_set_module_state` (`darkdroid_host.c:1597`) appends a history item
+- `dd_host_set_module_state` (`droidtable_host.c:1597`) appends a history item
   **preserving the instance's existing blend/mask state** (the header comment
   says so; the item copies `module->blend_params`). So param edits on masked
   modules already keep their masks. What is missing is *changing* the mask.
@@ -246,7 +246,7 @@ must be called with `no_image=TRUE` in the engine (no gui pipes), and a
 merged history item's `num` is only set on DB read, so the in-place case is
 addressed by list index. Remaining: only the dd.34 Android engine package.
 
-- [x] `darkdroid_host.h/.c`: new `dd_host_set_module_mask(image, operation,
+- [x] `droidtable_host.h/.c`: new `dd_host_set_module_mask(image, operation,
   priority, params, params_size, enabled, label, blend_params(420B),
   forms TLV, forms_size)`. TLV per form: `{formid, type, name[128], version,
   source[2], points blob, nb}`. Implementation mirrors desktop:
@@ -273,7 +273,7 @@ addressed by list index. Remaining: only the dd.34 Android engine package.
   `EngineProtocol.VERSION = 8` with `MAX_MASK_BYTES = 262144` (Binder budget),
   `SafRequests.toEngineEdit` encodes forms via `Masks.encodeForms`,
   `EngineWorker` routes mask edits through `NativeBridge.setModuleMask` (new
-  JNI entry `setModuleMask` in `darkdroid_jni.c`) and re-applies them in a
+  JNI entry `setModuleMask` in `droidtable_jni.c`) and re-applies them in a
   preview session when blend/masks differ; request validation rejects
   wrong-sized blend, forms without blend, oversized TLV.
 - [x] Host proof `tools/Test-HostMasks.ps1` on IMG_7894.CR2 + IMG_8136.CR2 +
@@ -326,7 +326,7 @@ disabled with a note (capability bit). App otherwise unchanged.
   active mask (`MaskSummary.active`: drawn, parametric or a pending mask edit)
   the button gets a `primaryContainer` background, otherwise it stays plain.
 - [x] `MaskEditor` full-screen over the preview (`MaskScreens.kt`, hosted in
-  `DarkdroidApp` while `maskEditing != null`): shape picker (circle, ellipse,
+  `DroidtableApp` while `maskEditing != null`): shape picker (circle, ellipse,
   path, brush, gradient — desktop's set minus clone/AI; icon chips
   `ic_shape_*.xml`, no text), drag to create (a
   plain tap is ignored), handles to move/resize/rotate, the feather drawn as a
@@ -417,7 +417,7 @@ disabled with a note (capability bit). App otherwise unchanged.
   save); no backups left, RAW and fixture XMP unchanged. The dd.34 package
   only repackages the M2 adapter (JNI `setModuleMask` was already in the
   tree); `compatibility/darktable-target.json` bumped to `5.6.2-dd.34` and a
-  local (unpushed) tag `darkdroid-5.6.2-dd.34` created in the fork worktree for
+  local (unpushed) tag `droidtable-5.6.2-dd.34` created in the fork worktree for
   `New-EnginePackage.ps1 -AllowUnpublished`.
 
 ### M4 — Parametric mask (blendif) on the same panel
@@ -454,7 +454,7 @@ the normal darkroom preview shows only the rendered effect.
   mutating it). Host proof: `tools/Test-HostMaskPreview.ps1` +
   `tools/check_mask_preview.py` (drawn masks non-trivial, parametric-only ramp
   ~99% mid, repeat pixel-identical, fail-closed rejections; 32 checks pass).
-  Engine package: protocol 10 ships in `darkdroid-engine-5.6.2-dd.37` (fork commit `dddf6ace04` adds an engine-only blend.c guard so `request_mask_display` is honored headless; the adapter renders the mask via the pipe output alpha with all modules after the target disabled).
+  Engine package: protocol 10 ships in `droidtable-engine-5.6.2-dd.37` (fork commit `dddf6ace04` adds an engine-only blend.c guard so `request_mask_display` is honored headless; the adapter renders the mask via the pipe output alpha with all modules after the target disabled).
 - [ ] Draw form outlines on the normal darkroom preview too, reusing M3's
   `MaskOutlines` + `MaskMapping` (outlines must be mapped point by point,
   never drawn as analytic circles/ellipses in preview space: lens and

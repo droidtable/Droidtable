@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string]$FixtureId = 'canon-cr2-masks-7894',
     [int]$MaxDimension = 1024,
@@ -21,7 +21,7 @@ param(
 # files are unchanged.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
@@ -48,7 +48,7 @@ if ((Get-Sha256 $rawLocal) -ne $case.rawSha256 -or (Get-Sha256 $xmpLocal) -ne $c
 $raw = Split-Path -Leaf $case.rawPath
 $work = 'mask-work.xmp'
 Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
-Invoke-Adb @('shell', "rm -f $remote/render-*.png $remote/$work $remote/$work.darkdroid-bak-* $remote/edit1.blend.bin $remote/edit1.forms.tlv") | Out-Null
+Invoke-Adb @('shell', "rm -f $remote/render-*.png $remote/$work $remote/$work.droidtable-bak-* $remote/edit1.blend.bin $remote/edit1.forms.tlv") | Out-Null
 $sizes = (Invoke-Adb @('shell', "stat -c '%n %s' $remote/$raw 2>/dev/null; true")) -join ' '
 if ($sizes -notmatch [regex]::Escape("$raw $((Get-Item $rawLocal).Length)")) { Invoke-Adb @('push', $rawLocal, "$remote/$raw") | Out-Null }
 Invoke-Adb @('push', $xmpLocal, "$remote/$work") | Out-Null
@@ -79,11 +79,11 @@ Invoke-Adb @('shell', "rm -f $remote/geometry-6.txt") | Out-Null
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
 Invoke-Adb @('logcat', '-G', '16M') | Out-Null
 Invoke-Adb @('logcat', '-c') | Out-Null
-Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
+Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
 $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
 while ([DateTime]::UtcNow -lt $deadline) {
     Start-Sleep -Seconds 3
-    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n"
+    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
     if ($log -match 'still alive, done') { break }
 }
 Set-Content -LiteralPath (Join-Path $run 'logcat.txt') -Value $log -Encoding UTF8
@@ -104,7 +104,7 @@ $checks.rawUnchanged = $log -notmatch 'rawUnchanged=false'
 $pulled = Join-Path $run 'saved.xmp'
 Invoke-Adb @('pull', "$remote/$work", $pulled) | Out-Null
 foreach ($n in 1, 2, 5) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Path $run "render-$n.png")) | Out-Null }
-$remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.darkdroid-bak; true")) -join ''
+$remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.droidtable-bak; true")) -join ''
 $checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
 
 # Independent oracle: the saved XMP must be the original plus exactly one mask edit (blend + forms TLV).

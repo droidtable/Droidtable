@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef DARKDROID_XMP_SEMANTICS_H
-#define DARKDROID_XMP_SEMANTICS_H
+#ifndef DROIDTABLE_XMP_SEMANTICS_H
+#define DROIDTABLE_XMP_SEMANTICS_H
 
 #include <glib.h>
 #include <libxml/tree.h>

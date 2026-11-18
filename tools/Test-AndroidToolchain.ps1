@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$CMakeVersion = '3.31.6',
     [int]$ApiLevel = 35,
@@ -35,7 +35,7 @@ $stl = Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.
 $omp = @(Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' |
     Where-Object FullName -match '\\aarch64\\')
 if ($omp.Count -ne 1) { throw "Expected one arm64 libomp.so in the NDK, found $($omp.Count)" }
-$artifacts = @((Join-Path $build 'libdarkdroid_check.so'), (Join-Path $build 'darkdroid_check_run'), $stl, $omp[0].FullName)
+$artifacts = @((Join-Path $build 'libdroidtable_check.so'), (Join-Path $build 'droidtable_check_run'), $stl, $omp[0].FullName)
 $report = [ordered]@{ ndk = $NdkVersion; apiLevel = $ApiLevel; abi = 'arm64-v8a'; elf = @() }
 foreach ($file in $artifacts) {
     $header = & $readelf -h $file
@@ -61,7 +61,7 @@ Write-Host 'ELF checks passed: AArch64 and 16 KB LOAD alignment for all librarie
 if (-not $BuildOnly) {
     $devices = @(& $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' })
     if ($devices.Count -ne 1) { throw "Expected exactly one authorized adb device, found $($devices.Count); use -BuildOnly to skip" }
-    $remote = '/data/local/tmp/darkdroid-check'
+    $remote = '/data/local/tmp/droidtable-check'
     & $Adb shell "rm -rf $remote && mkdir -p $remote" | Out-Null
     foreach ($file in $artifacts) {
         # adb reports push progress on stderr, which Windows PowerShell treats as an error record
@@ -71,8 +71,8 @@ if (-not $BuildOnly) {
         $ErrorActionPreference = 'Stop'
         if ($pushed -ne 0) { throw "adb push failed for $file" }
     }
-    & $Adb shell "chmod 755 $remote/darkdroid_check_run" | Out-Null
-    $output = & $Adb shell "cd $remote && LD_LIBRARY_PATH=$remote ./darkdroid_check_run; echo EXIT=`$?"
+    & $Adb shell "chmod 755 $remote/droidtable_check_run" | Out-Null
+    $output = & $Adb shell "cd $remote && LD_LIBRARY_PATH=$remote ./droidtable_check_run; echo EXIT=`$?"
     $output | ForEach-Object { Write-Host "  device: $_" }
     $report.device = [ordered]@{
         model = (& $Adb shell getprop ro.product.model).Trim()

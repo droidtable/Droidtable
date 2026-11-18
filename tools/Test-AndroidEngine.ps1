@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [ValidateRange(0, 32768)][int]$MaxDimension = 2048,
@@ -17,9 +17,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $HostRoot 'build-android' }
-$deps = Join-Path $HostRoot 'android-deps\arm64-android-darkdroid\lib'
+$deps = Join-Path $HostRoot 'android-deps\arm64-android-droidtable\lib'
 $prebuilt = Join-Path $HostRoot "android-sdk\ndk\$NdkVersion\toolchains\llvm\prebuilt\windows-x86_64"
-$remote = '/data/local/tmp/darkdroid'
+$remote = '/data/local/tmp/droidtable'
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
 $tolerance = (Get-Content (Join-Path $root 'compatibility\comparison-policy.json') -Raw | ConvertFrom-Json).androidComparison.acceptance
@@ -52,14 +52,14 @@ if (-not $SkipPush) {
         $excluded = @((Get-Content (Join-Path $root 'compatibility\engine-excluded-libraries.json') -Raw | ConvertFrom-Json).libraries)
         Get-ChildItem $deps -Filter '*.so' -File | Where-Object { $excluded -notcontains $_.Name } | Copy-Item -Destination (Join-Path $stage 'lib')
         Copy-Item (Join-Path $build 'bin\libdarktable.so') (Join-Path $stage 'lib')
-        Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_host.so') (Join-Path $stage 'lib')
-        Copy-Item (Join-Path $build 'darkdroid-host\libdarkdroid_jni.so') (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $build 'droidtable-host\libdroidtable_host.so') (Join-Path $stage 'lib')
+        Copy-Item (Join-Path $build 'droidtable-host\libdroidtable_jni.so') (Join-Path $stage 'lib')
         Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') (Join-Path $stage 'lib')
         Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' |
             Copy-Item -Destination (Join-Path $stage 'lib')
         Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
         Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\*.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
-        Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
+        Copy-Item (Join-Path $build 'droidtable-host\droidtable_host_smoke') (Join-Path $stage 'bin')
         # darktable data files are platform independent; reuse the desktop 5.6.2 install
         Copy-Item (Join-Path $HostRoot 'install\share\darktable') (Join-Path $stage 'share') -Recurse
         Copy-Item (Join-Path $HostRoot 'install\share\lensfun') (Join-Path $stage 'share') -Recurse
@@ -71,7 +71,7 @@ if (-not $SkipPush) {
     }
     Invoke-Adb @('shell', "rm -rf $remote && mkdir -p $remote") | Out-Null
     Invoke-Adb @('push', "$stage\.", "$remote/") | Out-Null
-    Invoke-Adb @('shell', "chmod 755 $remote/bin/darkdroid_host_smoke") | Out-Null
+    Invoke-Adb @('shell', "chmod 755 $remote/bin/droidtable_host_smoke") | Out-Null
 }
 
 # darktable's denoiseprofile output depends on the thread count, and desktop
@@ -86,7 +86,7 @@ foreach ($id in $FixtureIds) {
     $caseThreads = if ($threadDependent -contains $id) { 1 } else { $Threads }
     $omp = if ($caseThreads -gt 0) { "OMP_NUM_THREADS=$caseThreads " } else { '' }
     $command = "rm -rf $work && mkdir -p $work && cd $remote && " +
-        "start=`$(date +%s%N) && LD_LIBRARY_PATH=$remote/lib $omp/system/bin/time -v ./bin/darkdroid_host_smoke " +
+        "start=`$(date +%s%N) && LD_LIBRARY_PATH=$remote/lib $omp/system/bin/time -v ./bin/droidtable_host_smoke " +
         "$remote/share/darktable $remote/lib/darktable $work $remote/fixtures/$id/$raw $remote/fixtures/$id/$xmp " +
         "$MaxDimension 1 0 0 0 none > $work/stdout.txt 2> $work/stderr.txt; code=`$?; end=`$(date +%s%N); " +
         "echo EXIT=`$code MS=`$(( (end-start)/1000000 ))"

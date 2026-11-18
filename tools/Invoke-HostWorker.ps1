@@ -1,11 +1,11 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [Parameter(Mandatory = $true)][string]$RunDirectory,
     [Parameter(Mandatory = $true)][string]$RawPath,
     [Parameter(Mandatory = $true)][string]$SidecarPath,
     [string]$ResourceDirectory,
     [string]$ModuleDirectory,
-    # Build tree containing darkdroid-host\ (default: desktop build)
+    # Build tree containing droidtable-host\ (default: desktop build)
     [string]$BuildDirectory,
     # Directory holding the libdarktable.dll the worker must load (default: desktop install\bin)
     [string]$RuntimeBinDirectory,
@@ -20,7 +20,7 @@ $RawPath = [IO.Path]::GetFullPath($RawPath)
 $SidecarPath = [IO.Path]::GetFullPath($SidecarPath)
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $HostRoot 'build' }
 if (-not $RuntimeBinDirectory) { $RuntimeBinDirectory = Join-Path $HostRoot 'install\bin' }
-$worker = Join-Path ([IO.Path]::GetFullPath($BuildDirectory)) 'darkdroid-host\darkdroid_host_worker.exe'
+$worker = Join-Path ([IO.Path]::GetFullPath($BuildDirectory)) 'droidtable-host\droidtable_host_worker.exe'
 $resources = if ($ResourceDirectory) { [IO.Path]::GetFullPath($ResourceDirectory) } else {
     Join-Path $HostRoot 'install\share\darktable'
 }
@@ -136,7 +136,7 @@ try {
                 Remove-Item -LiteralPath $outputPath -Force
             }
             foreach ($artifact in @(Get-ChildItem -LiteralPath $RunDirectory -File |
-                    Where-Object { $_.Name -match '^render\.png\.darkdroid-[A-Za-z0-9]{6}$' })) {
+                    Where-Object { $_.Name -match '^render\.png\.droidtable-[A-Za-z0-9]{6}$' })) {
                 Remove-Item -LiteralPath $artifact.FullName -Force
             }
         }

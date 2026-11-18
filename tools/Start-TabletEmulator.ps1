@@ -1,6 +1,6 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
-    [string]$AvdName = 'Darkdroid_Tablet',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
+    [string]$AvdName = 'Droidtable_Tablet',
     # software rendering is slower but robust; 'host' or 'auto' use the GPU and hung the emulator on this machine
     [string]$Gpu = 'swiftshader_indirect',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
@@ -10,7 +10,7 @@ param(
 )
 
 # Starts the tablet emulator for checking the large-screen layout (Step 5.0). SDK root, system image and AVD
-# live under darkdroid-build (android-sdk\system-images, avd\); the AVD was written by hand because avdmanager
+# live under droidtable-build (android-sdk\system-images, avd\); the AVD was written by hand because avdmanager
 # only sees the user SDK. The emulator is x86_64: the UI runs, the arm64-only engine does not (see docs/development.md).
 $ErrorActionPreference = 'Stop'
 $sdk = Join-Path $HostRoot 'android-sdk'

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "darkdroid_host.h"
+#include "droidtable_host.h"
 
 #include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
@@ -254,7 +254,7 @@ int wmain(int argc, wchar_t **wide)
 {
   if(argc != 5 || wcscmp(wide[1], L"--request") || wcscmp(wide[3], L"--result"))
   {
-    fwprintf(stderr, L"usage: darkdroid_host_worker.exe --request FILE --result FILE\n");
+    fwprintf(stderr, L"usage: droidtable_host_worker.exe --request FILE --result FILE\n");
     return 64;
   }
   char *paths[2] = { 0 };
@@ -281,7 +281,7 @@ int main(int argc, char **argv)
 {
   if(argc != 5 || strcmp(argv[1], "--request") || strcmp(argv[3], "--result"))
   {
-    fprintf(stderr, "usage: darkdroid_host_worker --request FILE --result FILE\n");
+    fprintf(stderr, "usage: droidtable_host_worker --request FILE --result FILE\n");
     return 64;
   }
   return execute_request(argv[2], argv[4]);

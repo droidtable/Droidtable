@@ -5,14 +5,14 @@
 **Host toolchain installed user-only on 2026-10-19.** The user subsequently
 authorized installation after initially requesting instructions only. MSYS2,
 UCRT64 C/C++ compilers, CMake, Ninja, and the development packages below are now
-installed under `D:\privat\Programming\darkdroid-build\msys64`. No elevation,
+installed under `D:\privat\Programming\droidtable-build\msys64`. No elevation,
 machine-wide PATH changes, or changes to the existing darktable installation
 were made.
 
 CMake/Ninja compiled, linked, and ran separate C and C++17 smoke programs
 successfully. Dependency discovery through UCRT64 `pkg-config` also succeeded.
 The pinned source and all seven recursive submodules were acquired on 2026-10-19
-under `D:\privat\Programming\darkdroid-build\source`. HEAD is detached at
+under `D:\privat\Programming\droidtable-build\source`. HEAD is detached at
 `20891f6c6fa7be995e5bf9dff9d1ee5062051773`, with `core.autocrlf=false`.
 The worktree is clean and all submodule revisions match the parent commit.
 Acquisition evidence is in `evidence\source-acquisition.log`,
@@ -27,7 +27,7 @@ installed desktop references exactly in decoded RGB48 pixels.
 
 ### Completed desktop baseline
 
-The separate installation is `D:\privat\Programming\darkdroid-build\install`.
+The separate installation is `D:\privat\Programming\droidtable-build\install`.
 The build includes the core, 153 plugin DLLs, CLI, and resources with the optional
 features below disabled. It is not an Android build or a standalone Windows
 distribution: UCRT64 runtime DLLs must remain available on process-local PATH.
@@ -83,7 +83,7 @@ coverage. Those followed in Steps 2c-2g (see `ROADMAP.md`).
 - The base runtime update closed its own shell as expected; updates continued
   in a fresh shell. The final full update reported nothing left to upgrade.
 
-Local evidence is in `D:\privat\Programming\darkdroid-build\evidence`:
+Local evidence is in `D:\privat\Programming\droidtable-build\evidence`:
 `bootstrap.json`, the published checksum, `extract.log`, `update-*.log`,
 `packages-install.log`, `packages.txt`, `explicit-packages.txt`, tool paths and
 versions, and `dependency-versions.txt`. Smoke sources are in `smoke`, with
@@ -91,7 +91,7 @@ generated build output in `smoke-build` and configure/build/test logs alongside.
 Re-run them from UCRT64 with:
 
 ```bash
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
 cmake --build evidence/smoke-build --parallel 2
 ctest --test-dir evidence/smoke-build --verbose --output-on-failure
 ```
@@ -109,7 +109,7 @@ software/network restrictions still apply; do not bypass them or security warnin
 Use a short ASCII-only, user-writable local NTFS path with no spaces. Current:
 
 ```text
-D:\privat\Programming\darkdroid-build\
+D:\privat\Programming\droidtable-build\
     msys64\     Separate MSYS2/UCRT64 environment
     source\     Pinned darktable source, including submodules
     build\      Out-of-tree CMake build
@@ -135,9 +135,9 @@ Open PowerShell and establish paths for this session:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$hostRoot = 'D:\privat\Programming\darkdroid-build'
-$repo = 'D:\privat\Programming\darkdroid\Darkdroid'
-$env:DARKDROID_HOST_ROOT = $hostRoot
+$hostRoot = 'D:\privat\Programming\droidtable-build'
+$repo = 'D:\privat\Programming\droidtable\Droidtable'
+$env:DROIDTABLE_HOST_ROOT = $hostRoot
 New-Item -ItemType Directory -Path "$hostRoot\evidence" -Force | Out-Null
 & "$hostRoot\msys64\msys2_shell.cmd" -defterm -no-start -ucrt64
 ```
@@ -164,7 +164,7 @@ generator and camera USB drivers are not needed for this milestone:
 
 ```bash
 set -euo pipefail
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
 pacman -S --needed base-devel git intltool po4a
 pacman -S --needed mingw-w64-ucrt-x86_64-{cc,cmake,gcc-libs,ninja,omp}
 pacman -S --needed mingw-w64-ucrt-x86_64-{libxslt,python-jsonschema,curl,drmingw,exiv2,gettext,gmic,graphicsmagick,gtk3,icu,imath,iso-codes,lcms2,lensfun,libavif,libarchive,libgphoto2,libheif,libjpeg-turbo,libjxl,libpng,libraw,librsvg,libsecret,libtiff,libwebp,libxml2,lua54,openexr,openjpeg2,osm-gps-map,portmidi,potrace,pugixml,SDL2,sqlite3,webp-pixbuf-loader,zlib}
@@ -195,7 +195,7 @@ existing checkout rather than resetting it:
 
 ```bash
 set -euo pipefail
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
 test ! -e source
 git -c core.autocrlf=false clone --no-checkout https://github.com/darktable-org/darktable.git source
 git -C source config core.autocrlf false
@@ -228,12 +228,12 @@ must be on the process-local PATH when launching the resulting CLI.
 
 ```bash
 set -euo pipefail
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
 test ! -e build
 test ! -e install
 cmake -G Ninja -S source -B build \
   -DCMAKE_BUILD_TYPE=Release \
-  "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$DARKDROID_HOST_ROOT\\install")" \
+  "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$DROIDTABLE_HOST_ROOT\\install")" \
   -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DBINARY_PACKAGE_BUILD=ON \
@@ -279,8 +279,8 @@ PATH. Do not copy DLLs out of the existing darktable installation.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$hostRoot = 'D:\privat\Programming\darkdroid-build'
-$repo = 'D:\privat\Programming\darkdroid\Darkdroid'
+$hostRoot = 'D:\privat\Programming\droidtable-build'
+$repo = 'D:\privat\Programming\droidtable\Droidtable'
 Set-Location -LiteralPath $repo
 $cli = "$hostRoot\install\bin\darktable-cli.exe"
 if (-not (Test-Path -LiteralPath $cli)) { throw 'Source-built CLI is missing' }
@@ -342,22 +342,22 @@ Do not claim the runner alone captures those external DLLs.
 If exact references or private inputs are absent in a later session, regenerate
 them from the authorized local fixture; do not download or publish the photograph.
 
-## 6. Desktop build from the Darkdroid engine branch
+## 6. Desktop build from the Droidtable engine branch
 
 This is the first check of the validation gate in `docs/darktable-fork.md`: the
 full GTK desktop application, built from the patch-queue branch with the engine
 switch off, must render exactly like the pristine build. It proves that our
 guards do not change desktop behavior.
 
-Use the fork checkout (`source-darkdroid-2d`, branch `darkdroid/X.Y.Z`) and
+Use the fork checkout (`source-darktable-2d`, branch `droidtable/X.Y.Z`) and
 separate `build-2d-desktop` and `install-2d-desktop` directories. In UCRT64:
 
 ```bash
 set -euo pipefail
-cd "$(cygpath -u "$DARKDROID_HOST_ROOT")"
-cmake -G Ninja -S source-darkdroid-2d -B build-2d-desktop \
+cd "$(cygpath -u "$DROIDTABLE_HOST_ROOT")"
+cmake -G Ninja -S source-darktable-2d -B build-2d-desktop \
   -DCMAKE_BUILD_TYPE=Release \
-  "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$DARKDROID_HOST_ROOT\\install-2d-desktop")" \
+  "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$DROIDTABLE_HOST_ROOT\\install-2d-desktop")" \
   -DCMAKE_INSTALL_LIBDIR=lib -DBINARY_PACKAGE_BUILD=ON -DBUILD_MSYS2_INSTALL=ON \
   -DDARKTABLE_ENGINE_ONLY=OFF \
   -DUSE_OPENCL=OFF -DUSE_LUA=OFF -DUSE_MAP=OFF -DUSE_CAMERA_SUPPORT=OFF \

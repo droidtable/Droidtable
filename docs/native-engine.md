@@ -29,7 +29,7 @@ restored from history, including existing blend/mask settings.
 The harness now uses meaningful exposure (+0.5 EV) and local-contrast
 (detail +0.2) edits, checks idempotent repeated parameter calls, and reloads
 saved sidecars explicitly through desktop CLI with matching thread settings.
-The native semantic unit executable is `darkdroid_xmp_test`; Python tests cover
+The native semantic unit executable is `droidtable_xmp_test`; Python tests cover
 mask normalization, edit-aware comparison, and unrelated-state corruption.
 This is host-only; the Android package and Binder/JNI save integration are not
 updated by this work.
@@ -170,7 +170,7 @@ modules in engine mode" below.*
 The dependency map confirms that Step 2d requires changes to darktable's source
 and build definitions. The pinned source and original build remain untouched;
 an isolated detached worktree at
-`D:\privat\Programming\darkdroid-build\source-darkdroid-2d` is reserved for the
+`D:\privat\Programming\droidtable-build\source-darktable-2d` is reserved for the
 experiment.
 
 | Path | Pinned-source evidence | GTK consequence |
@@ -201,7 +201,7 @@ of the required separation remain unproven.
 ### First isolated split experiment
 
 An isolated experiment is present in the detached worktree at
-`D:\privat\Programming\darkdroid-build\source-darkdroid-2d` (pinned commit
+`D:\privat\Programming\droidtable-build\source-darktable-2d` (pinned commit
 unchanged). It adds `DARKTABLE_ENGINE_ONLY`, removes selected UI translation
 units, omits GTK3 discovery/include/link settings, and begins replacing GTK
 header dependencies with opaque pointer declarations where the API only needs
@@ -219,7 +219,7 @@ objects, primarily because shared headers such as `control/control.h`,
 `common/history.h`, `dtgtk/paint.h`, and `gui/gtk.h` still pull GTK into
 processing sources. `control/conf.c` also directly uses a GTK file-chooser
 macro. The complete current diagnostics are in
-`D:\privat\Programming\darkdroid-build\evidence\engine-only-core-build.log`.
+`D:\privat\Programming\droidtable-build\evidence\engine-only-core-build.log`.
 No GTK-free library, plugin set, or worker has been built.
 
 As a small header-boundary probe, removed unused GTK includes from
@@ -242,7 +242,7 @@ The core/UI split has since been carried through. In the isolated worktree,
 76 → 32 → 21 → 13 → 7 → 0, followed by link fixes. The worktree diff touches
 about 60 files (~850 inserted lines, almost all `#ifndef DARKTABLE_ENGINE_ONLY`
 guards). The log is
-`D:\privat\Programming\darkdroid-build\evidence\engine-only-core-build.log`, and
+`D:\privat\Programming\droidtable-build\evidence\engine-only-core-build.log`, and
 the direct PE imports are recorded in `engine-only-libdarktable-imports.txt`.
 A recursive walk over the 137-DLL import closure finds no `libgtk-3`,
 `libgdk-3`, ATK, or epoxy. Pango, HarfBuzz, FriBidi, and GDK-Pixbuf remain,
@@ -276,7 +276,7 @@ The split followed these rules:
   libintl directly, which GTK3 previously supplied transitively.
 
 The changes are committed as five logical commits on the local branch
-`darkdroid/5.6.2-engine` in the worktree. The branch starts at pinned darktable
+`droidtable/5.6.2-engine` in the worktree. The branch starts at pinned darktable
 commit `20891f6c6f`, and only the tip commit is expected to build. Rebase this
 branch onto each new darktable release, and keep it in a darktable fork once
 one exists.
@@ -287,7 +287,7 @@ The fixture's 11 operations now build as engine-mode plugins. So do
 `finalscale`, which every export pipe runs, and the `png` format used by the
 host worker. All 13 link against the GTK-free `libdarktable`, and none imports
 a GTK, GDK, ATK, or epoxy DLL. The build log is
-`D:\privat\Programming\darkdroid-build\evidence\engine-only-modules-build.log`.
+`D:\privat\Programming\droidtable-build\evidence\engine-only-modules-build.log`.
 
 The module rules:
 
@@ -332,7 +332,7 @@ exactly after the CMake change.
 
 Evidence:
 
-- `D:\privat\Programming\darkdroid-build\evidence\engine-fixture-comparison.json`
+- `D:\privat\Programming\droidtable-build\evidence\engine-fixture-comparison.json`
 - `engine-fixture-loaded-modules.txt`
 
 Not yet covered: the changed-sidecar comparison, the supervised worker
@@ -359,7 +359,7 @@ These supersede the "not yet covered" items above.
 
 **Desktop build from the engine branch.** `build-2d-desktop`
 (`DARKTABLE_ENGINE_ONLY=OFF`) compiles the full GTK desktop application from
-`darkdroid/5.6.2-engine`, including the uncommitted first-pass guards for the
+`droidtable/5.6.2-engine`, including the uncommitted first-pass guards for the
 remaining 81 modules: 894 build steps, 0 failures. Its darktable-cli renders the
 preview fixture bit-identically to the pristine build, so the guards do not
 change desktop behavior.
@@ -563,7 +563,7 @@ state out of UI-only structures where necessary; simply removing
 behavior. The 2d proof should include this edge case, not just compile a module
 whose UI is unused by its processing path.
 
-Configure log: `D:\privat\Programming\darkdroid-build\evidence\engine-only-configure.log`.
+Configure log: `D:\privat\Programming\droidtable-build\evidence\engine-only-configure.log`.
 No worker binary was produced, so no GTK-free runtime or pixel-equivalence claim
 is made. The remaining source split needs explicit compile-time boundaries
 through shared UI-heavy headers, mixed core implementations, and operation
@@ -593,7 +593,7 @@ with OpenMP retained, and its Canon preview/full-resolution renders matched the
 installed baseline exactly. These switches do not remove GTK or guarantee an
 identical dependency closure across platforms.
 
-## Proposed Darkdroid-owned boundary
+## Proposed Droidtable-owned boundary
 
 This is a project-owned contract, implemented in Step 2c (`native/host`), not an upstream API.
 Expose a small C ABI usable by a host test executable and, later, JNI:
@@ -739,7 +739,7 @@ port or proof of a GTK-free engine.
 ### Step 2e: Android native toolchain (2026-10-22)
 
 **Toolchain.** NDK r29 (29.0.14206865) and CMake 3.31.6 are installed in a
-user-local SDK root, `D:\privat\Programming\darkdroid-build\android-sdk`.
+user-local SDK root, `D:\privat\Programming\droidtable-build\android-sdk`.
 Your existing SDK is untouched, and only its license acceptances were reused.
 Target: `arm64-v8a`, minimum API 35 (Android 15), by user decision. The app's
 `minSdk` is now 35 and `assembleDebug` still builds.
@@ -764,7 +764,7 @@ the NDK's single `libomp.so`, alongside `libc++_shared.so`.
 ### Step 2f: engine on Android (2026-10-23)
 
 **Dependencies.** vcpkg builds the engine's 50 third-party shared libraries for
-`arm64-android-darkdroid` (API 35, shared linkage) from
+`arm64-android-droidtable` (API 35, shared linkage) from
 `native/android/vcpkg.json`. The command is `tools\Build-AndroidDeps.ps1`;
 it takes about an hour on the first run and is cached afterwards. Host tools
 are built with the MSYS2 MinGW-UCRT compiler, so Visual Studio is not needed.
@@ -803,7 +803,7 @@ closure is fully shipped or provided by the system.
 **On the Fairphone 6** (SM7635, 8 cores, Android 16).
 `tools\Test-AndroidEngine.ps1` pushes a self-contained tree (libraries,
 plugins, desktop 5.6.2 resources plus the Lensfun database, fixtures) to
-`/data/local/tmp/darkdroid`. It renders through the smoke tool, then compares
+`/data/local/tmp/droidtable`. It renders through the smoke tool, then compares
 the result against the x86 desktop darktable-cli:
 
 | Fixture | Preview time / RAM | Full time / RAM | Preview mean / >1 level | Full mean / >1 level |
@@ -839,7 +839,7 @@ platform clips a channel to 0 and the other does not.
 - max error reported only.
 
 **RUNPATH (closed 2026-10-23).** meson records the vcpkg library directory
-(`D:/privat/.../android-deps/arm64-android-darkdroid/lib`) as RUNPATH in 21
+(`D:/privat/.../android-deps/arm64-android-droidtable/lib`) as RUNPATH in 21
 libraries (GLib, cairo, pango, harfbuzz, fontconfig, gdk-pixbuf, librsvg,
 json-glib); vcpkg only fixes RUNPATHs on Linux hosts, and MSYS2 has no
 patchelf. `tools\android\strip_elf_runpath.py` drops DT_RUNPATH/DT_RPATH from
@@ -862,11 +862,11 @@ tag, pinning, packaging and upstream-update process is in
 `docs/darktable-fork.md`.
 
 - Local checkout: remote `origin` renamed to `upstream` with pushing disabled;
-  branch renamed to `darkdroid/5.6.2`; annotated tag `darkdroid-5.6.2-dd.1` on
+  branch renamed to `droidtable/5.6.2`; annotated tag `droidtable-5.6.2-dd.1` on
   `9584ac62db`.
 - `compatibility/darktable-target.json` has the `engineSource` pin. The fork
   `MichaelJakubec/darktable` was created through the GitHub REST API (public,
-  master only) and now serves `darkdroid/5.6.2`, `darkdroid-5.6.2-dd.1` and
+  master only) and now serves `droidtable/5.6.2`, `droidtable-5.6.2-dd.1` and
   `release-5.6.2`; the pin's status is `published`.
 - The guard helpers from Step 2d are in `tools/engine-port`.
 - `tools\New-EnginePackage.ps1` checks the checkout against the pin (commit,
@@ -876,7 +876,7 @@ tag, pinning, packaging and upstream-update process is in
   stages the runtime, checks every ELF file (AArch64, 16 KB LOAD alignment,
   NEEDED closure against the package and the API 35 system libraries), and
   writes `manifest.json` with SHA-256 hashes. Result:
-  `darkdroid-engine-5.6.2-dd.1-arm64-v8a.zip`, 924 files, 72 MB, 149 ELF
+  `droidtable-engine-5.6.2-dd.1-arm64-v8a.zip`, 924 files, 72 MB, 149 ELF
   files, none with a RUNPATH.
 - `tools\Test-AndroidEngine.ps1 -Package` renders from the package; all three
   fixtures pass the tolerance policy on the Fairphone 6.
@@ -887,15 +887,15 @@ tag, pinning, packaging and upstream-update process is in
   Compared with the Step 2f build, only libjpeg, libturbojpeg and libexiv2
   differ (same sizes, embedded build strings); device renders are unchanged.
 - **Licenses and source.** The package carries `licenses/` (36 files) and
-  `SOURCES.md`. The Darkdroid repository is private, so a `git archive` of the
-  Darkdroid build inputs (`native/`, the build and package scripts, `COPYING`)
+  `SOURCES.md`. The Droidtable repository is private, so a `git archive` of the
+  Droidtable build inputs (`native/`, the build and package scripts, `COPYING`)
   is published next to each package as its corresponding source. Before
   distributing an APK, also mirror the dependency source archives.
 
 ### Unused dependency libraries removed (2026-10-24)
 
 13 libraries from the vcpkg install are not in the NEEDED closure of
-`libdarktable.so`, `libdarkdroid_host.so`, the host tools or any of the 94
+`libdarktable.so`, `libdroidtable_host.so`, the host tools or any of the 94
 plugins, and none of their names occurs as a string in a shipped binary (so none
 is `dlopen`ed): brotlienc, cairo-gobject, cairo-script-interpreter,
 girepository, harfbuzz-gpu/-raster/-subset/-vector, pcre2-16/-32/-posix, spng
@@ -905,7 +905,7 @@ are listed in `compatibility/engine-excluded-libraries.json` and skipped by
 (136 ELF files, all dependencies resolved) passes, the zip shrinks from 72 MB to
 54 MB, and all three fixtures still pass the Fairphone 6 tolerance at preview
 size. The published `dd.1` package still contains them; `dd.2` (published 2026-10-24,
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.2) does not; the next package build
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.2) does not; the next package build
 drops them.
 
 ### Android module and resource layout (2026-10-24, Step 2h)
@@ -922,16 +922,16 @@ Decisions and their reasons:
   `libdd_format_png.so` in the APK because `libpng.so` is also the libpng
   dependency; its link keeps the name `libpng.so`.
 - **Data files** (`share/darktable`, `share/lensfun`, about 10 MB) are APK assets,
-  extracted once per engine package to `noBackupFilesDir/darkdroid/engine-<version>-<sha12>/`
+  extracted once per engine package to `noBackupFilesDir/droidtable/engine-<version>-<sha12>/`
   (staged, then moved atomically, `.ready` marker). Older versions and half-finished
   extractions are removed. The directory is derived from the package hash, so a new
   engine package re-extracts, an unchanged one is reused.
 - **Private directories** (config, cache, tmp) are created per initialization as
-  not-yet-existing paths under `darkdroid/runs/<runId>/`, as `dd_host_initialize`
+  not-yet-existing paths under `droidtable/runs/<runId>/`, as `dd_host_initialize`
   requires; `cleanupRuns()` removes the leftovers of crashed runs at engine start.
 - **Build.** `app/build.gradle` unpacks the engine package given by
-  `darkdroid.enginePackage` (`local.properties` or `-P`) with `prepareEngine`, and
-  `generateEngineLayout` writes `assets/darkdroid-engine/layout.json` (module
+  `droidtable.enginePackage` (`local.properties` or `-P`) with `prepareEngine`, and
+  `generateEngineLayout` writes `assets/droidtable-engine/layout.json` (module
   list, engine version, package hash). `useLegacyPackaging` keeps the libraries
   extracted on disk. ABI is limited to `arm64-v8a`.
 - **Diagnostics.** `EngineStartupException` carries stable codes (`layout-missing`,
@@ -939,7 +939,7 @@ Decisions and their reasons:
   `module-link-broken`, `extract-failed`, `run-directory`), each with the action to take.
 
 Verification on the Fairphone 6 (debug probe `EngineSmokeActivity`, process
-`:engine`): extraction 381 ms; `System.load` of `libdarkdroid_host.so` (pulls in
+`:engine`): extraction 381 ms; `System.load` of `libdroidtable_host.so` (pulls in
 `libdarktable.so` and its dependencies from the app namespace) and of
 `libexposure.so` and the PNG format library through the symlinks in app data both
 succeed, so the linker accepts symlinks whose real path is the native library
@@ -962,9 +962,9 @@ deletes the staging directory, then streams the PNG to the output descriptor.
 
 Decisions and findings:
 
-- **JNI shim** `native/host/darkdroid_jni.c` knows only the C ABI; natives are
-  registered in `JNI_OnLoad` (class names are two macros; renamed to `darkdroid/engine/...` in Step 3). Only `NativeLibrary` loads it, only in `:engine`. It also forwards
-  stdout/stderr to logcat (tag `DarkdroidNative`) and logs a backtrace when `exit()`
+- **JNI shim** `native/host/droidtable_jni.c` knows only the C ABI; natives are
+  registered in `JNI_OnLoad` (class names are two macros; renamed to `droidtable/engine/...` in Step 3). Only `NativeLibrary` loads it, only in `:engine`. It also forwards
+  stdout/stderr to logcat (tag `DroidtableNative`) and logs a backtrace when `exit()`
   is called, which is how the two failures below were found.
 - **Signal handlers.** `dt_init` replaces ART's SIGSEGV handler and re-installs
   "preserved" handlers with `signal()`, which drops `SA_SIGINFO|SA_ONSTACK`.
@@ -974,7 +974,7 @@ Decisions and findings:
   `/system/bin/app_process`; darktable derived `share` and `locale` from it and
   `g_realpath()` called `exit(1)`. Fork commit `904efd61f2` ("android: derive share
   and locale directories from an explicit data directory in the engine build") takes
-  them next to `--datadir`; engine tag `darkdroid-5.6.2-dd.2`, pin status `local`
+  them next to `--datadir`; engine tag `droidtable-5.6.2-dd.2`, pin status `local`
   (committed and tagged locally, not yet pushed or published).
 - **Stale module links.** Android assigns a new native library directory on every
   install or update. The links are now rebuilt when that directory changes
@@ -1033,7 +1033,7 @@ limits, first-run page-cache effects). To be investigated before any performance
 ### Step 2i: peak memory, Windows vs Android (2026-10-24)
 
 Peak memory, Windows vs Android (same engine, same fixtures, one render per process;
-Windows: x86 engine build, `darkdroid_host_smoke.exe`, 8 logical CPUs, 31.7 GiB RAM,
+Windows: x86 engine build, `droidtable_host_smoke.exe`, 8 logical CPUs, 31.7 GiB RAM,
 peak working set polled every 100 ms, measured 2026-10-24 after the harness's recorded
 `PeakWorkingSet64` values turned out to be 0, because they were read after exit;
 Android: Fairphone 6 app path, `VmHWM` of the `:engine` process):
@@ -1101,7 +1101,7 @@ Output probe: a read-only output descriptor is rejected in 7 ms.
 Size: native libraries are stripped at packaging (167 MB to 26 MB; debug symbols stay in the
 build tree): engine zip 14 MB, debug APK 17.4 MB, 45 MB in `/data/app`, 15.6 MB extracted share
 data. The stripped build renders as before (sample1 preview 28.6 s, full 82.6 s, same errors).
-Fork commit `904efd61f2` and tag `darkdroid-5.6.2-dd.2` were pushed to the fork after
+Fork commit `904efd61f2` and tag `droidtable-5.6.2-dd.2` were pushed to the fork after
 `Test-EngineHostAdapter.ps1` passed bit-exact on the final host code (x86 engine vs desktop,
 after rebuilding the host targets, which the earlier failed runs had not covered).
 
@@ -1110,15 +1110,15 @@ after rebuilding the host targets, which the earlier failed runs had not covered
 The Java starter is replaced by Kotlin and Jetpack Compose (BOM 2025.04.01, Material 3, dark
 theme, Kotlin Compose compiler plugin 2.1.20; Gradle scripts stay Groovy).
 
-- **Identity.** Kotlin package and namespace `darkdroid`, application ID `darkdroid.app`
+- **Identity.** Kotlin package and namespace `droidtable`, application ID `droidtable.app`
   (a single-segment ID is invalid on Android; chosen with the owner). The sources moved from
-  `com/michaeljakubec/darkdroid` to `darkdroid`; the JNI class macros in `darkdroid_jni.c`
-  and the `tools\Test-Android*.ps1` scripts (package, `darkdroid.engine.EngineDebugActivity`)
+  `com/michaeljakubec/droidtable` to `droidtable`; the JNI class macros in `droidtable_jni.c`
+  and the `tools\Test-Android*.ps1` scripts (package, `droidtable.engine.EngineDebugActivity`)
   follow. The JNI shim is part of the engine package, so the package was rebuilt locally
   (`tools\New-EnginePackage.ps1 -OutputDirectory ...engine-stage\jni-rename`); the zip published
   for `dd.2` still carries the old class names and must be re-uploaded before the app can be
   built from it. The fork commit and tag are unchanged.
-- **UI.** `MainActivity` hosts `darkdroid.ui.PreviewScreen`, driven by `PreviewViewModel`:
+- **UI.** `MainActivity` hosts `droidtable.ui.PreviewScreen`, driven by `PreviewViewModel`:
   system pickers (`OpenDocument`) for RAW and XMP, persistable read grants, **Render preview**
   (2048 px), **Render full** (`maxDimension` 0 = full size) and **Cancel**. The picture is
   decoded for display with `inSampleSize` up to 4096 px; the engine output file keeps every
@@ -1185,19 +1185,19 @@ Protocol version 2 (client and engine ship in one APK, no negotiation):
   (`DD_NO_CHANGES`); a render with an unchanged edit simply renders the opened history.
 - `EngineProtocol.MAX_EDITS = 1`, `MAX_PARAMS_BYTES = 4096`, operations `exposure` and `bilat`; the worker
   rejects anything else as `invalid-request` before touching the engine.
-- JNI additions in `darkdroid_jni.c`: `setModuleParams(handle, operation, priority, byte[])` and
+- JNI additions in `droidtable_jni.c`: `setModuleParams(handle, operation, priority, byte[])` and
   `writeSidecar(handle, path)`. `tools\Build-AndroidEngine.ps1` compiles them (ninja exit 0) and the
-  rebuilt `libdarkdroid_jni.so` contains the registered names and signatures. Verified on the device (see below).
+  rebuilt `libdroidtable_jni.so` contains the registered names and signatures. Verified on the device (see below).
 
 Why the engine keeps no edit state: `dd_host_open` imports into an in-memory library and every request
 re-opens, so each request is `open -> edit -> render|write -> close`. The UI process owns the
 replayable edit list (`EditSession`), which makes engine death, timeout and cancellation harmless:
 nothing is lost, nothing half-written exists in the user's folder.
 
-The package: the darktable queue is unchanged by Step 4d, but the Darkdroid host adapter in the package
-changed, so it is engine revision `5.6.2-dd.3`: annotated tag `darkdroid-5.6.2-dd.3` on the same fork
+The package: the darktable queue is unchanged by Step 4d, but the Droidtable host adapter in the package
+changed, so it is engine revision `5.6.2-dd.3`: annotated tag `droidtable-5.6.2-dd.3` on the same fork
 commit as `dd.2` (`904efd61f2`), pushed to the fork; `compatibility/darktable-target.json` pins it;
-`tools\New-EnginePackage.ps1` built `darkdroid-engine-5.6.2-dd.3-arm64-v8a.zip` (949 files, 14 MB, 137 ELF
+`tools\New-EnginePackage.ps1` built `droidtable-engine-5.6.2-dd.3-arm64-v8a.zip` (949 files, 14 MB, 137 ELF
 files checked); `local.properties` points the APK build at it. The GitHub pre-release
 (`Publish-EnginePackage.ps1`) was published on 2026-10-26 after a clean rebuild from the final commit. The published `dd.2`
 asset cannot be used with the current app anyway (it predates the Step 3 class rename).
@@ -1231,7 +1231,7 @@ be unlocked; a secure keyguard makes Android destroy the harness activity, which
 
 ## Darkroom edit allowlist: white balance and color calibration (2026-10-30)
 
-The host adapter's edit allowlist (`darkdroid_host.c`) and `EngineProtocol.EDITABLE_OPERATIONS` now hold
+The host adapter's edit allowlist (`droidtable_host.c`) and `EngineProtocol.EDITABLE_OPERATIONS` now hold
 `exposure`, `bilat`, `sharpen`, `temperature` (v4, 20 bytes) and `channelmixerrgb` (v3, 160 bytes); capability bits
 `1<<3` (white balance) and `1<<4` (color calibration). `EngineProtocol.MAX_EDITS` is 5, so one save can carry an edit to
 every Darkroom module. The engine applies complete params blobs only; no darktable code changed. Both modules have
@@ -1262,7 +1262,7 @@ darktable's `plugins/darkroom/workflow` (`EngineProtocol.WORKFLOWS`). It matters
 history and module order) and for the defaults of modules missing from a history, so it is sent every time. The worker
 calls `dd_host_set_workflow` before an open only when the value differs from the last one set (the engine's darktablerc
 is private per run, so the first open always sets it); a different workflow reopens the preview session, and a failed
-set opens nothing. The app's setting (`darkdroid.settings.Workflow`, Lighttable > Settings) defaults to darktable's
+set opens nothing. The app's setting (`droidtable.settings.Workflow`, Lighttable > Settings) defaults to darktable's
 default, sigmoid. Engine package `dd.7`; host API and proof: `native/host/README.md` (section "Workflow preference").
 
 ## Color balance rgb controls (2026-10-31)
@@ -1274,7 +1274,7 @@ Package revision dd.8 changes the adapter's edit allowlist/capability report onl
 `47407f5804`. The safe-save validator recognizes the two exact native defaults for a new RGB module: display RGB
 (colorspace 3), or scene RGB (colorspace 4, Jz/Cz boost factors -6.64385619). It still rejects any other blend/mask
 change. Existing module blending is copied unchanged from its last history item.
-`darkdroid-engine-5.6.2-dd.8-arm64-v8a.zip` was built from Darkdroid commit `8382353` (954 files, 142 ELF files;
+`droidtable-engine-5.6.2-dd.8-arm64-v8a.zip` was built from Droidtable commit `8382353` (954 files, 142 ELF files;
 SHA-256 `4f7c0a1ba280e58370ca7e158db6e96e95eb5ad70720759e9ddc590c1a0d69c7`), installed in the APK and
 verified through the phone's automatic preview and safe-save UI. The archive remains local; the source tag is
 on the existing fork remote.
@@ -1304,7 +1304,7 @@ table of `dt_image_orientation_to_flip_bits`; read by `EmbeddedPreview.rawOrient
 and EXIF 8 -> 6 render pixel-identical to Auto on the Canon CR2 fixtures. If the tag cannot be read, rotate/flip stay
 disabled while Auto is set. The module edits only an existing flip item (no default params:
 `ModuleLayouts.defaultParams("flip")` is `null`) and saves like any module. Engine package dd.9
-(`darkdroid-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
+(`droidtable-engine-5.6.2-dd.9-arm64-v8a.zip`, sha256 `bc933ed0f21bfcf396732ab86c4dc69d9af345dbfc83391c54d25d9548b6e019`);
 protocol 4, `MAX_EDITS` 7. Enum parameters of the other modules are dropdown menus.
 
 ## Crop (dd.10, 2026-11-03)
@@ -1318,7 +1318,7 @@ a portrait/landscape toggle, four margin sliders and "Edit crop"; the full-scree
 (the current preview when uncropped, otherwise one extra render with crop left out), a darkened outside, a
 rule-of-thirds grid and eight handles; ✓ commits one crop edit and switches crop on, ✕ / Back changes nothing. A
 rotate/flip moves an existing crop like `_crop_handle_flip`. Crop is editable once the uncropped frame's aspect is
-known from a rendered preview. Engine package dd.10 (`darkdroid-engine-5.6.2-dd.10-arm64-v8a.zip`, sha256
+known from a rendered preview. Engine package dd.10 (`droidtable-engine-5.6.2-dd.10-arm64-v8a.zip`, sha256
 `3dcd1fdaa2ddb882194ea7e86b5280e6f1505ad8993fd784a2cba9c3ca1a5362`; adapter capability bit 7, fork unchanged).
 
 ## Highlight reconstruction (dd.11, 2026-11-03)
@@ -1332,7 +1332,7 @@ controls desktop's `gui_changed` shows per method (segmentation: combine, candid
 once rebuild is on; guided laplacians: noise, iterations, flat color, diameter). Non-raw images offer only clip,
 because `commit_params` forces clip for them, and get a new instance; RAWs edit their existing instance; `.raf`
 files hide guided laplacians (X-Trans). `MAX_EDITS` is 9. Engine package dd.11
-(`darkdroid-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
+(`droidtable-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
 `ca6a1529a86837026d921efb661efb751e3f4a2b8d5ebd3855b58690f8001ce9`; adapter capability bit 8, fork unchanged).
 
 ## Rotate and perspective, rotation (dd.12, 2026-11-05) — app module NOT finished
@@ -1349,7 +1349,7 @@ instance, with no blending (like crop). The margins are not computed by processi
 (`do_crop`) and stores them in the params. The app ports that fit (`AshiftGeometry`: `_homography`, `crop_fitness`,
 the simplex) and checks it against golden values from desktop's C code; the input aspect is learned from rendered
 previews. The full-screen editor draws a straightening line like desktop's right drag. Engine package dd.12
-(`darkdroid-engine-5.6.2-dd.12-arm64-v8a.zip`, sha256
+(`droidtable-engine-5.6.2-dd.12-arm64-v8a.zip`, sha256
 `924ea7798eafab032dd2b9ff6b7c7a5ada6eb58672ce087a9bff85d6c4e50fb8`; adapter capability bit 9, fork unchanged).
 
 ## Lens correction (dd.13, 2026-11-12)
@@ -1369,10 +1369,10 @@ support (`IOP_FLAGS_SUPPORTS_BLENDING` is not set), so its default blend colorsp
 blendop shows. On a RAW without a lens instance the module stays locked (the defaults are camera-dependent); a
 non-raw image gets a new instance with neutral Lensfun-method defaults. The adapter allow-list and capability bit
 10 were added without a fork change. Engine package dd.13
-(`darkdroid-engine-5.6.2-dd.13-arm64-v8a.zip`, sha256
-`df941aeb8dfe205949e96ebf6dc04c49d926fb022706d7e98ba23f41bd3bea93`; tag `darkdroid-5.6.2-dd.13` at the same fork
+(`droidtable-engine-5.6.2-dd.13-arm64-v8a.zip`, sha256
+`df941aeb8dfe205949e96ebf6dc04c49d926fb022706d7e98ba23f41bd3bea93`; tag `droidtable-5.6.2-dd.13` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.13). Host proof
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.13). Host proof
 `tools\Test-HostLens.ps1` passed on IMG_8136.CR2 with its sidecar in sigmoid and legacy
 (`compatibility\local\host-lens\20261109T113216377Z`, `...20261109T123736962Z-legacy`): the script edits the
 existing lens instance through scale, TCA override, manual vignette and the only-vignette method; every candidate
@@ -1385,15 +1385,15 @@ A RAW whose sidecar has no lens instance can now get one with the photo's real d
 locked: the new adapter call `dd_host_lens_defaults` runs the lens module's `reload_defaults` for the open
 image — EXIF values plus the Lensfun database search — and returns the v10 `default_params` (356 bytes) and a
 `found` flag (embedded metadata, or a database match for the camera+lens pair; the match itself is a small C++
-shim `darkdroid_lens_db.cc`, because Lensfun is a C++ API). The engine side exposes it as the `sessionInfo`
+shim `droidtable_lens_db.cc`, because Lensfun is a C++ API). The engine side exposes it as the `sessionInfo`
 binder request (protocol version 5) with `EngineResult.lensFound`/`lensParams`; the app asks once when the
 lens module is switched on and the history lacks it, uses the returned params as the new instance's baseline,
 and leaves the module disabled when nothing is found. Engine package dd.14
-(`darkdroid-engine-5.6.2-dd.14-arm64-v8a.zip`, sha256
-`78910676cd0bec160da074bf319a3fc62fe65cf5756ec6b7fb32c151f3511354`; tag `darkdroid-5.6.2-dd.14` at the same fork
+(`droidtable-engine-5.6.2-dd.14-arm64-v8a.zip`, sha256
+`78910676cd0bec160da074bf319a3fc62fe65cf5756ec6b7fb32c151f3511354`; tag `droidtable-5.6.2-dd.14` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.14). Host proof:
-`darkdroid-build/evidence/dd14-lens-defaults-probe.log` (found=1 with the right camera/lens/focal for
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.14). Host proof:
+`droidtable-build/evidence/dd14-lens-defaults-probe.log` (found=1 with the right camera/lens/focal for
 IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item is byte-identical to desktop's autodetected
 one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
 `LensPanelTest.engineLensDefaultsLetARawWithoutAnInstanceAddTheModule` (513 tests pass).
@@ -1408,10 +1408,10 @@ pipe input, one pipe run with the exposure module and later modules disabled (so
 exposure input), mean RGB over the box, XYZ via the pipe input profile, `EV = log2(Y_target / Y_picked)` plus
 the bias compensations; the EV is applied through the normal edit path (`DarkroomModel.set("exposure", …)`).
 The GUI picker cannot be used headless (`darktable.lib` is NULL in engine-only builds), hence the direct
-sampling. Engine package dd.15 (`darkdroid-engine-5.6.2-dd.15-arm64-v8a.zip`, sha256
-`b3808132efa7c15e288d65a98b4f814703860c91bd5a852b99cfcc53dada7953`; tag `darkdroid-5.6.2-dd.15` at the same fork
+sampling. Engine package dd.15 (`droidtable-engine-5.6.2-dd.15-arm64-v8a.zip`, sha256
+`b3808132efa7c15e288d65a98b4f814703860c91bd5a852b99cfcc53dada7953`; tag `droidtable-5.6.2-dd.15` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.15). Proof: `darkdroid-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.15). Proof: `droidtable-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
 0.4,0.4,0.6,0.6 → ev=-0.459722; the resulting edit passes the XMP oracle, changes the preview (1.7M samples),
 and the desktop reload of the candidate is pixel-identical to the engine preview. JVM: 519 tests pass
 (`ExposureAutoGeometryTest`, `EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheAutoExposure`).
@@ -1429,11 +1429,11 @@ over the box, XYZ via the pipe input profile) and returns `log2(Y)` for the whit
 becomes the white point 2^EV) or `Y / 2^white_fulcrum` (the module's current white fulcrum, a 0..1 fraction) for
 the contrast gray fulcrum. The value applies through the normal edit path
 (`DarkroomModel.set(fieldId, …)`, so range clamping is unchanged). Engine package dd.16
-(`darkdroid-engine-5.6.2-dd.16-arm64-v8a.zip`, sha256
-`d653408d31f17b9f0d950018310f11fe21314b49f2a0b8ca7ec5506391ee8dca`; tag `darkdroid-5.6.2-dd.16` at the same fork
+(`droidtable-engine-5.6.2-dd.16-arm64-v8a.zip`, sha256
+`d653408d31f17b9f0d950018310f11fe21314b49f2a0b8ca7ec5506391ee8dca`; tag `droidtable-5.6.2-dd.16` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.16). Proof:
-`darkdroid-build/evidence/dd16-color-balance-auto-probe.log` — IMG_8136.CR2 box 0.4,0.4,0.6,0.6 → exposure auto
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.16). Proof:
+`droidtable-build/evidence/dd16-color-balance-auto-probe.log` — IMG_8136.CR2 box 0.4,0.4,0.6,0.6 → exposure auto
 still ev=-0.459722 (refactor regression check), white fulcrum -1.981039 EV, gray fulcrum 0.253307
 (= 2^-1.981039 at white fulcrum 0), invalid fulcrum/box rejected; on device with the dd.16 package:
 `evidence/dd16-android-engine-test3.log` (smoke tool) and `evidence/dd16-android-app-test.log` (real app path),
@@ -1449,10 +1449,10 @@ the module on with the introspected defaults; `EngineProtocol.EDITABLE_OPERATION
 and the host adapter reports capability bit 11 (`DD_EDIT_CAPABILITY_VIGNETTE`). Since vignette works in RGB
 (`default_colorspace` is `IOP_CS_RGB`), the safe-save validator accepts exactly the two native default blends
 (display RGB 3 / scene RGB 4 with the Jz/Cz boost), like exposure and color calibration. Engine package dd.17
-(`darkdroid-engine-5.6.2-dd.17-arm64-v8a.zip`, sha256
-`434ad2edda8c49fa9d7394df0e9ba539f16b21d3b37f21986d9d20af543c2046`; tag `darkdroid-5.6.2-dd.17` at the same fork
+(`droidtable-engine-5.6.2-dd.17-arm64-v8a.zip`, sha256
+`434ad2edda8c49fa9d7394df0e9ba539f16b21d3b37f21986d9d20af543c2046`; tag `droidtable-5.6.2-dd.17` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.17). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.17). Proof:
 `compatibility/local/host-vignette/20261110T125016672Z` (`tools/Test-HostVignette.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures) and on
 device `evidence/dd17-android-engine-test.log` + `evidence/dd17-android-app-test.log` (dd.17 package and APK,
@@ -1497,10 +1497,10 @@ curve solve) is in the pure, JVM-tested `ToneEqualGeometry`; the wand buttons po
 `auto_adjust_exposure_boost`/`auto_adjust_contrast_boost` (including the EIGF/guided heuristics) and apply
 through the normal edit path. Engine side: `EDITABLE_OPERATIONS` gains `toneequal` (MAX_EDITS 13), the host
 allowlists it with capability bit 12, and the validator accepts the two native RGB default blends (toneequal
-works in RGB). Engine package dd.18 (`darkdroid-engine-5.6.2-dd.18-arm64-v8a.zip`, sha256
-`8f17685bae29b16bbc9b6c8d6c2601fdab343c7728545c0eb91d977c95161861`; tag `darkdroid-5.6.2-dd.18` at the same fork
+works in RGB). Engine package dd.18 (`droidtable-engine-5.6.2-dd.18-arm64-v8a.zip`, sha256
+`8f17685bae29b16bbc9b6c8d6c2601fdab343c7728545c0eb91d977c95161861`; tag `droidtable-5.6.2-dd.18` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.18). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.18). Proof:
 `compatibility/local/host-tone-equal/20261111T122340137Z` (`tools/Test-HostToneEqual.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
 probe reports the toneequal capability bit) and on device `evidence/dd18-android-engine-test.log` +
@@ -1516,10 +1516,10 @@ colorbalancergb, before bilat; legacy: after bilat, before sharpen). In the scen
 it is the auto-applied tone mapper, so photos like sample1.cr2 already have an instance; elsewhere a first edit
 switches it on with the introspected defaults. Engine side: `EDITABLE_OPERATIONS` gains `sigmoid` (MAX_EDITS
 14), the host allowlists it with capability bit 13, and the validator accepts the two native RGB default blends
-(sigmoid works in RGB). Engine package dd.19 (`darkdroid-engine-5.6.2-dd.19-arm64-v8a.zip`, sha256
-`29f021ef3d875acdb0fd64d3f739c6072d1928aca3edd835bc244b8022b8f34e`; tag `darkdroid-5.6.2-dd.19` at the same fork
+(sigmoid works in RGB). Engine package dd.19 (`droidtable-engine-5.6.2-dd.19-arm64-v8a.zip`, sha256
+`29f021ef3d875acdb0fd64d3f739c6072d1928aca3edd835bc244b8022b8f34e`; tag `droidtable-5.6.2-dd.19` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.19). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.19). Proof:
 `compatibility/local/host-sigmoid/20261112T124222003Z` (`tools/Test-HostSigmoid.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
 probe reports bit 13 set) and on device `evidence/dd19-android-engine-test.log` +
@@ -1540,10 +1540,10 @@ not exist but the module does, the host adapter duplicates the lowest-priority i
 `iop_order_list` (added once the pipe has multiple instances) is mirrored into the staged sidecar. The Kotlin
 validator accepts such an edit only when the staged `iop_order_list` carries the new `operation,priority` entry
 (and rejects switching a new instance off); the XMP oracle got the same `instance` edit kind. Engine package
-dd.20 (`darkdroid-engine-5.6.2-dd.20-arm64-v8a.zip`, sha256
-`f2f322979627c89ecfcc41aea6c6dcc40a54c18daaec7fe962515e6e80553d35`; tag `darkdroid-5.6.2-dd.20` at the same fork
+dd.20 (`droidtable-engine-5.6.2-dd.20-arm64-v8a.zip`, sha256
+`f2f322979627c89ecfcc41aea6c6dcc40a54c18daaec7fe962515e6e80553d35`; tag `droidtable-5.6.2-dd.20` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.20). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.20). Proof:
 `compatibility/local/host-instances/20261112T185117341Z` (`tools/Test-HostInstances.ps1`: base exposure edit plus
 a duplicated instance per fixture — including the custom-order IMG_7894.CR2 with its pre-existing extra exposure
 instances — XMP oracle plus pixel-identical desktop reloads of the incremental previews and the HQ render, all
@@ -1561,10 +1561,10 @@ protocol version 7) into `dd_host_set_module_state`, which takes a `label` argum
 `multi_name` on the module before the history item is appended — so a params-equal rename folds into the last
 history item in place, like darktable. The validator applies the same attributes to the expected staged XMP, and
 the XMP oracle accepts a `name` key per edit. Engine package dd.21
-(`darkdroid-engine-5.6.2-dd.21-arm64-v8a.zip`, sha256
-`be095a550d38ff8e016cbd2a5753089fa9a28fe981fec2a58f23231958fcc028`; tag `darkdroid-5.6.2-dd.21` at the same fork
+(`droidtable-engine-5.6.2-dd.21-arm64-v8a.zip`, sha256
+`be095a550d38ff8e016cbd2a5753089fa9a28fe981fec2a58f23231958fcc028`; tag `droidtable-5.6.2-dd.21` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.21). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.21). Proof:
 `compatibility/local/host-label/20261113T091653795Z` (`tools/Test-HostLabel.ps1`: per fixture a base-instance
 edit, a params-equal rename (merged, changes no pixels) and a labeled duplicate instance — XMP oracle plus
 pixel-identical desktop reloads, all PASS) and on device `evidence/dd21-android-engine-test.log` +
@@ -1589,10 +1589,10 @@ release (`SliderModel.COMMIT_ON_RELEASE`). Assumptions: linear Rec2020
 work profile (darktable's default) and an sRGB display; the colors use lcms' D50-adapted (Bradford) colorants and
 match a C reference run against lcms2 within 2e-3 (`PrimariesGradientTest`). The app draws the track opaque, while
 bauhaus blends it at 40 % alpha. Engine package dd.22
-(`darkdroid-engine-5.6.2-dd.22-arm64-v8a.zip`, sha256
-`4872c8702c6705d2a75d3221bfc35e216656ad6d0e4cb02529bd16921678f967`; tag `darkdroid-5.6.2-dd.22` at the same fork
+(`droidtable-engine-5.6.2-dd.22-arm64-v8a.zip`, sha256
+`4872c8702c6705d2a75d3221bfc35e216656ad6d0e4cb02529bd16921678f967`; tag `droidtable-5.6.2-dd.22` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.22). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.22). Proof:
 `compatibility/local/host-primaries/20261113T122325440Z` (`tools/Test-HostPrimaries.ps1`: all 8 params edited step
 by step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ
 render, capability bit 14 set) and on device `evidence/dd22-android-engine-test.log` +
@@ -1605,9 +1605,9 @@ The darkroom gets darktable's `colorequal` module (v4, 128 bytes: the guided-fil
 8 brightness nodes, node placement) as a "Color equalizer" card after RGB primaries, its pixelpipe position in
 darktable's orders (before colorbalancergb). Engine side: `EDITABLE_OPERATIONS` gains `colorequal` (MAX_EDITS 16),
 the host allowlists it with capability bit 15, and new instances get the introspected defaults with the
-workflow-dependent RGB default blend. Engine package dd.23 (`darkdroid-engine-5.6.2-dd.23-arm64-v8a.zip`, sha256
-`f49cfe0caa68421111af27ab02c1e311f25dc30061041d21ccedcd01e803426c`; tag `darkdroid-5.6.2-dd.23` at the same fork
-commit `47407f5804`, pre-release https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.23). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
+workflow-dependent RGB default blend. Engine package dd.23 (`droidtable-engine-5.6.2-dd.23-arm64-v8a.zip`, sha256
+`f49cfe0caa68421111af27ab02c1e311f25dc30061041d21ccedcd01e803426c`; tag `droidtable-5.6.2-dd.23` at the same fork
+commit `47407f5804`, pre-release https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.23). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
 (`tools\Test-HostColorEqualizer.ps1`, all fixtures PASS) and on device
 `evidence/dd23-android-engine-test.log` + `evidence/dd23-android-app-test.log` (dd.23 package and APK, all fixtures
 tolerance=PASS). Phone check (Fairphone 6): the hue tab draws the graph, legend, node placement and collapsed options;
@@ -1637,10 +1637,10 @@ luminance, chroma) as an "Astrophoto denoise" card after RGB primaries — its p
 v3.0/v5.0 orders (after primaries; in the legacy order after colorbalancergb). The module works in Lab, so a new
 instance gets the default Lab blend, not the RGB one. Engine side: `EDITABLE_OPERATIONS` gains `nlmeans`
 (MAX_EDITS 17), the host allowlists it with capability bit 15. Engine package dd.24
-(`darkdroid-engine-5.6.2-dd.24-arm64-v8a.zip`, sha256
-`0624b5e30033f215fb2f49e776a0eaacb5ae26f99b248faedf1c3093d553e4c0`; tag `darkdroid-5.6.2-dd.24` at the same fork
+(`droidtable-engine-5.6.2-dd.24-arm64-v8a.zip`, sha256
+`0624b5e30033f215fb2f49e776a0eaacb5ae26f99b248faedf1c3093d553e4c0`; tag `droidtable-5.6.2-dd.24` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.24). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.24). Proof:
 `compatibility/local/host-nlmeans/20261113T162356944Z` (`tools/Test-HostNlmeans.ps1`: all 4 params edited step by
 step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
 capability bit 15 set) and on device `evidence/dd24-android-engine-test.log` + `evidence/dd24-android-app-test.log`
@@ -1654,10 +1654,10 @@ compatibility-mode and adaptive toggles) as a "Haze removal" card. Its pixelpipe
 after `crop` (legacy) resp. after `lens` (v3.0/v5.0), which is where the group view lists it. Engine side:
 `EDITABLE_OPERATIONS` gains `hazeremoval` (MAX_EDITS 18), the host allowlists it with capability bit 16, and the
 validator accepts the native RGB default blend. Engine package dd.25
-(`darkdroid-engine-5.6.2-dd.25-arm64-v8a.zip`, sha256
-`c2a58c04fccb9d7ad191232b44401fbf53f45477c0720530d28e64eb563f6fda`; tag `darkdroid-5.6.2-dd.25` at the same fork
+(`droidtable-engine-5.6.2-dd.25-arm64-v8a.zip`, sha256
+`c2a58c04fccb9d7ad191232b44401fbf53f45477c0720530d28e64eb563f6fda`; tag `droidtable-5.6.2-dd.25` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.25). Proof:
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.25). Proof:
 `compatibility/local/host-hazeremoval/20261113T175541689Z` (`tools/Test-HostHazeremoval.ps1`: strength, distance
 and the toggles edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of every
 incremental preview and the HQ render, capability bit 16 set) and on device `evidence/dd25-android-engine-test.log`
@@ -1671,7 +1671,7 @@ mark-fixed and detect-by-3-neighbors toggles) as a "Hot pixels" card in the corr
 in darktable's orders is 6.0, right after `highlights` (legacy: before `exposure`; v3.0/v5.0: before `lens`), which
 is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `hotpixels` (MAX_EDITS 19), the host
 allowlists it with capability bit 17, and the validator accepts the native raw default blend (the module's
-`default_colorspace` is raw, like highlights). Engine package dd.26 (tag `darkdroid-5.6.2-dd.26` at the same fork
+`default_colorspace` is raw, like highlights). Engine package dd.26 (tag `droidtable-5.6.2-dd.26` at the same fork
 commit `47407f5804`; package build and device check pending the owner's run). Proof:
 `compatibility/local/host-hotpixels/20261113T192001820Z` (`tools/Test-HostHotpixels.ps1`: aggressive detection
 strength 1.0 / threshold 0.01 / permissive on, then threshold 0.9, then mark-fixed, edited step by step per fixture
@@ -1688,7 +1688,7 @@ unimplemented. Its pixelpipe position in darktable's orders is 5.0, right after 
 `hotpixels`, which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `cacorrect`
 (MAX_EDITS 20), the host allowlists it with capability bit 18, and the validator accepts the native "no blending"
 default blend (the module has no `IOP_FLAGS_SUPPORTS_BLENDING`). Engine package dd.27 (tag
-`darkdroid-5.6.2-dd.27` at the same fork commit `47407f5804`; package build and device check pending the owner's
+`droidtable-5.6.2-dd.27` at the same fork commit `47407f5804`; package build and device check pending the owner's
 run). Proof: `compatibility/local/host-cacorrect/20261113T205943582Z` (`tools/Test-HostCacorrect.ps1`: iterations
 five, then avoid-colorshift on, edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of
 every incremental preview and the HQ render, capability bit 18 set). JVM: 638 tests, 0 failures (`CacorrectTest`,
@@ -1703,7 +1703,7 @@ chromatic aberrations", dd.27). Its pixelpipe position in darktable's orders is 
 v3.0/v5.0), which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `cacorrectrgb`
 (MAX_EDITS 21), the host allowlists it with capability bit 19, and the validator accepts the native
 workflow-dependent RGB default blend (the module works in RGB and supports blending). Engine package dd.28 (tag
-`darkdroid-5.6.2-dd.28` at the same fork commit `47407f5804`; local package built, publishing and the device check
+`droidtable-5.6.2-dd.28` at the same fork commit `47407f5804`; local package built, publishing and the device check
 pending the owner's run). Proof: `compatibility/local/host-cacorrectrgb/20261113T212424998Z`
 (`tools/Test-HostCacorrectRgb.ps1`: radius 50, strength 3, then mode brighten-only + refine, edited step by step
 per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
@@ -1717,7 +1717,7 @@ coarseness scale shown as film ISO x 213.2, strength, mid-tones bias) as a "Grai
 pixelpipe position in darktable's orders is 56.0 legacy / 65.0 v3.0/v5.0, after `sharpen` (53.0) resp. `bilat`
 (54.0), which is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `grain` (MAX_EDITS 22),
 the host allowlists it with capability bit 20, and the validator accepts the native Lab default blend (the module
-works in Lab and supports blending, like bilat). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same
+works in Lab and supports blending, like bilat). Engine package dd.32 (tag `droidtable-5.6.2-dd.32` at the same
 fork commit `47407f5804`; local package built, publishing pending the owner's run; on device
 `compatibility/local/android/20261114T104539102Z` (dd.32 package and APK, all fixtures tolerance=PASS)). Proof:
 `compatibility/local/host-grain/20261114T102943714Z` (`tools/Test-HostGrain.ps1`: strength 100, coarseness ISO 3200,
@@ -1732,7 +1732,7 @@ radius, output blur radius, noise level) as a "Censorize" card in the effect gro
 27.5 in both of darktable's orders, after `channelmixerrgb` and before `primaries`, which is where the group view
 lists it. Engine side: `EDITABLE_OPERATIONS` gains `censorize` (MAX_EDITS 23), the host allowlists it with
 capability bit 21, and the validator accepts the native workflow-dependent RGB default blend (the module works in
-RGB and supports blending). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
+RGB and supports blending). Engine package dd.32 (tag `droidtable-5.6.2-dd.32` at the same fork commit
 `47407f5804`). Proof: `compatibility/local/host-censorize/20261114T104117480Z` (`tools/Test-HostCensorize.ps1`:
 pixelization 100, input blur 20, output blur 30, noise 0.8, edited step by step per fixture, XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render, capability bit 21 set). JVM:
@@ -1746,7 +1746,7 @@ curvature, offset) as a "Blurs" card in the effect group; only the selected type
 desktop's `gui_changed`. Its pixelpipe position is 27.5 in both of darktable's orders, next to `censorize`, which
 is where the group view lists it. Engine side: `EDITABLE_OPERATIONS` gains `blurs` (MAX_EDITS 24), the host
 allowlists it with capability bit 22, and the validator accepts the native workflow-dependent RGB default blend.
-Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit `47407f5804`). Proof:
+Engine package dd.32 (tag `droidtable-5.6.2-dd.32` at the same fork commit `47407f5804`). Proof:
 `compatibility/local/host-blurs/20261114T105956918Z` (`tools/Test-HostBlurs.ps1`: radius 32, lens blades/concavity/
 rotation, then motion type with direction/curvature/offset, then gaussian radius 64, edited step by step per
 fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
@@ -1759,7 +1759,7 @@ bottom and the border color enum green/red/blue/black/white) as an "Enlarge canv
 pixelpipe position is 20.5 legacy (after `flip`) resp. 16.5 v3.0/v5.0, which is where the group view lists it.
 Engine side: `EDITABLE_OPERATIONS` gains `enlargecanvas` (MAX_EDITS 25), the host allowlists it with capability
 bit 23, and the validator accepts the native "no blending" default blend (the module's flags() sets no
-`IOP_FLAGS_SUPPORTS_BLENDING`). Engine package dd.32 (tag `darkdroid-5.6.2-dd.32` at the same fork commit
+`IOP_FLAGS_SUPPORTS_BLENDING`). Engine package dd.32 (tag `droidtable-5.6.2-dd.32` at the same fork commit
 `47407f5804`; local package built, publishing and the device check pending the owner's run). Proof:
 `compatibility/local/host-enlargecanvas/20261114T110954485Z` (`tools/Test-HostEnlargeCanvas.ps1`: right 25 %, then
 top 20 % with white border, left 30 %, bottom 40 % with black border, edited step by step per fixture, XMP oracle
@@ -1783,7 +1783,7 @@ plus per-node hue rows for the custom rule (switching to custom seeds the nodes 
 pull/width/protection/smoothing sliders and the collapsible saturation section; all sliders commit on release like
 the RGB primaries ones. The new RYB vectorscope scope mode draws the harmony guide (node lines and dots) over the
 wheel, and a drag on the wheel sets the nearest custom node hue (custom rule) or the anchor (named rules). Engine
-package dd.33 (tag `darkdroid-5.6.2-dd.33` at the same fork commit `47407f5804`; local package built, the tag is not
+package dd.33 (tag `droidtable-5.6.2-dd.33` at the same fork commit `47407f5804`; local package built, the tag is not
 pushed yet, publishing and the device check pending the owner's run). Proof:
 `compatibility/local/host-colorharmonizer/20261114T134826453Z` (`tools/Test-HostColorHarmonizer.ps1`: rule triad,
 pull 0.8, anchor 0.825, width + protection, custom with 3 nodes, node saturation + smoothing, edited step by step per
@@ -1802,7 +1802,7 @@ combobox is float-valued, so `ModuleLayouts.Field` gained a `floatChoices` kind 
 matching within 0.01 like the desktop's `fabsf < 0.01f`) plus a custom-ratio slider on the same offset, hidden for
 image/constant border. Engine side: `EDITABLE_OPERATIONS` gains `borders` (MAX_EDITS 27), the host allowlists it with
 capability bit 26 (`DD_EDIT_CAPABILITY_BORDERS`), and the validator accepts the native "no blending" default blend
-(no `IOP_FLAGS_SUPPORTS_BLENDING`, so no mask button). Engine package dd.38 (tag `darkdroid-5.6.2-dd.38` at the same
+(no `IOP_FLAGS_SUPPORTS_BLENDING`, so no mask button). Engine package dd.38 (tag `droidtable-5.6.2-dd.38` at the same
 fork commit `dddf6ace04`; local package built, publishing pending the owner's run). Proof:
 `compatibility/local/host-framing/<timestamp>` (`tools/Test-HostFraming.ps1`: size 25 %, aspect 16:9, position
 1/4 + 3/4, then frame line 50 % at offset 20 % in red with width basis, edited step by step per fixture, XMP oracle
@@ -1822,7 +1822,7 @@ with a dedicated full-screen "Edit retouch" editor instead of the generic mask b
 4096 -> 16384 because 13260 exceeds the old cap; `MAX_EDITS` 27 -> 28. Engine side: `EDITABLE_OPERATIONS` gains
 `retouch`, the host allowlists it with capability bit 27 (`DD_EDIT_CAPABILITY_RETOUCH`), and the blend path is the
 generic one (`IOP_FLAGS_SUPPORTS_BLENDING`, RGB colorspace 3/4 by workflow). Engine package dd.39 (tag
-`darkdroid-5.6.2-dd.39` at the same fork commit `dddf6ace04`; local package built, publishing pending the owner's
+`droidtable-5.6.2-dd.39` at the same fork commit `dddf6ace04`; local package built, publishing pending the owner's
 run). Proof: `compatibility/local/host-retouch/<timestamp>` (`tools/Test-HostRetouch.ps1` with
 `tools/prepare_retouch_edit.py`: enable with no forms (pixels unchanged when the history had no retouch), then
 clone, heal on wavelet scale 1 of 2, and blur + fill steps per fixture, XMP oracle with blend + masks_tlv plus
@@ -1841,10 +1841,10 @@ it missed rawprepare's crop (266 px left / 38 px top on the EOS M5 fixtures), le
 orders, and its overlay scaled radii per axis. New host call `dd_host_mask_geometry(image, grid, out, count)`: on the
 preview pipe, after `dt_dev_pixelpipe_synch_all` + `get_dimensions` (no render), it samples
 `dt_dev_distort_transform_plus` / `..._backtransform_plus(DIR_ALL)` on a grid x grid lattice both ways and returns the
-input size, the preview size and both grids (layout in `darkdroid_host.h`; JNI `maskGeometry` -> `NativeFloatsResult`,
+input size, the preview size and both grids (layout in `droidtable_host.h`; JNI `maskGeometry` -> `NativeFloatsResult`,
 session info protocol 9 with `InfoRequest.maskGeometryGrid` and the pending edits). The app interpolates the 65 x 65
 grids (`MaskMapping`), so the editor is exact for every geometric module darktable has. Engine package dd.35 (tag
-`darkdroid-5.6.2-dd.35` at the same fork commit `47407f5804`, local, not pushed). Proof:
+`droidtable-5.6.2-dd.35` at the same fork commit `47407f5804`, local, not pushed). Proof:
 `tools/Test-HostMaskGeometry.ps1` with `tools/check_mask_geometry.py`, three fixtures (IMG_7894 plain and with a crop
 edit, IMG_8136 with lens + crop, sample1 with ashift + lens): round trip < 5e-6, the forward grid equals an
 independent rawprepare + EXIF orientation (+ crop) formula to 4e-8 (5.6e-4 with crop), and a hard +2 EV circle mask
@@ -1870,7 +1870,7 @@ adapter then composites exactly like gamma.c `_mask_display` (srgb(mix*(m-lum)+l
 strength. JNI `renderMask` -> `NativeBytesResult`;
 session info protocol 10 (`InfoRequest`/`WorkRequest` carry `maskOperation` + `maskPriority`; the app gates the
 toggle on `EngineProtocol.MASK_PREVIEW_SUPPORTED`). The in-progress editor state rides along non-mutating via
-`EditSession.maskPreviewEdit`. Engine package dd.37 (tag `darkdroid-5.6.2-dd.37` at fork commit `dddf6ace04`, local, not pushed; the fork
+`EditSession.maskPreviewEdit`. Engine package dd.37 (tag `droidtable-5.6.2-dd.37` at fork commit `dddf6ace04`, local, not pushed; the fork
 adds an engine-only guard in blend.c so `request_mask_display` is honored headless — desktop is unchanged). Proof: `tools/Test-HostMaskPreview.ps1` with `tools/check_mask_preview.py` —
 drawn masks non-trivial, parametric-only (sample1 exposure:1) yields the expected ramp (~99 % mid grey), a repeat
 is pixel-identical, and rejections ("No such module instance", module without blending) fail closed without
@@ -1943,9 +1943,9 @@ like Lensfun). NOT finished: the wavelet curve editor over the x/y arrays (offse
 the card is marked as not finished. Engine side: `EDITABLE_OPERATIONS` gains `denoiseprofile` (MAX_EDITS 28 -> 29),
 the host allowlists it with capability bit 28 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`), and the validator accepts the
 native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sidecars carry). Engine package dd.40
-(tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.40 —
-`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip` sha256
+(tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.40 —
+`droidtable-engine-5.6.2-dd.40-arm64-v8a.zip` sha256
 `5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`. Proof:
 `compatibility/local/host-denoiseprofile/20261118T134633654Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,
 non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles, edited step by step per

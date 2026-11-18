@@ -6,7 +6,7 @@
 
 GEOMETRY_TXT is the probe's mask-geometry.txt: the grid size, then 4 + 4*grid*grid floats (input width,
 input height, preview width, preview height, the forward grid input->preview, the backward grid
-preview->input; see darkdroid_host.h).
+preview->input; see droidtable_host.h).
 
 Checks (each prints PASS/FAIL, the exit code is non-zero on any FAIL):
   roundTrip   backward then forward bilinear interpolation returns preview points within 2e-3.

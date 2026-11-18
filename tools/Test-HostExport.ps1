@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string[]]$FixtureIds = @('canon-cr2-sample1', 'canon-cr2-masks-7894'),
     [string[]]$CaseIds = @()
 )
@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, WindowsBase
 $root = Split-Path -Parent $PSScriptRoot
-$probe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_export_probe.exe'
+$probe = Join-Path $HostRoot 'build\droidtable-host\droidtable_host_export_probe.exe'
 $cli = Join-Path $HostRoot 'install\bin\darktable-cli.exe'
 $resources = Join-Path $HostRoot 'install\share\darktable'
 $modules = Join-Path $HostRoot 'install\lib\darktable'

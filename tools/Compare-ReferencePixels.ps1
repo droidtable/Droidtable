@@ -7,9 +7,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore
-if (-not ('DarkdroidPixelErrorV2' -as [type])) {
+if (-not ('DroidtablePixelErrorV2' -as [type])) {
     Add-Type -TypeDefinition @'
-public sealed class DarkdroidPixelErrorV2
+public sealed class DroidtablePixelErrorV2
 {
     public long Samples;
     public long Changed;
@@ -55,7 +55,7 @@ try {
     $stride = $frames[0].PixelWidth * 6
     $a = New-Object byte[] ($stride * 64)
     $b = New-Object byte[] ($stride * 64)
-    $metric = New-Object DarkdroidPixelErrorV2
+    $metric = New-Object DroidtablePixelErrorV2
     for ($row = 0; $row -lt $frames[0].PixelHeight; $row += 64) {
         $rows = [Math]::Min(64, $frames[0].PixelHeight - $row)
         $rectangle = [Windows.Int32Rect]::new(0, $row, $frames[0].PixelWidth, $rows)

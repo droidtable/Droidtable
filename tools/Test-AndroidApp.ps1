@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string[]]$FixtureIds = @('canon-cr2-sample1', 'canon-cr2-masks-7894', 'canon-cr2-masks-8136'),
     [ValidateSet('preview', 'full')][string[]]$Modes = @('preview', 'full'),
@@ -17,7 +17,7 @@ param(
 # are unchanged.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -42,7 +42,7 @@ if ($Install) {
 Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
 
 function Get-EnginePeakKiB {
-    $text = (Invoke-Adb @('shell', 'for p in $(pidof darkdroid.app:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
+    $text = (Invoke-Adb @('shell', 'for p in $(pidof droidtable.app:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
     if ($text -match 'VmHWM:\s*(\d+)') { [int]$Matches[1] } else { 0 }
 }
 
@@ -65,12 +65,12 @@ foreach ($id in $FixtureIds) {
         Invoke-Adb @('shell', "am force-stop $package") | Out-Null
         Invoke-Adb @('shell', "rm -f $remote/render-1.png") | Out-Null
         Invoke-Adb @('logcat', '-c') | Out-Null
-        Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es raw $raw --es xmp $xmp --ei max $max --ei repeat 1") | Out-Null
+        Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es raw $raw --es xmp $xmp --ei max $max --ei repeat 1") | Out-Null
         $peak = 0; $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
         while ([DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Seconds 3
             $peak = [Math]::Max($peak, (Get-EnginePeakKiB))
-            $log = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n"
+            $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
             if ($log -match 'still alive, done') { break }
         }
         $peak = [Math]::Max($peak, (Get-EnginePeakKiB))

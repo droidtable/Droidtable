@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Image = (Join-Path (Split-Path -Parent $PSScriptRoot) 'compatibility\local\jpeg-modules\jpeg7894.jpg'),
     [int]$Dimension = 1024,
     [ValidateSet('scene-referred (sigmoid)', 'scene-referred (filmic)', 'scene-referred (AgX)', 'display-referred (legacy)', 'none')]
@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
-$probe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_default_probe.exe'
+$probe = Join-Path $HostRoot 'build\droidtable-host\droidtable_host_default_probe.exe'
 $cli = Join-Path $HostRoot 'install\bin\darktable-cli.exe'
 $run = Join-Path $root ('compatibility\local\host-jpeg-modules\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 [void](New-Item -ItemType Directory -Path $run)

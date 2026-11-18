@@ -1,6 +1,6 @@
 param(
     [string[]]$Targets = @('lib_darktable'),
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$BuildDirectory,
     [string]$Log
 )

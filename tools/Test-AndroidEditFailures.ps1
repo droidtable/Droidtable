@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string]$FixtureId = 'canon-cr2-sample1',
     [int]$TimeoutMinutes = 15
@@ -13,7 +13,7 @@ param(
 #   unsupported  a sidecar with a module version from the future: the engine refuses, nothing is written
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
@@ -40,14 +40,14 @@ $raw = Split-Path -Leaf $case.rawPath
 $devices = @(& $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' })
 if ($devices.Count -ne 1) { throw "Expected exactly one authorized adb device, found $($devices.Count)" }
 Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
-Invoke-Adb @('shell', "rm -f $remote/edit-*.xmp $remote/edit-*.darkdroid-bak-*") | Out-Null
+Invoke-Adb @('shell', "rm -f $remote/edit-*.xmp $remote/edit-*.droidtable-bak-*") | Out-Null
 $sizes = (Invoke-Adb @('shell', "stat -c '%n %s' $remote/$raw 2>/dev/null; true")) -join ' '
 if ($sizes -notmatch [regex]::Escape("$raw $((Get-Item $rawLocal).Length)")) { Invoke-Adb @('push', $rawLocal, "$remote/$raw") | Out-Null }
 foreach ($name in 'edit-kill.xmp', 'edit-conflict.xmp', 'edit-failwrite.xmp') { Invoke-Adb @('push', $xmpLocal, "$remote/$name") | Out-Null }
 Invoke-Adb @('push', $futureLocal, "$remote/edit-unsupported.xmp") | Out-Null
 
 # The debug build's file fault injector: kill the engine process once, at the write stage.
-Invoke-Adb @('shell', "run-as $package sh -c 'mkdir -p no_backup/darkdroid && echo write:kill > no_backup/darkdroid/fault.txt'") | Out-Null
+Invoke-Adb @('shell', "run-as $package sh -c 'mkdir -p no_backup/droidtable && echo write:kill > no_backup/droidtable/fault.txt'") | Out-Null
 
 $jobs = @(
     "kill|$raw|edit-kill.xmp|1024|exposure=0.5,save",
@@ -59,11 +59,11 @@ $jobs = @(
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
 Invoke-Adb @('logcat', '-G', '16M') | Out-Null
 Invoke-Adb @('logcat', '-c') | Out-Null
-Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
+Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
 $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
 while ([DateTime]::UtcNow -lt $deadline) {
     Start-Sleep -Seconds 3
-    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n"
+    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
     if ($log -match 'still alive, done') { break }
 }
 Set-Content -LiteralPath (Join-Path $run 'logcat.txt') -Value $log -Encoding UTF8
@@ -73,7 +73,7 @@ function Get-Line([int]$N) { @($log -split "`n" | Where-Object { $_ -match "#$N 
 foreach ($name in 'edit-kill.xmp', 'edit-conflict.xmp', 'edit-failwrite.xmp', 'edit-unsupported.xmp') {
     Invoke-Adb @('pull', "$remote/$name", (Join-Path $run $name)) | Out-Null
 }
-$backups = @((Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep darkdroid-bak; true")) | Where-Object { $_ -match 'darkdroid-bak' })
+$backups = @((Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep droidtable-bak; true")) | Where-Object { $_ -match 'droidtable-bak' })
 $backupLocal = $null
 if ($backups.Count -eq 1) { $backupLocal = Join-Path $run 'backup.xmp'; Invoke-Adb @('pull', "$remote/$($backups[0])", $backupLocal) | Out-Null }
 

@@ -188,7 +188,7 @@ Source-built run directories under `compatibility\local\runs`:
 - Full resolution: `20261019T134334137Z-a469d280156b4b0384b2fa8da43e8eae`.
 
 Build/provenance records and cross-build metrics are in
-`D:\privat\Programming\darkdroid-build\evidence`. See
+`D:\privat\Programming\droidtable-build\evidence`. See
 [the source-build runbook](desktop-source-build.md) for exact configuration and
 evidence filenames. Original inputs remained unchanged. This establishes the
 Step 2b desktop baseline for this fixture, not cross-architecture equivalence
@@ -425,7 +425,7 @@ The state to preserve is:
   `iop_order_list` when present. A custom order is not equivalent to the
   default order or to a reordered set of the same operations.
 - **Metadata and references:** preserve all other RDF/XMP properties and
-  referenced resources, including properties unknown to Darkdroid. For
+  referenced resources, including properties unknown to Droidtable. For
   comparison, expanded names and RDF values/structures matter, not namespace
   prefixes or XML formatting. Retain RDF sequence order and language
   alternatives; apply RDF's unordered semantics to bags. Missing or changed
@@ -453,8 +453,8 @@ Run the comparator and its standard-library tests from the repository root
 (replace the interpreter path with this machine's MSYS2 UCRT64 Python if needed):
 
 ```powershell
-& 'D:\privat\Programming\darkdroid-build\msys64\ucrt64\bin\python.exe' .\tools\compare_xmp_semantics.py .\before.xmp .\after.xmp
-& 'D:\privat\Programming\darkdroid-build\msys64\ucrt64\bin\python.exe' -m unittest discover -s .\tools -p test_compare_xmp_semantics.py
+& 'D:\privat\Programming\droidtable-build\msys64\ucrt64\bin\python.exe' .\tools\compare_xmp_semantics.py .\before.xmp .\after.xmp
+& 'D:\privat\Programming\droidtable-build\msys64\ucrt64\bin\python.exe' -m unittest discover -s .\tools -p test_compare_xmp_semantics.py
 ```
 
 The comparator exits 0 for semantic equality, 1 for differences, and 2 for

@@ -4,7 +4,7 @@
 Prints a markdown module coverage table (all IOP modules of the pinned darktable
 source) and a JSON feature summary used by docs/test-coverage.md.
 
-usage: python fixture_coverage.py <darktable-src> <Darkdroid-root> [--json out.json]
+usage: python fixture_coverage.py <darktable-src> <Droidtable-root> [--json out.json]
 """
 import base64, binascii, json, os, re, struct, sys, zlib
 import xml.etree.ElementTree as ET

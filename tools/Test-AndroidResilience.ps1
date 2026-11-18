@@ -17,7 +17,7 @@ param(
 # Needs the debug APK with EngineDebugActivity and the private fixture sample1.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -47,11 +47,11 @@ function Start-Jobs([string]$Jobs, [string]$Name) {
     Invoke-Adb @('shell', "am force-stop $package") | Out-Null
     Invoke-Adb @('shell', "rm -f $remote/render-*.png") | Out-Null
     $since = ((Invoke-Adb @('shell', "date '+%m-%d %H:%M:%S.000'")) -join '').Trim()
-    Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
+    Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
     $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes); $log = ''
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 4
-        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DARKDROID_E2E:I', 'DarkdroidEngine:I')) -join "`n"
+        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DROIDTABLE_E2E:I', 'DroidtableEngine:I')) -join "`n"
         if ($log -match 'still alive, done') { break }
     }
     Set-Content -LiteralPath (Join-Path $run "$Name.logcat.txt") -Value $log -Encoding UTF8
@@ -67,7 +67,7 @@ function Read-Results([string]$Log) {
             outputBytes = [long]$m.Groups[8].Value; rawUnchanged = ($m.Groups[9].Value -eq 'true'); message = $m.Groups[10].Value.Trim() }
     }
     $stats = @()
-    foreach ($m in [regex]::Matches($Log, 'DarkdroidEngine: Request \S+: (\S+) .*\[pid=(\d+) rssKiB=(\d+) peakKiB=(\d+) threads=(\d+) fds=(\d+)\]')) {
+    foreach ($m in [regex]::Matches($Log, 'DroidtableEngine: Request \S+: (\S+) .*\[pid=(\d+) rssKiB=(\d+) peakKiB=(\d+) threads=(\d+) fds=(\d+)\]')) {
         $stats += [pscustomobject]@{ outcome = $m.Groups[1].Value; pid = [int]$m.Groups[2].Value; rssKiB = [int]$m.Groups[3].Value
             peakKiB = [int]$m.Groups[4].Value; threads = [int]$m.Groups[5].Value; fds = [int]$m.Groups[6].Value }
     }
@@ -82,7 +82,7 @@ function Compare-Renders([int]$First, [int]$Second, [string]$Name) {
 }
 
 function Get-StagingCount {
-    $text = (Invoke-Adb @('shell', "run-as $package sh -c 'ls no_backup/darkdroid/requests 2>/dev/null | wc -l'")) -join ''
+    $text = (Invoke-Adb @('shell', "run-as $package sh -c 'ls no_backup/droidtable/requests 2>/dev/null | wc -l'")) -join ''
     [int]($text.Trim())
 }
 

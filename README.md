@@ -1,20 +1,20 @@
-# Darkdroid
+# Droidtable
 
 An Android photo editor built on darktable's own processing engine. It reuses
 darktable's original processing modules and reads and writes the same XMP
 sidecar files as desktop darktable, so edits move between desktop and phone.
-The UI is written in Kotlin under the package root `darkdroid` (application ID `darkdroid.app`).
+The UI is written in Kotlin under the package root `droidtable` (application ID `droidtable.app`).
 
 ## Architecture
 
 ```
-┌─────────────── Android app (package darkdroid) ───────────────┐
+┌─────────────── Android app (package droidtable) ───────────────┐
 │ UI process: Kotlin + Jetpack Compose                          │
 │   file browser, preview, editing controls, undo/redo          │
 │        │  Binder IPC (versioned requests and results)         │
 │        ▼                                                      │
 │ :engine process (separate; a crash here doesn't kill the UI)  │
-│   Kotlin service → JNI → libdarkdroid_host.so (our bridge)    │
+│   Kotlin service → JNI → libdroidtable_host.so (our bridge)    │
 │        ▼                                                      │
 │   libdarktable.so: darktable engine, no GTK                   │
 │   + 93 original processing modules                            │
@@ -39,8 +39,8 @@ The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).
 
 | Location | Contents |
 |---|---|
-| Fork [`MichaelJakubec/darktable`](https://github.com/MichaelJakubec/darktable) (public), branch `darkdroid/5.6.2` | Every darktable change, one commit per change, labelled `build:`, `engine:` or `android:` |
-| Tags `darkdroid-X.Y.Z-dd.N` and [releases](https://github.com/MichaelJakubec/darktable/releases) on the fork | Each engine version, with its prebuilt package, licenses and corresponding source |
+| Fork [`MichaelJakubec/darktable`](https://github.com/MichaelJakubec/darktable) (public), branch `droidtable/5.6.2` | Every darktable change, one commit per change, labelled `build:`, `engine:` or `android:` |
+| Tags `droidtable-X.Y.Z-dd.N` and [releases](https://github.com/MichaelJakubec/darktable/releases) on the fork | Each engine version, with its prebuilt package, licenses and corresponding source |
 | This repository | App, the bridge between app and darktable (`native/host`), build and test scripts (`tools/`), dependency recipes (`native/android`), docs, and the pinned engine commit (`compatibility/darktable-target.json`) |
 | [docs/darktable-fork.md](docs/darktable-fork.md), [docs/native-engine.md](docs/native-engine.md) | The process, and every technical decision and measurement |
 
@@ -60,12 +60,12 @@ commits touching 158 files (+3,816 / −59 lines).
 
 ## Adopting a new darktable release
 
-Darkdroid follows darktable releases only, never their daily development code.
+Droidtable follows darktable releases only, never their daily development code.
 The full procedure is in [docs/darktable-fork.md](docs/darktable-fork.md).
 
 1. **Fetch** the new release and read its release notes: new modules, new
    libraries, changes to the core.
-2. **Create a branch** `darkdroid/<new version>` starting at the new release.
+2. **Create a branch** `droidtable/<new version>` starting at the new release.
 3. **Move our changes onto it** one by one. Git applies most automatically and
    stops where darktable changed the same lines.
 4. **Fix those conflicts**, and guard new GUI code with the helper scripts in
@@ -74,7 +74,7 @@ The full procedure is in [docs/darktable-fork.md](docs/darktable-fork.md).
    then rebuild them (cached builds take minutes; a cold build about 4 hours).
 6. **Run all compatibility checks** below. If anything fails, fix our changes;
    the app keeps using the old engine meanwhile.
-7. **Tag** `darkdroid-<new version>-dd.1`, push it to the fork, and publish the
+7. **Tag** `droidtable-<new version>-dd.1`, push it to the fork, and publish the
    engine package (`tools\New-EnginePackage.ps1`, `tools\Publish-EnginePackage.ps1`).
 8. **Update the pinned version** in `compatibility/darktable-target.json` and
    the docs.
@@ -104,7 +104,7 @@ code. Test coverage per module and feature is tracked in
 
 ## License
 
-Darkdroid project-owned source code is licensed under **GPL-3.0-or-later**,
+Droidtable project-owned source code is licensed under **GPL-3.0-or-later**,
 unless otherwise indicated. See [LICENSE](LICENSE) and the full GPLv3 text in
 [COPYING](COPYING). Third-party components retain their own licenses and notices.
 The former Apache-2.0 text is preserved in
@@ -125,7 +125,7 @@ Changing the project license alone does not satisfy all distribution obligations
 - [docs/native-engine.md](docs/native-engine.md): engine port log, findings
   and measurements.
 - [docs/desktop-source-build.md](docs/desktop-source-build.md): Windows host
-  toolchain (MSYS2/UCRT64 under `D:\privat\Programming\darkdroid-build\msys64`,
+  toolchain (MSYS2/UCRT64 under `D:\privat\Programming\droidtable-build\msys64`,
   no administrator rights) and desktop source build.
 - [native/host/README.md](native/host/README.md): the C ABI bridge and worker.
 - [docs/darktable-fork.md](docs/darktable-fork.md): fork, packaging and
@@ -161,5 +161,5 @@ Gradle project. Build from PowerShell with `.\gradlew.bat assembleDebug`.
 The current Java app does not require an emulator, NDK, or CMake. Emulator
 acceleration and device USB drivers may need administrator assistance even though
 the SDK itself does not. The native engine build uses a separate user-local NDK
-and toolchain under `D:\privat\Programming\darkdroid-build`; see
+and toolchain under `D:\privat\Programming\droidtable-build`; see
 [docs/native-engine.md](docs/native-engine.md).

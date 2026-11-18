@@ -95,9 +95,9 @@ adapter-specific records have an `adapter-` prefix.
 Outputs under the workspace:
 
 ```text
-build\darkdroid-host\libdarkdroid_host.dll
-build\darkdroid-host\darkdroid_host_smoke.exe
-build\darkdroid-host\darkdroid_host_worker.exe
+build\droidtable-host\libdroidtable_host.dll
+build\droidtable-host\droidtable_host_smoke.exe
+build\droidtable-host\droidtable_host_worker.exe
 evidence\adapter-configure.log
 evidence\adapter-build.log
 evidence\adapter-CMakeCache.txt
@@ -113,7 +113,7 @@ change the source checkout.
 
 ## API and ownership
 
-`darkdroid_host.h` is the project-owned C ABI. Its explicit status codes and
+`droidtable_host.h` is the project-owned C ABI. Its explicit status codes and
 caller-owned `dd_error` avoid parsing localized native log messages as results.
 Errors include a stage (`initialize`, `resource`, `input`, `sidecar`, `import`,
 `decode`, `render`, or `output`) and, for decoder failures, darktable's numeric
@@ -159,7 +159,7 @@ safe. Reinitialization after shutdown is explicitly rejected.
 
 ## Host worker protocol v1
 
-`darkdroid_host_worker.exe` accepts exactly one UTF-8 JSON request per process:
+`droidtable_host_worker.exe` accepts exactly one UTF-8 JSON request per process:
 
 ```json
 {
@@ -281,7 +281,7 @@ report** proposed in `docs\native-engine.md`. In particular:
 - Therefore this adapter is **not safe to embed in the Android UI process**.
   The worker/supervisor is a Windows proof of the required process boundary.
   The Android counterpart (Step 2h) is the `:engine` service in the app
-  (`EngineService`, AIDL protocol v1, `libdarkdroid_jni.so` from `darkdroid_jni.c`),
+  (`EngineService`, AIDL protocol v1, `libdroidtable_jni.so` from `droidtable_jni.c`),
   which loads this library only in its own restartable process; see
   `docs/native-engine.md`, "Engine service and JNI boundary". Two host behaviours
   were added for it: `dd_host_initialize` restores the signal dispositions it
@@ -355,7 +355,7 @@ Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266
 
 ## Step 4d: JNI exposure (2026-10-26)
 
-`darkdroid_jni.c` registers two more natives for the Android `:engine` process:
+`droidtable_jni.c` registers two more natives for the Android `:engine` process:
 `setModuleParams(long, String, int, byte[], boolean)` -> `dd_host_set_module_state` (the boolean is the enabled state after the edit; `dd_host_set_module_params` keeps it). An edit whose params equal the last history item of the same instance changes that item in place, like darktable's darkroom, and appends none; the sidecar checks model this. Proof: `tools\Test-HostModuleSwitch.ps1`. Earlier text: `setModuleParams(long, String, int, byte[])` -> `dd_host_set_module_params` and
 `writeSidecar(long, String)` -> `dd_host_write_sidecar`. They only convert arguments; all checks stay
 in the C ABI (documented above and exercised by the Windows host suite). The Windows host build does
@@ -372,7 +372,7 @@ never added; on a mismatch only the offset and sizes of the first model differen
 `dd_host_open(raw, NULL, ...)` opens a RAW that has no sidecar. The engine creates the default history of a fresh import
 (`generate_default_sidecar`), serializes it to a private file in the engine temp directory and uses that file as the
 opened sidecar for the history report, the semantic comparison and the provenance restore; it is removed on close.
-`host_default_probe.c` (`darkdroid_host_default_probe`) drives open(NULL) -> optional edit -> write -> render;
+`host_default_probe.c` (`droidtable_host_default_probe`) drives open(NULL) -> optional edit -> write -> render;
 `tools\Test-HostNoSidecar.ps1` proves the result against desktop darktable for the three fixture RAWs.
 
 ## Incremental preview (2026-10-30)
@@ -411,7 +411,7 @@ pattern that leaves that folder is rejected. Conflict handling is done by the ap
 darktable's `disk.c`). JNI: `export(long, String, String, String[], String[], int, int, boolean, double, boolean,
 boolean, int, int, String)` returning the name as the sixth `NativeResult` field.
 
-Proof: `tools\Test-HostExport.ps1` (probe `darkdroid_host_export_probe`) compares names and pixels with
+Proof: `tools\Test-HostExport.ps1` (probe `droidtable_host_export_probe`) compares names and pixels with
 `darktable-cli` for 11 cases on two fixtures; all pass.
 
 ## Workflow preference (2026-10-30)
@@ -431,7 +431,7 @@ renders are pixel-identical (10/10, `compatibility\local\host-workflow\20261030T
 ## Orientation edits (dd.9, 2026-10-31)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `flip` (capability bit 6, `DD_EDIT_CAPABILITY_ORIENTATION`);
-the history append, blend preservation and incremental preview path are unchanged. The tag `darkdroid-5.6.2-dd.9`
+the history append, blend preservation and incremental preview path are unchanged. The tag `droidtable-5.6.2-dd.9`
 points at the same fork commit (`47407f5804`) as dd.8: only the adapter changed. A flip edit changes the image size;
 the preview synchronizes the pipeline and recomputes its dimensions on every render, so the width/height swap needs no
 extra handling. `tools\Test-HostOrientation.ps1` applies orientation 6, 5, 3, 2, 1, 0 and -1 cumulatively in one native
@@ -441,7 +441,7 @@ pixel-for-pixel (and by size) with desktop darktable reloading the sidecar. Only
 ## Crop edits (dd.10, 2026-11-03)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `crop` (capability bit 7, `DD_EDIT_CAPABILITY_CROP`).
-The tag `darkdroid-5.6.2-dd.10` points at the same fork commit (`47407f5804`): only the adapter changed. Crop is absent
+The tag `droidtable-5.6.2-dd.10` points at the same fork commit (`47407f5804`): only the adapter changed. Crop is absent
 from a default history, so the app adds it with `dd_host_set_module_state(..., enabled)` and then edits its v3 params
 (24 bytes: left, top, right, bottom as fractions of the uncropped image, then the ratio numerator and denominator;
 the ratio only drives the GUI, the pipeline uses the box). `tools\Test-HostCrop.ps1` enables crop with a freehand box,
@@ -454,7 +454,7 @@ IMG_7894.CR2 with its sidecar, each in the sigmoid and legacy workflows (`compat
 ## Highlight reconstruction edits (dd.11, 2026-11-03)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `highlights` (capability bit 8,
-`DD_EDIT_CAPABILITY_HIGHLIGHTS`). The tag `darkdroid-5.6.2-dd.11` points at the same fork commit (`47407f5804`): only
+`DD_EDIT_CAPABILITY_HIGHLIGHTS`). The tag `droidtable-5.6.2-dd.11` points at the same fork commit (`47407f5804`): only
 the adapter changed. Params are v4 (48 bytes: mode, two unused floats, strength, clip, noise level, iterations,
 scales, candidating, combine, recovery, solid color). A RAW edits its default instance; a non-raw image gets a new
 clip-mode instance with darktable's default blend in the RAW colorspace. `tools\Test-HostHighlights.ps1` steps a RAW
@@ -465,7 +465,7 @@ desktop darktable reloading the sidecar, and so is the final HQ render (`compati
 ## Rotate and perspective edits (dd.12, 2026-11-05) — app side NOT finished (rotation only)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `ashift` (capability bit 9,
-`DD_EDIT_CAPABILITY_ASHIFT`). The tag `darkdroid-5.6.2-dd.12` points at the same fork commit (`47407f5804`): only the
+`DD_EDIT_CAPABILITY_ASHIFT`). The tag `droidtable-5.6.2-dd.12` points at the same fork commit (`47407f5804`): only the
 adapter changed. Params are v5 (892 bytes; the app edits rotation, the automatic cropping mode and the crop margins
 it fits like desktop's GUI — the perspective part, lens shift/shear/structure detection, is NOT implemented in the app
 yet, so the module is tracked as not finished). Every image gets a new instance without blending. `tools\Test-HostAshift.ps1` enables
@@ -495,7 +495,7 @@ render (`compatibility\local\host-lens\`).
 and searches the Lensfun database (`share/lensfun/version_1`, found relative to the resource directory) —
 and reports the resulting `default_params` (v10, 356 bytes) plus `found`: 1 when a correction source exists
 (embedded metadata method, or a Lensfun database match for the camera+lens pair, queried by the C++ shim
-`darkdroid_lens_db.cc`), 0 when nothing was found. Proof: `evidence/dd14-lens-defaults-probe.*` — on
+`droidtable_lens_db.cc`), 0 when nothing was found. Proof: `evidence/dd14-lens-defaults-probe.*` — on
 IMG_7894.CR2 (with sidecar) and IMG_8136.CR2 (default history) it reports found=1, modversion=10, camera
 "Canon EOS M5", lens "Canon EF 50mm f/1.8 STM" / "Canon EF-M 15-45mm f/3.5-6.3 IS STM", and writing the
 returned params as a new enabled instance produces a sidecar whose lens item is byte-identical to the one
@@ -533,7 +533,7 @@ rejected with DD_INVALID_ARGUMENT.
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorbalancergb`; the capability report adds
 `DD_EDIT_CAPABILITY_COLOR_BALANCE_RGB` (bit 5). The native current-version parameter-size check, history append,
 blend preservation and incremental preview path are unchanged. The processing module is already in the engine
-and needs no fork change. Darkdroid edits only the v5 layout, 132 bytes (32 floats and the saturation formula enum).
+and needs no fork change. Droidtable edits only the v5 layout, 132 bytes (32 floats and the saturation formula enum).
 
 `tools\Test-HostColorBalanceRgb.ps1` exercises every parameter across the three tabs and both saturation formulas,
 adding the module to each fixture and then editing it repeatedly in the same preview session. The independent XMP
@@ -545,7 +545,7 @@ with desktop darktable reloading the corresponding sidecar; an unchanged repeat 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `vignette` (v4, 44 bytes); the capability report adds
 `DD_EDIT_CAPABILITY_VIGNETTE` (bit 11). The processing module is already in the engine and needs no fork change
-(tag `darkdroid-5.6.2-dd.17` points at the same fork commit `47407f5804`). Darkdroid edits the ten desktop controls
+(tag `droidtable-5.6.2-dd.17` points at the same fork commit `47407f5804`). Droidtable edits the ten desktop controls
 (scale, fall-off radius, brightness, saturation, center x/y, automatic ratio, width/height ratio, shape, dithering);
 `unbound` has no desktop widget and stays at its default. A new base instance gets the introspected defaults
 (80/50 % fall-off, -0.5 brightness/saturation, centered, shape 1, no dithering, unbound) and, because vignette
@@ -560,7 +560,7 @@ identical and the inputs are untouched. The probe reports `editable=4095` (all 1
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `toneequal` (v2, 72 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_TONEEQUAL` (bit 12). The processing module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.18` points at the same fork commit `47407f5804`). Darkdroid edits all 18
+change (tag `droidtable-5.6.2-dd.18` points at the same fork commit `47407f5804`). Droidtable edits all 18
 parameters; a new base instance gets the introspected defaults (bands 0, blending 5, smoothing sqrt(2),
 feathering 1, quantization 0, contrast/exposure boost 0, details EIGF, method RGB euclidean norm, iterations 1)
 and the workflow-dependent RGB default blend. `tools\Test-HostToneEqual.ps1` edits the bands, the compensation
@@ -571,7 +571,7 @@ incremental preview and the HQ render; the probe reports bit 12 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `sigmoid` (v3, 56 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_SIGMOID` (bit 13). The processing module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.19` points at the same fork commit `47407f5804`). Darkdroid edits all 14
+change (tag `droidtable-5.6.2-dd.19` points at the same fork commit `47407f5804`). Droidtable edits all 14
 parameters; a new base instance gets the introspected defaults (contrast 1.5, white target 100, black 0.0152,
 hue 100, per-channel, working profile) and the workflow-dependent RGB default blend. `tools\Test-HostSigmoid.ps1`
 edits the core tone controls, the color processing, and the channel insets/primaries per fixture: XMP oracle
@@ -585,7 +585,7 @@ but the module does, the host duplicates the lowest-priority instance with `dt_d
 copy to the requested priority (`dt_iop_update_multi_priority`), commits its blend params from the base instance,
 and reports `new_instance=TRUE`; the sidecar writer then adds `iop_order_list` with the new `operation,priority`
 entry, which `expect_module_edit` mirrors from the database into the staged file. No new capability bit: the
-operation's own bit gates it, and the engine itself needed no fork change (tag `darkdroid-5.6.2-dd.20` points at
+operation's own bit gates it, and the engine itself needed no fork change (tag `droidtable-5.6.2-dd.20` points at
 the same fork commit `47407f5804`). `tools\Test-HostInstances.ps1` edits the base exposure instance and adds a
 duplicated one per fixture (including the custom-order IMG_7894.CR2 with pre-existing extra instances): XMP
 oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, all PASS.
@@ -597,7 +597,7 @@ oracle plus pixel-identical desktop reloads of every incremental preview and the
 set when non-empty) before the history item is appended, so a params-equal rename folds into the last item in
 place, like darktable's rename action; a duplicated instance starts with the given label. `expect_module_edit`
 mirrors `multi_name`/`multi_name_hand_edited` into the expected staged sidecar. The probe's priority argument
-accepts an optional `:label` suffix (`0:off:darken hair`). No new capability bit; tag `darkdroid-5.6.2-dd.21`
+accepts an optional `:label` suffix (`0:off:darken hair`). No new capability bit; tag `droidtable-5.6.2-dd.21`
 points at the same fork commit `47407f5804`. `tools\Test-HostLabel.ps1`: base edit + merged rename + labeled
 duplicate per fixture, XMP oracle plus pixel-identical desktop reloads (the label-only edit changes no pixels),
 all PASS.
@@ -606,7 +606,7 @@ all PASS.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `primaries` (v1, 32 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_PRIMARIES` (bit 14). The processing module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.22` points at the same fork commit `47407f5804`). Darkdroid edits all 8
+change (tag `droidtable-5.6.2-dd.22` points at the same fork commit `47407f5804`). Droidtable edits all 8
 parameters; a new base instance gets the introspected defaults (neutral tint and hues, unit purities) and the
 workflow-dependent RGB default blend. `tools\Test-HostPrimaries.ps1` edits the tint, then red, then green+blue
 per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
@@ -616,7 +616,7 @@ probe reports bit 14 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorequal` (v4, 128 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_COLOREQUAL` (bit 15). The processing module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.23` points at the same fork commit `47407f5804`). Darkdroid edits all 32
+change (tag `droidtable-5.6.2-dd.23` points at the same fork commit `47407f5804`). Droidtable edits all 32
 parameters; a new base instance gets the introspected defaults and the workflow-dependent RGB default blend.
 `tools\Test-HostColorEqualizer.ps1` edits the saturation nodes, the hue nodes with the hue curve, the brightness nodes
 with the node placement, the guided filter options, then switches the guided filter off, per fixture: XMP oracle plus
@@ -625,7 +625,7 @@ pixel-identical desktop reloads of every incremental preview and the HQ render; 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `nlmeans` (v2, 16 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_NLMEANS` (bit 15). The module is already in the engine and needs no fork change (tag
-`darkdroid-5.6.2-dd.24` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+`droidtable-5.6.2-dd.24` points at the same fork commit `47407f5804`). Droidtable edits all 4 parameters; a new base
 instance gets the introspected defaults (patch size 2, strength 50, luma 0.5, chroma 1) and the default Lab blend
 (the module works in Lab). `tools\Test-HostNlmeans.ps1` edits patch size + strength, luma, then chroma per fixture:
 XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports
@@ -635,7 +635,7 @@ bit 15 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `hazeremoval` (v3, 16 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_HAZEREMOVAL` (bit 16). The module is already in the engine and needs no fork change (tag
-`darkdroid-5.6.2-dd.25` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+`droidtable-5.6.2-dd.25` points at the same fork commit `47407f5804`). Droidtable edits all 4 parameters; a new base
 instance gets the introspected defaults (strength 0.2, distance 0.2, compatibility off, adaptive on) and the
 workflow-dependent RGB default blend. `tools\Test-HostHazeremoval.ps1` edits strength, distance, then the toggles
 per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
@@ -645,7 +645,7 @@ probe reports bit 16 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `hotpixels` (v1, 16 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_HOTPIXELS` (bit 17). The module is already in the engine and needs no fork change (tag
-`darkdroid-5.6.2-dd.26` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+`droidtable-5.6.2-dd.26` points at the same fork commit `47407f5804`). Droidtable edits all 4 parameters; a new base
 instance gets the introspected defaults (strength 0.25, threshold 0.05, mark-fixed and permissive off) and the raw
 default blend (`default_colorspace` is raw, like highlights). `tools\Test-HostHotpixels.ps1` edits threshold,
 strength, then the toggles per fixture: XMP oracle plus pixel-identical desktop reloads of every incremental
@@ -655,8 +655,8 @@ preview and the HQ render; the probe reports bit 17 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `cacorrect` (v2, 8 bytes) — "raw chromatic
 aberrations", not `cacorrectrgb`; the capability report adds `DD_EDIT_CAPABILITY_CACORRECT` (bit 18). The module
-is already in the engine and needs no fork change (tag `darkdroid-5.6.2-dd.27` points at the same fork commit
-`47407f5804`). Darkdroid edits both parameters; a new base instance gets the introspected defaults (avoidshift
+is already in the engine and needs no fork change (tag `droidtable-5.6.2-dd.27` points at the same fork commit
+`47407f5804`). Droidtable edits both parameters; a new base instance gets the introspected defaults (avoidshift
 off, iterations twice) and the "no blending" default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). Bayer raw only at
 runtime (`commit_params` disables the piece otherwise).
 `tools\Test-HostCacorrect.ps1` edits iterations (five), then avoidshift, per fixture: XMP oracle plus
@@ -666,8 +666,8 @@ pixel-identical desktop reloads of every incremental preview and the HQ render; 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `cacorrectrgb` (v1, 20 bytes) — "chromatic
 aberrations" (RGB after demosaic), not `cacorrect`; the capability report adds `DD_EDIT_CAPABILITY_CACORRECT_RGB`
-(bit 19). The module is already in the engine and needs no fork change (tag `darkdroid-5.6.2-dd.28` points at the
-same fork commit `47407f5804`). Darkdroid edits all 5 parameters; a new base instance gets the introspected defaults
+(bit 19). The module is already in the engine and needs no fork change (tag `droidtable-5.6.2-dd.28` points at the
+same fork commit `47407f5804`). Droidtable edits all 5 parameters; a new base instance gets the introspected defaults
 (guide green, radius 5, strength 0.5, standard mode, refine off) and the workflow-dependent RGB default blend.
 `tools\Test-HostCacorrectRgb.ps1` edits radius (50), strength (3), then mode (brighten only) + refine, per
 fixture: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the
@@ -677,7 +677,7 @@ probe reports bit 19 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `grain` (v2, 16 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_GRAIN` (bit 20). The module is already in the engine and needs no fork change (tag
-`darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new base
+`droidtable-5.6.2-dd.32` points at the same fork commit `47407f5804`). Droidtable edits all 4 parameters; a new base
 instance gets the introspected defaults (channel lightness, coarseness 1600/213.2 = ISO 1600, strength 25,
 mid-tones bias 100) and the Lab default blend (`default_colorspace` is Lab, like bilat).
 `tools\Test-HostGrain.ps1` edits strength, coarseness, channel, mid-tones per fixture: XMP oracle plus
@@ -687,7 +687,7 @@ pixel-identical desktop reloads of every incremental preview and the HQ render; 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `censorize` (v1, 16 bytes); the capability
 report adds `DD_EDIT_CAPABILITY_CENSORIZE` (bit 21). The module is already in the engine and needs no fork change
-(tag `darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 4 parameters; a new
+(tag `droidtable-5.6.2-dd.32` points at the same fork commit `47407f5804`). Droidtable edits all 4 parameters; a new
 base instance gets the introspected defaults (all four sliders 0) and the workflow-dependent RGB default blend.
 `tools\Test-HostCensorize.ps1` edits pixelization, input blur, output blur, noise per fixture: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports bit 21 set.
@@ -696,7 +696,7 @@ pixel-identical desktop reloads of every incremental preview and the HQ render; 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `blurs` (v1, 36 bytes); the capability report
 adds `DD_EDIT_CAPABILITY_BLURS` (bit 22). The module is already in the engine and needs no fork change (tag
-`darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 9 parameters (the
+`droidtable-5.6.2-dd.32` points at the same fork commit `47407f5804`). Droidtable edits all 9 parameters (the
 per-type sliders too); a new base instance gets the introspected defaults (lens, radius 8 px, 5 blades,
 concavity 1, linearity 1, the rest 0) and the workflow-dependent RGB default blend. `tools\Test-HostBlurs.ps1`
 edits radius, the lens sliders, then the motion type with its sliders, then gaussian, per fixture: XMP oracle plus
@@ -706,7 +706,7 @@ pixel-identical desktop reloads of every incremental preview and the HQ render; 
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `enlargecanvas` (v1, 20 bytes); the capability
 report adds `DD_EDIT_CAPABILITY_ENLARGE_CANVAS` (bit 23). The module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.32` points at the same fork commit `47407f5804`). Darkdroid edits all 5
+change (tag `droidtable-5.6.2-dd.32` points at the same fork commit `47407f5804`). Droidtable edits all 5
 parameters; a new base instance gets the introspected defaults (no enlargement, green border) and the
 "no blending" default blend (no `IOP_FLAGS_SUPPORTS_BLENDING`). `tools\Test-HostEnlargeCanvas.ps1` edits right,
 top + border color, left, bottom + border color per fixture: XMP oracle plus pixel-identical desktop reloads of
@@ -716,7 +716,7 @@ every incremental preview and the HQ render; the probe reports bit 23 set.
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `borders` (v4, 120 bytes; darktable's "framing"
 module); the capability report adds `DD_EDIT_CAPABILITY_BORDERS` (bit 26). The module is already in the engine and
-needs no fork change (tag `darkdroid-5.6.2-dd.38` points at the same fork commit `dddf6ace04`). Darkdroid edits all
+needs no fork change (tag `droidtable-5.6.2-dd.38` points at the same fork commit `dddf6ace04`). Droidtable edits all
 parameters the desktop's gui_init exposes (basis, size, aspect presets + custom slider, orientation, position,
 border color, frame line size/offset/color); `max_border_size` is legacy-only in v4. A new base instance gets the
 introspected defaults (white border, constant border, 10 % size, centered, no frame line) and the "no blending"
@@ -731,7 +731,7 @@ bytes — above the old 4 KiB params cap, which the app raised to 16384); the ca
 `DD_EDIT_CAPABILITY_RETOUCH` (bit 27) and `dd_host_blending_operations` lists retouch (it has
 `IOP_FLAGS_SUPPORTS_BLENDING`; the `NO_MASKS` flag only means the desktop hides its generic mask UI — the forms are
 ordinary blend-group forms, so the generic mask edit path applies unchanged). The module is already in the engine
-and needs no fork change (tag `darkdroid-5.6.2-dd.39` points at the same fork commit `dddf6ace04`). A new base
+and needs no fork change (tag `droidtable-5.6.2-dd.39` points at the same fork commit `dddf6ace04`). A new base
 instance gets the introspected defaults (no forms, algorithm heal, no wavelet scales, gaussian blur radius 10, fill
 erase black, max_heal_iter 2000) and the workflow-dependent RGB default blend. `tools\Test-HostRetouch.ps1` with
 `tools\prepare_retouch_edit.py` switches the module on per fixture (pixels unchanged when the history had no
@@ -742,7 +742,7 @@ plus pixel-identical desktop reloads of every incremental preview and the HQ ren
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `colorharmonizer` (v1, 60 bytes); the capability
 report adds `DD_EDIT_CAPABILITY_COLOR_HARMONIZER` (bit 24). The module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.33` points at the same fork commit `47407f5804`). Darkdroid edits all parameters; a
+change (tag `droidtable-5.6.2-dd.33` points at the same fork commit `47407f5804`). Droidtable edits all parameters; a
 new base instance gets the introspected defaults (complementary rule, anchor 0.1, protection 0.5, width 1,
 4 nodes, node saturation 1) and the workflow-dependent RGB default blend. `dd_host_hue_auto(image, box, &hue,
 error)` returns the mean UCS hue fraction of a normalized pick box (mean linear RGB -> XYZ D65 -> xyY -> UCS UV* ->
@@ -772,7 +772,7 @@ scattering/central_pixel_weight/overshooting floats at 0..28, the noise profile 
 autodetect, mode at 56, the wavelet curve arrays x[6][7]/y[6][7] at 60..395, then the toggles wb_adaptive_anscombe,
 fix_anscombe_and_nlmeans_norm, use_new_vst, wavelet_color_mode and compensate_hilite_pres at 396..412); the capability
 report adds `DD_EDIT_CAPABILITY_DENOISEPROFILE` (bit 28). The module is already in the engine and needs no fork
-change (tag `darkdroid-5.6.2-dd.40` points at the same fork commit `dddf6ace04`). A new base instance gets the
+change (tag `droidtable-5.6.2-dd.40` points at the same fork commit `dddf6ace04`). A new base instance gets the
 introspected defaults (radius 1, nbhood 7, strength 1, mode wavelets, wavelet color mode Y0U0V0, x[c][b] = b/6,
 y = 0.5, all four toggles on) and the workflow-dependent RGB default blend (colorspace 4 scene / 3 display, as
 desktop writes). The app edits every control desktop's gui_init exposes except the wavelet curve arrays x/y, which

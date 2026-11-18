@@ -28,7 +28,7 @@ foreach ($name in @('unknown-module', 'future-parameter-version')) {
     $node = $document.SelectSingleNode('//dt:history/rdf:Seq/rdf:li[@dt:operation="exposure"]', $ns)
     if (-not $node) { throw 'Source exposure entry not found' }
     if ($name -eq 'unknown-module') {
-        [void]$node.SetAttribute('operation', 'http://darktable.sf.net/', 'darkdroid_intentionally_unknown')
+        [void]$node.SetAttribute('operation', 'http://darktable.sf.net/', 'droidtable_intentionally_unknown')
     } else {
         [void]$node.SetAttribute('modversion', 'http://darktable.sf.net/', '999999')
     }

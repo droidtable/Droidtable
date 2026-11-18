@@ -21,7 +21,7 @@
  *
  * Outputs in WORKSPACE: sidecar.xmp (the first sidecar), render.png, and default-params.bin / default-params.bin.original
  * are not written here; derive edit params from sidecar.xmp with tools/prepare_host_edit_params.py. */
-#include "darkdroid_host.h"
+#include "droidtable_host.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

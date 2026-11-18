@@ -1,6 +1,6 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
-    # Build tree containing darkdroid-host\ (default: desktop build)
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
+    # Build tree containing droidtable-host\ (default: desktop build)
     [string]$BuildDirectory,
     # Plugin root (lib\darktable layout) the adapter loads (default: desktop install)
     [string]$ModuleDirectory,
@@ -67,7 +67,7 @@ $protectedBefore = Get-TreeSnapshot $protectedRoots
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $HostRoot 'build' }
 if (-not $ModuleDirectory) { $ModuleDirectory = Join-Path $HostRoot 'install\lib\darktable' }
 if (-not $RuntimeBinDirectory) { $RuntimeBinDirectory = Join-Path $HostRoot 'install\bin' }
-$exe = Join-Path $BuildDirectory 'darkdroid-host\darkdroid_host_smoke.exe'
+$exe = Join-Path $BuildDirectory 'droidtable-host\droidtable_host_smoke.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Build the host adapter first' }
 $run = Join-Path $local ('host-adapter\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $run)
@@ -299,7 +299,7 @@ try {
         -FixtureId 'canon-host-history-end-10' -InventoryPath $variantInventory -MaxDimension 2048
     $cases += Invoke-HostCase 'explicit sidecar cycles' $variant 2048 2 0
     $mutations = @(
-        @{ name = 'unknown-module'; attribute = 'operation'; value = 'darkdroid_unknown_module'; status = 6 },
+        @{ name = 'unknown-module'; attribute = 'operation'; value = 'droidtable_unknown_module'; status = 6 },
         @{ name = 'future-module'; attribute = 'modversion'; value = '9999'; status = 7 },
         @{ name = 'legacy-module'; attribute = 'modversion'; value = '1'; status = 7 },
         @{ name = 'future-blend'; attribute = 'blendop_version'; value = '9999'; status = 8 },
@@ -331,7 +331,7 @@ try {
         runDirectory = Split-Path -Parent $unsupportedWorker.requestPath }
     $timeoutWorker = Invoke-SupervisedWorkerCase 'timeout-cancellation' $xmp 1
     $stagedAfterTimeout = @(Get-ChildItem -LiteralPath (Split-Path -Parent $timeoutWorker.requestPath) -File |
-        Where-Object { $_.Name -match '^render\.png\.darkdroid-[A-Za-z0-9]{6}$' })
+        Where-Object { $_.Name -match '^render\.png\.droidtable-[A-Za-z0-9]{6}$' })
     if ($timeoutWorker.outcome -ne 'timeout' -or (Test-Path -LiteralPath $timeoutWorker.outputPath) -or
         $stagedAfterTimeout.Count -ne 0) {
         throw 'Timed-out worker was not terminated with staged output discarded'
@@ -569,7 +569,7 @@ try {
         buildDirectory = $BuildDirectory
         moduleDirectory = $ModuleDirectory
         runtimeBinDirectory = $RuntimeBinDirectory
-        adapterSha256 = Get-Sha256 (Join-Path $BuildDirectory 'darkdroid-host\libdarkdroid_host.dll')
+        adapterSha256 = Get-Sha256 (Join-Path $BuildDirectory 'droidtable-host\libdroidtable_host.dll')
         hostSha256 = Get-Sha256 $exe
         cases = $cases
         workerCases = $workerCases

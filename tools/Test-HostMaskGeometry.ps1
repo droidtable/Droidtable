@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string[]]$FixtureIds = @('canon-cr2-masks-7894', 'canon-cr2-masks-8136', 'canon-cr2-sample1'),
     [int]$Dimension = 1024,
     [int]$Grid = 65,
@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
-$probe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_default_probe.exe'
+$probe = Join-Path $HostRoot 'build\droidtable-host\droidtable_host_default_probe.exe'
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
 $run = Join-Path $local ('host-mask-geometry\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))

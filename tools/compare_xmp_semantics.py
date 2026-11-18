@@ -283,7 +283,7 @@ EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmi
 
 
 # --- mask form list TLV (Roadmap_mask.md M1/M2; the same wire format the Kotlin side uses in
-# darkdroid.storage.Masks.encodeForms/decodeForms) -------------------------------------
+# droidtable.storage.Masks.encodeForms/decodeForms) -------------------------------------
 # u32 version (=1), u32 count, then per form: i32 formid, i32 type, char[128] name (UTF-8,
 # zero-padded), i32 version, f32 source[2], i32 nb, u8 points[nb * pointStructSize(shape)].
 MASK_POINT_SIZES = {1: 16, 2: 36, 4: 16, 16: 28, 32: 28, 64: 44}  # circle, path, group, gradient, ellipse, brush

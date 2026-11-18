@@ -12,7 +12,7 @@ param(
 # ends itself at a named stage), plus one real darktable exit(1) during native initialization.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -41,11 +41,11 @@ function Start-Jobs([string]$Jobs, [string]$Name) {
     Invoke-Adb @('shell', "am force-stop $package") | Out-Null
     Invoke-Adb @('shell', "rm -f $remote/render-*.png") | Out-Null
     $since = ((Invoke-Adb @('shell', "date '+%m-%d %H:%M:%S.000'")) -join '').Trim()
-    Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
+    Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es jobs '$Jobs'") | Out-Null
     $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes); $log = ''
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 3
-        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DARKDROID_E2E:I', 'DarkdroidEngine:I')) -join "`n"
+        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DROIDTABLE_E2E:I', 'DroidtableEngine:I')) -join "`n"
         if ($log -match 'still alive, done') { break }
     }
     Set-Content -LiteralPath (Join-Path $run "$Name.logcat.txt") -Value $log -Encoding UTF8
@@ -63,8 +63,8 @@ function Read-Jobs([string]$Log) {
 function Test-Scenario([string]$Name, [string]$Fault, [string]$VictimOptions, [string]$ExpectedOutcome) {
     $victim = "victim|sample1.cr2|sample1.cr2.xmp|$MaxDimension" + $(if ($VictimOptions) { "|$VictimOptions" } else { '' })
     $recovery = "recovery|sample1.cr2|sample1.cr2.xmp|$MaxDimension"
-    Run-As 'mkdir -p no_backup/darkdroid' | Out-Null
-    Run-As "echo $Fault > no_backup/darkdroid/fault.txt" | Out-Null
+    Run-As 'mkdir -p no_backup/droidtable' | Out-Null
+    Run-As "echo $Fault > no_backup/droidtable/fault.txt" | Out-Null
     $log = Start-Jobs "$victim;$recovery" $Name
     $jobs = @(Read-Jobs $log)
     $v = $jobs | Where-Object name -eq 'victim'; $r = $jobs | Where-Object name -eq 'recovery'
@@ -76,7 +76,7 @@ function Test-Scenario([string]$Name, [string]$Fault, [string]$VictimOptions, [s
     Write-Host "    reason reported to the UI: $($v.message)"
     if (-not $ok) { Fail "${Name}: expected victim $ExpectedOutcome and a successful recovery with the UI process alive" }
     elseif ($ExpectedOutcome -eq 'worker-died' -and $v.message -notmatch '\(') { Fail "${Name}: the death reason (exit info) did not reach the UI" }
-    $staged = [int](((Run-As 'ls no_backup/darkdroid/requests 2>/dev/null | wc -l') -join '').Trim())
+    $staged = [int](((Run-As 'ls no_backup/droidtable/requests 2>/dev/null | wc -l') -join '').Trim())
     if ($staged -ne 0) { Fail "${Name}: $staged staging directories left after recovery" }
 }
 
@@ -91,14 +91,14 @@ Test-Scenario 'export-kill' 'deliver:kill' '' 'worker-died'
 Test-Scenario 'render-hang-timeout' 'render:hang' 'timeout=20000' 'timeout'
 
 # Real darktable exit(1) during native initialization: invalid white-balance presets.
-$dir = ((Run-As 'ls no_backup/darkdroid') | Where-Object { $_ -like 'engine-*' } | Select-Object -First 1)
+$dir = ((Run-As 'ls no_backup/droidtable') | Where-Object { $_ -like 'engine-*' } | Select-Object -First 1)
 if ($dir) {
-    Run-As "echo [] > no_backup/darkdroid/$dir/share/darktable/wb_presets.json" | Out-Null
+    Run-As "echo [] > no_backup/droidtable/$dir/share/darktable/wb_presets.json" | Out-Null
     $log = Start-Jobs "victim|sample1.cr2|sample1.cr2.xmp|$MaxDimension" 'native-init-exit'
     $v = @(Read-Jobs $log)[0]
     Write-Host ("{0,-22} victim={1,-12} {2,6} ms   reason: {3}" -f 'native-init-exit', $v.outcome, $v.ms, $v.message)
     if ($v.outcome -ne 'worker-died') { Fail "native-init-exit: expected worker-died, got $($v.outcome)" }
-    Run-As "rm -rf no_backup/darkdroid/$dir" | Out-Null
+    Run-As "rm -rf no_backup/droidtable/$dir" | Out-Null
     $log = Start-Jobs "recovery|sample1.cr2|sample1.cr2.xmp|$MaxDimension" 'native-init-exit-recovery'
     $r = @(Read-Jobs $log)[0]
     Write-Host ("{0,-22} recovery after repair: {1} {2} ms" -f 'native-init-exit', $r.outcome, $r.ms)

@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string]$FixtureId = 'canon-cr2-sample1',
     [int]$MaxDimension = 1024,
@@ -17,7 +17,7 @@ param(
 # default sidecar and exposure params are the reference.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'darkdroid.app'
+$package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
@@ -72,11 +72,11 @@ $jobs = @(
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
 Invoke-Adb @('logcat', '-G', '16M') | Out-Null
 Invoke-Adb @('logcat', '-c') | Out-Null
-Invoke-Adb @('shell', "am start -n $package/darkdroid.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
+Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivity --es jobs '$jobs'") | Out-Null
 $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
 while ([DateTime]::UtcNow -lt $deadline) {
     Start-Sleep -Seconds 3
-    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DARKDROID_E2E:I')) -join "`n"
+    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
     if ($log -match 'still alive, done') { break }
 }
 Set-Content -LiteralPath (Join-Path $run 'logcat.txt') -Value $log -Encoding UTF8

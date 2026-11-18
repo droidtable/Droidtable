@@ -5,7 +5,7 @@
         <activity
             android:name=".engine.EngineDebugActivity"
             android:exported="true"
-            android:taskAffinity="darkdroid.app.debug"
+            android:taskAffinity="droidtable.app.debug"
             android:excludeFromRecents="true" />
     </application>
 </manifest>

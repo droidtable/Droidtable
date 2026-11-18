@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package droidtable.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import droidtable.settings.Workflow
+
+/**
+ * The Lighttable's settings. darktable's "auto-apply pixel workflow defaults" (preferences > processing) decides the
+ * default module order and the modules applied to a photo that has no history yet. The choices and their texts are
+ * [Workflow]'s, which is JVM-tested together with its store; this Compose layer only shows them.
+ */
+@Composable
+fun SettingsDialog(workflow: Workflow, onWorkflow: (Workflow) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        confirmButton = { TextButton(onDismiss) { Text("Close") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Auto-apply pixel workflow defaults", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Default module order and modules for photos opened without an XMP sidecar. " +
+                        "Photos with a sidecar keep their history.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Column(Modifier.selectableGroup()) {
+                    Workflow.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(option == workflow, role = Role.RadioButton, onClick = { onWorkflow(option) })
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = option == workflow, onClick = null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(option.value, style = MaterialTheme.typography.bodyLarge)
+                                Text(option.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}

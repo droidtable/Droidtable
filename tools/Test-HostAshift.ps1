@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Image = (Join-Path (Split-Path -Parent $PSScriptRoot) 'compatibility\local\inputs\canon-cr2-masks-7894\IMG_7894.CR2'),
     # Optional sidecar to open the image with; without it the image opens with darktable's defaults.
     [string]$Sidecar = '',
@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
-$probe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_default_probe.exe'
+$probe = Join-Path $HostRoot 'build\droidtable-host\droidtable_host_default_probe.exe'
 $cli = Join-Path $HostRoot 'install\bin\darktable-cli.exe'
 $run = Join-Path $root ('compatibility\local\host-ashift\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 [void](New-Item -ItemType Directory -Path $run)

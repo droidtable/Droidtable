@@ -1,8 +1,8 @@
-# Copilot instructions for Darkdroid
+# Copilot instructions for Droidtable
 
-Darkdroid is an Android app built on darktable's native engine. It reuses
+Droidtable is an Android app built on darktable's native engine. It reuses
 darktable's processing modules and XMP sidecars, and has a Kotlin UI under the
-package root `darkdroid`. The plan and its current state are in `ROADMAP.md`.
+package root `droidtable`. The plan and its current state are in `ROADMAP.md`.
 Technical findings are in `docs/`. In a new session read, in this order:
 `ROADMAP.md` (status and next step), `docs/development.md` (workspace, commands,
 pitfalls of this machine), `docs/darktable-fork.md` (how darktable changes are
@@ -16,10 +16,10 @@ do the work and report it afterwards.
 - **Roadmap steps:** continue from one step or sub-step to the next without
   asking "shall I start?".
 - **Files:** create, edit, move, or delete files anywhere under
-  `D:\privat\Programming`, including the `darkdroid-build` worktrees and the
-  darktable branch `darkdroid/5.6.2-engine`.
+  `D:\privat\Programming`, including the `droidtable-build` worktrees and the
+  darktable branch `droidtable/5.6.2-engine`.
 - **Tools:** download and install tools, SDK/NDK packages, and libraries into
-  `D:\privat\Programming\darkdroid-build`.
+  `D:\privat\Programming\droidtable-build`.
 - **Technical decisions:** choose library versions, build options, file layout,
   test design, and workarounds. Record each decision and its reason in
   `ROADMAP.md` or `docs/`.
@@ -51,7 +51,7 @@ do the work and report it afterwards.
   guards, opaque types, or exact headless equivalents, never fake GTK APIs.
   Verify them with pixel comparisons.
 - Use the darktable 5.6.2 pin and the engine branch; keep the pristine
-  `darkdroid-build\source` checkout unmodified.
+  `droidtable-build\source` checkout unmodified.
 - Do not commit private fixtures (`docs/*.CR2`, `docs/*.cr2`, their XMPs, and
   `compatibility/local/`).
 - Keep `ROADMAP.md`, `docs/native-engine.md`, and `docs/test-coverage.md`

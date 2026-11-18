@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Image = (Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\IMG_8136.CR2'),
     # The sidecar IMG_8136 was developed with: its history holds a lens v10 instance (Lensfun method,
     # camera "Canon EOS M5", lens "Canon EF-M 15-45mm f/3.5-6.3 IS STM").
@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
-$probe = Join-Path $HostRoot 'build\darkdroid-host\darkdroid_host_default_probe.exe'
+$probe = Join-Path $HostRoot 'build\droidtable-host\droidtable_host_default_probe.exe'
 $cli = Join-Path $HostRoot 'install\bin\darktable-cli.exe'
 $run = Join-Path $root ('compatibility\local\host-lens\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 [void](New-Item -ItemType Directory -Path $run)

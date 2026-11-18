@@ -31,11 +31,11 @@ extern "C" int dd_check_cpp_runtime(void)
   // exceptions across a library boundary and std::thread through libc++_shared
   try
   {
-    throw std::runtime_error("darkdroid");
+    throw std::runtime_error("droidtable");
   }
   catch(const std::exception &e)
   {
-    if(std::string(e.what()) != "darkdroid") return 0;
+    if(std::string(e.what()) != "droidtable") return 0;
   }
   std::vector<int> values(4, 0);
   std::vector<std::thread> workers;

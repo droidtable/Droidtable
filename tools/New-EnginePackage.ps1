@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$BuildDirectory,
     [string]$OutputDirectory,
@@ -19,14 +19,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $target = Get-Content (Join-Path $root 'compatibility\darktable-target.json') -Raw | ConvertFrom-Json
 $pin = $target.engineSource
-$source = Join-Path $HostRoot 'source-darkdroid-2d'
+$source = Join-Path $HostRoot 'source-darktable-2d'
 $build = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $HostRoot 'build-android' }
 $out = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $HostRoot 'packages' }
-$deps = Join-Path $HostRoot 'android-deps\arm64-android-darkdroid\lib'
+$deps = Join-Path $HostRoot 'android-deps\arm64-android-droidtable\lib'
 $prebuilt = Join-Path $HostRoot "android-sdk\ndk\$NdkVersion\toolchains\llvm\prebuilt\windows-x86_64"
 $readelf = Join-Path $prebuilt 'bin\llvm-readelf.exe'
 $apiLevel = 35
-$name = "darkdroid-engine-$($pin.engineVersion)-arm64-v8a"
+$name = "droidtable-engine-$($pin.engineVersion)-arm64-v8a"
 
 function Invoke-Git([string]$Repo, [string[]]$Arguments) {
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -68,12 +68,12 @@ foreach ($d in @('lib\darktable\plugins\imageio\format', 'bin', 'share')) { [voi
 $lib = Join-Path $stage 'lib'
 $excluded = @((Get-Content (Join-Path $root 'compatibility\engine-excluded-libraries.json') -Raw | ConvertFrom-Json).libraries)
 Get-ChildItem $deps -Filter '*.so' -File | Where-Object { $excluded -notcontains $_.Name } | Copy-Item -Destination $lib
-Copy-Item (Join-Path $build 'bin\libdarktable.so'), (Join-Path $build 'darkdroid-host\libdarkdroid_host.so'), (Join-Path $build 'darkdroid-host\libdarkdroid_jni.so') $lib
+Copy-Item (Join-Path $build 'bin\libdarktable.so'), (Join-Path $build 'droidtable-host\libdroidtable_host.so'), (Join-Path $build 'droidtable-host\libdroidtable_jni.so') $lib
 Copy-Item (Join-Path $prebuilt 'sysroot\usr\lib\aarch64-linux-android\libc++_shared.so') $lib
 Get-ChildItem (Join-Path $prebuilt 'lib\clang') -Recurse -Filter 'libomp.so' | Where-Object FullName -match '\\aarch64\\' | Copy-Item -Destination $lib
 Get-ChildItem (Join-Path $build 'lib\darktable\plugins') -Filter '*.so' -File | Copy-Item -Destination (Join-Path $stage 'lib\darktable\plugins')
 Copy-Item (Join-Path $build 'lib\darktable\plugins\imageio\format\*.so') (Join-Path $stage 'lib\darktable\plugins\imageio\format')
-Copy-Item (Join-Path $build 'darkdroid-host\darkdroid_host_smoke') (Join-Path $stage 'bin')
+Copy-Item (Join-Path $build 'droidtable-host\droidtable_host_smoke') (Join-Path $stage 'bin')
 # The patch queue does not touch data/, so the 5.6.2 desktop install's resources are the engine's resources.
 if (@(Invoke-Git $source @('diff', '--name-only', $pin.upstreamBaseCommit, $pin.commit, '--', 'data')).Count) { throw 'The patch queue changes data/; package resources from the engine build instead' }
 Copy-Item (Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 'install\share\lensfun') (Join-Path $stage 'share') -Recurse
@@ -81,12 +81,12 @@ Copy-Item (Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 
 # Licenses and corresponding-source pointers: the package is distributable
 # only together with these (GPL-3.0-or-later engine, LGPL/MIT/... dependencies).
 $licenses = Join-Path $stage 'licenses'
-foreach ($d in @('darktable', 'darkdroid', 'dependencies', 'android-ndk')) { [void](New-Item -ItemType Directory -Path (Join-Path $licenses $d) -Force) }
+foreach ($d in @('darktable', 'droidtable', 'dependencies', 'android-ndk')) { [void](New-Item -ItemType Directory -Path (Join-Path $licenses $d) -Force) }
 Copy-Item (Join-Path $source 'LICENSE') (Join-Path $licenses 'darktable')
-Copy-Item (Join-Path $root 'COPYING') (Join-Path $licenses 'darkdroid')
+Copy-Item (Join-Path $root 'COPYING') (Join-Path $licenses 'droidtable')
 $depShare = Join-Path (Split-Path -Parent $deps) 'share'
 $vcpkgInfo = Join-Path (Split-Path -Parent (Split-Path -Parent $deps)) 'vcpkg\info'
-foreach ($list in Get-ChildItem $vcpkgInfo -Filter '*_arm64-android-darkdroid.list') {
+foreach ($list in Get-ChildItem $vcpkgInfo -Filter '*_arm64-android-droidtable.list') {
     $port = ($list.BaseName -split '_')[0]
     $copyright = Join-Path $depShare "$port\copyright"
     if (Test-Path -LiteralPath $copyright) {
@@ -102,21 +102,21 @@ Set-Content -LiteralPath (Join-Path $licenses 'lensfun-database.txt') -Encoding 
     'share/lensfun contains the Lensfun lens database (version_1 format), taken from the MSYS2 lensfun package.',
     'The Lensfun database is licensed under the Creative Commons Attribution-ShareAlike 3.0 license:',
     'https://creativecommons.org/licenses/by-sa/3.0/  Source: https://github.com/lensfun/lensfun (data/db).')
-$darkdroidCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
+$droidtableCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
 $vcpkgCommit = (Invoke-Git (Join-Path $HostRoot 'vcpkg') @('rev-parse', 'HEAD')) -join ''
-# The Darkdroid repository is private, so the Darkdroid parts of the corresponding
+# The Droidtable repository is private, so the Droidtable parts of the corresponding
 # source (host adapter, vcpkg manifest/triplet/overlay ports, build scripts) ship as
 # a source archive next to the package, taken from the committed tree.
-$sourceZip = Join-Path $out "$name-darkdroid-source.zip"
+$sourceZip = Join-Path $out "$name-droidtable-source.zip"
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& git -C $root archive --format=zip --prefix="darkdroid-$($darkdroidCommit.Substring(0, 10))/" -o $sourceZip $darkdroidCommit -- `
+& git -C $root archive --format=zip --prefix="droidtable-$($droidtableCommit.Substring(0, 10))/" -o $sourceZip $droidtableCommit -- `
     COPYING native tools/Build-AndroidDeps.ps1 tools/Build-AndroidEngine.ps1 tools/New-EnginePackage.ps1 tools/android 2>&1 | Out-Null
 $archiveCode = $LASTEXITCODE; $ErrorActionPreference = $old
-if ($archiveCode -ne 0) { throw 'git archive of the Darkdroid source failed' }
+if ($archiveCode -ne 0) { throw 'git archive of the Droidtable source failed' }
 Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @(
     "# Corresponding source for $name", '',
     "- darktable engine (GPL-3.0-or-later): $($pin.repository)/tree/$($pin.tag) (commit $($pin.commit), based on darktable $($pin.upstreamBaseTag)).",
-    "- Darkdroid host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): $name-darkdroid-source.zip, published next to this package (Darkdroid commit $darkdroidCommit).",
+    "- Droidtable host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): $name-droidtable-source.zip, published next to this package (Droidtable commit $droidtableCommit).",
     "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds.",
     "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
     '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',
@@ -156,7 +156,7 @@ foreach ($f in $elves) {
 if ($problems.Count) { throw "ELF checks failed:`n$($problems -join "`n")" }
 
 # 5. Manifest and archive.
-$darkdroidDirty = @(Invoke-Git $root @('status', '--porcelain', '--untracked-files=no')).Count -gt 0
+$droidtableDirty = @(Invoke-Git $root @('status', '--porcelain', '--untracked-files=no')).Count -gt 0
 $cache = Get-Content (Join-Path $build 'CMakeCache.txt')
 $files = @(Get-ChildItem $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
     [ordered]@{ path = $_.FullName.Substring($stage.Length + 1).Replace('\', '/'); size = $_.Length
@@ -167,7 +167,7 @@ $manifest = [ordered]@{
     engineVersion = $pin.engineVersion
     darktablePackageVersion = $packageVersion
     engineSource = $pin
-    darkdroid = [ordered]@{ commit = $darkdroidCommit; dirty = $darkdroidDirty }
+    droidtable = [ordered]@{ commit = $droidtableCommit; dirty = $droidtableDirty }
     vcpkgCommit = $vcpkgCommit
     ndkVersion = $NdkVersion
     abi = 'arm64-v8a'

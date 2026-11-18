@@ -20,7 +20,7 @@ been checked against a reference.
 `compatibility/fixtures.json`, regenerate the module table with:
 
 ```
-msys64\ucrt64\bin\python.exe tools\fixture-coverage\fixture_coverage.py <darktable>\src <Darkdroid> --json coverage.json
+msys64\ucrt64\bin\python.exe tools\fixture-coverage\fixture_coverage.py <darktable>\src <Droidtable> --json coverage.json
 ```
 
 Fill the feature table from the JSON summary. The script decodes each sidecar's
@@ -335,7 +335,7 @@ Evidence: `compatibility\local\host-adapter\20261026T100210276Z-88bed905a0544266
 
 ## Step 4c: sidecar validator and store (2026-10-26)
 
-`app/src/test/kotlin/darkdroid/storage` (JUnit 4, `.\gradlew.bat testDebugUnitTest`):
+`app/src/test/kotlin/droidtable/storage` (JUnit 4, `.\gradlew.bat testDebugUnitTest`):
 - `SidecarValidatorTest` (19): no-op equality across reserialization/attribute order/hex vs gz
   blob encoding, allowed edits (`exposure`, `bilat`), wrong or doubled edits, metadata and history
   loss, missing/short/undecodable native hash, malformed staged files (empty, non-XML, truncated,
@@ -354,11 +354,11 @@ Untested by design: a SAF `SidecarLocation` (needs `ContentResolver`), deferred 
 Run with `.\gradlew.bat testDebugUnitTest` (JUnit 4 and Robolectric 4.14.1): **141 tests, 0 failures, 9 skipped**
 (`EngineResourcesTest` needs symbolic links, unavailable on this Windows machine; they run on Linux/CI or
 with Developer Mode). Python: 15 tests (`python -B -m unittest discover -s tools -p "test_*.py"`).
-Native: `darkdroid_xmp_test`, the host smoke and `tools\Test-HostAdapter.ps1` (29 cases).
+Native: `droidtable_xmp_test`, the host smoke and `tools\Test-HostAdapter.ps1` (29 cases).
 
 | Area | Evidence | Gap |
 | --- | --- | --- |
-| XMP semantics: Kotlin validator, native model, Python oracle | `SidecarValidatorTest` (19), `SidecarValidatorFixtureParityTest` (3, real native-saved sidecars), `darkdroid_xmp_test`, 15 Python tests, host matrix | Third-party-writer sidecars and other modules are not in the corpus |
+| XMP semantics: Kotlin validator, native model, Python oracle | `SidecarValidatorTest` (19), `SidecarValidatorFixtureParityTest` (3, real native-saved sidecars), `droidtable_xmp_test`, 15 Python tests, host matrix | Third-party-writer sidecars and other modules are not in the corpus |
 | Safe save: `SidecarStore`, `SidecarSaveFlow`, `FilePrivateBackups` | `SidecarStoreTest` (19), `SidecarSaveFlowTest` (11), `FilePrivateBackupsTest` (4) with a fault-injecting fake | Real provider quirks (renames, delayed `lastModified`) are only checked on the phone (4e) |
 | SAF provider: `SafSidecarLocation`, `SafRequests` | `SafSidecarLocationTest` (9), `SafRequestsProviderTest` (3), `SafRequestsTest` (3) on a fake `ContentProvider` | The system picker and real providers (4e) |
 | Edits: `SidecarModules`, `ModuleLayouts`, `EditSession` | `SidecarModulesTest` (9), `EditSessionTest` (14), `EditSessionFixtureParityTest` (1: six native probes) | Only exposure and local contrast |
@@ -393,7 +393,7 @@ UI and the real picker/provider path, granted-folder backups, low-memory kills d
 
 ## Darkroom exit gate on the phone, through the UI (2026-10-29)
 
-Fairphone 6, debug build `96e7d05`+, photo folder `Documents/Darkdroid` granted through the system picker, driven with
+Fairphone 6, debug build `96e7d05`+, photo folder `Documents/Droidtable` granted through the system picker, driven with
 adb taps (evidence under `compatibility\local\phone-exit-gate`, private):
 
 - **RAW with desktop XMP (sample1.cr2):** open from the Lighttable, preview in 6 s, exposure moved to +1.492 EV, Update
@@ -799,7 +799,7 @@ JVM: `EngineWorkerTest.maskPreviewRendersTheInstanceMaskThroughTheSession`,
 full JVM run: **770 tests, 0 failures, 9 skipped**. Native proof: `tools/Test-HostMaskPreview.ps1` +
 `tools/check_mask_preview.py` — drawn masks non-trivial, parametric-only ramp ~99 % mid, repeat pixel-identical,
 fail-closed rejections, inputs untouched; 32 checks PASS (`compatibility\local\host-mask-preview\20261115T100045567Z`).
-Engine package `darkdroid-engine-5.6.2-dd.37` (tag `darkdroid-5.6.2-dd.37` at fork commit `dddf6ace04`, local; engine-only blend.c guard). The overlay drawing in the
+Engine package `droidtable-engine-5.6.2-dd.37` (tag `droidtable-5.6.2-dd.37` at fork commit `dddf6ace04`, local; engine-only blend.c guard). The overlay drawing in the
 zoomable canvas is Compose UI, checked on the phone.
 
 ## Engine-driven mask-button visibility (protocol 11, 2026-11-16)
@@ -815,8 +815,8 @@ session info, null degrades to empty),
 skipped**. Native: probe hook `DD_PROBE_BLENDING_OPS=1` on `host_default_probe.c` wrote `blending-ops.txt` with 70
 ops for the 8136 fixture (`exposure` in, `flip`/`crop`/`temperature` out — they have no mask in darktable);
 `tools/Test-HostMaskPreview.ps1` rerun after the native change: 44/44 PASS
-(`compatibility\local\host-mask-preview61116T075059732Z`). APK check: `libdarkdroid_host.so` /
-`libdarkdroid_jni.so` in `app-debug.apk` export `dd_host_blending_operations`.
+(`compatibility\local\host-mask-preview61116T075059732Z`). APK check: `libdroidtable_host.so` /
+`libdroidtable_jni.so` in `app-debug.apk` export `dd_host_blending_operations`.
 
 ## Denoise (profiled), all controls except the wavelet curves (dd.40, 2026-11-18) — module NOT finished
 
@@ -836,9 +836,9 @@ strength, non-local-means mode with patch size/search radius/scattering, shadows
 per fixture, single-threaded (denoiseprofile output depends on the thread count — see the comparison-policy note on
 IMG_8136); each candidate passes the XMP oracle, each incremental preview changes and is pixel-identical to desktop
 darktable-cli reloading the sidecar, and the HQ render too; the probe reports capability bit 28. Run:
-`compatibility\local\host-denoiseprofile\20261118T134633654Z`. Engine package dd.40 (`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip`),
-tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`, release
-https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.40 (zip sha256
+`compatibility\local\host-denoiseprofile\20261118T134633654Z`. Engine package dd.40 (`droidtable-engine-5.6.2-dd.40-arm64-v8a.zip`),
+tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`, release
+https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.40 (zip sha256
 `5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`). Phone check: PASS — debug APK with this
 package installed on the Fairphone 6 (22034854) at 2026-11-18 15:29 UTC; app-path render of canon-cr2-sample1
 preview via `EngineDebugActivity` within tolerance (`compatibility/local/android-app/20261118T143241172Z`).

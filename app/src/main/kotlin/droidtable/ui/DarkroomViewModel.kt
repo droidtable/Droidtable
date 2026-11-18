@@ -1,0 +1,1273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package droidtable.ui
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import droidtable.engine.AndroidSidecarEngine
+import droidtable.engine.EngineClient
+import droidtable.engine.EngineOutcome
+import droidtable.engine.EngineProtocol
+import droidtable.engine.EngineResult
+import droidtable.engine.SafRequests
+import droidtable.export.EngineExport
+import droidtable.export.ExportSettings
+import droidtable.export.ExportSettingsStore
+import droidtable.export.PhotoExporter
+import droidtable.export.PreferencesExportSettingsStore
+import droidtable.settings.AppSettingsStore
+import droidtable.settings.PreferencesAppSettingsStore
+import droidtable.settings.Workflow
+import droidtable.storage.ColorHarmonizerMath
+import droidtable.storage.EditOutcome
+import droidtable.storage.EngineSidecarStager
+import droidtable.storage.FilePrivateBackups
+import droidtable.storage.FolderMemory
+import droidtable.storage.FolderStore
+import droidtable.storage.ImageOrientation
+import droidtable.storage.OrientationAction
+import droidtable.storage.PhotoFolder
+import droidtable.storage.PhotoItem
+import droidtable.storage.PrefsFolderStore
+import droidtable.storage.SafExportWriter
+import droidtable.storage.SafPhotoFolder
+import droidtable.storage.InstanceState
+import droidtable.storage.Masks
+import droidtable.storage.ModuleLayouts
+import droidtable.storage.SessionOpenResult
+import droidtable.storage.SessionOpener
+import droidtable.storage.SidecarEdit
+import droidtable.storage.SidecarModules
+import droidtable.storage.SidecarSaveFlow
+import droidtable.storage.SidecarStore
+import droidtable.storage.ThumbnailLoader
+import droidtable.storage.ThumbnailStore
+import java.io.File
+import java.util.concurrent.CompletableFuture
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+sealed interface DarkroomPreview {
+    data object None : DarkroomPreview
+    data object Rendering : DarkroomPreview
+    class Ready(val bitmap: Bitmap, val millis: Long, val scopes: Scopes) : DarkroomPreview
+    class Failed(val message: String) : DarkroomPreview
+}
+
+/** The open full-screen crop editor: its state and the whole image it is drawn on (`null` while that renders). */
+class CropEditing(val editor: CropEditor, val image: Bitmap?)
+
+/** The open full-screen straightening editor and the level image it is drawn on (`null` while that renders). */
+class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
+
+/** The open region-pick auto editor: the parameter and instance it measures and the preview bitmap it is drawn on. */
+class AutoPick(val fieldId: String, val bitmap: Bitmap, val instance: Int = 0)
+
+/** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
+class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
+
+/**
+ * The open full-screen mask editor: the card's id, the editor state, the preview↔module coordinate
+ * mapping and the preview bitmap it is drawn on.
+ */
+class MaskEditing(val panelId: String, val editor: MaskEditor, val mapping: MaskMapping, val bitmap: Bitmap)
+
+/**
+ * The open full-screen retouch editor: the card's id, the editor state (forms + params/rt_forms), the
+ * preview↔module coordinate mapping and the preview bitmap it is drawn on.
+ */
+class RetouchEditing(val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap)
+
+/**
+ * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
+ * field id (one of EngineProtocol.PICK_TARGETS) to the region editor's hint text.
+ */
+val AUTO_PICK_HINTS: Map<String, String> = mapOf(
+    EngineProtocol.PICK_EXPOSURE to "Drag a region to measure; it is set to middle grey (L 50)",
+    EngineProtocol.PICK_CB_WHITE_FULCRUM to "Drag a region to measure; it is set as the white point",
+    EngineProtocol.PICK_CB_GRAY_FULCRUM to "Drag a region to measure; it is set as the contrast grey point",
+) + EngineProtocol.PICK_CH_HUE.associateWith { "Drag a region to measure; its mean hue is picked (RYB wheel degrees)" }
+
+/**
+ * The tone equalizer's mask compensation sliders with the auto-adjust (magic wand) button; the computation
+ * itself lands with the histogram work after the UI is confirmed.
+ */
+val TONE_EQUAL_AUTO_HINT = "Auto adjust: compute from the image's histogram"
+
+/**
+ * Step 5 prototype: a photo folder (Lighttable) and one open photo (Darkroom). The sidecar is found next to the RAW; a
+ * RAW without one opens with the engine's defaults and gets its first sidecar on the first save. The edit logic lives in
+ * [DarkroomModel] and the storage classes (JVM-tested); this class only connects them to Android: folder access, the
+ * engine process and Compose state. Not unit-tested for that reason; the pieces it calls are.
+ */
+class DarkroomViewModel(application: Application) : AndroidViewModel(application) {
+    private val client = EngineClient(application)
+    private val store = SidecarStore(FilePrivateBackups(File(application.filesDir, "sidecar-backups")))
+    private val previewDirectory = File(application.cacheDir, "darkroom-preview").apply { deleteRecursively(); mkdirs() }
+    private var folder: SafPhotoFolder? = null
+    private val scheduler = PreviewScheduler(viewModelScope) { renderLatest() }
+    private val thumbnailStore = ThumbnailStore(File(application.filesDir, "thumbnails"))
+    private val thumbnails = ThumbnailLoader(application.contentResolver, store = thumbnailStore)
+    private val folderStore: FolderStore = PrefsFolderStore(application)
+    private val exportStore: ExportSettingsStore =
+        PreferencesExportSettingsStore(application.getSharedPreferences("export", Application.MODE_PRIVATE))
+    private val exportDirectory = File(application.cacheDir, "export").apply { deleteRecursively() }
+    private val settingsStore: AppSettingsStore =
+        PreferencesAppSettingsStore(application.getSharedPreferences("settings", Application.MODE_PRIVATE))
+
+    var folderName by mutableStateOf<String?>(null)
+        private set
+    private var folderPhotos by mutableStateOf<List<PhotoItem>>(emptyList())
+    var lighttableFilter by mutableStateOf(LighttableFilter())
+        private set
+    val photos: List<PhotoItem> get() = lighttableFilter.apply(folderPhotos)
+
+    fun updateLighttableFilter(filter: LighttableFilter) {
+        lighttableFilter = filter
+    }
+    var current by mutableStateOf<PhotoItem?>(null)
+        private set
+    var model by mutableStateOf<DarkroomModel?>(null)
+        private set
+
+    /** Snapshot of the module panels; replaced after every change so Compose notices. */
+    var panels by mutableStateOf<List<ModulePanel>>(emptyList())
+        private set
+    /** Snapshot of the history panel's rows; replaced together with [panels]. */
+    var historySteps by mutableStateOf<List<HistoryStep>>(emptyList())
+        private set
+    /** Whether Save XMP would write something (pending edits or a rewound history). */
+    var canSave by mutableStateOf(false)
+        private set
+    /** The crop card's state; replaced together with [panels]. */
+    var cropState by mutableStateOf<CropState?>(null)
+        private set
+    /** The open full-screen crop editor, or null. */
+    var cropEditing by mutableStateOf<CropEditing?>(null)
+        private set
+    /** The open full-screen straightening editor, or null. */
+    var rotateEditing by mutableStateOf<RotateEditing?>(null)
+        private set
+    /** The open region-pick auto editor, drawn on the current preview bitmap, or null. */
+    var autoPick by mutableStateOf<AutoPick?>(null)
+        private set
+    /** The open vignette overlay editor, drawn on the current preview bitmap, or null. */
+    var vignetteEditing by mutableStateOf<VignetteEditing?>(null)
+        private set
+    /** The open full-screen mask editor, drawn on the current preview bitmap, or null. */
+    var maskEditing by mutableStateOf<MaskEditing?>(null)
+    /** True while the mask editor waits for the engine's mask geometry. */
+    private var maskOpening = false
+        private set
+    /** The open full-screen retouch editor, drawn on the current preview bitmap, or null. */
+    var retouchEditing by mutableStateOf<RetouchEditing?>(null)
+    /** True while the retouch editor waits for the engine's mask geometry. */
+    private var retouchOpening = false
+        private set
+    /**
+     * The mask editor's "show mask" overlay: the engine-rendered mask of the edited instance (dd_host_render_mask)
+     * as a yellow bitmap, alpha = mask value, at the preview's size; null while hidden.
+     */
+    var maskOverlay by mutableStateOf<Bitmap?>(null)
+    var preview by mutableStateOf<DarkroomPreview>(DarkroomPreview.None)
+        private set
+    /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
+    var rendering by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var createsSidecar by mutableStateOf(false)
+        private set
+
+    /** The photo the export dialog is open for, or null. */
+    var exportTarget by mutableStateOf<PhotoItem?>(null)
+        private set
+    /** The export dialog's settings, remembered between exports. */
+    var exportSettings by mutableStateOf(exportStore.load())
+        private set
+    var exporting by mutableStateOf(false)
+        private set
+
+    /** darktable's workflow preference, sent with every engine request; chosen in the Lighttable's settings. */
+    var workflow by mutableStateOf(settingsStore.workflow)
+        private set
+    var settingsOpen by mutableStateOf(false)
+        private set
+    /** The workflow the open photo was opened with; its renders and saves keep using it. */
+    private var photoWorkflow = workflow
+    /** Whether the engine was already asked for this photo's lens defaults (one search per photo). */
+    private var lensSearched = false
+
+    /**
+     * The magic-wand button of a tone equalizer compensation slider: computes the value from the preview's
+     * log-luminance histogram (selected by the luminance-estimator dropdown) and applies it through the
+     * normal edit path (DarkroomModel.toneEqualAutoAdjust).
+     */
+    fun autoAdjustToneEqual(fieldId: String, instance: Int = 0) {
+        if (fieldId !in ModuleLayouts.TONE_EQUAL_AUTO_FIELDS) return
+        val m = model ?: return
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The auto adjust needs the preview first."; return }
+        val method = panels.firstOrNull { it.id == DarkroomModel.TONE_EQUAL || it.id.startsWith(DarkroomModel.TONE_EQUAL + "#") }
+            ?.sliders?.firstOrNull { it.field == ModuleLayouts.TE_METHOD }?.value?.toInt()?.coerceIn(0, 2) ?: 1
+        val hist = ready.scopes.toneEqual[method]
+        val outcome = m.toneEqualAutoAdjust(fieldId, hist, instance)
+        message = if (outcome == EditOutcome.APPLIED) null else "The auto adjust could not be applied ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    fun showSettings() {
+        settingsOpen = true
+    }
+
+    fun dismissSettings() {
+        settingsOpen = false
+    }
+
+    /**
+     * Applies from the next photo opened: like darktable, the workflow only decides how a photo without history opens
+     * (and the defaults of modules not in a history), so a photo that is open keeps its session.
+     */
+    fun chooseWorkflow(chosen: Workflow) {
+        settingsStore.workflow = chosen
+        workflow = chosen
+    }
+
+    /** Expanded module cards; every card starts collapsed, also for each newly opened photo. */
+    var expanded by mutableStateOf(ExpandedModules())
+        private set
+
+    fun toggleModuleExpanded(moduleId: String) {
+        expanded = expanded.toggle(moduleId)
+    }
+
+    /** Menubar switches; kept across photos. */
+    var darkroomPanels by mutableStateOf(DarkroomPanels())
+        private set
+
+    /** The remembered module group's name (see [ModuleGroups]); kept across photos and app starts. */
+    private var moduleGroup by mutableStateOf(settingsStore.moduleGroup)
+
+    /** darktable's module groups for the chosen workflow that hold one of the app's modules. */
+    val moduleGroups: List<ModuleGroup> get() = ModuleGroups.shown(workflow, panels.map { it.operation })
+
+    val selectedGroup: ModuleGroup get() = ModuleGroups.resolve(moduleGroup, moduleGroups, workflow)
+
+    /** The selected group's module cards, the last in the photo's pixelpipe on top. */
+    val groupPanels: List<ModulePanel>
+        get() {
+            val m = model ?: return emptyList()
+            return ModuleGroups.visible(panels, selectedGroup, m.pipelineOrder(photoWorkflow == Workflow.DISPLAY_REFERRED))
+        }
+
+    /** The selected group's modules the app cannot edit yet (scene-referred only), shown as name-only headers. */
+    val missingModules: List<ModuleGroups.Missing>
+        get() = if (model == null) emptyList() else ModuleGroups.missing(workflow, selectedGroup, panels.map { it.operation })
+
+    /** The deprecated modules (IOP_FLAGS_DEPRECATED) the opened sidecar already uses: stop-sign headers, no buttons. */
+    val deprecatedModules: List<ModuleGroups.Missing>
+        get() = model?.deprecatedModules() ?: emptyList()
+
+    /**
+     * Protocol 11: the open image's blending-capable module operations (the engine's
+     * IOP_FLAGS_SUPPORTS_BLENDING set); a module row shows its "Masks" button exactly when its
+     * operation is in this set — for editable cards and missing-module headers alike.
+     */
+    val blendingOps: Set<String>
+        get() = model?.blendingOps ?: Masks.BLENDING_OPERATIONS
+
+    /** The first active instance priority of [operation] in the opened history (0 when it has none). */
+    fun instancePriorityOf(operation: String): Int =
+        model?.session?.instancePriorities(operation)?.firstOrNull() ?: 0
+
+    /** A missing-module row's mask summary for its "Masks" button; `null` when the operation cannot be masked. */
+    fun maskSummaryOf(operation: String, priority: Int): MaskSummary? = model?.maskSummary(operation, priority)
+
+    fun selectGroup(group: ModuleGroup) {
+        val next = ModuleGroups.tapped(selectedGroup, group)
+        moduleGroup = next.name
+        settingsStore.moduleGroup = next.name
+    }
+
+    fun toggleHistogram() {
+        darkroomPanels = darkroomPanels.toggleHistogram()
+    }
+
+    fun toggleModules() {
+        darkroomPanels = darkroomPanels.toggleModules()
+    }
+
+    /** Opens or closes the history panel; it replaces the module panel. */
+    fun toggleHistory() {
+        darkroomPanels = darkroomPanels.toggleHistory()
+    }
+
+    /**
+     * Moves to history panel row [row] (0-based): a saved sidecar step rewinds the history to it (undoing the later
+     * saved steps and the pending edits), a pending step undoes/redoes pending edits. The preview follows.
+     */
+    fun selectHistoryStep(row: Int) {
+        val m = model ?: return
+        if (!m.selectHistoryStep(row)) return
+        message = m.takeNotice()
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** Tap on the scope panel: histogram, waveform, vectorscope, histogram, ... */
+    fun nextScope() {
+        darkroomPanels = darkroomPanels.nextScope()
+    }
+
+    init {
+        restoreFolder()
+    }
+
+    fun chooseFolder(tree: Uri) {
+        try {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (_: SecurityException) {
+            // Usable for this session only.
+        }
+        folderStore.tree = tree.toString()
+        useFolder(tree)
+    }
+
+    private fun useFolder(tree: Uri) {
+        val chosen = SafPhotoFolder(getApplication<Application>().contentResolver, tree)
+        folder = chosen
+        folderName = tree.lastPathSegment?.substringAfterLast(':') ?: "folder"
+        closePhoto()
+        refresh()
+    }
+
+    /** Opens the folder of the last run again when the system still grants access to it. */
+    private fun restoreFolder() {
+        val resolver = getApplication<Application>().contentResolver
+        val saved = folderStore.tree
+        val restorable = FolderMemory.restorable(saved, FolderMemory.grantedTrees(resolver))
+        if (restorable != null) useFolder(Uri.parse(restorable)) else if (saved != null) folderStore.tree = null
+    }
+
+    /**
+     * The Lighttable thumbnail of [photo]: the stored darkroom render when one was saved, else the RAW's embedded
+     * preview; `null` if neither exists. The tiles key their load on [thumbnailRevision], so a freshly stored
+     * thumbnail shows up without any other refresh.
+     */
+    suspend fun thumbnail(photo: PhotoItem): Bitmap? = thumbnails.load(photo.raw.uri, isRaw = PhotoFolder.isRaw(photo.raw.name))
+
+    /** Bumped whenever a new thumbnail is stored; the Lighttable tiles key their load on it. */
+    var thumbnailRevision by mutableStateOf(0)
+        private set
+    /** True when a save is waiting for its render to finish before the thumbnail is stored. */
+    private var thumbnailSavePending = false
+    /** RAW URIs whose lighttable thumbnail the engine is currently rendering (the tier-2 fallback). */
+    private val generatingThumbnails = HashSet<String>()
+
+    /**
+     * Tier-2 thumbnail for a RAW tile that showed a placeholder (no stored thumbnail, no embedded preview, not an
+     * uncompressed CFA raw): renders a small preview through the engine with the saved sidecar applied, then stores
+     * it, so the tile fills in when [thumbnailRevision] bumps. One render at a time per photo; non-RAWs and
+     * already-running photos are skipped.
+     */
+    fun ensureThumbnail(photo: PhotoItem) {
+        if (!PhotoFolder.isRaw(photo.raw.name)) return
+        val uri = photo.raw.uri
+        synchronized(generatingThumbnails) {
+            if (uri in generatingThumbnails) return
+            generatingThumbnails += uri
+        }
+        viewModelScope.launch {
+            try {
+                val stored = withContext(Dispatchers.IO) {
+                    val bitmap = renderSmallThumbnail(photo) ?: return@withContext false
+                    thumbnails.save(uri, bitmap)
+                }
+                if (stored) thumbnailRevision++
+            } catch (_: Exception) {
+                // the placeholder simply stays
+            } finally {
+                synchronized(generatingThumbnails) { generatingThumbnails -= uri }
+            }
+        }
+    }
+
+    /** A small engine render of [photo] with its sidecar (or the defaults) applied; `null` on any failure. */
+    private suspend fun renderSmallThumbnail(photo: PhotoItem): Bitmap? {
+        val chosen = folder ?: return null
+        val app = getApplication<Application>()
+        val opened = withContext(Dispatchers.IO) {
+            SessionOpener(store, true, engineFor(photo, workflow)).open(chosen.sidecarLocation(photo))
+        }
+        val session = (opened as? SessionOpenResult.Ready)?.session ?: return null
+        val previewFile = File.createTempFile("thumb", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(session.baseline.bytes)
+        val request = try {
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(previewFile),
+                THUMBNAIL_RENDER_MAX_DIMENSION, emptyList(), sessionKey = photo.raw.uri, workflow = workflow.value,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            previewFile.delete()
+            return null
+        }
+        try {
+            val result = await(client.render(request))
+            if (result.outcome != EngineOutcome.SUCCESS) return null
+            return BitmapFactory.decodeFile(previewFile.path)
+        } finally {
+            SafRequests.close(request)
+            baselineFile.delete()
+            previewFile.delete()
+        }
+    }
+
+    /**
+     * Stores the current preview as the open photo's lighttable thumbnail. Called on save: when a render is still
+     * queued or running ([PreviewScheduler.active]) the on-screen bitmap is one step behind, so the store waits for
+     * that render ([renderLatest]) which carries exactly the saved edits.
+     */
+    private fun captureThumbnailAfterSave() {
+        if (scheduler.active) thumbnailSavePending = true else storeThumbnail()
+    }
+
+    private fun storeThumbnail() {
+        val photo = current ?: return
+        val ready = preview as? DarkroomPreview.Ready ?: return
+        viewModelScope.launch {
+            // compressing and writing the JPEG must not run on the main thread
+            val stored = withContext(Dispatchers.IO) { thumbnails.save(photo.raw.uri, ready.bitmap) }
+            if (stored && model != null && current?.raw?.uri == photo.raw.uri) thumbnailRevision++
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { reloadListing() }
+    }
+
+    /** Lists the folder again; the open photo is replaced by its new entry (for example once its XMP exists). */
+    private suspend fun reloadListing() {
+        val chosen = folder ?: return
+        val listed = withContext(Dispatchers.IO) { runCatching { PhotoFolder.items(chosen.list(), includeNonRaw = true) } }
+        listed.onSuccess { items ->
+            folderPhotos = items
+            val openUri = current?.raw?.uri
+            if (openUri != null) items.firstOrNull { it.raw.uri == openUri }?.let { current = it }
+        }.onFailure { message = "Cannot read the folder: ${it.message}" }
+    }
+
+    fun closePhoto() {
+        scheduler.stop()
+        expanded = ExpandedModules()
+        rendering = false
+        current = null
+        model = null
+        panels = emptyList()
+        historySteps = emptyList()
+        canSave = false
+        cropState = null
+        cropEditing = null
+        rotateEditing = null
+        autoPick = null
+        vignetteEditing = null
+        maskEditing = null
+        retouchEditing = null
+        preview = DarkroomPreview.None
+        createsSidecar = false
+        lensSearched = false
+        thumbnailSavePending = false
+    }
+
+    fun open(photo: PhotoItem) {
+        val chosen = folder ?: return
+        closePhoto()
+        current = photo
+        photoWorkflow = workflow
+        busy = true
+        message = null
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { SessionOpener(store, PhotoFolder.isRaw(photo.raw.name), engineFor(photo)).open(chosen.sidecarLocation(photo)) }
+            busy = false
+            when (result) {
+                is SessionOpenResult.Ready -> {
+                    val opened = DarkroomModel(result.session)
+                    // the default blend colorspace of RGB modules follows the photo's workflow (turn-on masks)
+                    result.session.sceneReferred = photoWorkflow != Workflow.DISPLAY_REFERRED
+                    opened.xTrans = DarkroomModel.isXTrans(photo.raw.name)
+                    opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
+                        ?.let(ImageOrientation::fromExif)
+                    // a RAW without a lens instance can still get one: the engine searches its Lensfun
+                    // database when the module is switched on (dd_host_lens_defaults)
+                    opened.lensSearchable = result.session.raw &&
+                        SidecarModules.instanceState(result.session.parsedOf(result.session.opened.bytes), "lens", 0) is InstanceState.Absent
+                    model = opened
+                    createsSidecar = result.createsSidecar
+                    showPanels(model!!)
+                    scheduler.request()
+                }
+                is SessionOpenResult.Failed -> {
+                    message = result.message
+                    current = null
+                }
+            }
+        }
+    }
+
+    fun setSlider(fieldId: String, value: Float, instance: Int = 0) {
+        val m = model ?: return
+        val outcome = m.set(fieldId, value, instance)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "This control cannot be used for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The orientation module's rotate and flip buttons, and "auto". */
+    fun transform(action: OrientationAction?) {
+        val m = model ?: return
+        val outcome = if (action == null) m.autoOrientation() else m.transform(action)
+        message = if (outcome == EditOutcome.APPLIED) null else "The orientation cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    fun setModuleOn(moduleId: String, on: Boolean) {
+        val m = model ?: return
+        val outcome = m.setModuleOn(moduleId, on)
+        if (outcome == EditOutcome.NO_SUCH_INSTANCE && moduleId == DarkroomModel.LENS && on && m.lensSearchable && !lensSearched) {
+            // the sidecar has no lens settings: ask the engine for this photo's lens defaults
+            // (EXIF + Lensfun database search); nothing found leaves the module disabled
+            lensSearched = true
+            searchLensDefaults(m)
+            return
+        }
+        message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** One engine request per photo: the lens module's defaults for the open image (dd_host_lens_defaults). */
+    private fun searchLensDefaults(m: DarkroomModel) {
+        val photo = current ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "The lens database could not be searched: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                val lensParams = result.lensParams
+                if (result.outcome == EngineOutcome.SUCCESS && result.lensFound && lensParams != null && lensParams.isNotEmpty()) {
+                    m.session.absentDefaults = mapOf("lens" to lensParams!!)
+                    m.setModuleOn(DarkroomModel.LENS, true)
+                    message = null
+                } else {
+                    m.lensSearchable = false
+                    message = "No lens correction was found for this camera and lens."
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
+        }
+    }
+
+    fun selectPage(moduleId: String, page: String) {
+        val m = model ?: return
+        m.selectPage(moduleId, page)
+        showPanels(m)
+    }
+
+    /** Color equalizer: whether the node sliders (and the options tab) are shown; read while composing the panels. */
+    val colorEqualizerSliders: Boolean get() = model?.colorEqualizerSliders ?: false
+
+    /** The color equalizer's channel (the last hue/saturation/brightness tab). */
+    val colorEqualizerChannel: String get() = model?.colorEqualizerChannel ?: ColorEqualizerLayout.CHANNELS.first()
+
+    /** Desktop's middle-click on the color equalizer graph (a long press here): shows or hides the node sliders. */
+    fun toggleColorEqualizerSliders() {
+        val m = model ?: return
+        m.toggleColorEqualizerSliders()
+        showPanels(m)
+    }
+
+    /** The add-instance button next to a card's on/off switch: the module gets another card of its own. */
+    fun addModuleInstance(panelId: String) {
+        val m = model ?: return
+        val outcome = m.addModuleInstance(panelId)
+        message = if (outcome == EditOutcome.APPLIED) null else "Another instance cannot be added ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The card id whose label the rename dialog edits (`null` while closed). */
+    var labelEditorPanel by mutableStateOf<String?>(null)
+        private set
+
+    fun openLabelEditor(panelId: String) {
+        labelEditorPanel = panelId
+    }
+
+    fun closeLabelEditor() {
+        labelEditorPanel = null
+    }
+
+    /** The current label of one instance, for the rename dialog's initial text. */
+    fun labelOf(operation: String, priority: Int): String = model?.session?.labelOf(operation, priority) ?: ""
+
+    /** The rename dialog's check button: renames the instance, like darktable's rename action. */
+    fun renameInstance(panelId: String, label: String) {
+        val m = model ?: return
+        labelEditorPanel = null
+        val outcome = m.renameInstance(panelId, label)
+        message = if (outcome == EditOutcome.APPLIED) null else "The label cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** Recomposition trigger for collapsible section headers; read it where the headers are drawn. */
+    var sectionRevision by mutableStateOf(0)
+        private set
+
+    fun isSectionCollapsed(moduleId: String, section: String): Boolean =
+        model?.isSectionCollapsed(moduleId, section) ?: false
+
+    /** Expands or collapses a dropdown section of a module card (purely visual, like the tabs). */
+    fun toggleSection(moduleId: String, section: String) {
+        model?.toggleSection(moduleId, section)
+        sectionRevision++
+    }
+
+    fun resetModule(moduleId: String) {
+        val m = model ?: return
+        m.resetModule(moduleId)
+        showPanels(m)
+        scheduler.request()
+    }
+
+    fun resetAll() {
+        val m = model ?: return
+        m.resetAll()
+        showPanels(m)
+        scheduler.request()
+    }
+
+    private fun showPanels(m: DarkroomModel) {
+        panels = m.panels()
+        cropState = m.cropState()
+        historySteps = m.historySteps()
+        canSave = m.hasChanges
+    }
+
+    private fun cropOutcome(m: DarkroomModel, outcome: EditOutcome) {
+        message = if (outcome == EditOutcome.APPLIED) null else "The crop cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The crop card's aspect dropdown. */
+    fun setCropAspect(index: Int) {
+        val m = model ?: return
+        cropOutcome(m, m.setCropAspect(index))
+    }
+
+    fun toggleCropPortrait() {
+        val m = model ?: return
+        cropOutcome(m, m.toggleCropPortrait())
+    }
+
+    /** A crop margin slider, 0..1. */
+    fun setCropMargin(edge: CropGeometry.Edge, margin: Float) {
+        val m = model ?: return
+        cropOutcome(m, m.setCropMargin(edge, margin))
+    }
+
+    /**
+     * "Edit crop": opens the full-screen editor. It shows the whole image: the current preview when crop is off,
+     * otherwise one render with crop switched off ([DarkroomModel.uncroppedEdits]).
+     */
+    fun openCropEditor() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editor = m.openCropEditor() ?: run { message = "The crop cannot be edited until the preview is shown."; return }
+        val ready = preview as? DarkroomPreview.Ready
+        if (m.renderedCropBox().full && ready != null) {
+            cropEditing = CropEditing(editor, ready.bitmap)
+            return
+        }
+        val editing = CropEditing(editor, null)
+        cropEditing = editing
+        val edits = m.uncroppedEdits()
+        viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { render(photo, m, edits) }) {
+                is DarkroomPreview.Ready -> if (cropEditing === editing) cropEditing = CropEditing(editor, result.bitmap)
+                is DarkroomPreview.Failed -> if (cropEditing === editing) {
+                    cropEditing = null
+                    message = "Cannot show the whole image: ${result.message}"
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** The editor's check button. */
+    fun acceptCropEditor() {
+        val m = model ?: return
+        val editing = cropEditing ?: return
+        cropEditing = null
+        cropOutcome(m, m.acceptCropEditor(editing.editor))
+    }
+
+    /** The editor's X button and the back gesture: nothing changes. */
+    fun cancelCropEditor() {
+        cropEditing = null
+    }
+
+    /**
+     * "Edit" on the rotate and perspective card: opens the straightening editor on one render with crop off and
+     * ashift's rotation at 0 ([DarkroomModel.rotateEditorEdits]).
+     */
+    fun openRotateEditor() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editor = m.openRotateEditor() ?: run { message = "Rotation cannot be edited until the preview is shown."; return }
+        val editing = RotateEditing(editor, null)
+        rotateEditing = editing
+        val edits = m.rotateEditorEdits()
+        val key = m.rotateEditorKey()
+        viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { render(photo, m, edits) }) {
+                is DarkroomPreview.Ready -> {
+                    if (model === m) m.cropRendered(key, result.bitmap.width, result.bitmap.height)
+                    if (rotateEditing === editing) rotateEditing = RotateEditing(editor, result.bitmap)
+                }
+                is DarkroomPreview.Failed -> if (rotateEditing === editing) {
+                    rotateEditing = null
+                    message = "Cannot show the level image: ${result.message}"
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /**
+     * The pipette button of a parameter with the region-pick auto computation ([fieldId], one of
+     * [EngineProtocol.PICK_TARGETS], see [AUTO_PICK_HINTS]): opens the region editor on the current
+     * preview, like desktop's spot picker. The check button ([acceptAutoPick]) asks the engine for the
+     * value of the picked region (dd_host_exposure_auto / dd_host_color_balance_auto) and applies it
+     * through the normal edit path.
+     */
+    fun openAutoPickEditor(fieldId: String, instance: Int = 0) {
+        if (fieldId !in EngineProtocol.PICK_TARGETS) return
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The auto computation needs the preview first."; return }
+        autoPick = AutoPick(fieldId, ready.bitmap, instance)
+    }
+
+    /** The region editor's X button and the back gesture: nothing changes. */
+    fun cancelAutoPick() {
+        autoPick = null
+    }
+
+    /** The region editor's check button with the picked region [box] (normalized to the displayed preview). */
+    fun acceptAutoPick(box: DoubleArray) {
+        val m = model ?: return
+        val photo = current ?: return
+        val pick = autoPick ?: return
+        autoPick = null
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box, pickTarget = pick.fieldId,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "Cannot pick the region: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) {
+                    // the hue pick returns a UCS hue fraction; the color harmonizer's hue fields are RYB degrees
+                    val value = if (pick.fieldId in EngineProtocol.PICK_CH_HUE)
+                        ColorHarmonizerMath.ucsToRyb(result.autoValue.toFloat()) * 360f
+                    else result.autoValue.toFloat()
+                    val outcome = m.set(pick.fieldId, value, pick.instance)
+                    message = if (outcome == EditOutcome.APPLIED) null else "The auto value could not be applied ($outcome)."
+                } else {
+                    message = "The auto computation failed: ${result.outcome}: ${result.message}"
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
+        }
+    }
+
+    /**
+     * "Edit vignette" on the vignette card: opens the overlay editor on the current preview, like desktop's
+     * vignette overlay. The check button ([acceptVignetteEditor]) applies the dragged fall-off start, radius
+     * and center through the normal edit path.
+     */
+    fun openVignetteEditor() {
+        val m = model ?: return
+        val params = m.vignetteParams()
+            ?: run { message = "The vignette cannot be edited for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The vignette editor needs the preview first."; return }
+        vignetteEditing = VignetteEditing(ready.bitmap, params)
+    }
+
+    /** The vignette editor's X button and the back gesture: nothing changes. */
+    fun cancelVignetteEditor() {
+        vignetteEditing = null
+    }
+
+    /** The vignette editor's check button with the dragged [params]. */
+    fun acceptVignetteEditor(params: VignetteGeometry.Params) {
+        val m = model ?: return
+        vignetteEditing = null
+        val outcome = m.acceptVignetteEditor(params)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The vignette could not be changed ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /**
+     * The "Masks" button of a module card: asks the engine for the drawn-mask geometry of the current preview
+     * (dd_host_mask_geometry, with the same edits the preview renders), then opens the full-screen mask editor on it,
+     * like desktop's mask manager. The check button ([acceptMaskEditor]) applies the edited blend
+     * and form list as one mask edit through the normal edit path (DarkroomModel.acceptMaskEditor).
+     */
+    /**
+     * The "Masks" button of a missing-module header (a module the app cannot edit yet, which has no
+     * [ModulePanel]): the same flow as [openMaskEditor], on the operation's first active instance.
+     */
+    fun openMaskEditorForOperation(operation: String) {
+        openMaskEditor(operation + "#" + instancePriorityOf(operation))
+    }
+
+    fun openMaskEditor(panelId: String) {
+        val m = model ?: return
+        val photo = current ?: return
+        if (maskOpening) return
+        val editor = m.openMaskEditor(panelId)
+            ?: run { message = "This module cannot carry a mask for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The mask editor needs the preview first."; return }
+        val edits = m.session.edits.toList()
+        val app = getApplication<Application>()
+        maskOpening = true
+        maskOverlay = null
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            try {
+                baselineFile.writeBytes(m.session.baseline.bytes)
+                val request = try {
+                    SafRequests.createInfo(
+                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
+                    )
+                } catch (e: Exception) {
+                    message = "The mask editor cannot be opened: ${e.message}"
+                    return@launch
+                }
+                try {
+                    val result = await(client.sessionInfo(request))
+                    if (model !== m) return@launch
+                    val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
+                        ?.let(MaskMapping::fromEngine)
+                    if (mapping == null) {
+                        message = "The mask editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        return@launch
+                    }
+                    editor.space = mapping.space
+                    maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap)
+                } finally {
+                    SafRequests.closeInfo(request)
+                }
+            } finally {
+                baselineFile.delete()
+                maskOpening = false
+            }
+        }
+    }
+
+    /** The mask editor's check button. */
+    fun acceptMaskEditor() {
+        val m = model ?: return
+        val editing = maskEditing ?: return
+        maskEditing = null
+        maskOverlay = null
+        val outcome = m.acceptMaskEditor(editing.editor)
+        message = when (outcome) {
+            EditOutcome.APPLIED -> m.takeNotice()
+            EditOutcome.MASK_SAVE_LIMIT -> "Only one drawn mask can be saved at a time; save first, then mask another module."
+            EditOutcome.NOT_MASKABLE -> "This module does not support masks."
+            else -> "The mask cannot be changed for this photo ($outcome)."
+        }
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The mask editor's X button and the back gesture: nothing changes. */
+    fun cancelMaskEditor() {
+        maskEditing = null
+        maskOverlay = null
+    }
+
+    /**
+     * The "Edit retouch" button of the retouch card: like [openMaskEditor] (engine mask geometry first), but the
+     * editor also carries the instance's params blob for the `rt_forms` array. The check button
+     * ([acceptRetouchEditor]) applies params + blend + form list as one edit (DarkroomModel.acceptRetouchEditor).
+     */
+    fun openRetouchEditor(panelId: String) {
+        val m = model ?: return
+        val photo = current ?: return
+        if (retouchOpening) return
+        val editor = m.openRetouchEditor(panelId)
+            ?: run { message = "Retouch cannot be edited for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The retouch editor needs the preview first."; return }
+        val edits = m.session.edits.toList()
+        val app = getApplication<Application>()
+        retouchOpening = true
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            try {
+                baselineFile.writeBytes(m.session.baseline.bytes)
+                val request = try {
+                    SafRequests.createInfo(
+                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
+                    )
+                } catch (e: Exception) {
+                    message = "The retouch editor cannot be opened: ${e.message}"
+                    return@launch
+                }
+                try {
+                    val result = await(client.sessionInfo(request))
+                    if (model !== m) return@launch
+                    val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
+                        ?.let(MaskMapping::fromEngine)
+                    if (mapping == null) {
+                        message = "The retouch editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        return@launch
+                    }
+                    editor.mask.space = mapping.space
+                    retouchEditing = RetouchEditing(panelId, editor, mapping, ready.bitmap)
+                } finally {
+                    SafRequests.closeInfo(request)
+                }
+            } finally {
+                baselineFile.delete()
+                retouchOpening = false
+            }
+        }
+    }
+
+    /** The retouch editor's check button. */
+    fun acceptRetouchEditor() {
+        val m = model ?: return
+        val editing = retouchEditing ?: return
+        retouchEditing = null
+        val outcome = m.acceptRetouchEditor(editing.editor)
+        message = when (outcome) {
+            EditOutcome.APPLIED -> m.takeNotice()
+            EditOutcome.MASK_SAVE_LIMIT -> "Only one drawn mask can be saved at a time; save first, then retouch another module."
+            EditOutcome.NOT_MASKABLE -> "This module does not support masks."
+            else -> "The retouch cannot be changed for this photo ($outcome)."
+        }
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The retouch editor's X button and the back gesture: nothing changes. */
+    fun cancelRetouchEditor() {
+        retouchEditing = null
+    }
+
+    /**
+     * Renders the mask of the mask editor's instance ([panelId] = "operation#priority") through the engine
+     * (protocol 10, dd_host_render_mask — darktable's own "show mask" output, drawn + parametric + blur/feather)
+     * with the editor's current in-progress forms applied; the engine composites the mask in yellow exactly
+     * like desktop's gamma module (full strength, no dimming) and the PNG is drawn as-is.
+     * Null on failure; the message says why. The engine drops its preview cache for this,
+     * so the next normal preview re-renders fully.
+     */
+    suspend fun renderMaskOverlay(panelId: String): Bitmap? {
+        val m = model ?: return null
+        val photo = current ?: return null
+        val editing = maskEditing ?: return null
+        if (!EngineProtocol.MASK_PREVIEW_SUPPORTED) return null
+        val operation = panelId.substringBefore('#')
+        val priority = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
+        // the editor's current forms, as the wire edit they would produce, plus the other pending edits
+        val editor = editing.editor
+        val preview = m.session.maskPreviewEdit(operation, priority, editor.blendBytes(), editor.forms())
+        val edits = m.session.edits.filter { it.operation != operation || it.priority != priority } + listOfNotNull(preview)
+        val app = getApplication<Application>()
+        val maskFile = File.createTempFile("mask", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val request = try {
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(maskFile),
+                PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                maskOperation = operation, maskPriority = priority,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            maskFile.delete()
+            message = "The mask preview cannot be requested: ${e.message}"
+            return null
+        }
+        try {
+            val result = await(client.render(request))
+            if (result.outcome != EngineOutcome.SUCCESS) {
+                message = "The mask preview failed: ${result.outcome}: ${result.message}"
+                return null
+            }
+            // the engine already composited the mask in yellow (gamma.c _mask_display formula,
+            // full-strength yellow where the mask is 1) — draw the PNG as-is
+            return BitmapFactory.decodeFile(maskFile.path)
+        } finally {
+            SafRequests.close(request)
+            baselineFile.delete()
+            maskFile.delete()
+        }
+    }
+
+    /** The editor's check button; [widthPx] x [heightPx] is the image's size on screen. */
+    fun acceptRotateEditor(widthPx: Float, heightPx: Float) {
+        val m = model ?: return
+        val editing = rotateEditing ?: return
+        rotateEditing = null
+        val outcome = m.acceptRotateEditor(editing.editor.result(widthPx, heightPx))
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The rotation cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The editor's X button and the back gesture: nothing changes. */
+    fun cancelRotateEditor() {
+        rotateEditing = null
+    }
+
+    /** Called by [scheduler] on the main thread; the edits are copied here so the render sees one consistent state. */
+    private suspend fun renderLatest() {
+        val m = model ?: return
+        val photo = current ?: return
+        val edits = m.session.edits.toList()
+        val frameKey = m.cropFrameKey()
+        if (preview !is DarkroomPreview.Ready) preview = DarkroomPreview.Rendering
+        rendering = true
+        try {
+            val result = withContext(Dispatchers.IO) { render(photo, m, edits) }
+            if (model === m) {
+                preview = result
+                if (result is DarkroomPreview.Ready) {
+                    m.cropRendered(frameKey, result.bitmap.width, result.bitmap.height)
+                    showPanels(m)
+                    // a save happened while this render was queued: this bitmap carries the saved edits
+                    if (thumbnailSavePending) {
+                        thumbnailSavePending = false
+                        storeThumbnail()
+                    }
+                } else {
+                    thumbnailSavePending = false
+                }
+            }
+        } finally {
+            rendering = false
+        }
+    }
+
+    fun save() {
+        val m = model ?: return
+        val photo = current ?: return
+        val chosen = folder ?: return
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                SidecarSaveFlow(store, EngineSidecarStager(engineFor(photo))).save(chosen.sidecarLocation(photo), m.session, photo.raw.name)
+            }
+            message = report.message
+            if (report.published) {
+                createsSidecar = false
+                // the saved edits may change the image completely: store the rendered preview as the thumbnail
+                captureThumbnailAfterSave()
+                // The first save creates the XMP: the open photo must point at it before the next save.
+                reloadListing()
+            }
+            showPanels(m)
+            busy = false
+        }
+    }
+
+    fun showExport(photo: PhotoItem) {
+        exportTarget = photo
+    }
+
+    fun dismissExport() {
+        exportTarget = null
+    }
+
+    fun updateExportSettings(settings: ExportSettings) {
+        exportSettings = settings
+    }
+
+    /**
+     * Exports [exportTarget] with its saved sidecar into the photo folder, as darktable's lighttable export does.
+     * "Overwrite if changed" compares with the sidecar's last-modified time (the RAW's when it has none), because
+     * darktable's image change time lives in its library, not in the XMP.
+     */
+    fun export() {
+        val photo = exportTarget ?: return
+        val chosen = folder ?: return
+        val settings = exportSettings
+        settings.problem()?.let { message = it; return }
+        if (exporting) return
+        exportStore.save(settings)
+        exportTarget = null
+        exporting = true
+        message = "Exporting ${photo.raw.name}…"
+        val resolver = getApplication<Application>().contentResolver
+        val raw = Uri.parse(photo.raw.uri)
+        val sidecar = photo.sidecar?.let { Uri.parse(it.uri) }
+        val writer = SafExportWriter(resolver, chosen.tree)
+        val exporter = PhotoExporter(exportDirectory, { staging, options ->
+            val request = SafRequests.createExport(resolver, raw, sidecar, staging, options, workflow.value)
+            val result = try {
+                await(client.exportImage(request, EXPORT_TIMEOUT_MILLIS))
+            } finally {
+                SafRequests.close(request)
+            }
+            if (result.outcome == EngineOutcome.SUCCESS) EngineExport.Done(result.outputName ?: "")
+            else EngineExport.Failed("${result.outcome}: ${result.message}")
+        }, writer)
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    val changedAt = sidecar?.let(writer::lastModified) ?: writer.lastModified(raw) ?: 0L
+                    exporter.export(settings, changedAt)
+                } catch (e: Exception) {
+                    "Export failed: ${e.message}"
+                }
+            }
+            message = "${photo.raw.name}: $text"
+            exporting = false
+            reloadListing()
+        }
+    }
+
+    private fun engineFor(photo: PhotoItem, chosen: Workflow = photoWorkflow): AndroidSidecarEngine {
+        val app = getApplication<Application>()
+        return AndroidSidecarEngine(client, app.contentResolver, Uri.parse(photo.raw.uri), File(app.cacheDir, "sidecar-save"), chosen.value)
+    }
+
+    /**
+     * The RAW URI is the engine's session key: while it and the sidecar stay the same, the engine keeps the photo
+     * open and reprocesses only from the first changed module.
+     */
+    private suspend fun render(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>): DarkroomPreview {
+        val app = getApplication<Application>()
+        val started = System.nanoTime()
+        // Own files per render: a render the UI stopped waiting for may still be writing its files.
+        val previewFile = File.createTempFile("preview", ".png", previewDirectory)
+        // Always render from the session's baseline bytes (a private copy): a selected older history step changes
+        // them, and the engine's session reuse notices the new bytes and reopens the photo.
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val sidecarUri = Uri.fromFile(baselineFile)
+        val request = try {
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
+                sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            previewFile.delete()
+            return DarkroomPreview.Failed("Cannot open the photo: ${e.message}")
+        }
+        try {
+            val result = await(client.render(request))
+            if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed("${result.outcome}: ${result.message}")
+            // protocol 11: adopt the engine's blending-capable operations (IOP_FLAGS_SUPPORTS_BLENDING),
+            // which drive the mask buttons; null on an older engine keeps the hardcoded fallback
+            result.blendingOperations?.let { ops ->
+                m.blendingOps = ops.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            }
+            val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height))
+        } finally {
+            SafRequests.close(request)
+            baselineFile.delete()
+            previewFile.delete()
+        }
+    }
+
+    /**
+     * Cancelling only stops waiting: the engine finishes the request (the client's timeout still applies), because
+     * cancelling it would end the engine process and its open photo.
+     */
+    private suspend fun await(future: CompletableFuture<EngineResult>): EngineResult =
+        suspendCancellableCoroutine { continuation ->
+            future.whenComplete { result, _ -> if (result != null && continuation.isActive) continuation.resume(result) }
+        }
+
+    override fun onCleared() {
+        scheduler.stop()
+        client.close()
+        previewDirectory.deleteRecursively()
+        exportDirectory.deleteRecursively()
+    }
+
+    private companion object {
+        const val PREVIEW_MAX_DIMENSION = 1024
+        /** Lighttable fallback renders are stored at the tile size, so render no larger than that plus headroom. */
+        const val THUMBNAIL_RENDER_MAX_DIMENSION = 512
+        /** Full-size exports with high quality resampling take far longer than previews. */
+        const val EXPORT_TIMEOUT_MILLIS = 15 * 60 * 1000L
+    }
+}

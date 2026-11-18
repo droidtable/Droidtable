@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'Darkdroid'
+rootProject.name = 'Droidtable'
 include ':app'

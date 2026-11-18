@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     # vcpkg binary cache (zip per package and ABI hash). Copy this directory to
     # another machine with the same vcpkg commit, NDK and MSYS2 toolchain to
@@ -8,7 +8,7 @@ param(
 )
 
 # Step 2f: build the engine's third-party libraries for Android with vcpkg.
-# Target: arm64-android-darkdroid (shared, API 35). Host tools: MSYS2 MinGW-UCRT
+# Target: arm64-android-droidtable (shared, API 35). Host tools: MSYS2 MinGW-UCRT
 # (no Visual Studio required). Overlay ports in native\android\ports adjust upstream ports
 # (lensfun: upstream marks it '!arm' although its portfile disables SSE on non-x64).
 $ErrorActionPreference = 'Stop'
@@ -35,7 +35,7 @@ try {
     $env:VCPKG_DISABLE_METRICS = '1'
     # MinGW-UCRT compilers for vcpkg host tools only
     $env:PATH = "$(Join-Path $HostRoot 'msys64\ucrt64\bin');$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-    & $vcpkg install --triplet arm64-android-darkdroid --host-triplet x64-mingw-dynamic `
+    & $vcpkg install --triplet arm64-android-droidtable --host-triplet x64-mingw-dynamic `
         --x-manifest-root=$manifest "--overlay-triplets=$triplets" "--overlay-ports=$ports" `
         --x-install-root=$install --clean-after-build *> $log
     $code = $LASTEXITCODE
@@ -49,6 +49,6 @@ Get-Content $log -Tail 15
 if ($code -ne 0) { throw "vcpkg failed ($code); see $log" }
 # meson records build-machine library directories as RUNPATH; vcpkg cleans
 # them only on Linux hosts. Strip them so no consumer ships a D:/ path.
-& (Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe') (Join-Path $PSScriptRoot 'android\strip_elf_runpath.py') (Join-Path $install 'arm64-android-darkdroid\lib')
+& (Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe') (Join-Path $PSScriptRoot 'android\strip_elf_runpath.py') (Join-Path $install 'arm64-android-droidtable\lib')
 if ($LASTEXITCODE -ne 0) { throw 'Stripping RUNPATH entries failed' }
-Write-Host "Android dependencies installed: $install\arm64-android-darkdroid"
+Write-Host "Android dependencies installed: $install\arm64-android-droidtable"

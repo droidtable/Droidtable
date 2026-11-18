@@ -1,5 +1,5 @@
 param(
-    [string]$HostRoot = 'D:\privat\Programming\darkdroid-build',
+    [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     # DARKTABLE_ENGINE_ONLY=ON build tree with the injected host targets
     [string]$EngineBuildDirectory
 )
@@ -18,8 +18,8 @@ if (-not (Select-String -LiteralPath $cache -Pattern '^DARKTABLE_ENGINE_ONLY:BOO
 $bin = Join-Path $EngineBuildDirectory 'bin'
 $built = Join-Path $EngineBuildDirectory 'lib\darktable\plugins'
 foreach ($path in @((Join-Path $bin 'libdarktable.dll'),
-                    (Join-Path $EngineBuildDirectory 'darkdroid-host\darkdroid_host_smoke.exe'),
-                    (Join-Path $EngineBuildDirectory 'darkdroid-host\darkdroid_host_worker.exe'))) {
+                    (Join-Path $EngineBuildDirectory 'droidtable-host\droidtable_host_smoke.exe'),
+                    (Join-Path $EngineBuildDirectory 'droidtable-host\droidtable_host_worker.exe'))) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing engine artifact: $path" }
 }
 
@@ -53,7 +53,7 @@ try {
     $arguments = @((Join-Path $HostRoot 'install\share\darktable'), $stage, $work,
         (Join-Path $local $fixture.rawPath), (Join-Path $local $fixture.xmpPath),
         '2048', '1', '0', '0', '0', 'none') | ForEach-Object { '"' + $_ + '"' }
-    $process = Start-Process -FilePath (Join-Path $EngineBuildDirectory 'darkdroid-host\darkdroid_host_smoke.exe') `
+    $process = Start-Process -FilePath (Join-Path $EngineBuildDirectory 'droidtable-host\droidtable_host_smoke.exe') `
         -ArgumentList $arguments -PassThru -NoNewWindow `
         -RedirectStandardOutput (Join-Path $work 'stdout.txt') -RedirectStandardError (Join-Path $work 'stderr.txt')
     [void]$process.Handle

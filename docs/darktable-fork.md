@@ -1,6 +1,6 @@
 # darktable fork and engine change process
 
-Darkdroid reuses darktable's own processing core, modules and XMP handling.
+Droidtable reuses darktable's own processing core, modules and XMP handling.
 The changes needed for that (GTK-free engine target, Android build fixes) live
 in a fork of darktable. This document defines how those changes are tracked,
 how the engine is packaged for the app, and how new darktable releases are
@@ -12,12 +12,12 @@ engine work.
 | Repository | Role |
 | --- | --- |
 | `darktable-org/darktable` (remote `upstream`) | Upstream source. Read-only for us. |
-| `MichaelJakubec/darktable` (remote `origin`) | GitHub fork. Holds Darkdroid engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
-| `MichaelJakubec/Darkdroid` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
+| `MichaelJakubec/darktable` (remote `origin`) | GitHub fork. Holds Droidtable engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
+| `MichaelJakubec/Droidtable` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
 
-The local checkout is `D:\privat\Programming\darkdroid-build\source-darkdroid-2d`,
+The local checkout is `D:\privat\Programming\droidtable-build\source-darktable-2d`,
 with remotes `origin` (the fork) and `upstream` (pushing disabled). The patch queue branch was called
-`darkdroid/5.6.2-engine` before Step 2g; older log entries use that name.
+`droidtable/5.6.2-engine` before Step 2g; older log entries use that name.
 Submodules (rawspeed, LibRaw, ...) are used unmodified at upstream's pinned
 revisions. If one ever needs a change, fork that submodule the same way and
 record it here; do not vendor patched copies.
@@ -26,18 +26,18 @@ record it here; do not vendor patched copies.
 
 - `master` and upstream release tags (`release-X.Y.Z`): mirrors of upstream.
   Never commit to them.
-- `darkdroid/X.Y.Z`: the **patch queue**. It is the upstream tag
-  `release-X.Y.Z` plus Darkdroid commits on top, e.g. `darkdroid/5.6.2`. One
+- `droidtable/X.Y.Z`: the **patch queue**. It is the upstream tag
+  `release-X.Y.Z` plus Droidtable commits on top, e.g. `droidtable/5.6.2`. One
   branch per adopted upstream release. Once the app has shipped or pinned a
   commit from a branch, that branch is never rebased or force-pushed.
-- `darkdroid/X.Y.Z-wip/<topic>`: optional short-lived topic branches. They are
-  rebased onto `darkdroid/X.Y.Z` and fast-forwarded into it.
-- `darkdroid-X.Y.Z-dd.N`: annotated tag for every engine revision the app
-  pins or packages, e.g. `darkdroid-5.6.2-dd.1`. `N` increases with each engine
+- `droidtable/X.Y.Z-wip/<topic>`: optional short-lived topic branches. They are
+  rebased onto `droidtable/X.Y.Z` and fast-forwarded into it.
+- `droidtable-X.Y.Z-dd.N`: annotated tag for every engine revision the app
+  pins or packages, e.g. `droidtable-5.6.2-dd.1`. `N` increases with each engine
   change on the same upstream base.
 
 A linear patch queue (rebase, never merge upstream into our branch) keeps
-every Darkdroid change visible as a reviewable commit, makes conflicts local to
+every Droidtable change visible as a reviewable commit, makes conflicts local to
 one commit, and keeps commits upstreamable.
 
 ## Commit rules for engine changes
@@ -46,7 +46,7 @@ one commit, and keeps commits upstreamable.
   - `build:` CMake options and targets (`DARKTABLE_ENGINE_ONLY`);
   - `engine:` separation of GUI code from core code;
   - `android:` platform fixes (bionic, NDK clang);
-  - `darkdroid:` Darkdroid-only behavior that upstream would not take.
+  - `droidtable:` Droidtable-only behavior that upstream would not take.
 - Every commit builds the desktop target unchanged and, from the commit that
   introduces it, the engine target.
 - Minimise conflict surface: wrap code in `#ifndef DARKTABLE_ENGINE_ONLY`
@@ -59,12 +59,12 @@ one commit, and keeps commits upstreamable.
 - Desktop processing output must stay identical: an engine change that alters
   pixels is a bug unless it is an explicitly documented Android tolerance case.
 
-## Pinning the engine from Darkdroid
+## Pinning the engine from Droidtable
 
 `compatibility/darktable-target.json` has an `engineSource` object with the
 fork URL, branch, tag, exact commit, and upstream base tag/commit. It is the
 single source of truth: build scripts check the local checkout against it and
-refuse to package a different or dirty commit. A Darkdroid commit that needs an
+refuse to package a different or dirty commit. A Droidtable commit that needs an
 engine change updates the pin in the same commit, after the fork commit is
 pushed.
 
@@ -73,39 +73,39 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch darkdroid-5.6.2-dd.8 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\darkdroid-build\source-darkdroid-2d
-    git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote add upstream https://github.com/darktable-org/darktable.git
-    git -C D:\privat\Programming\darkdroid-build\source-darkdroid-2d remote set-url --push upstream DISABLED
+    git clone --branch droidtable-5.6.2-dd.8 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\droidtable-build\source-darktable-2d
+    git -C D:\privat\Programming\droidtable-build\source-darktable-2d remote add upstream https://github.com/darktable-org/darktable.git
+    git -C D:\privat\Programming\droidtable-build\source-darktable-2d remote set-url --push upstream DISABLED
 
 ## Packages
 
 The Android build produces one versioned, self-contained engine package:
 
-`darkdroid-engine-<upstream>-dd.<N>-arm64-v8a.zip`, built by
+`droidtable-engine-<upstream>-dd.<N>-arm64-v8a.zip`, built by
 `tools\New-EnginePackage.ps1`, containing:
 
-- `lib/`: `libdarktable.so`, `libdarkdroid_host.so`, `libdarkdroid_jni.so` (Android
-  JNI shim; its Java class names must match the app package, `darkdroid.engine`, so a package
+- `lib/`: `libdarktable.so`, `libdroidtable_host.so`, `libdroidtable_jni.so` (Android
+  JNI shim; its Java class names must match the app package, `droidtable.engine`, so a package
   made before the Step 3 rename, including the first published `dd.2` asset, does not work with
   the current app), all target dependency libraries except the 13 listed in
   `compatibility/engine-excluded-libraries.json`, `libc++_shared.so`, and `libomp.so`.
   All ELF files are stripped of debug information (`-NoStrip` keeps it; the unstripped
   libraries stay in the build tree);
 - `lib/darktable/plugins/`: the 93 IOP modules and the PNG format plugin;
-- `bin/darkdroid_host_smoke`: the device test tool (not part of the APK);
+- `bin/droidtable_host_smoke`: the device test tool (not part of the APK);
 - `share/darktable` and `share/lensfun`: platform-independent data resources;
-- `manifest.json`: engine tag and commit, upstream base, Darkdroid commit,
+- `manifest.json`: engine tag and commit, upstream base, Droidtable commit,
   vcpkg commit, NDK version, API level, build flags, ELF check results, and
   the SHA-256 of every file;
-- `licenses/`: darktable and Darkdroid license texts, the vcpkg copyright file
+- `licenses/`: darktable and Droidtable license texts, the vcpkg copyright file
   of every dependency that ships a library, the NDK toolchain notice (libc++,
   libomp), and the Lensfun database license (CC BY-SA 3.0);
 - `SOURCES.md`: where the corresponding source of every part is: the fork tag,
   the vcpkg commit, the NDK version, and
-  `<package>-darkdroid-source.zip`. That archive is a `git archive` of the
-  Darkdroid parts used for the build (host adapter, vcpkg manifest, triplet and
+  `<package>-droidtable-source.zip`. That archive is a `git archive` of the
+  Droidtable parts used for the build (host adapter, vcpkg manifest, triplet and
   overlay ports, build scripts) and is published next to the package, because
-  the Darkdroid repository itself is private.
+  the Droidtable repository itself is private.
 
 The script refuses to package unless the checkout is the pinned, tagged,
 clean commit and the build embeds that commit's version. Every ELF file must be
@@ -114,7 +114,7 @@ package or the API 35 system libraries. `tools\Test-AndroidEngine.ps1
 -Package <zip>` renders the fixtures on the device from a package.
 
 The app build (Step 2h) consumes this package: `app/build.gradle` unpacks the zip named by
-`darkdroid.enginePackage` and ships the plugins flat in `jniLibs` (the APK installer
+`droidtable.enginePackage` and ships the plugins flat in `jniLibs` (the APK installer
 extracts only flat `lib/<abi>/*.so`; see `docs/native-engine.md`, "Android module and
 resource layout"). It does not build darktable
 itself, so app development does not need the native toolchain. Packages are
@@ -123,8 +123,8 @@ build artifacts and are not committed.
 **Publishing (decided in Step 2g).** Every pinned engine package is published
 as a pre-release on the fork, attached to the engine tag it was built from:
 `tools\Publish-EnginePackage.ps1` uploads the zip, its `.sha256`, the
-Darkdroid source archive and the manifest. It refuses packages built from a
-dirty or unpushed Darkdroid commit or an unpublished pin. Reasons:
+Droidtable source archive and the manifest. It refuses packages built from a
+dirty or unpushed Droidtable commit or an unpublished pin. Reasons:
 the binary sits next to the exact source tag (GPL corresponding source), app
 builds can download a known engine instead of building it, and the
 pre-release label marks it as a development artifact, not a darktable release.
@@ -133,7 +133,7 @@ archives as well (vcpkg keeps them in `vcpkg\downloads`), because upstream
 download URLs can disappear.
 
 **Dependency binary cache.** `tools\Build-AndroidDeps.ps1` uses a vcpkg
-file cache in `darkdroid-build\vcpkg-binary-cache` (option `-BinaryCache`).
+file cache in `droidtable-build\vcpkg-binary-cache` (option `-BinaryCache`).
 Each package is stored under its ABI hash, which covers the port, triplet,
 vcpkg commit and compiler. A rebuilt or fresh install restores from the cache
 instead of compiling. Copy the directory to another machine with the same
@@ -148,7 +148,7 @@ app lags behind desktop users until it adopts the release.
 
 ### Policy
 
-- Track releases, not `master`. Darkdroid ships only engines based on a
+- Track releases, not `master`. Droidtable ships only engines based on a
   release tag.
 - Patch releases: adopt promptly; they rarely conflict.
 - Feature releases: adopt as a planned work item. The previous engine stays in
@@ -164,9 +164,9 @@ app lags behind desktop users until it adopts the release.
 1. `git fetch upstream --tags` and read the release notes for new or changed
    modules, new dependencies, and changes to `CMakeLists.txt`, `src/common`,
    `src/develop` and `src/control`.
-2. Create `darkdroid/<new>` from `release-<new>` and replay the queue:
-   `git rebase --onto release-<new> release-<old> darkdroid/<new>`, starting
-   from a copy of `darkdroid/<old>`. Drop `backport:` commits that upstream
+2. Create `droidtable/<new>` from `release-<new>` and replay the queue:
+   `git rebase --onto release-<new> release-<old> droidtable/<new>`, starting
+   from a copy of `droidtable/<old>`. Drop `backport:` commits that upstream
    already contains.
 3. Resolve conflicts commit by commit. For new or changed modules, rebuild the
    engine target and use the guard helpers in `tools/engine-port` with the
@@ -176,8 +176,8 @@ app lags behind desktop users until it adopts the release.
    requires new or newer libraries, and rebuild the Android dependencies.
 5. Run the validation gate below. Build the desktop target and desktop
    references from the new release tag.
-6. Tag `darkdroid-<new>-dd.1` and push the branch and tag to the fork.
-7. In Darkdroid, update `engineSource`, `version`, `tag` and `commit` in
+6. Tag `droidtable-<new>-dd.1` and push the branch and tag to the fork.
+7. In Droidtable, update `engineSource`, `version`, `tag` and `commit` in
    `darktable-target.json`, plus the compatibility docs and
    `docs/test-coverage.md`. Then build and record the new engine package.
 
@@ -235,16 +235,16 @@ one newer darktable release:
 Opening the issue and PRs happens under the owner's GitHub account; the agent
 may do it once the trigger is met, and reports it afterwards.
 
-## Engine revisions that change only the Darkdroid adapter (2026-10-26)
+## Engine revisions that change only the Droidtable adapter (2026-10-26)
 
-`darkdroid-5.6.2-dd.3` points at the same fork commit as `dd.2` (`904efd61f2`): the darktable patch queue
-did not change, but the engine package ships the Darkdroid host adapter (`native/host`) and its JNI shim, and
+`droidtable-5.6.2-dd.3` points at the same fork commit as `dd.2` (`904efd61f2`): the darktable patch queue
+did not change, but the engine package ships the Droidtable host adapter (`native/host`) and its JNI shim, and
 that changed for Step 4d (edit and sidecar-write calls). The tag is the package identity, so `N` also increases
-when only the adapter changes; the Darkdroid commit that built the package is recorded in its manifest and
+when only the adapter changes; the Droidtable commit that built the package is recorded in its manifest and
 source archive.
 ## Export formats (dd.6, 2026-11)
 
-`darkdroid-5.6.2-dd.6` (fork commit `47407f5804`) adds one `engine:` commit on top of `904efd61f2`: the
+`droidtable-5.6.2-dd.6` (fork commit `47407f5804`) adds one `engine:` commit on top of `904efd61f2`: the
 JPEG, TIFF and PDF format modules build without GTK (gui_init, widget callbacks and GUI-only helpers guarded;
 the REQUIRED gui_cleanup/gui_reset/set_params stay with every `dt_conf_set_*` call). PPM and PFM have no GTK
 code and build unchanged. The engine package ships all six formats so that the lighttable export matches
@@ -252,49 +252,49 @@ darktable-cli for the same format settings.
 
 ## Workflow preference (dd.7, 2026-10-30)
 
-`darkdroid-5.6.2-dd.7` points at the same fork commit as `dd.6` (`47407f5804`). Only the host adapter changed
+`droidtable-5.6.2-dd.7` points at the same fork commit as `dd.6` (`47407f5804`). Only the host adapter changed
 (`dd_host_set_workflow` in `native/host`); darktable already exposes the calls it needs, so the fork is unchanged.
 
 ## Color balance rgb controls (dd.8, 2026-10-31)
 
-`darkdroid-5.6.2-dd.8` also points at `47407f5804`. The existing processing module is unchanged; the adapter adds
+`droidtable-5.6.2-dd.8` also points at `47407f5804`. The existing processing module is unchanged; the adapter adds
 `colorbalancergb` to its edit allowlist and capability report. The app exposes its v5 parameters and desktop tabs,
 and the save validator recognizes darktable's workflow-dependent RGB blend defaults for a new instance.
 
 ## Orientation edits (dd.9, 2026-10-31)
 
-`darkdroid-5.6.2-dd.9` also points at `47407f5804`. The adapter adds `flip` to its edit allowlist and capability
+`droidtable-5.6.2-dd.9` also points at `47407f5804`. The adapter adds `flip` to its edit allowlist and capability
 report (bit 6); the processing module is unchanged.
 
 ## Crop edits (dd.10, 2026-11-03)
 
-`darkdroid-5.6.2-dd.10` also points at `47407f5804`. The adapter adds `crop` to its edit allowlist and capability
+`droidtable-5.6.2-dd.10` also points at `47407f5804`. The adapter adds `crop` to its edit allowlist and capability
 report (bit 7); the processing module is unchanged.
 
 ## Highlight reconstruction edits (dd.11, 2026-11-03)
 
-`darkdroid-5.6.2-dd.11` also points at `47407f5804`. The adapter adds `highlights` to its edit allowlist and
+`droidtable-5.6.2-dd.11` also points at `47407f5804`. The adapter adds `highlights` to its edit allowlist and
 capability report (bit 8); the processing module is unchanged.
 
 ## Rotate and perspective edits (dd.12, 2026-11-05) — app side NOT finished (rotation only)
 
-`darkdroid-5.6.2-dd.12` also points at `47407f5804`. The adapter adds `ashift` to its edit allowlist and capability
+`droidtable-5.6.2-dd.12` also points at `47407f5804`. The adapter adds `ashift` to its edit allowlist and capability
 report (bit 9); the processing module is unchanged. The app's GUI edits only rotation, the automatic cropping mode
 and the fitted crop margins — the perspective part (lens shift, shear, structure detection) is not implemented yet,
 so the rotate-and-perspective module is tracked as not finished.
 
 ## Color harmonizer (dd.33, 2026-11-14)
 
-`darkdroid-5.6.2-dd.33` also points at `47407f5804`: `src/iop/colorharmonizer.c` is already built engine-only
-(`DARKTABLE_ENGINE_ONLY` guards), so the fork is unchanged. Only the Darkdroid adapter changed: `colorharmonizer`
+`droidtable-5.6.2-dd.33` also points at `47407f5804`: `src/iop/colorharmonizer.c` is already built engine-only
+(`DARKTABLE_ENGINE_ONLY` guards), so the fork is unchanged. Only the Droidtable adapter changed: `colorharmonizer`
 in the edit allowlist with capability bit 24 (`DD_EDIT_CAPABILITY_COLOR_HARMONIZER`) and the new
 `dd_host_hue_auto` pick call for the anchor/custom-hue pipettes. The tag exists locally only; push it to the fork
 (remote `origin`) to publish, then set `engineSource.status` back to `published` in `compatibility/darktable-target.json`.
 
 ## Denoise (profiled) edits (dd.40, 2026-11-18) — app side NOT finished (wavelet curve editor open)
 
-`darkdroid-5.6.2-dd.40` also points at `dddf6ace04`: `src/iop/denoiseprofile.c` is already in the engine, so the
-fork is unchanged. Only the Darkdroid adapter changed: `denoiseprofile` in the edit allowlist with capability bit 28
+`droidtable-5.6.2-dd.40` also points at `dddf6ace04`: `src/iop/denoiseprofile.c` is already in the engine, so the
+fork is unchanged. Only the Droidtable adapter changed: `denoiseprofile` in the edit allowlist with capability bit 28
 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`). The app's GUI edits every control desktop exposes except the wavelet curve
 arrays (x/y per band and channel), which get an editor in a later step — until then the module is tracked as not
 finished. Push the tag to the fork (remote `origin`) to publish, then set `engineSource.status` back to `published`
