@@ -839,4 +839,6 @@ darktable-cli reloading the sidecar, and the HQ render too; the probe reports ca
 `compatibility\local\host-denoiseprofile\20261118T134633654Z`. Engine package dd.40 (`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip`),
 tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`, release
 https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.40 (zip sha256
-`5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`). Phone check: open.
+`5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`). Phone check: PASS — debug APK with this
+package installed on the Fairphone 6 (22034854) at 2026-11-18 15:29 UTC; app-path render of canon-cr2-sample1
+preview via `EngineDebugActivity` within tolerance (`compatibility/local/android-app/20261118T143241172Z`).
