@@ -1946,8 +1946,8 @@ native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sid
 (tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as
 https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.40 —
 `droidtable-engine-5.6.2-dd.40-arm64-v8a.zip` sha256
-`5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`. Proof:
-`compatibility/local/host-denoiseprofile/20261118T134633654Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,
+`50c3c4f80114e86194df356bc8e44e4bb3b4a41a9dc873386b9f7b79a1a16b5e`. Proof:
+`compatibility/local/host-denoiseprofile/20261118T185002421Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,
 non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles, edited step by step per
 fixture, single-threaded because denoiseprofile output depends on the thread count; XMP oracle plus pixel-identical
 desktop reloads of every incremental preview and the HQ render, capability bit 28 set). JVM: `DenoiseprofileTest`
