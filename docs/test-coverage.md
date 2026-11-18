@@ -837,4 +837,6 @@ per fixture, single-threaded (denoiseprofile output depends on the thread count 
 IMG_8136); each candidate passes the XMP oracle, each incremental preview changes and is pixel-identical to desktop
 darktable-cli reloading the sidecar, and the HQ render too; the probe reports capability bit 28. Run:
 `compatibility\local\host-denoiseprofile\20261118T134633654Z`. Engine package dd.40 (`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip`),
-tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`. Phone check: open.
+tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`, release
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.40 (zip sha256
+`5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`). Phone check: open.

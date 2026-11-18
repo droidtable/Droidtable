@@ -1943,7 +1943,10 @@ like Lensfun). NOT finished: the wavelet curve editor over the x/y arrays (offse
 the card is marked as not finished. Engine side: `EDITABLE_OPERATIONS` gains `denoiseprofile` (MAX_EDITS 28 -> 29),
 the host allowlists it with capability bit 28 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`), and the validator accepts the
 native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sidecars carry). Engine package dd.40
-(tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`). Proof:
+(tag `darkdroid-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as
+https://github.com/MichaelJakubec/darktable/releases/tag/darkdroid-5.6.2-dd.40 —
+`darkdroid-engine-5.6.2-dd.40-arm64-v8a.zip` sha256
+`5717dfd92712fa6a4325e714638b6e35e08597870f45e2bb45964ffe807ddcdf`. Proof:
 `compatibility/local/host-denoiseprofile/20261118T134633654Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,
 non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles, edited step by step per
 fixture, single-threaded because denoiseprofile output depends on the thread count; XMP oracle plus pixel-identical
