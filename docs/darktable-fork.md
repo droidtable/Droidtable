@@ -12,8 +12,8 @@ engine work.
 | Repository | Role |
 | --- | --- |
 | `darktable-org/darktable` (remote `upstream`) | Upstream source. Read-only for us. |
-| `MichaelJakubec/darktable` (remote `origin`) | GitHub fork. Holds Droidtable engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
-| `MichaelJakubec/Droidtable` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
+| `droidtable/darktable` (remote `origin`) | GitHub fork. Holds Droidtable engine branches and tags. Public, as every fork of a public repository; this also provides the GPL corresponding source for distributed APKs. |
+| `droidtable/Droidtable` | App, host adapter, build/test tools, docs. Pins one exact fork commit. |
 
 The local checkout is `D:\privat\Programming\droidtable-build\source-darktable-2d`,
 with remotes `origin` (the fork) and `upstream` (pushing disabled). The patch queue branch was called
@@ -73,7 +73,7 @@ A git submodule was rejected: darktable plus its recursive submodules is about
 pin file gives the same exactness without cloning darktable with the app. A
 fresh machine gets the pinned engine source with:
 
-    git clone --branch droidtable-5.6.2-dd.8 --recurse-submodules https://github.com/MichaelJakubec/darktable.git D:\privat\Programming\droidtable-build\source-darktable-2d
+    git clone --branch droidtable-5.6.2-dd.8 --recurse-submodules https://github.com/droidtable/darktable.git D:\privat\Programming\droidtable-build\source-darktable-2d
     git -C D:\privat\Programming\droidtable-build\source-darktable-2d remote add upstream https://github.com/darktable-org/darktable.git
     git -C D:\privat\Programming\droidtable-build\source-darktable-2d remote set-url --push upstream DISABLED
 

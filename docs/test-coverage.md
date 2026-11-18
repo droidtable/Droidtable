@@ -838,7 +838,7 @@ IMG_8136); each candidate passes the XMP oracle, each incremental preview change
 darktable-cli reloading the sidecar, and the HQ render too; the probe reports capability bit 28. Run:
 `compatibility\local\host-denoiseprofile\20261118T185002421Z`. Engine package dd.40 (`droidtable-engine-5.6.2-dd.40-arm64-v8a.zip`),
 tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`, release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.40 (zip sha256
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.40 (zip sha256
 `50c3c4f80114e86194df356bc8e44e4bb3b4a41a9dc873386b9f7b79a1a16b5e`). Phone check: PASS — `droidtable.app`
 (renamed package) installed on the Fairphone 6 (22034854) at 2026-11-18 20:36 UTC; app-path render of
 canon-cr2-sample1 preview via `EngineDebugActivity` within tolerance

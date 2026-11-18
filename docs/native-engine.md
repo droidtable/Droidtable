@@ -87,7 +87,7 @@ types, new-instance creation, redo branches, or Android saves.
 93 modules builds for Windows and Android arm64. It renders every fixture
 bit-identically to desktop darktable on x86, and within the measured tolerance
 policy on a Fairphone 6. The darktable changes are published in the fork
-`MichaelJakubec/darktable` (see `docs/darktable-fork.md`). Step 2 is complete: the
+`droidtable/darktable` (see `docs/darktable-fork.md`). Step 2 is complete: the
 engine also runs inside the app in a separate `:engine` process behind a Binder
 contract, and the app-path renders, failure, lifecycle, death and timeout tests
 pass on the Fairphone 6 (see the Step 2h and 2i sections near the end). Step 3 (Kotlin shell)
@@ -865,7 +865,7 @@ tag, pinning, packaging and upstream-update process is in
   branch renamed to `droidtable/5.6.2`; annotated tag `droidtable-5.6.2-dd.1` on
   `9584ac62db`.
 - `compatibility/darktable-target.json` has the `engineSource` pin. The fork
-  `MichaelJakubec/darktable` was created through the GitHub REST API (public,
+  `droidtable/darktable` was created through the GitHub REST API (public,
   master only) and now serves `droidtable/5.6.2`, `droidtable-5.6.2-dd.1` and
   `release-5.6.2`; the pin's status is `published`.
 - The guard helpers from Step 2d are in `tools/engine-port`.
@@ -905,7 +905,7 @@ are listed in `compatibility/engine-excluded-libraries.json` and skipped by
 (136 ELF files, all dependencies resolved) passes, the zip shrinks from 72 MB to
 54 MB, and all three fixtures still pass the Fairphone 6 tolerance at preview
 size. The published `dd.1` package still contains them; `dd.2` (published 2026-10-24,
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.2) does not; the next package build
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.2) does not; the next package build
 drops them.
 
 ### Android module and resource layout (2026-10-24, Step 2h)
@@ -1372,7 +1372,7 @@ non-raw image gets a new instance with neutral Lensfun-method defaults. The adap
 (`droidtable-engine-5.6.2-dd.13-arm64-v8a.zip`, sha256
 `df941aeb8dfe205949e96ebf6dc04c49d926fb022706d7e98ba23f41bd3bea93`; tag `droidtable-5.6.2-dd.13` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.13). Host proof
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.13). Host proof
 `tools\Test-HostLens.ps1` passed on IMG_8136.CR2 with its sidecar in sigmoid and legacy
 (`compatibility\local\host-lens\20261109T113216377Z`, `...20261109T123736962Z-legacy`): the script edits the
 existing lens instance through scale, TCA override, manual vignette and the only-vignette method; every candidate
@@ -1392,7 +1392,7 @@ and leaves the module disabled when nothing is found. Engine package dd.14
 (`droidtable-engine-5.6.2-dd.14-arm64-v8a.zip`, sha256
 `78910676cd0bec160da074bf319a3fc62fe65cf5756ec6b7fb32c151f3511354`; tag `droidtable-5.6.2-dd.14` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.14). Host proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.14). Host proof:
 `droidtable-build/evidence/dd14-lens-defaults-probe.log` (found=1 with the right camera/lens/focal for
 IMG_7894.CR2 and IMG_8136.CR2; the candidate sidecar's lens item is byte-identical to desktop's autodetected
 one). JVM: `EngineWorkerTest.sessionInfoAnswersWithTheLensDefaultsOfTheOpenSession`,
@@ -1411,7 +1411,7 @@ The GUI picker cannot be used headless (`darktable.lib` is NULL in engine-only b
 sampling. Engine package dd.15 (`droidtable-engine-5.6.2-dd.15-arm64-v8a.zip`, sha256
 `b3808132efa7c15e288d65a98b4f814703860c91bd5a852b99cfcc53dada7953`; tag `droidtable-5.6.2-dd.15` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.15). Proof: `droidtable-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.15). Proof: `droidtable-build/evidence/dd15-exposure-auto-proof/` — IMG_8136.CR2 box
 0.4,0.4,0.6,0.6 → ev=-0.459722; the resulting edit passes the XMP oracle, changes the preview (1.7M samples),
 and the desktop reload of the candidate is pixel-identical to the engine preview. JVM: 519 tests pass
 (`ExposureAutoGeometryTest`, `EngineWorkerTest.sessionInfoWithAPickBoxAnswersWithTheAutoExposure`).
@@ -1432,7 +1432,7 @@ the contrast gray fulcrum. The value applies through the normal edit path
 (`droidtable-engine-5.6.2-dd.16-arm64-v8a.zip`, sha256
 `d653408d31f17b9f0d950018310f11fe21314b49f2a0b8ca7ec5506391ee8dca`; tag `droidtable-5.6.2-dd.16` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.16). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.16). Proof:
 `droidtable-build/evidence/dd16-color-balance-auto-probe.log` — IMG_8136.CR2 box 0.4,0.4,0.6,0.6 → exposure auto
 still ev=-0.459722 (refactor regression check), white fulcrum -1.981039 EV, gray fulcrum 0.253307
 (= 2^-1.981039 at white fulcrum 0), invalid fulcrum/box rejected; on device with the dd.16 package:
@@ -1452,7 +1452,7 @@ and the host adapter reports capability bit 11 (`DD_EDIT_CAPABILITY_VIGNETTE`). 
 (`droidtable-engine-5.6.2-dd.17-arm64-v8a.zip`, sha256
 `434ad2edda8c49fa9d7394df0e9ba539f16b21d3b37f21986d9d20af543c2046`; tag `droidtable-5.6.2-dd.17` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.17). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.17). Proof:
 `compatibility/local/host-vignette/20261110T125016672Z` (`tools/Test-HostVignette.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures) and on
 device `evidence/dd17-android-engine-test.log` + `evidence/dd17-android-app-test.log` (dd.17 package and APK,
@@ -1500,7 +1500,7 @@ allowlists it with capability bit 12, and the validator accepts the two native R
 works in RGB). Engine package dd.18 (`droidtable-engine-5.6.2-dd.18-arm64-v8a.zip`, sha256
 `8f17685bae29b16bbc9b6c8d6c2601fdab343c7728545c0eb91d977c95161861`; tag `droidtable-5.6.2-dd.18` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.18). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.18). Proof:
 `compatibility/local/host-tone-equal/20261111T122340137Z` (`tools/Test-HostToneEqual.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
 probe reports the toneequal capability bit) and on device `evidence/dd18-android-engine-test.log` +
@@ -1519,7 +1519,7 @@ switches it on with the introspected defaults. Engine side: `EDITABLE_OPERATIONS
 (sigmoid works in RGB). Engine package dd.19 (`droidtable-engine-5.6.2-dd.19-arm64-v8a.zip`, sha256
 `29f021ef3d875acdb0fd64d3f739c6072d1928aca3edd835bc244b8022b8f34e`; tag `droidtable-5.6.2-dd.19` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.19). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.19). Proof:
 `compatibility/local/host-sigmoid/20261112T124222003Z` (`tools/Test-HostSigmoid.ps1`: XMP oracle plus
 pixel-identical desktop reloads of every incremental preview and the HQ render on all three fixtures; the
 probe reports bit 13 set) and on device `evidence/dd19-android-engine-test.log` +
@@ -1543,7 +1543,7 @@ validator accepts such an edit only when the staged `iop_order_list` carries the
 dd.20 (`droidtable-engine-5.6.2-dd.20-arm64-v8a.zip`, sha256
 `f2f322979627c89ecfcc41aea6c6dcc40a54c18daaec7fe962515e6e80553d35`; tag `droidtable-5.6.2-dd.20` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.20). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.20). Proof:
 `compatibility/local/host-instances/20261112T185117341Z` (`tools/Test-HostInstances.ps1`: base exposure edit plus
 a duplicated instance per fixture — including the custom-order IMG_7894.CR2 with its pre-existing extra exposure
 instances — XMP oracle plus pixel-identical desktop reloads of the incremental previews and the HQ render, all
@@ -1564,7 +1564,7 @@ the XMP oracle accepts a `name` key per edit. Engine package dd.21
 (`droidtable-engine-5.6.2-dd.21-arm64-v8a.zip`, sha256
 `be095a550d38ff8e016cbd2a5753089fa9a28fe981fec2a58f23231958fcc028`; tag `droidtable-5.6.2-dd.21` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.21). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.21). Proof:
 `compatibility/local/host-label/20261113T091653795Z` (`tools/Test-HostLabel.ps1`: per fixture a base-instance
 edit, a params-equal rename (merged, changes no pixels) and a labeled duplicate instance — XMP oracle plus
 pixel-identical desktop reloads, all PASS) and on device `evidence/dd21-android-engine-test.log` +
@@ -1592,7 +1592,7 @@ bauhaus blends it at 40 % alpha. Engine package dd.22
 (`droidtable-engine-5.6.2-dd.22-arm64-v8a.zip`, sha256
 `4872c8702c6705d2a75d3221bfc35e216656ad6d0e4cb02529bd16921678f967`; tag `droidtable-5.6.2-dd.22` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.22). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.22). Proof:
 `compatibility/local/host-primaries/20261113T122325440Z` (`tools/Test-HostPrimaries.ps1`: all 8 params edited step
 by step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ
 render, capability bit 14 set) and on device `evidence/dd22-android-engine-test.log` +
@@ -1607,7 +1607,7 @@ darktable's orders (before colorbalancergb). Engine side: `EDITABLE_OPERATIONS` 
 the host allowlists it with capability bit 15, and new instances get the introspected defaults with the
 workflow-dependent RGB default blend. Engine package dd.23 (`droidtable-engine-5.6.2-dd.23-arm64-v8a.zip`, sha256
 `f49cfe0caa68421111af27ab02c1e311f25dc30061041d21ccedcd01e803426c`; tag `droidtable-5.6.2-dd.23` at the same fork
-commit `47407f5804`, pre-release https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.23). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
+commit `47407f5804`, pre-release https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.23). Proof: `compatibility/local/host-colorequal/20261113T141626857Z`
 (`tools\Test-HostColorEqualizer.ps1`, all fixtures PASS) and on device
 `evidence/dd23-android-engine-test.log` + `evidence/dd23-android-app-test.log` (dd.23 package and APK, all fixtures
 tolerance=PASS). Phone check (Fairphone 6): the hue tab draws the graph, legend, node placement and collapsed options;
@@ -1640,7 +1640,7 @@ instance gets the default Lab blend, not the RGB one. Engine side: `EDITABLE_OPE
 (`droidtable-engine-5.6.2-dd.24-arm64-v8a.zip`, sha256
 `0624b5e30033f215fb2f49e776a0eaacb5ae26f99b248faedf1c3093d553e4c0`; tag `droidtable-5.6.2-dd.24` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.24). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.24). Proof:
 `compatibility/local/host-nlmeans/20261113T162356944Z` (`tools/Test-HostNlmeans.ps1`: all 4 params edited step by
 step per fixture, XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render,
 capability bit 15 set) and on device `evidence/dd24-android-engine-test.log` + `evidence/dd24-android-app-test.log`
@@ -1657,7 +1657,7 @@ validator accepts the native RGB default blend. Engine package dd.25
 (`droidtable-engine-5.6.2-dd.25-arm64-v8a.zip`, sha256
 `c2a58c04fccb9d7ad191232b44401fbf53f45477c0720530d28e64eb563f6fda`; tag `droidtable-5.6.2-dd.25` at the same fork
 commit `47407f5804`, pre-release
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.25). Proof:
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.25). Proof:
 `compatibility/local/host-hazeremoval/20261113T175541689Z` (`tools/Test-HostHazeremoval.ps1`: strength, distance
 and the toggles edited step by step per fixture, XMP oracle plus pixel-identical desktop reloads of every
 incremental preview and the HQ render, capability bit 16 set) and on device `evidence/dd25-android-engine-test.log`
@@ -1944,7 +1944,7 @@ the card is marked as not finished. Engine side: `EDITABLE_OPERATIONS` gains `de
 the host allowlists it with capability bit 28 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`), and the validator accepts the
 native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sidecars carry). Engine package dd.40
 (tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as
-https://github.com/MichaelJakubec/darktable/releases/tag/droidtable-5.6.2-dd.40 —
+https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.40 —
 `droidtable-engine-5.6.2-dd.40-arm64-v8a.zip` sha256
 `50c3c4f80114e86194df356bc8e44e4bb3b4a41a9dc873386b9f7b79a1a16b5e`. Proof:
 `compatibility/local/host-denoiseprofile/20261118T185002421Z` (`tools/Test-HostDenoiseprofile.ps1`: defaults, then strength,

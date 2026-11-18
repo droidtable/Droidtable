@@ -39,8 +39,8 @@ The plan, current step and next action are in [ROADMAP.md](ROADMAP.md).
 
 | Location | Contents |
 |---|---|
-| Fork [`MichaelJakubec/darktable`](https://github.com/MichaelJakubec/darktable) (public), branch `droidtable/5.6.2` | Every darktable change, one commit per change, labelled `build:`, `engine:` or `android:` |
-| Tags `droidtable-X.Y.Z-dd.N` and [releases](https://github.com/MichaelJakubec/darktable/releases) on the fork | Each engine version, with its prebuilt package, licenses and corresponding source |
+| Fork [`droidtable/darktable`](https://github.com/droidtable/darktable) (public), branch `droidtable/5.6.2` | Every darktable change, one commit per change, labelled `build:`, `engine:` or `android:` |
+| Tags `droidtable-X.Y.Z-dd.N` and [releases](https://github.com/droidtable/darktable/releases) on the fork | Each engine version, with its prebuilt package, licenses and corresponding source |
 | This repository | App, the bridge between app and darktable (`native/host`), build and test scripts (`tools/`), dependency recipes (`native/android`), docs, and the pinned engine commit (`compatibility/darktable-target.json`) |
 | [docs/darktable-fork.md](docs/darktable-fork.md), [docs/native-engine.md](docs/native-engine.md) | The process, and every technical decision and measurement |
 
