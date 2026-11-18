@@ -61,3 +61,13 @@ if(ANDROID)
   set_target_properties(droidtable_jni PROPERTIES
     C_STANDARD 11 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/droidtable-host")
 endif()
+
+# Keep the historical local checkout path out of __FILE__ strings: while a session
+# holds the clone open it can still sit at .../darkdroid/Darkdroid.
+foreach(_t droidtable_host droidtable_host_smoke droidtable_host_default_probe droidtable_host_export_probe droidtable_xmp_test droidtable_host_worker droidtable_jni)
+  if(TARGET ${_t})
+    target_compile_options(${_t} PRIVATE
+      "-ffile-prefix-map=D:/privat/Programming/darkdroid/Darkdroid=D:/privat/Programming/droidtable/Droidtable"
+      "-ffile-prefix-map=/d/privat/Programming/darkdroid/Darkdroid=/d/privat/Programming/droidtable/Droidtable")
+  endif()
+endforeach()
