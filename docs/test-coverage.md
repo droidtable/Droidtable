@@ -98,7 +98,7 @@ Instance counts appear in parentheses.
 | orientation | `flip` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | display encoding | `gamma` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | global tonemap | `globaltonemap` | — not tested | — | deprecated in darktable |
-| graduated density | `graduatednd` | — not tested | — |  |
+| graduated density | `graduatednd` | ✅ tested | all fixtures via the graduatednd host proof | all 6 params edited step by step (ND8-soft tinted line, then the line moved); XMP oracle + pixel-identical desktop reloads (`host-graduatednd` run); app side in `GraduatedndTest` incl. the line-to-params conversion |
 | grain | `grain` | ✅ tested | all fixtures via the dd.29 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-grain` run), on-device dd.32 PASS |
 | haze removal | `hazeremoval` | ✅ tested | all fixtures via the dd.25 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hazeremoval` run), on-device dd.25 PASS |
 | highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
@@ -864,3 +864,19 @@ oracle, previews and the HQ render are pixel-identical to desktop darktable-cli 
 the RAW and opened sidecar stay untouched, and the rejections fail closed (short params blob, short blend blob, mask
 edit on non-blending `flip`). Run: `compatibility\local\host-rasterfile\20261119T161213108Z` — all checks PASS on
 canon-cr2-sample1, canon-cr2-masks-7894 and canon-cr2-masks-8136.
+
+## Graduated density (graduatednd, 2026-11-19)
+
+JVM: `GraduatedndTest` (5: v1/24-byte layout with the six floats at 0/4/8/12/16/20 and the introspection ranges,
+defaults density 1 / offset 50, the RGB default blend, the card's six sliders and a validator-accepted
+new-instance save; the line conversion `GraduatedndGeometry` — paramsToLine/lineToParams round-trips on square and
+4000x3000 inputs, desktop's `_set_grad_from_points` cross-checks, offset clamping; line-mode mask editor: the line
+seeded from params as one gradient form, a new drag replaces it, accept converts it to the rotation/offset params
+with no blend mask, validator-accepted). The line is positioned in the reused mask views: the card's mask button
+opens the full-screen mask editor in line mode, where the line is one gradient form (draw/move/rotate); the check
+button stores its position as the module's `rotation`/`offset` params. Native proof (host adapter, capability bit
+30): `tools\Test-HostGraduatednd.ps1` per fixture edits the params step by step (ND8-soft tinted line, then the
+line moved); each candidate passes the XMP oracle, each incremental preview changes and is pixel-identical to
+desktop darktable-cli reloading it, the HQ render too, the repeat is unchanged, the RAW/sidecar stay untouched, and
+a short params blob is rejected. Run: `compatibility\local\host-graduatednd\20261119T203859244Z` — all checks PASS
+on canon-cr2-sample1, canon-cr2-masks-7894 and canon-cr2-masks-8136.

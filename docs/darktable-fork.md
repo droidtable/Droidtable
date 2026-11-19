@@ -311,3 +311,13 @@ modules, invert, PFM/PNG picker into `filesDir/raster-masks/`). Proof:
 `compatibility/local/host-rasterfile/20261119T161213108Z` (`tools/Test-HostRasterfile.ps1`, all PASS on all fixtures);
 JVM `RasterfileTest`. Package as a new local dd.NN engine package (adapter change ships inside the package); do not
 publish the tag until the phone check passes.
+
+## Graduated density (graduatednd edits, 2026-11-19)
+
+Adapter-only change, like dd.40/dd.41: `src/iop/graduatednd.c` is already in the engine, so the fork is unchanged.
+Only the Droidtable adapter changed: `graduatednd` in the edit allowlist with capability bit 30
+(`DD_EDIT_CAPABILITY_GRADUATEDND`). The app side adds the "Graduated density" card (v1, 24 bytes) and positions the
+line through the reused mask views (line mode of the mask editor, converted to the rotation/offset params on
+accept). Proof: `compatibility/local/host-graduatednd/20261119T203859244Z` (`tools/Test-HostGraduatednd.ps1`, all
+PASS on all fixtures); JVM `GraduatedndTest`. Package as a new local dd.NN engine package; do not publish the tag
+until the phone check passes.

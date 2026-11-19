@@ -998,6 +998,29 @@ object ModuleLayouts {
     val RASTERFILE = listOf(RF_MODE)
 
     /**
+     * Graduated density (graduatednd v1, 24 bytes, darktable 5.6.2 graduatednd.c): density/hardness/rotation/
+     * offset/hue/saturation floats at 0/4/8/12/16/20. The introspection ranges are density [-8, 8] (default 1,
+     * shown with an " EV" suffix), hardness [0, 100] (default 0, "%"), rotation [-180, 180] (default 0, shown
+     * negated like desktop's factor -1), offset unbounded (default 50; the app's hard range allows the line outside
+     * the image, -100..200), hue [0, 1] (default 0, shown as 0..360 degrees), saturation [0, 1] (default 0, "%").
+     * rotation/offset are the graduated line's position; the card's mask button sets them from a gradient drawn
+     * in the mask views (see [droidtable.ui.GraduatedndGeometry]). The module supports blending (RGB), so its
+     * default blend colorspace is scene/display RGB like the other RGB modules.
+     */
+    private fun gd(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+                   decimals: Int, displayScale: Float = 1f) =
+        Field("graduatednd", 1, 24, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+            decimals = decimals, displayScale = displayScale)
+
+    val GD_DENSITY = gd(0, "gdDensity", "Density", -8f, 8f, 1f, 2)
+    val GD_HARDNESS = gd(4, "gdHardness", "Hardness", 0f, 100f, 0f, 1)
+    val GD_ROTATION = gd(8, "gdRotation", "Rotation", -180f, 180f, 0f, 1, displayScale = -1f)
+    val GD_OFFSET = gd(12, "gdOffset", "Offset", -100f, 200f, 50f, 1)
+    val GD_HUE = gd(16, "gdHue", "Hue", 0f, 1f, 0f, 3, displayScale = 360f)
+    val GD_SATURATION = gd(20, "gdSaturation", "Saturation", 0f, 1f, 0f, 3, displayScale = 100f)
+    val GRADUATEDND = listOf(GD_DENSITY, GD_HARDNESS, GD_ROTATION, GD_OFFSET, GD_HUE, GD_SATURATION)
+
+    /**
      * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
      * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
      * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
@@ -1380,7 +1403,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1465,6 +1488,10 @@ object ModuleLayouts {
         // rasterfile v1 defaults: mode all RGB channels, empty path/file (image-independent); the module has
         // IOP_FLAGS_WRITE_RASTER only, so no blending (NO_BLEND_OPERATIONS)
         "rasterfile" -> ByteBuffer.allocate(4100).order(ByteOrder.LITTLE_ENDIAN).putInt(0, 7).array()
+        // graduatednd v1 defaults (image-independent): density 1 EV, hardness 0 %, rotation 0, offset 50 %,
+        // hue 0, saturation 0 (neutral gray)
+        "graduatednd" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 1f).putFloat(12, 50f).array()
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
@@ -1554,7 +1581,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
-            "denoiseprofile")
+            "denoiseprofile", "graduatednd")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =

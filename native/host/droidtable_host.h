@@ -105,7 +105,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_BORDERS = 1u << 26,
   DD_EDIT_CAPABILITY_RETOUCH = 1u << 27,
   DD_EDIT_CAPABILITY_DENOISEPROFILE = 1u << 28,
-  DD_EDIT_CAPABILITY_RASTERFILE = 1u << 29
+  DD_EDIT_CAPABILITY_RASTERFILE = 1u << 29,
+  DD_EDIT_CAPABILITY_GRADUATEDND = 1u << 30
 } dd_edit_capability;
 
 typedef struct dd_history_report

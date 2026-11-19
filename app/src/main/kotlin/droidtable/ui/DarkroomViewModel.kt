@@ -935,6 +935,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         return@launch
                     }
                     editor.space = mapping.space
+                    if (editor.lineMode) {
+                        // graduated density: the mask views position the module's line; seed the editor's single
+                        // gradient form from the current rotation/offset params
+                        val (r, o) = m.graduatedndLineParams(panelId)
+                            ?: (ModuleLayouts.GD_ROTATION.neutral to ModuleLayouts.GD_OFFSET.neutral)
+                        editor.setLineFromParams(r, o)
+                    }
                     val sources = m.rasterSources(editor.operation, photoWorkflow == Workflow.DISPLAY_REFERRED)
                     maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap, sources)
                 } finally {

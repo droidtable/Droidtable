@@ -800,3 +800,14 @@ on an exposure instance (+1 EV so the mask is visible): the rasterfile edit appe
 pixels, the blend edit changes exactly the masked region; each candidate passes the XMP oracle and is pixel-identical
 to desktop darktable-cli reloading it (preview and HQ), the repeat is unchanged, and the probe reports bit 29 set.
 Rejection probes fail closed (short params blob, short blend blob, mask edit on non-blending `flip`).
+
+## Graduated density (graduatednd edits, 2026-11-19)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `graduatednd` (v1, 24 bytes: density/hardness/
+rotation/offset/hue/saturation floats at 0/4/8/12/16/20; the introspection ranges are in the generated
+`introspection_graduatednd.c`). The capability report adds `DD_EDIT_CAPABILITY_GRADUATEDND` (bit 30). The module
+supports blending with default colorspace RGB (scene 4 / display 3), so a new base instance gets the workflow's
+RGB default blend like the other RGB modules. The graduated line is carried in the params (rotation/offset), which
+the app sets from a gradient drawn in the mask views. `tools\Test-HostGraduatednd.ps1` per fixture applies a
+new-instance edit (ND8-soft tinted line) and a line move: XMP oracle plus pixel-identical desktop reloads of every
+incremental preview and the HQ render, the probe reports bit 30 set; a short params blob is rejected.

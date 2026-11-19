@@ -37,6 +37,12 @@ class MaskEditor(
     val priority: Int,
     blendBytes: ByteArray,
     forms: List<MaskForm>,
+    /**
+     * Line mode (the graduated density module): the editor holds exactly one gradient form — the module's
+     * graduated line — and [DarkroomModel.acceptMaskEditor] converts it to the module's rotation/offset params
+     * instead of saving a blend mask. The mask views are reused as the line-positioning UI.
+     */
+    val lineMode: Boolean = false,
 ) {
     /** The working blend params (a mutable copy of the opened or pending blob). */
     val blend: BlendParams = BlendParams.parse(blendBytes)
@@ -125,6 +131,10 @@ class MaskEditor(
 
     /** Adds [points] as a new form of [shape] and registers it in the instance's group. */
     fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int = MaskStateBits.USE or MaskStateBits.SHOW, opacity: Float = 1f): Int {
+        if (lineMode && shape == MaskType.GRADIENT) {
+            // line mode keeps exactly one line: a new gradient replaces the previous one
+            for (f in forms.filter { it.shape == MaskType.GRADIENT }.toList()) deleteForm(f.formid)
+        }
         val id = newFormId()
         val form = MaskForm(0, id, shape, name ?: defaultName(shape), MaskForm.VERSION, floatArrayOf(0f, 0f),
             MaskPoints.encode(points), points.size)
@@ -132,13 +142,31 @@ class MaskEditor(
         if (group == null) {
             val gid = newFormId()
             blend.maskId = gid
-            blend.maskMode = blend.maskMode or MaskMode.ENABLED or MaskMode.MASK
-            if (blend.blendCst == BlendColorspace.NONE) blend.blendCst = BlendColorspace.RGB_SCENE
+            if (!lineMode) {
+                // in line mode the blend is not saved; the mask id only links the synthetic group
+                blend.maskMode = blend.maskMode or MaskMode.ENABLED or MaskMode.MASK
+                if (blend.blendCst == BlendColorspace.NONE) blend.blendCst = BlendColorspace.RGB_SCENE
+            }
             forms += MaskForm(0, gid, MaskType.GROUP, "group `$operation'", MaskForm.VERSION, floatArrayOf(0f, 0f), ByteArray(0), 0)
         }
         touchGroup(id, state, opacity)
         selectedId = id
         return id
+    }
+
+    /** The current line as a gradient point, or null when the editor holds no gradient form (line mode). */
+    fun linePoint(): GradientPoint? {
+        val form = forms.firstOrNull { it.shape == MaskType.GRADIENT } ?: return null
+        return form.points.filterIsInstance<GradientPoint>().firstOrNull()
+    }
+
+    /**
+     * Sets the single line form from the module's rotation/offset params (needs [space], set from the engine's
+     * mask geometry before the editor opens). Used to initialize line mode from the current params.
+     */
+    fun setLineFromParams(rotation: Float, offset: Float) {
+        val p = GraduatedndGeometry.paramsToLine(rotation, offset, space)
+        addShape(MaskType.GRADIENT, listOf(p), name = "graduated line")
     }
 
     /** Deletes a form and its group child; the group itself goes when it becomes empty (mask_id 0). */

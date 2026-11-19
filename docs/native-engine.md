@@ -1979,3 +1979,21 @@ changes exactly the masked region; XMP oracle, pixel-identical desktop reloads o
 repeat, capability bit 29 set, and fail-closed rejections for a short params blob, a short blend blob and a mask edit
 on non-blending `flip`; all PASS on all three fixtures). JVM: `RasterfileTest` (layout/defaults, card edit +
 validator, mask-editor raster semantics, source ordering, blend-only raster edit).
+
+## Graduated density (graduatednd, 2026-11-19)
+
+The darkroom gets darktable's `graduatednd` module ("graduated density", v1, 24 bytes: density/hardness/rotation/
+offset/hue/saturation floats at 0/4/8/12/16/20; introspection ranges density [-8, 8] EV, hardness [0, 100] %,
+rotation [-180, 180] deg shown negated, offset default 50 %, hue [0, 1] shown as 0..360 degrees, saturation
+[0, 1] as %) as a "Graduated density" card in the effect group. The card's mask button opens the mask views in
+line mode: the graduated line is one gradient form over the image (draw by dragging, move/rotate with the
+gradient handles), and the check button converts it to the module's `rotation`/`offset` params
+(`GraduatedndGeometry.lineToParams`, the same line math as desktop's `_set_grad_from_points`, in pipe-input
+fractions) — the module's own gradient is its mask, so no blend mask is stored. Engine side:
+`EDITABLE_OPERATIONS` gains `graduatednd` (MAX_EDITS 30 -> 31, protocol version unchanged), the module is an RGB
+blending module (default blend colorspace scene/display RGB), the host allowlists it with capability bit 30
+(`DD_EDIT_CAPABILITY_GRADUATEDND`). Proof:
+`compatibility/local/host-graduatednd/20261119T203859244Z` (`tools/Test-HostGraduatednd.ps1`: per fixture a
+new-instance edit with an ND8-soft tinted line, then the line moved; XMP oracle, pixel-changing incremental
+previews pixel-identical to desktop reloads, HQ render, unchanged repeat, capability bit 30, fail-closed short
+params blob; all PASS on all three fixtures). JVM: `GraduatedndTest` (5 tests; full suite 846, 0 failures).

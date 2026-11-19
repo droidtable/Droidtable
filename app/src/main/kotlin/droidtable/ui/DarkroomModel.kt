@@ -801,6 +801,10 @@ class DarkroomModel(val session: EditSession) {
         val state = maskStateOf(operation, priority) ?: return null
         val pending = session.pendingEdit(operation, priority)
         val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
+        // line mode (graduated density): the editor starts with no forms; the mask views position the module's
+        // line as one synthetic gradient form, initialized from the params once the engine's mask geometry set
+        // the editor's space (DarkroomViewModel.openMaskEditor)
+        if (operation == GRADUATEDND) return MaskEditor(operation, priority, blendBytes, emptyList(), lineMode = true)
         // a turned-on instance the history lacks starts with no forms; the sidecar's form snapshot belongs
         // to whichever instance last wrote a mask
         val forms = pending?.masks
@@ -808,14 +812,42 @@ class DarkroomModel(val session: EditSession) {
         return MaskEditor(operation, priority, blendBytes, forms)
     }
 
+    /** The graduated density line's current params (rotation degrees, offset percent), pending edit first. */
+    fun graduatedndLineParams(panelId: String): Pair<Float, Float>? {
+        val module = moduleOf(panelId) ?: return null
+        if (module.id != GRADUATEDND) return null
+        val instance = instanceOf(panelId)
+        fun rd(f: ModuleLayouts.Field) = session.value(f, instance) ?: f.neutral
+        return rd(ModuleLayouts.GD_ROTATION) to rd(ModuleLayouts.GD_OFFSET)
+    }
+
     /**
      * The editor's check button: one mask edit (blend + complete form list) through the edit session. A
      * raster/parametric-only change on an instance without drawn forms is a plain blend edit (no form rows),
-     * like desktop's dt_dev_add_history_item for the raster combo and the mode radio.
+     * like desktop's dt_dev_add_history_item for the raster combo and the mode radio. In line mode
+     * (graduatednd) the drawn gradient is converted to the module's rotation/offset params instead.
      */
     fun acceptMaskEditor(editor: MaskEditor): EditOutcome {
+        if (editor.lineMode) return acceptGraduatedndLine(editor)
         val masks = if (editor.group != null || editor.drawnTouched) editor.forms() else null
         return session.setMask(editor.operation, editor.priority, editor.blendBytes(), masks)
+    }
+
+    /**
+     * Line mode's check button: the single gradient form (the line positioned in the mask views) becomes the
+     * module's rotation/offset params ([GraduatedndGeometry.lineToParams], like desktop's _set_grad_from_points)
+     * as ordinary field edits — the module's own gradient is its mask, so no blend mask is stored.
+     */
+    fun acceptGraduatedndLine(editor: MaskEditor): EditOutcome {
+        if (!session.canEdit(ModuleLayouts.GD_DENSITY, editor.priority)) return EditOutcome.NO_SUCH_INSTANCE
+        val line = editor.linePoint() ?: return EditOutcome.APPLIED // no line drawn: nothing changes
+        val (rotation, offset) = GraduatedndGeometry.lineToParams(
+            line.anchorX, line.anchorY, line.rotation, editor.space,
+            ModuleLayouts.GD_OFFSET.min, ModuleLayouts.GD_OFFSET.max,
+        )
+        var outcome = session.set(ModuleLayouts.GD_ROTATION, rotation, editor.priority)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        return session.set(ModuleLayouts.GD_OFFSET, offset, editor.priority)
     }
 
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
@@ -1091,6 +1123,7 @@ class DarkroomModel(val session: EditSession) {
         const val COLOR_HARMONIZER = "colorharmonizer"
         const val DENOISEPROFILE = "denoiseprofile"
         const val RASTERFILE = "rasterfile"
+        const val GRADUATEDND = "graduatednd"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1158,6 +1191,7 @@ class DarkroomModel(val session: EditSession) {
             Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
             Module(DENOISEPROFILE, "Denoise (profiled)", "denoiseprofile", ModuleLayouts.DENOISEPROFILE),
             Module(RASTERFILE, "External raster masks", "rasterfile", ModuleLayouts.RASTERFILE),
+            Module(GRADUATEDND, "Graduated density", "graduatednd", ModuleLayouts.GRADUATEDND),
         )
     }
 }

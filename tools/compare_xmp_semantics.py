@@ -251,7 +251,7 @@ DEFAULT_BLEND_PARAMS = (
 DEFAULT_BLEND_VERSION = "14"
 
 
-RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch", "denoiseprofile"}
+RGB_BLEND_OPERATIONS = {"colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch", "denoiseprofile", "graduatednd"}
 NO_BLEND_OPERATIONS = {"temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders", "rasterfile"}
 # Modules whose blend_colorspace() is raw (highlights and hotpixels: default_colorspace without a pipe), in every workflow.
 RAW_BLEND_OPERATIONS = {"highlights", "hotpixels"}
@@ -279,7 +279,7 @@ def default_blend_params(operation, colorspace=4):
 
 
 EDITABLE_OPERATIONS = {"exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
-                       "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile"}
+                       "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas", "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd"}
 
 
 # --- mask form list TLV (Roadmap_mask.md M1/M2; the same wire format the Kotlin side uses in
