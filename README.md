@@ -1,5 +1,10 @@
 # Droidtable
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/droidtable-logo-dark.svg">
+  <img src="branding/droidtable-logo-light.svg" alt="Droidtable" width="440">
+</picture>
+
 An Android photo editor built on darktable's own processing engine. It reuses
 darktable's original processing modules and reads and writes the same XMP
 sidecar files as desktop darktable, so edits move between desktop and phone.
@@ -110,6 +115,8 @@ unless otherwise indicated. See [LICENSE](LICENSE) and the full GPLv3 text in
 The former Apache-2.0 text is preserved in
 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt); previously granted permissions
 are not revoked.
+The logo and launcher icon are dedicated to the public domain under CC0-1.0; see
+[branding/README.md](branding/README.md).
 
 Distributing an application linked with darktable requires GPL compliance,
 including the applicable corresponding source and build/install information.
