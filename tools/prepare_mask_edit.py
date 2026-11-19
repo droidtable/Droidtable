@@ -23,6 +23,14 @@ SPEC is a JSON object with "action":
              with mask_id set).
   invert     Toggles the DEVELOP_COMBINE_INV bit of mask_combine; forms unchanged.
   parametric ORs "bit" (default 1) into blendif and sets the CONDITIONAL mode bit; forms unchanged.
+  raster     Points the blend at a raster mask (Roadmap_mask.md M6), like the desktop raster combo
+             (blend_gui.c): "source" is the op name of a WRITE_RASTER module (<=19 bytes, empty clears
+             the raster and sets the id to INVALID_MASKID), "instance" its multi_priority, "mask_id"
+             (default BLEND_RASTER_ID = 0) the raster mask id, "invert" the polarity. mask_mode becomes
+             ENABLED|RASTER (or ENABLED alone when clearing); forms unchanged.
+
+Any action also accepts "set_float"/"set_int": [[byte_offset, value], ...] overrides applied to the
+instance's params (a mask edit passes the params along, e.g. an exposure EV for a raster-masked blend).
 
 Prints a JSON summary with the file paths (forms = null when no .forms.tlv was written).
 """
@@ -47,8 +55,10 @@ POINT_FIELDS = {
 }
 # blend param offsets (dt_develop_blend_params_t, DEVELOP_BLEND_VERSION 14)
 OFF_MODE, OFF_OPACITY, OFF_COMBINE, OFF_MASK_ID, OFF_BLENDIF = 0, 16, 20, 24, 28
-MODE_ENABLED, MODE_MASK, MODE_CONDITIONAL = 1, 2, 4
+OFF_RASTER_SOURCE, OFF_RASTER_INSTANCE, OFF_RASTER_ID, OFF_RASTER_INVERT = 388, 408, 412, 416
+MODE_ENABLED, MODE_MASK, MODE_CONDITIONAL, MODE_RASTER = 1, 2, 4, 8
 COMBINE_INV = 0x01  # DEVELOP_COMBINE_INV
+BLEND_RASTER_ID, INVALID_MASKID = 0, -1
 STATE_USE_SHOW = 3
 STATE_UNION = 8
 
@@ -126,6 +136,7 @@ def build(xmp_path, operation, priority, spec):
     root = ET.parse(xmp_path).getroot()
     description = root.find(f".//{RDF}Description[@{DT}xmp_version]")
     params, blend = read_instance(description, operation, priority)
+    params = bytearray(params)
     forms = effective_forms(description)
     mask_id = struct.unpack_from("<i", blend, OFF_MASK_ID)[0]
     action = spec["action"]
@@ -177,9 +188,27 @@ def build(xmp_path, operation, priority, spec):
         bit = int(spec.get("bit", 1))
         struct.pack_into("<I", blend, OFF_BLENDIF, struct.unpack_from("<I", blend, OFF_BLENDIF)[0] | bit)
         struct.pack_into("<I", blend, OFF_MODE, struct.unpack_from("<I", blend, OFF_MODE)[0] | MODE_CONDITIONAL)
+    elif action == "raster":
+        source = str(spec.get("source", ""))
+        encoded = source.encode("utf-8")
+        if len(encoded) > 19:
+            raise ValueError("raster source longer than 19 bytes")
+        blend[OFF_RASTER_SOURCE:OFF_RASTER_SOURCE + 20] = encoded + b"\0" * (20 - len(encoded))
+        struct.pack_into("<i", blend, OFF_RASTER_INSTANCE, int(spec.get("instance", 0)))
+        if source:
+            struct.pack_into("<i", blend, OFF_RASTER_ID, int(spec.get("mask_id", BLEND_RASTER_ID)))
+            struct.pack_into("<I", blend, OFF_MODE, MODE_ENABLED | MODE_RASTER)
+        else:
+            struct.pack_into("<i", blend, OFF_RASTER_ID, INVALID_MASKID)
+            struct.pack_into("<I", blend, OFF_MODE, MODE_ENABLED)
+        struct.pack_into("<i", blend, OFF_RASTER_INVERT, 1 if spec.get("invert") else 0)
     else:
         raise ValueError(f"unknown action {action}")
 
+    for offset, value in spec.get("set_float", []):
+        struct.pack_into("<f", params, int(offset), float(value))
+    for offset, value in spec.get("set_int", []):
+        struct.pack_into("<i", params, int(offset), int(value))
     if spec.get("opacity") is not None:
         struct.pack_into("<f", blend, OFF_OPACITY, float(spec["opacity"]))
     return params, bytes(blend), forms_out

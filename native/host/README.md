@@ -782,3 +782,21 @@ starts from the defaults and edits strength, non-local-means mode with patch siz
 shadows/bias and the toggles per fixture, single-threaded (denoiseprofile output depends on the thread count): XMP
 oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports
 bit 28 set.
+
+## External raster masks (rasterfile edits, 2026-11-19)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `rasterfile` (v1, 4100 bytes: `mode` int at 0 —
+the `dt_iop_rasterfile_mode_t` bitmask, default 7 "all RGB channels" — then `path[2048]` at 4 and `file[2048]` at
+2052, zero-terminated; `commit_params` joins them with `g_build_filename`). The capability report adds
+`DD_EDIT_CAPABILITY_RASTERFILE` (bit 29). The module carries only `IOP_FLAGS_WRITE_RASTER`, so it never gets a blend
+editor of its own (blend colorspace none); a new base instance gets blend colorspace none as desktop writes. Raster
+masks are consumed through the existing mask-edit path: a blend blob with `mask_mode = DEVELOP_MASK_ENABLED |
+DEVELOP_MASK_RASTER` (9) and `raster_mask_source` (char[20] at 388), `raster_mask_instance` (int at 408),
+`raster_mask_id` (BLEND_RASTER_ID = 0 at 412; INVALID_MASKID = -1 when the source is cleared) and
+`raster_mask_invert` (at 416) — exactly what desktop's raster combo writes (`blend_gui.c`). The module is a
+passthrough that stores its PFM/PNG raster when a pipe piece requests it. `tools\Test-HostRasterfile.ps1` per fixture
+applies a rasterfile edit (pointing at a generated PFM via `tools\write_raster_pfm.py`) plus a raster-mask blend edit
+on an exposure instance (+1 EV so the mask is visible): the rasterfile edit appends its history row without changing
+pixels, the blend edit changes exactly the masked region; each candidate passes the XMP oracle and is pixel-identical
+to desktop darktable-cli reloading it (preview and HQ), the repeat is unchanged, and the probe reports bit 29 set.
+Rejection probes fail closed (short params blob, short blend blob, mask edit on non-blending `flip`).

@@ -225,7 +225,7 @@ class ColorBalanceRgbTest {
         listOf("wbRed" to 2.5f, "exposure" to 1f, "ccGamut" to 2f, "cbContrast" to 0.1f,
             "localContrastDetail" to 0.8f, "sharpenAmount" to 1f, "orientation" to 5f, "cropLeft" to 0.1f,
             "hlClip" to 0.9f, "ashiftRotation" to 2f, "lensScale" to 1.5f, "vigBrightness" to -0.9f,
-            "teMidtones" to 1f, "sgContrast" to 2f, "primRedHue" to 0.3f, "ceSatRed" to 1.5f, "nlStrength" to 60f, "hzStrength" to 0.5f, "hpThreshold" to 0.5f, "caIterations" to 5f, "crRadius" to 12f, "grStrength" to 80f, "czPixelate" to 100f, "blRadius" to 32f, "ecRight" to 25f, "frSize" to 0.2f, "rtNumScales" to 3f, "chPullStrength" to 0.7f, "dnStrength" to 2f).forEach { (id, value) ->
+            "teMidtones" to 1f, "sgContrast" to 2f, "primRedHue" to 0.3f, "ceSatRed" to 1.5f, "nlStrength" to 60f, "hzStrength" to 0.5f, "hpThreshold" to 0.5f, "caIterations" to 5f, "crRadius" to 12f, "grStrength" to 80f, "czPixelate" to 100f, "blRadius" to 32f, "ecRight" to 25f, "frSize" to 0.2f, "rtNumScales" to 3f, "chPullStrength" to 0.7f, "dnStrength" to 2f, "rfMode" to 1f).forEach { (id, value) ->
             assertEquals(EditOutcome.APPLIED, m.set(id, value))
         }
         assertEquals(EngineProtocol.MAX_EDITS, m.session.edits.size)

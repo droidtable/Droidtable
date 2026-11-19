@@ -179,7 +179,8 @@ object SidecarModules {
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
  * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes), cacorrectrgb v1
  * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes), enlargecanvas v1 (20 bytes) and
- * colorharmonizer v1 (60 bytes) and denoiseprofile v12 (416 bytes). Anything else is not editable.
+ * colorharmonizer v1 (60 bytes), denoiseprofile v12 (416 bytes) and rasterfile v1 (4100 bytes).
+ * Anything else is not editable.
  */
 object ModuleLayouts {
     /**
@@ -976,6 +977,27 @@ object ModuleLayouts {
     )
 
     /**
+     * External raster masks (rasterfile v1, 4100 bytes, darktable 5.6.2 rasterfile.c): the mode combobox (which
+     * channels of the PFM/PNG file to use, enum in declaration order) plus the file's directory and name as two
+     * zero-terminated UTF-8 strings (process joins `path` + separator + `file`). The module has
+     * IOP_FLAGS_WRITE_RASTER and no blending of its own, so its default blend colorspace is NONE. The app copies
+     * a user-picked PFM/PNG into its private storage and points the pair there, so the engine can read the file
+     * from disk at process time.
+     */
+    val RF_MODE = Field(
+        "rasterfile", 1, 4100, 0, id = "rfMode", label = "Mode", min = 0f, max = 7f, neutral = 7f, decimals = 0,
+        choices = listOf(
+            "all RGB channels", "only red", "only green", "only blue",
+            "red and green", "red and blue", "green and blue",
+        ),
+        values = listOf(7, 1, 2, 4, 3, 5, 6),
+    )
+    val RF_PATH = Field("rasterfile", 1, 4100, 4, id = "rfPath", label = "Path", string = true, stringLength = 2048)
+    val RF_FILE = Field("rasterfile", 1, 4100, 2052, id = "rfFile", label = "File", string = true, stringLength = 2048)
+    /** The card's editable controls: only the mode combobox — path/file are set by the file picker (string fields are read with readString, not as sliders; like lens' camera/lens they stay out of the card's field list but in [ALL]). */
+    val RASTERFILE = listOf(RF_MODE)
+
+    /**
      * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
      * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
      * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
@@ -1358,7 +1380,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1440,6 +1462,9 @@ object ModuleLayouts {
             }
             b.putInt(396, 1).putInt(400, 1).putInt(404, 1).putInt(408, 1).putInt(412, 1)
         }.array()
+        // rasterfile v1 defaults: mode all RGB channels, empty path/file (image-independent); the module has
+        // IOP_FLAGS_WRITE_RASTER only, so no blending (NO_BLEND_OPERATIONS)
+        "rasterfile" -> ByteBuffer.allocate(4100).order(ByteOrder.LITTLE_ENDIAN).putInt(0, 7).array()
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
@@ -1532,7 +1557,8 @@ object ModuleLayouts {
             "denoiseprofile")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
-    val NO_BLEND_OPERATIONS = setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders")
+    val NO_BLEND_OPERATIONS =
+        setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders", "rasterfile")
 
     /**
      * darktable 5.6.2's `IOP_FLAGS_DEPRECATED` modules (`src/develop/imageop.h`): desktop hides them from the

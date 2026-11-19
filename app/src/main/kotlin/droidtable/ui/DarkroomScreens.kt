@@ -931,6 +931,16 @@ private fun EditModuleButton(panel: ModulePanel, model: DarkroomViewModel) {
             FilledTonalButton({ model.openRetouchEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit retouch") }
         DarkroomModel.DENOISEPROFILE ->
             FilledTonalButton({ model.openDenoiseEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.canEditWaveletCurves) { Text("Edit denoise") }
+        DarkroomModel.RASTERFILE -> {
+            // the PFM/PNG is copied into the app's private storage by the view model; the engine reads it from there
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                uri?.let { model.pickRasterFile(panel.id, it) }
+            }
+            FilledTonalButton(
+                { pick.launch(arrayOf("image/png", "application/octet-stream", "*/*")) },
+                Modifier.fillMaxWidth(), enabled = panel.available,
+            ) { Text("Pick raster file\u2026") }
+        }
         DarkroomModel.CROP -> {
             val state = model.cropState ?: return
             FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }

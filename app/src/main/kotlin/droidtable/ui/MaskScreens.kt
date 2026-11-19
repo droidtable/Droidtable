@@ -135,7 +135,7 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, modifier)
+        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier)
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
@@ -211,7 +211,7 @@ private fun MaskSideMenuBar(
 @Composable
 private fun MaskControls(
     editor: MaskEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
-    modifier: Modifier = Modifier,
+    rasterSources: List<RasterSource> = emptyList(), modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
     // slight dark background at 55% opacity, fixed behind the scrolling content: a zoomed photo must not
@@ -228,6 +228,42 @@ private fun MaskControls(
                     onClick = { onShapeTool(if (shapeTool == shape) null else shape) },
                     label = { Icon(painterResource(icon), label, Modifier.size(20.dp)) },
                 )
+            }
+        }
+        // the raster mask (blend_gui.c's raster box): mode switch, source combo, polarity — no drawn forms
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Raster mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = editor.blend.raster, onCheckedChange = { editor.setRaster(it); onChanged() })
+        }
+        if (editor.blend.raster) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Source", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                var open by remember { mutableStateOf(false) }
+                val current = editor.selectedRasterSource(rasterSources)
+                Box {
+                    OutlinedButton({ open = true }) {
+                        Text(current?.label ?: "no mask used")
+                        Text(" \u25BE")
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenuItem(text = { Text("no mask used") }, onClick = {
+                            open = false
+                            editor.setRasterSource(null)
+                            onChanged()
+                        })
+                        rasterSources.forEach { src ->
+                            DropdownMenuItem(text = { Text(src.label) }, onClick = {
+                                open = false
+                                editor.setRasterSource(src.operation, src.priority)
+                                onChanged()
+                            })
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Invert polarity", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = editor.blend.rasterMaskInvert != 0, onCheckedChange = { editor.setRasterInvert(it); onChanged() })
             }
         }
         val children = editor.children

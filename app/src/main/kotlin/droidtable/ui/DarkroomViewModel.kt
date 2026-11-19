@@ -3,6 +3,7 @@ package droidtable.ui
 
 import android.app.Application
 import android.content.Intent
+import android.provider.OpenableColumns
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -78,9 +79,13 @@ class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
 
 /**
  * The open full-screen mask editor: the card's id, the editor state, the preview↔module coordinate
- * mapping and the preview bitmap it is drawn on.
+ * mapping, the preview bitmap it is drawn on and the raster-mask sources the instance can use
+ * (blend_gui.c's raster combo, computed from the pipe order).
  */
-class MaskEditing(val panelId: String, val editor: MaskEditor, val mapping: MaskMapping, val bitmap: Bitmap)
+class MaskEditing(
+    val panelId: String, val editor: MaskEditor, val mapping: MaskMapping, val bitmap: Bitmap,
+    val rasterSources: List<RasterSource> = emptyList(),
+)
 
 /**
  * The open full-screen retouch editor: the card's id, the editor state (forms + params/rt_forms), the
@@ -930,7 +935,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         return@launch
                     }
                     editor.space = mapping.space
-                    maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap)
+                    val sources = m.rasterSources(editor.operation, photoWorkflow == Workflow.DISPLAY_REFERRED)
+                    maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap, sources)
                 } finally {
                     SafRequests.closeInfo(request)
                 }
@@ -1065,6 +1071,41 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The denoise editor's X button and the back gesture: nothing changes. */
     fun cancelDenoiseEditor() {
         denoiseEditing = null
+    }
+
+    /**
+     * "Pick raster file" on the external raster masks card: copies the picked PFM/PNG into the app's private
+     * `raster-masks` storage (the in-process engine reads it from disk at process time) and stores its directory
+     * and name in the instance's params (rasterfile v1 path/file) through the normal edit path
+     * (DarkroomModel.setRasterFile).
+     */
+    fun pickRasterFile(panelId: String, uri: Uri) {
+        val m = model ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val display = runCatching {
+                        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull().orEmpty()
+                    val safe = display.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "raster-mask" }
+                    val dir = File(app.filesDir, "raster-masks").apply { mkdirs() }
+                    val target = File(dir, safe)
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("cannot open $uri")
+                    target
+                }
+                val outcome = m.setRasterFile(panelId, file.parent ?: "", file.name)
+                message = if (outcome == EditOutcome.APPLIED) "Raster mask file: ${file.name}" else "The raster file cannot be set ($outcome)."
+                showPanels(m)
+                scheduler.request()
+            } catch (e: Exception) {
+                message = "Cannot read the raster file: ${e.message}"
+            }
+        }
     }
 
     /**

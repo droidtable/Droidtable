@@ -522,7 +522,8 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "grain") || !strcmp(operation, "censorize")
                        || !strcmp(operation, "blurs") || !strcmp(operation, "enlargecanvas")
                        || !strcmp(operation, "colorharmonizer") || !strcmp(operation, "borders")
-                       || !strcmp(operation, "retouch") || !strcmp(operation, "denoiseprofile"));
+                       || !strcmp(operation, "retouch") || !strcmp(operation, "denoiseprofile")
+                       || !strcmp(operation, "rasterfile"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -659,6 +660,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_RETOUCH;
     else if(!strcmp(module->op, "denoiseprofile"))
       report->editable_modules |= DD_EDIT_CAPABILITY_DENOISEPROFILE;
+    else if(!strcmp(module->op, "rasterfile"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_RASTERFILE;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");

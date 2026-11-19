@@ -477,9 +477,17 @@ the normal darkroom preview shows only the rendered effect.
 - [ ] Update `docs/test-coverage.md` (per-feature mask coverage; closes the
   1d "parametric-only mask not exercised" caveat), `docs/compatibility.md`,
   `ROADMAP.md` Step 5 status.
-- [ ] Out of scope, recorded: raster masks, clone/retouch source editing, AI
-  object masks (`HAVE_AI=OFF`). (Lens-distortion-aware mapping is no longer
-  out of scope: M3's engine geometry covers it.)
+- [x] External raster masks (`rasterfile`, 2026-11-19): the blend's raster fields
+  (source@388/instance@408/id@412/invert@416) are edited in the mask panel's raster
+  box ("Pick raster file…" copies the PFM/PNG into `filesDir/raster-masks/`), the
+  `rasterfile` card is editable (v1, 4100 bytes: mode/path/file), host capability bit
+  29; native proof `tools\Test-HostRasterfile.ps1` (see `docs/test-coverage.md`),
+  JVM `RasterfileTest`.
+- [ ] Out of scope, recorded: raster masks reused from another module's own mask
+  (only WRITE_RASTER modules like `rasterfile`/`highlights` are offered as sources
+  in the app), clone/retouch source editing, AI object masks (`HAVE_AI=OFF`).
+  (Lens-distortion-aware mapping is no longer out of scope: M3's engine geometry
+  covers it.)
 
 ## 4. Cross-step invariants
 

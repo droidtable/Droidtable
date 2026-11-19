@@ -1956,3 +1956,26 @@ fixture, single-threaded because denoiseprofile output depends on the thread cou
 desktop reloads of every incremental preview and the HQ render, capability bit 28 set). JVM: `DenoiseprofileTest`
 (layout/defaults/mode-dependent visibility/blend/validator), `EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`
 (827 tests, 0 failures).
+
+## External raster masks (rasterfile, 2026-11-19)
+
+The darkroom gets darktable's `rasterfile` module ("external raster masks", v1, 4100 bytes: `mode` int at 0 — the
+`dt_iop_rasterfile_mode_t` bitmask, default 7 "all RGB channels" — then `path[2048]` at 4 and `file[2048]` at 2052,
+zero-terminated; the engine joins them with `g_build_filename`) as an "External raster masks" card, and the mask
+panel gains a raster box: a "Raster mask" switch (blend `mask_mode` ENABLED|RASTER = 9), a source dropdown listing the
+pipe's WRITE_RASTER modules (`rasterfile`, `highlights`) with their instance priorities plus "no mask used"
+(source empty, id INVALID_MASKID = -1), an invert-polarity switch, and "Pick raster file…" which copies the picked
+PFM/PNG into `app.filesDir/raster-masks/` and stores dir+basename in the params. A raster-only mask edit is
+blend-only (no form rows), exactly like desktop. Engine side: `EDITABLE_OPERATIONS` gains `rasterfile`
+(MAX_EDITS 29 -> 30, protocol version unchanged), `rasterfile` joins the no-blend set (blend colorspace none, like
+desktop writes for a module without `IOP_FLAGS_SUPPORTS_BLENDING`), the host allowlists it with capability bit 29
+(`DD_EDIT_CAPABILITY_RASTERFILE`), and the raster fields of the 420-byte blend blob
+(`raster_mask_source` char[20] at 388, `raster_mask_instance` at 408, `raster_mask_id` at 412,
+`raster_mask_invert` at 416) flow through the existing mask-edit path unchanged. Proof:
+`compatibility/local/host-rasterfile/20261119T161213108Z` (`tools/Test-HostRasterfile.ps1`: per fixture a rasterfile
+edit pointing at a generated PFM (`tools/write_raster_pfm.py`) plus a raster-mask blend on an exposure instance with
++1 EV; the rasterfile edit appends its row without changing pixels — the module is a passthrough — the blend edit
+changes exactly the masked region; XMP oracle, pixel-identical desktop reloads of preview and HQ render, unchanged
+repeat, capability bit 29 set, and fail-closed rejections for a short params blob, a short blend blob and a mask edit
+on non-blending `flip`; all PASS on all three fixtures). JVM: `RasterfileTest` (layout/defaults, card edit +
+validator, mask-editor raster semantics, source ordering, blend-only raster edit).

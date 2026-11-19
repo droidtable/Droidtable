@@ -43,6 +43,10 @@ class MaskEditor(
 
     private val forms = forms.map { it.copy() }.toMutableList()
 
+    /** Whether any drawn form was added, changed or deleted in this editor session. */
+    var drawnTouched = false
+        private set
+
     /** The selected form (a shape), or null. */
     var selectedId: Int? = null
         private set
@@ -77,6 +81,7 @@ class MaskEditor(
     }
 
     private fun touchGroup(childId: Int, state: Int, opacity: Float) {
+        drawnTouched = true
         val g = group ?: return
         val points = g.points.filterIsInstance<GroupPoint>().toMutableList()
         val i = points.indexOfFirst { it.formId == childId }
@@ -85,6 +90,7 @@ class MaskEditor(
     }
 
     private fun withForm(id: Int, change: (MaskForm) -> MaskForm) {
+        drawnTouched = true
         val i = forms.indexOfFirst { it.formid == id }
         if (i >= 0) forms[i] = change(forms[i])
     }
@@ -137,6 +143,7 @@ class MaskEditor(
 
     /** Deletes a form and its group child; the group itself goes when it becomes empty (mask_id 0). */
     fun deleteForm(id: Int) {
+        drawnTouched = true
         val g = group
         forms.removeAll { it.formid == id }
         if (g != null) {
@@ -180,6 +187,47 @@ class MaskEditor(
         val inv = 0x01
         blend.maskCombine = if (on) blend.maskCombine or inv else blend.maskCombine and inv.inv()
     }
+
+    // ---- raster mask (blend_gui.c's raster box; no drawn forms involved) ---------------------
+
+    /**
+     * The raster mask mode (blend_gui.c's mask-mode radio "raster mask"): on sets
+     * `mask_mode = ENABLED | RASTER`; off clears the mode and the source, like "off"/"no mask used".
+     */
+    fun setRaster(on: Boolean) {
+        if (on) {
+            blend.maskMode = MaskMode.ENABLED or MaskMode.RASTER
+        } else {
+            blend.maskMode = MaskMode.DISABLED
+            setRasterSource(null)
+        }
+    }
+
+    /**
+     * The raster source (blend_gui.c's raster combo): the source module's op name, its instance priority and
+     * `raster_mask_id = BLEND_RASTER_ID` (0); `null` is "no mask used" (empty source, instance 0,
+     * id INVALID_MASKID = -1).
+     */
+    fun setRasterSource(operation: String?, priority: Int = 0) {
+        if (operation == null) {
+            blend.setRasterMaskSource("")
+            blend.rasterMaskInstance = 0
+            blend.rasterMaskId = INVALID_MASK_ID
+        } else {
+            blend.setRasterMaskSource(operation)
+            blend.rasterMaskInstance = priority
+            blend.rasterMaskId = BLEND_RASTER_ID
+        }
+    }
+
+    /** The raster mask's polarity toggle (blend_gui.c's raster_polarity: raster_mask_invert). */
+    fun setRasterInvert(on: Boolean) {
+        blend.rasterMaskInvert = if (on) 1 else 0
+    }
+
+    /** The currently selected source of [sources], or null ("no mask used"). */
+    fun selectedRasterSource(sources: List<RasterSource>): RasterSource? =
+        sources.firstOrNull { it.operation == blend.rasterMaskSource && it.priority == blend.rasterMaskInstance }
 
     fun select(id: Int?) { selectedId = id }
 
@@ -456,5 +504,9 @@ class MaskEditor(
     companion object {
         /** The gradient's rotation handle distance from its anchor, in mask units (gradient.c's pivots: 0.1). */
         const val GRADIENT_HANDLE = 0.1f
+        /** darktable's BLEND_RASTER_ID (common/darktable.h:184): the raster mask id every source advertises. */
+        const val BLEND_RASTER_ID = 0
+        /** darktable's INVALID_MASKID: "no mask used" stores -1 in raster_mask_id. */
+        const val INVALID_MASK_ID = -1
     }
 }

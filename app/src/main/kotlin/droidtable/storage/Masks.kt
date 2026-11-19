@@ -343,6 +343,12 @@ class BlendParams private constructor(private val bytes: ByteArray) {
             for (i in 388 until end) if (bytes[i] == 0.toByte()) { end = i; break }
             return bytes.decodeToString(388, end)
         }
+
+    /** Writes `raster_mask_source` (blend_gui.c memcpy's the source module's op): zero-terminated within the 20 bytes, like dt_strlcpy_to_fixed. */
+    fun setRasterMaskSource(value: String) {
+        val b = value.take(19).toByteArray(Charsets.UTF_8).copyOf(20)
+        System.arraycopy(b, 0, bytes, 388, 20)
+    }
     var rasterMaskInstance: Int
         get() = buf().getInt(408)
         set(value) { buf().putInt(408, value) }

@@ -300,3 +300,14 @@ arrays (x/y per band and channel) through the full-screen "Edit denoise" editor 
 the curve edit rides the same whole-params edit path, so no further engine change is needed. Push the tag to the fork
 (remote `origin`) to publish, then set `engineSource.status` back to `published`
 in `compatibility/darktable-target.json`.
+
+## External raster masks (rasterfile edits, 2026-11-19)
+
+Adapter-only change, like dd.40: `src/iop/rasterfile.c` is already in the engine (WRITE_RASTER passthrough), so the
+fork is unchanged. Only the Droidtable adapter changed: `rasterfile` in the edit allowlist with capability bit 29
+(`DD_EDIT_CAPABILITY_RASTERFILE`); the raster-mask blend fields ride the existing 420-byte mask-edit path. The app
+side adds the `rasterfile` card (v1, 4100 bytes) and the mask panel's raster box (source dropdown over WRITE_RASTER
+modules, invert, PFM/PNG picker into `filesDir/raster-masks/`). Proof:
+`compatibility/local/host-rasterfile/20261119T161213108Z` (`tools/Test-HostRasterfile.ps1`, all PASS on all fixtures);
+JVM `RasterfileTest`. Package as a new local dd.NN engine package (adapter change ships inside the package); do not
+publish the tag until the phone check passes.

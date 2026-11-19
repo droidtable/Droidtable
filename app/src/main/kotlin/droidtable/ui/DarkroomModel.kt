@@ -10,6 +10,7 @@ import droidtable.storage.EditSession
 import droidtable.storage.GroupPoint
 import droidtable.storage.InstanceState
 import droidtable.storage.MaskForm
+import droidtable.storage.MaskMode
 import droidtable.storage.MaskState
 import droidtable.storage.MaskType
 import droidtable.storage.Masks
@@ -106,6 +107,9 @@ data class MaskSummary(val drawn: Boolean, val parametric: Boolean, val formCoun
 
 /** One row of the history panel: a saved sidecar history step ([saved]) or a pending edit step. */
 data class HistoryStep(val label: String, val operation: String?, val saved: Boolean, val current: Boolean)
+
+/** One raster-mask source a module's blend can point at (blend_gui.c's raster combo entries). */
+data class RasterSource(val operation: String, val priority: Int, val label: String)
 
 /** The crop card: the box, the dropdown index, the portrait toggle and the margins (0..1 from each image border). */
 data class CropState(
@@ -310,6 +314,10 @@ class DarkroomModel(val session: EditSession) {
                     m.id == HIGHLIGHTS && !session.raw -> listOf(NOTE_HIGHLIGHTS_NON_RAW)
                     m.id == ASHIFT -> ashiftNotes()
                     m.id == LENS -> lensNotes()
+                    m.id == RASTERFILE -> {
+                        val file = session.stringValue(ModuleLayouts.RF_FILE, instance).orEmpty()
+                        listOf(if (file.isEmpty()) "No raster file picked yet." else "File: $file")
+                    }
                     else -> emptyList()
                 }
                 ModulePanel(
@@ -800,9 +808,15 @@ class DarkroomModel(val session: EditSession) {
         return MaskEditor(operation, priority, blendBytes, forms)
     }
 
-    /** The editor's check button: one mask edit (blend + complete form list) through the edit session. */
-    fun acceptMaskEditor(editor: MaskEditor): EditOutcome =
-        session.setMask(editor.operation, editor.priority, editor.blendBytes(), editor.forms())
+    /**
+     * The editor's check button: one mask edit (blend + complete form list) through the edit session. A
+     * raster/parametric-only change on an instance without drawn forms is a plain blend edit (no form rows),
+     * like desktop's dt_dev_add_history_item for the raster combo and the mode radio.
+     */
+    fun acceptMaskEditor(editor: MaskEditor): EditOutcome {
+        val masks = if (editor.group != null || editor.drawnTouched) editor.forms() else null
+        return session.setMask(editor.operation, editor.priority, editor.blendBytes(), masks)
+    }
 
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
 
@@ -860,6 +874,55 @@ class DarkroomModel(val session: EditSession) {
     /** The editor's check button: the edited curve arrays land as one whole-params edit (like retouch's). */
     fun acceptDenoiseEditor(editor: DenoiseEditor): EditOutcome =
         session.setParams(editor.operation, editor.priority, editor.params())
+
+    /**
+     * "Pick raster file" on the external raster masks card: stores the picked file's directory and name in the
+     * instance's params (rasterfile v1 `path[2048]`/`file[2048]`, which the engine joins at process time) as one
+     * whole-params edit, like the retouch and denoise editors. The caller has already copied the file into the
+     * app's private storage, where the in-process engine can read it from disk.
+     */
+    fun setRasterFile(panelId: String, path: String, file: String): EditOutcome {
+        val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        if (module.id != RASTERFILE) return EditOutcome.NO_SUCH_INSTANCE
+        val instance = instanceOf(panelId)
+        if (!session.canEdit(ModuleLayouts.RF_MODE, instance)) return EditOutcome.NO_SUCH_INSTANCE
+        var params = session.paramsOf(module.operation, instance)
+            ?: ModuleLayouts.defaultParams(module.operation, raw = session.raw)
+            ?: return EditOutcome.NO_SUCH_INSTANCE
+        // dt_strlcpy_to_fixed semantics: zero-terminated within the 2048-byte fields
+        params = ModuleLayouts.writeString(ModuleLayouts.RF_PATH, params, path.take(2047))
+        params = ModuleLayouts.writeString(ModuleLayouts.RF_FILE, params, file.take(2047))
+        return session.setParams(module.operation, instance, params)
+    }
+
+    // ---- raster masks (the blend params' raster fields; no drawn forms involved) -------------
+
+    /**
+     * The raster-mask sources a module can use, like blend_gui.c's raster combo: instances of modules earlier
+     * in the pixelpipe (iop order) that advertise a raster mask — the IOP_FLAGS_WRITE_RASTER modules always,
+     * any other module while its mask mode has ENABLED without RASTER (dt_iop_advertise_rastermask,
+     * imageop.c:1891). The label is the history item's name (dt_history_item_get_name).
+     */
+    fun rasterSources(forOperation: String, displayReferred: Boolean): List<RasterSource> {
+        val order = pipelineOrder(displayReferred)
+        val target = order[forOperation] ?: return emptyList()
+        val out = mutableListOf<RasterSource>()
+        for (op in (session.historyOperations() + EngineProtocol.EDITABLE_OPERATIONS).distinct()) {
+            val pos = order[op] ?: continue
+            if (pos >= target) continue // desktop lists only modules earlier in the pipe
+            for (pr in session.instancePriorities(op)) {
+                val advertises = op in WRITE_RASTER_OPERATIONS || run {
+                    val mm = maskStateOf(op, pr)?.blend?.maskMode ?: 0
+                    mm and MaskMode.ENABLED != 0 && mm and MaskMode.RASTER == 0
+                }
+                if (!advertises) continue
+                val title = MODULES.firstOrNull { it.operation == op }?.title ?: op
+                val label = session.labelOf(op, pr).takeUnless { it.isEmpty() || it.startsWith("_builtin") }
+                out += RasterSource(op, pr, if (label != null) "$title ($label)" else if (pr == 0) title else "$title ${pr + 1}")
+            }
+        }
+        return out
+    }
 
     /**
      * The wand button of a toneequal compensation slider: computes the auto-adjust value from the preview's
@@ -1027,6 +1090,7 @@ class DarkroomModel(val session: EditSession) {
         const val RETOUCH = "retouch"
         const val COLOR_HARMONIZER = "colorharmonizer"
         const val DENOISEPROFILE = "denoiseprofile"
+        const val RASTERFILE = "rasterfile"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1039,6 +1103,8 @@ class DarkroomModel(val session: EditSession) {
 
         /** Fujifilm RAFs are taken as X-Trans (most are; the few Bayer RAFs then just lack guided laplacians). */
         fun isXTrans(fileName: String): Boolean = fileName.endsWith(".raf", ignoreCase = true)
+        /** darktable 5.6.2 modules with IOP_FLAGS_WRITE_RASTER (their iop flags()): they always advertise a raster mask. */
+        private val WRITE_RASTER_OPERATIONS = setOf("rasterfile", "highlights")
         private const val CROP_OPERATION = "crop"
         private val CROP_EDGES = listOf(
             ModuleLayouts.CROP_LEFT, ModuleLayouts.CROP_TOP, ModuleLayouts.CROP_RIGHT, ModuleLayouts.CROP_BOTTOM,
@@ -1091,6 +1157,7 @@ class DarkroomModel(val session: EditSession) {
             Module(RETOUCH, "Retouch", "retouch", ModuleLayouts.RETOUCH),
             Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
             Module(DENOISEPROFILE, "Denoise (profiled)", "denoiseprofile", ModuleLayouts.DENOISEPROFILE),
+            Module(RASTERFILE, "External raster masks", "rasterfile", ModuleLayouts.RASTERFILE),
         )
     }
 }

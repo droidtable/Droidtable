@@ -120,7 +120,7 @@ Instance counts appear in parentheses.
 | composite | `overlay` | — not tested | — |  |
 | rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks ported from darktable's painting code (`PrimariesGradientTest`, lcms reference values); drags commit on release (`PrimariesTest`) |
 | unbreak input profile | `profile_gamma` | — not tested | — |  |
-| external raster masks | `rasterfile` | — not tested | — |  |
+| external raster masks | `rasterfile` | ✅ tested | all fixtures via the rasterfile host proof | v1 params (mode/path/file, 4100 bytes) edited; a raster-mask blend on an exposure instance (mask_mode ENABLED|RASTER, source "rasterfile", id BLEND_RASTER_ID) proven by XMP oracle + pixel-identical desktop reloads (`host-rasterfile` run); app side in `RasterfileTest` |
 | raw denoise | `rawdenoise` | — not tested | — |  |
 | raw overexposed | `rawoverexposed` | — not tested | — |  |
 | raw black/white point | `rawprepare` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
@@ -166,8 +166,8 @@ old sidecars.
 | Mask modes | drawn mask only | ✅ | IMG_7894.CR2, IMG_8136.CR2 | mask mode 3 |
 | Mask modes | drawn + parametric | ✅ | IMG_7894.CR2 | mask mode 7 |
 | Mask modes | parametric only | — | — | not exercised yet |
+| Mask modes | external raster mask file (`rasterfile`) | ✅ | all fixtures | mask mode 9 (ENABLED|RASTER) with raster_mask_source/instance/id in the blend, `host-rasterfile` run |
 | Mask modes | raster mask (reused from another module) | — | — | not exercised yet |
-| Mask modes | external raster mask file (`rasterfile`) | — | — | not exercised yet |
 | Mask options | inverted mask / mask combine "include" | — | — | all masks use combine mode 0 (exclusive, not inverted) |
 | Mask options | feathering, blurring, contrast/brightness refinement | ? | — | blend params not decoded for these fields yet |
 | Blending | blend mode normal | ✅ | IMG_7894.CR2, IMG_8136.CR2 | all masked instances |
@@ -309,8 +309,8 @@ is in the background.
 
 Ordered by value for the Android port:
 
-1. A **parametric-only mask** and a **raster mask** (e.g. exposure reusing
-   another module's mask).
+1. A **parametric-only mask** and a **raster mask reused from another module**
+   (the external `rasterfile` mask is covered by the `host-rasterfile` proof).
 2. **Retouch** with clone, blur, and fill, plus a **path** mask.
 3. **Other blend modes** and **opacity below 100%**.
 4. A sidecar saved by an **older darktable** version (legacy migration).
@@ -849,3 +849,18 @@ https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.40 (zip
 (renamed package) installed on the Fairphone 6 (22034854) at 2026-11-18 20:36 UTC; app-path render of
 canon-cr2-sample1 preview via `EngineDebugActivity` within tolerance
 (`compatibility/local/android-app/20261118T193723651Z`).
+
+## External raster masks (rasterfile + raster-mask blend, 2026-11-19)
+
+JVM: `RasterfileTest` (4: v1/4100-byte layout with mode@0, path[2048]@4, file[2052]@2052 and default mode 7; the
+"External raster masks" card edit accepted by the validator; mask-editor raster semantics — mask_mode 9, source
+char[20]@388/instance@408/id@412/invert@416, BLEND_RASTER_ID 0 vs INVALID_MASKID -1, blend-only raster edits with no
+drawn forms; `rasterSources` ordering by pipe position over WRITE_RASTER modules). Native proof (host adapter,
+capability bit 29): `tools\Test-HostRasterfile.ps1` per fixture applies a rasterfile edit (generated PFM via
+`tools/write_raster_pfm.py`, mode 7, path+file pointing at it) and a raster-mask blend edit on an exposure instance
+(mask_mode ENABLED|RASTER, source "rasterfile", instance 0, id 0, +1 EV): the rasterfile row appends without
+changing pixels (passthrough), the blend edit changes exactly the masked region, each candidate passes the XMP
+oracle, previews and the HQ render are pixel-identical to desktop darktable-cli reloads, the repeat is unchanged,
+the RAW and opened sidecar stay untouched, and the rejections fail closed (short params blob, short blend blob, mask
+edit on non-blending `flip`). Run: `compatibility\local\host-rasterfile\20261119T161213108Z` — all checks PASS on
+canon-cr2-sample1, canon-cr2-masks-7894 and canon-cr2-masks-8136.
