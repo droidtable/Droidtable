@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,7 +108,7 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
             Text("Brush", Modifier.padding(end = 8.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = editor.brushRadius,
-                onValueChange = { editor.brushRadius = it },
+                onValueChange = { editor.brushRadius = it; revision++ },
                 valueRange = DenoiseEditor.BRUSH_MIN..DenoiseEditor.BRUSH_MAX,
                 modifier = Modifier.weight(1f),
             )
@@ -122,6 +123,8 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
 @Composable
 private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> Unit) {
     val measurer = rememberTextMeasurer()
+    // the last pointer position on the graph (normalized, y up), for the brush focus circle
+    var pointer by remember(editor) { mutableStateOf<Pair<Float, Float>?>(null) }
     Canvas(
         Modifier.fillMaxWidth().height(GRAPH_HEIGHT)
             .semantics { contentDescription = "Denoise wavelet curve graph" }
@@ -141,10 +144,12 @@ private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> 
                     fun fx(x: Float) = ((x - pad) / w).coerceIn(0f, 1f)
                     fun fy(y: Float) = (1f - (y - pad) / h).coerceIn(0f, 1f)
                     editor.press(fx(down.position.x), fy(down.position.y))
+                    pointer = fx(down.position.x) to fy(down.position.y)
                     down.consume()
                     onChanged()
                     drag(down.id) { change ->
                         editor.drag(fx(change.position.x), fy(change.position.y))
+                        pointer = fx(change.position.x) to fy(change.position.y)
                         change.consume()
                         onChanged()
                     }
@@ -198,6 +203,14 @@ private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> 
                 val r = 4.dp.toPx()
                 drawCircle(DarktableColors.graphBg, r, Offset(x, y))
                 drawCircle(DarktableColors.graphFg, r, Offset(x, y), style = Stroke(2.dp.toPx()))
+            }
+            // the brush focus circle at the last pointer position, sized by the brush radius
+            // (denoiseprofile_draw's mouse focus circle; redrawn when the Brush slider moves)
+            pointer?.let { (px, py) ->
+                drawCircle(
+                    Color(0.9f, 0.9f, 0.9f, 0.5f), editor.brushRadius * gw,
+                    Offset(px * gw, (1f - py) * gh), style = Stroke(1.5.dp.toPx()),
+                )
             }
         }
     }
