@@ -44,6 +44,10 @@ import java.util.concurrent.TimeUnit
  * external files directory — to instance `maskop=OPERATION` (default exposure), `maskprio=N`
  * (default 0) via `EditSession.setMask`, then renders with the edit or saves it; the outcome is
  * logged as `maskOutcome=`.
+ * Module params options: `op=NAME` opens a session and applies `on` (switch instance 0 on via
+ * `EditSession.setEnabled`) and/or `params=HEXBLOB` (replace its whole native params blob via
+ * `EditSession.setParams`), then renders with the edit or saves it; the outcomes are logged as
+ * `enableOutcome=`/`paramsOutcome=`.
  * Workflow options: `workflow=sigmoid|filmic|agx|display|none` sends darktable's workflow preference with the job's
  * requests (default: sigmoid); `defaults` asks the engine for the default sidecar of the RAW, writes it to
  * `default-n.xmp` and logs its history operations and module order version instead of rendering.
@@ -61,6 +65,8 @@ class EngineDebugActivity : Activity() {
         val exposureDelta: Float? = null, val save: Boolean = false,
         /** Mask edit prefix (`mask=NAME`): `NAME.blend.bin` + optional `NAME.forms.tlv` in the files dir. */
         val maskPrefix: String? = null, val maskOp: String = "exposure", val maskPrio: Int = 0,
+        /** Module params edit (`op=NAME`): optional `on` and `params=HEX`, instance priority 0. */
+        val op: String? = null, val opEnable: Boolean = false, val opParamsHex: String? = null,
         /** Step 4e fault injection: `conflict` changes the XMP after it was opened, `failwrite` fails the publish half way. */
         val conflict: Boolean = false, val failWrite: Boolean = false,
         /** Step 5 export: `export=MODULE` exports with that format module, `max` as both size bounds. */
@@ -96,6 +102,9 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("mask=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("maskop=") }?.substringAfter('=') ?: "exposure",
                     options.firstOrNull { it.startsWith("maskprio=") }?.substringAfter('=')?.toInt() ?: 0,
+                    options.firstOrNull { it.startsWith("op=") }?.substringAfter('='),
+                    "on" in options,
+                    options.firstOrNull { it.startsWith("params=") }?.substringAfter('='),
                     "conflict" in options, "failwrite" in options,
                     options.firstOrNull { it.startsWith("export=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("workflow=") }?.substringAfter('=')?.let {
@@ -127,9 +136,25 @@ class EngineDebugActivity : Activity() {
             exportImage(job, n, raw, xmp, rawHash, started)
             return
         }
-        val session = if (job.exposureDelta != null || job.maskPrefix != null) openSession(raw, xmp, job.workflow) else null
+        val session = if (job.exposureDelta != null || job.maskPrefix != null || job.op != null) openSession(raw, xmp, job.workflow) else null
         session?.let { s ->
             job.exposureDelta?.let { s.adjustExposure(it) }
+            job.op?.let { op ->
+                if (job.opEnable) {
+                    val outcome = s.setEnabled(op, true)
+                    Log.i(TAG, "#$n case=${job.label} enableOutcome=$outcome op=$op")
+                }
+                job.opParamsHex?.let { hex ->
+                    val bytes = try {
+                        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                    } catch (e: IllegalArgumentException) {
+                        null
+                    }
+                    val outcome = if (bytes == null) null else s.setParams(op, 0, bytes)
+                    Log.i(TAG, "#$n case=${job.label} paramsOutcome=${outcome ?: "INVALID_HEX"} op=$op bytes=${bytes?.size ?: -1}")
+                    if (outcome != EditOutcome.APPLIED) s.reset()
+                }
+            }
             job.maskPrefix?.let { prefix ->
                 val blend = File(directory, "$prefix.blend.bin").readBytes()
                 val formsFile = File(directory, "$prefix.forms.tlv")
