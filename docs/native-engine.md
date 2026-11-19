@@ -1927,7 +1927,7 @@ make/model preset exists.
 The app copies these bytes for non-raw sessions only (`SidecarModules.kt`). The sidecar validator accepts these
 appends with that blend, and RAW behavior is unchanged.
 
-## Denoise (profiled) (dd.40, 2026-11-18) — app module NOT finished (wavelet curve editor open)
+## Denoise (profiled) (dd.40, 2026-11-18; wavelet curve editor phase 2 done app-side 2026-11-19)
 
 The darkroom gets darktable's `denoiseprofile` module ("denoise (profiled)", v12, 416 bytes; the layout was verified
 against the decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`) as a "Denoise (profiled)" card in the correct
@@ -1939,8 +1939,11 @@ size/search radius/scattering in manual non-local means, central pixel weight in
 color mode combobox (RGB/Y0U0V0) in both wavelet modes, and the four toggles (whitebalance-adaptive transform, fix
 various bugs in algorithm, upgrade profiled transform, compensate highlight preservation). The noise profile
 autodetects from the EXIF (`a[0] = -1`), so there is no profile combobox (the 300+ camera database is not queryable,
-like Lensfun). NOT finished: the wavelet curve editor over the x/y arrays (offsets 60..395) is phase 2; until then
-the card is marked as not finished. Engine side: `EDITABLE_OPERATIONS` gains `denoiseprofile` (MAX_EDITS 28 -> 29),
+like Lensfun). The wavelet curve editor over the x/y arrays (offsets 60..395) landed app-side 2026-11-19: the
+"Edit denoise" full-screen editor (`DenoiseEditor`/`DenoiseScreens.kt`, wavelet modes only like desktop's
+`box_wavelets`) edits the x[6][7]/y[6][7] curves per channel (all/R/G/B or Y0/U0V0 tabs, gaussian brush drag,
+double-tap reset, Catmull-Rom curve like `catmull_rom_*`/`CurveDataSample`) and lands as one whole-params edit
+(`EditSession.setParams`), so the engine side is unchanged. Engine side: `EDITABLE_OPERATIONS` gains `denoiseprofile` (MAX_EDITS 28 -> 29),
 the host allowlists it with capability bit 28 (`DD_EDIT_CAPABILITY_DENOISEPROFILE`), and the validator accepts the
 native RGB default blend (colorspace 4 scene / 3 display, as desktop-written sidecars carry). Engine package dd.40
 (tag `droidtable-5.6.2-dd.40` at the same fork commit `dddf6ace04`), published as

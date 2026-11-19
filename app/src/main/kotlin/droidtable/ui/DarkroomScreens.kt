@@ -117,6 +117,7 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.vignetteEditing != null -> VignetteEditorScreen(model)
                 model.maskEditing != null -> MaskEditorScreen(model)
                 model.retouchEditing != null -> RetouchEditorScreen(model)
+                model.denoiseEditing != null -> DenoiseEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
@@ -928,6 +929,8 @@ private fun EditModuleButton(panel: ModulePanel, model: DarkroomViewModel) {
             FilledTonalButton(model::openVignetteEditor, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit vignette") }
         DarkroomModel.RETOUCH ->
             FilledTonalButton({ model.openRetouchEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit retouch") }
+        DarkroomModel.DENOISEPROFILE ->
+            FilledTonalButton({ model.openDenoiseEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.canEditWaveletCurves) { Text("Edit denoise") }
         DarkroomModel.CROP -> {
             val state = model.cropState ?: return
             FilledTonalButton(model::openCropEditor, Modifier.fillMaxWidth(), enabled = state.editable) { Text("Edit crop") }

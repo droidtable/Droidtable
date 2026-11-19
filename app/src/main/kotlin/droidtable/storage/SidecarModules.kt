@@ -926,8 +926,9 @@ object ModuleLayouts {
      * order (nlmeans, its auto variant, wavelets, its auto variant, compute variance); the sliders show per mode like
      * desktop's `gui_update`: strength always, overshooting in the auto modes, shadows/bias in the manual modes,
      * patch size/search radius/scattering in manual non-local means, central pixel weight in both nlmeans modes, the
-     * wavelet color mode in both wavelet modes. The wavelet curve arrays x/y (offsets 60..395) and the noise profile
-     * a/b (32..55, a[0] = -1 autodetects from the EXIF) have no editor yet — phase 2 adds the wavelet curve editor.
+     * wavelet color mode in both wavelet modes. The wavelet curve arrays x/y (offsets 60..395, x[6][7]/y[6][7]) are
+     * edited by the full-screen wavelet curve editor (DenoiseEditor/DenoiseScreens); the noise profile a/b (32..55,
+     * a[0] = -1 autodetects from the EXIF) stays without an editor by design.
      */
     private fun dn(
         offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,

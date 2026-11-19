@@ -82,6 +82,8 @@ class ModulePanel(
     val operation: String = id,
     /** Rotate and perspective only: whether "Edit" (the full-screen straightening editor) can open. */
     val canStraighten: Boolean = false,
+    /** Denoise (profiled) only: whether "Edit denoise" (the full-screen wavelet curve editor) can open — the wavelet modes only. */
+    val canEditWaveletCurves: Boolean = false,
     /**
      * The instance's mask state for the card's "Masks" button (Roadmap_mask.md M3); `null` when the
      * module cannot carry a mask (not in [blendingOps]) or has no instance in the history.
@@ -316,6 +318,9 @@ class DarkroomModel(val session: EditSession) {
                     notes, m.pages, page, instance = instance, editable = editable,
                     canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
                     operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
+                    // desktop shows the wavelet graph only in the wavelet modes (box_wavelets), like the color mode combobox
+                    canEditWaveletCurves = m.id == DENOISEPROFILE && editable &&
+                        sliders.firstOrNull { it.field == ModuleLayouts.DN_WAVELET_COLOR_MODE }?.visible == true,
                     mask = if (EngineProtocol.MASKS_SUPPORTED) maskSummary(m.operation, instance) else null,
                 )
             }
@@ -833,6 +838,29 @@ class DarkroomModel(val session: EditSession) {
         return session.setEnabled(editor.operation, true, editor.priority)
     }
 
+    // ---- denoise (profiled) (its own full-screen wavelet curve editor) -------------
+
+    /**
+     * Opens the full-screen "Edit denoise" wavelet curve editor on the card's instance; `null` while the module
+     * cannot be edited or the mode is not a wavelet mode (desktop hides box_wavelets, graph included, otherwise).
+     * The editor works on the instance's whole params blob (the x/y curve arrays are not single fields).
+     */
+    fun openDenoiseEditor(panelId: String): DenoiseEditor? {
+        val module = moduleOf(panelId) ?: return null
+        if (module.id != DENOISEPROFILE) return null
+        val instance = instanceOf(panelId)
+        if (!session.canEdit(ModuleLayouts.DN_STRENGTH, instance)) return null
+        val mode = Math.round(session.value(ModuleLayouts.DN_MODE, instance) ?: ModuleLayouts.DN_MODE.neutral)
+        if (mode != 1 && mode != 4) return null // wavelets, wavelets auto
+        val params = session.paramsOf(module.operation, instance)
+            ?: ModuleLayouts.defaultParams(module.operation, raw = session.raw) ?: return null
+        return DenoiseEditor(module.operation, instance, params)
+    }
+
+    /** The editor's check button: the edited curve arrays land as one whole-params edit (like retouch's). */
+    fun acceptDenoiseEditor(editor: DenoiseEditor): EditOutcome =
+        session.setParams(editor.operation, editor.priority, editor.params())
+
     /**
      * The wand button of a toneequal compensation slider: computes the auto-adjust value from the preview's
      * raw log-luminance histogram [baseHist] (ToneEqualGeometry.autoExposureBoost/autoContrastBoost, ported
@@ -1062,7 +1090,6 @@ class DarkroomModel(val session: EditSession) {
             Module(FRAMING, "Framing", "borders", ModuleLayouts.FRAMING),
             Module(RETOUCH, "Retouch", "retouch", ModuleLayouts.RETOUCH),
             Module(COLOR_HARMONIZER, "Color harmonizer", "colorharmonizer", ModuleLayouts.COLOR_HARMONIZER),
-            // the wavelet curve editor (x/y arrays) is phase 2: until then the card is marked not finished
             Module(DENOISEPROFILE, "Denoise (profiled)", "denoiseprofile", ModuleLayouts.DENOISEPROFILE),
         )
     }

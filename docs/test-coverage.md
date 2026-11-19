@@ -115,7 +115,7 @@ Instance counts appear in parentheses.
 | monochrome | `monochrome` | — not tested | — |  |
 | negadoctor | `negadoctor` | — not tested | — |  |
 | astrophoto denoise | `nlmeans` | ✅ tested | all fixtures via the dd.24 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-nlmeans` run), on-device dd.24 PASS; Lab blend for new instances |
-| denoise (profiled) | `denoiseprofile` | ⚠️ partial — NOT finished | all fixtures via the dd.40 host proof | app edits all controls except the wavelet curve arrays x/y (phase 2 open); single-threaded proofs (output depends on thread count); RGB scene/display blend for new instances |
+| denoise (profiled) | `denoiseprofile` | ✅ tested | all fixtures via the dd.40 host proof | app edits all controls including the wavelet curve arrays x/y (phase 2 done 2026-11-19, `DenoiseEditorTest`); single-threaded proofs (output depends on thread count); RGB scene/display blend for new instances |
 | overexposed | `overexposed` | — not tested | — |  |
 | composite | `overlay` | — not tested | — |  |
 | rgb primaries | `primaries` | ✅ tested | all fixtures via the dd.22 host proof | all 8 params edited; XMP oracle + pixel-identical desktop reloads (`host-primaries` run), on-device dd.22 PASS; hue/purity slider gradient tracks ported from darktable's painting code (`PrimariesGradientTest`, lcms reference values); drags commit on release (`PrimariesTest`) |
@@ -818,18 +818,24 @@ ops for the 8136 fixture (`exposure` in, `flip`/`crop`/`temperature` out — the
 (`compatibility\local\host-mask-preview61116T075059732Z`). APK check: `libdroidtable_host.so` /
 `libdroidtable_jni.so` in `app-debug.apk` export `dd_host_blending_operations`.
 
-## Denoise (profiled), all controls except the wavelet curves (dd.40, 2026-11-18) — module NOT finished
+## Denoise (profiled), all controls including the wavelet curves (dd.40, 2026-11-18; phase 2 done 2026-11-19)
 
 JVM: `DenoiseprofileTest` (6: editable operation, v12/416-byte layout verified against the decoded
 `docs/IMG_8136.CR2.xmp` item, desktop defaults, the mode combobox in darktable's enum declaration order, the
 mode-dependent widget visibility of `gui_update`, the RGB scene/display default blend as desktop writes it, and a
-validator-accepted new-instance save) and `EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`;
-827 tests, 0 failures. The card mirrors desktop darktable 5.6.2's `denoiseprofile` GUI (mode combobox with all five
+validator-accepted new-instance save), `DenoiseEditorTest` (7: x[6][7]/y[6][7] offsets 60/228, channel tabs per color
+mode, the gaussian brush of `dt_iop_denoiseprofile_get_params`, double-tap reset, the Catmull-Rom lut of
+`catmull_rom_*`/`CurveDataSample` including the [0,1] clamp, wavelet-mode-only editor opening and panel flag, and a
+validator-accepted whole-params curve edit) and
+`EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`; 827 tests, 0 failures at dd.40 (the phase-2
+tests add 7 more). The card mirrors desktop darktable 5.6.2's `denoiseprofile` GUI (mode combobox with all five
 modes, strength, overshooting in the auto modes, shadows/bias in the manual modes, patch size/search
 radius/scattering in manual non-local means, central pixel weight in both nlmeans modes, wavelet color mode in both
 wavelet modes, the four toggles); the noise profile autodetects from the EXIF (a[0] = -1), so no profile combobox.
-NOT finished: the wavelet curve editor over the x/y arrays (offsets 60..395) is phase 2 and tracked open in
-`ROADMAP.md`.
+The "Edit denoise" full-screen editor (`DenoiseScreens.kt`, logic in `DenoiseEditor`) covers the wavelet curve arrays
+x/y (offsets 60..395) in the wavelet modes, like desktop's graph: all six channel curves overlaid (selected opaque),
+channel tabs all/R/G/B or Y0/U0V0, gaussian brush drag with adjustable radius, double-tap reset, Catmull-Rom curve.
+The edit lands as one whole-params edit (`EditSession.setParams`), so the engine needs no change beyond dd.40.
 
 Native proof (dd.40 adapter): `tools\Test-HostDenoiseprofile.ps1` starts from the introspected defaults and edits
 strength, non-local-means mode with patch size/search radius/scattering, shadows/bias and the toggles step by step

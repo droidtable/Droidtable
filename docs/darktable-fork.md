@@ -291,11 +291,12 @@ in the edit allowlist with capability bit 24 (`DD_EDIT_CAPABILITY_COLOR_HARMONIZ
 `dd_host_hue_auto` pick call for the anchor/custom-hue pipettes. The tag exists locally only; push it to the fork
 (remote `origin`) to publish, then set `engineSource.status` back to `published` in `compatibility/darktable-target.json`.
 
-## Denoise (profiled) edits (dd.40, 2026-11-18) — app side NOT finished (wavelet curve editor open)
+## Denoise (profiled) edits (dd.40, 2026-11-18; wavelet curve editor added app-side 2026-11-19)
 
 `droidtable-5.6.2-dd.40` also points at `dddf6ace04`: `src/iop/denoiseprofile.c` is already in the engine, so the
 fork is unchanged. Only the Droidtable adapter changed: `denoiseprofile` in the edit allowlist with capability bit 28
-(`DD_EDIT_CAPABILITY_DENOISEPROFILE`). The app's GUI edits every control desktop exposes except the wavelet curve
-arrays (x/y per band and channel), which get an editor in a later step — until then the module is tracked as not
-finished. Push the tag to the fork (remote `origin`) to publish, then set `engineSource.status` back to `published`
+(`DD_EDIT_CAPABILITY_DENOISEPROFILE`). The app's GUI edits every control desktop exposes, including the wavelet curve
+arrays (x/y per band and channel) through the full-screen "Edit denoise" editor (`DenoiseEditor`/`DenoiseScreens.kt`);
+the curve edit rides the same whole-params edit path, so no further engine change is needed. Push the tag to the fork
+(remote `origin`) to publish, then set `engineSource.status` back to `published`
 in `compatibility/darktable-target.json`.

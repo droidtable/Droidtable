@@ -764,7 +764,7 @@ preview w, h, the forward pairs, the backward pairs (row-major, y outer). The pr
 `DD_PROBE_MASK_GEOMETRY=GRID` (`mask-geometry.txt`, after all edits); `tools\Test-HostMaskGeometry.ps1` checks the
 round trip, an analytic rawprepare + orientation (+ crop) golden and the rendered position of a circle mask.
 
-## Denoise (profiled) edits (dd.40, 2026-11-18) — app side NOT finished (wavelet curve editor open)
+## Denoise (profiled) edits (dd.40, 2026-11-18; wavelet curve editor added app-side 2026-11-19)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `denoiseprofile` (v12, 416 bytes; the layout was
 verified against the decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`: radius/nbhood/strength/shadows/bias/
@@ -775,8 +775,9 @@ report adds `DD_EDIT_CAPABILITY_DENOISEPROFILE` (bit 28). The module is already 
 change (tag `droidtable-5.6.2-dd.40` points at the same fork commit `dddf6ace04`). A new base instance gets the
 introspected defaults (radius 1, nbhood 7, strength 1, mode wavelets, wavelet color mode Y0U0V0, x[c][b] = b/6,
 y = 0.5, all four toggles on) and the workflow-dependent RGB default blend (colorspace 4 scene / 3 display, as
-desktop writes). The app edits every control desktop's gui_init exposes except the wavelet curve arrays x/y, which
-have no editor yet (phase 2) — the module is tracked as not finished until then. `tools\Test-HostDenoiseprofile.ps1`
+desktop writes). The app edits every control desktop's gui_init exposes, including the wavelet curve arrays x/y through the
+full-screen "Edit denoise" editor (the curve edit rides the same whole-params edit, so no adapter change is needed
+beyond dd.40). `tools\Test-HostDenoiseprofile.ps1`
 starts from the defaults and edits strength, non-local-means mode with patch size/search radius/scattering,
 shadows/bias and the toggles per fixture, single-threaded (denoiseprofile output depends on the thread count): XMP
 oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render; the probe reports

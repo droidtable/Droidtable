@@ -89,6 +89,13 @@ class MaskEditing(val panelId: String, val editor: MaskEditor, val mapping: Mask
 class RetouchEditing(val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap)
 
 /**
+ * The open full-screen "Edit denoise" wavelet curve editor: the card's id and the editor state (the instance's
+ * whole params blob with the edited x/y curve arrays). It needs no bitmap and no engine call — the check button
+ * applies the blob through the normal edit path (DarkroomModel.acceptDenoiseEditor).
+ */
+class DenoiseEditing(val panelId: String, val editor: DenoiseEditor)
+
+/**
  * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
  * field id (one of EngineProtocol.PICK_TARGETS) to the region editor's hint text.
  */
@@ -171,6 +178,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open full-screen retouch editor, drawn on the current preview bitmap, or null. */
     var retouchEditing by mutableStateOf<RetouchEditing?>(null)
+    /** The open full-screen "Edit denoise" wavelet curve editor, or null. */
+    var denoiseEditing by mutableStateOf<DenoiseEditing?>(null)
+        private set
     /** True while the retouch editor waits for the engine's mask geometry. */
     private var retouchOpening = false
         private set
@@ -489,6 +499,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         vignetteEditing = null
         maskEditing = null
         retouchEditing = null
+        denoiseEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -1022,6 +1033,34 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The retouch editor's X button and the back gesture: nothing changes. */
     fun cancelRetouchEditor() {
         retouchEditing = null
+    }
+
+    /**
+     * The "Edit denoise" button of the denoise (profiled) card: opens the full-screen wavelet curve editor on the
+     * card's instance (wavelet modes only, like desktop's box_wavelets). No preview or engine call is needed; the
+     * check button ([acceptDenoiseEditor]) applies the edited curve arrays as one whole-params edit.
+     */
+    fun openDenoiseEditor(panelId: String) {
+        val m = model ?: return
+        val editor = m.openDenoiseEditor(panelId)
+            ?: run { message = "The wavelet curves can be edited in a wavelet mode (wavelets / wavelets auto)."; return }
+        denoiseEditing = DenoiseEditing(panelId, editor)
+    }
+
+    /** The denoise editor's check button. */
+    fun acceptDenoiseEditor() {
+        val m = model ?: return
+        val editing = denoiseEditing ?: return
+        denoiseEditing = null
+        val outcome = m.acceptDenoiseEditor(editing.editor)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The denoise curves cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The denoise editor's X button and the back gesture: nothing changes. */
+    fun cancelDenoiseEditor() {
+        denoiseEditing = null
     }
 
     /**

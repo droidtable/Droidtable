@@ -10,6 +10,20 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
+ * Re-roots a path recorded in a fixture's command.json at the current `compatibility/local` tree. The
+ * fixtures were recorded when the repo lived at another absolute location (pre-rename), so the recorded
+ * paths are stale; only the part from `compatibility/local` onward is meaningful. Paths outside the
+ * tree (engine install dirs) are returned unchanged.
+ */
+internal fun fixturePath(local: File, recorded: String): File {
+    val norm = recorded.replace('/', '\\')
+    val marker = "\\compatibility\\local\\"
+    val idx = norm.indexOf(marker, ignoreCase = true)
+    if (idx < 0) return File(recorded)
+    return File(local, norm.substring(idx + marker.length).replace('\\', File.separatorChar))
+}
+
+/**
  * The Kotlin module reader and parameter layouts against the private fixtures: for the six 4b edit
  * cases the instance read from the opened sidecar must equal the original params of the
  * native probe, and the session's edit must equal the probe except for the one edited float.
@@ -28,16 +42,17 @@ class EditSessionFixtureParityTest {
     @Test
     fun sessionsReproduceTheNativeProbesOnRealSidecars() {
         assumeTrue("private fixtures not present", local != null)
-        val run = File(local, "host-adapter").listFiles { f -> f.isDirectory && File(f, "result.json").isFile }
+        val root = local!!
+        val run = File(root, "host-adapter").listFiles { f -> f.isDirectory && File(f, "result.json").isFile }
             ?.maxByOrNull { it.name }
         assumeTrue("no host-adapter run", run != null)
         for (name in cases) {
             val args = JSONObject(File(run, "$name/command.json").readText().trimStart('\uFEFF')).getJSONArray("arguments")
             val operation = args.getString(11)
             val priority = args.getString(13).toInt()
-            val probe = File(args.getString(12)).readBytes()
-            val original = File(args.getString(12) + ".original").readBytes()
-            val xmp = File(args.getString(4)).readBytes()
+            val probe = fixturePath(root, args.getString(12)).readBytes()
+            val original = fixturePath(root, args.getString(12) + ".original").readBytes()
+            val xmp = fixturePath(root, args.getString(4)).readBytes()
 
             val instance = SidecarModules.activeInstance(xmp, operation, priority)!!
             assertArrayEquals(name, original, instance.params)

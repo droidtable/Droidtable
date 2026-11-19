@@ -31,12 +31,13 @@ class SidecarValidatorFixtureParityTest {
 
     private fun load(run: File, name: String): Case {
         val dir = File(run, name)
+        val root = local!!
         val args = JSONObject(File(dir, "command.json").readText().trimStart('\uFEFF')).getJSONArray("arguments")
         val edit = SidecarEdit(
-            args.getString(11), File(args.getString(12)).readBytes(), args.getString(13).toInt(),
+            args.getString(11), fixturePath(root, args.getString(12)).readBytes(), args.getString(13).toInt(),
         )
         return Case(
-            File(args.getString(4)).readBytes(),
+            fixturePath(root, args.getString(4)).readBytes(),
             File(dir, "sidecar-1.xmp").readBytes(),
             File(dir, "initialized-1.xmp").readBytes(),
             edit,
