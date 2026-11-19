@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,6 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -81,13 +84,26 @@ private fun channelColor(colorMode: Int, ch: Int, alpha: Float): Color? = when (
 fun DenoiseEditorScreen(model: DarkroomViewModel) {
     val editing = model.denoiseEditing ?: return
     val editor = editing.editor
+    val bitmap = editing.bitmap
     var revision by remember(editor) { mutableIntStateOf(0) }
     BackHandler { model.cancelDenoiseEditor() }
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(model::cancelDenoiseEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
             Text("Edit denoise", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
             IconButton(model::acceptDenoiseEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
+        }
+        // the current preview, fitted like the other full-screen editors (crop/vignette/masks)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val fit = ViewTransform.fit(size.width, size.height, bitmap.width, bitmap.height)
+                drawImage(
+                    imageBitmap,
+                    dstOffset = IntOffset(((size.width - fit.width) / 2f).toInt(), ((size.height - fit.height) / 2f).toInt()),
+                    dstSize = IntSize(fit.width.toInt(), fit.height.toInt()),
+                )
+            }
         }
         // the channel tabs, like desktop's notebook (all/R/G/B in RGB mode, Y0/U0V0 in Y0U0V0)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -100,9 +116,7 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            DenoiseGraph(editor, revision) { revision++ }
-        }
+        DenoiseGraph(editor, revision) { revision++ }
         // the brush radius: desktop's scroll wheel over the graph
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Brush", Modifier.padding(end = 8.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)

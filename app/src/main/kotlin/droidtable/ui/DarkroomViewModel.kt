@@ -89,11 +89,12 @@ class MaskEditing(val panelId: String, val editor: MaskEditor, val mapping: Mask
 class RetouchEditing(val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap)
 
 /**
- * The open full-screen "Edit denoise" wavelet curve editor: the card's id and the editor state (the instance's
- * whole params blob with the edited x/y curve arrays). It needs no bitmap and no engine call — the check button
- * applies the blob through the normal edit path (DarkroomModel.acceptDenoiseEditor).
+ * The open full-screen "Edit denoise" wavelet curve editor: the card's id, the editor state (the instance's
+ * whole params blob with the edited x/y curve arrays) and the current preview bitmap, shown above the graph
+ * like the other full-screen editors. No engine call is needed — the check button applies the blob through
+ * the normal edit path (DarkroomModel.acceptDenoiseEditor).
  */
-class DenoiseEditing(val panelId: String, val editor: DenoiseEditor)
+class DenoiseEditing(val panelId: String, val editor: DenoiseEditor, val bitmap: Bitmap)
 
 /**
  * The fields with the region-pick auto button (the pipette next to the value, like the exposure card's):
@@ -1037,14 +1038,17 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * The "Edit denoise" button of the denoise (profiled) card: opens the full-screen wavelet curve editor on the
-     * card's instance (wavelet modes only, like desktop's box_wavelets). No preview or engine call is needed; the
-     * check button ([acceptDenoiseEditor]) applies the edited curve arrays as one whole-params edit.
+     * card's instance (wavelet modes only, like desktop's box_wavelets), drawn on the current preview bitmap like
+     * the other full-screen editors. The check button ([acceptDenoiseEditor]) applies the edited curve arrays as
+     * one whole-params edit.
      */
     fun openDenoiseEditor(panelId: String) {
         val m = model ?: return
         val editor = m.openDenoiseEditor(panelId)
             ?: run { message = "The wavelet curves can be edited in a wavelet mode (wavelets / wavelets auto)."; return }
-        denoiseEditing = DenoiseEditing(panelId, editor)
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The denoise editor needs the preview first."; return }
+        denoiseEditing = DenoiseEditing(panelId, editor, ready.bitmap)
     }
 
     /** The denoise editor's check button. */
