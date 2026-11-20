@@ -13,7 +13,8 @@ param(
 # private copy of a mask fixture's XMP, in one engine process:
 #   1 plain render | 2 render with a drawn circle mask on exposure prio 1 | 3 a refused mask edit on
 #     flip (not blending-capable) saved as a no-op | 4 save the mask edit | 5 render the saved XMP |
-#   6 the drawn-mask geometry of the original XMP (dd_host_mask_geometry through Binder + JNI)
+#   6 the drawn-mask geometry of the original XMP (dd_host_mask_geometry through Binder + JNI) |
+#   7 graduatednd's module-frame geometry of the same XMP (dd_host_module_geometry, protocol 12)
 # Checks: the mask edit changes pixels; the save publishes a verified XMP that the independent Python
 # oracle accepts as "original + one mask edit" (blend + masks TLV); the refusal wrote nothing; the
 # reload renders like the edit preview; desktop darktable reloading the saved XMP matches the phone's
@@ -71,10 +72,11 @@ $jobs = @(
     "reject-flip|$raw|$work|$MaxDimension|mask=edit1,maskop=flip,maskprio=0,save",
     "mask-save|$raw|$work|$MaxDimension|mask=edit1,maskop=exposure,maskprio=1,save",
     "reload|$raw|$work|$MaxDimension",
-    "geometry|$raw|geometry.xmp|$MaxDimension|geometry"
+    "geometry|$raw|geometry.xmp|$MaxDimension|geometry",
+    "module-geometry|$raw|geometry.xmp|$MaxDimension|geometry,geomop=graduatednd:0"
 ) -join ';'
 Invoke-Adb @('push', $xmpLocal, "$remote/geometry.xmp") | Out-Null
-Invoke-Adb @('shell', "rm -f $remote/geometry-6.txt") | Out-Null
+Invoke-Adb @('shell', "rm -f $remote/geometry-6.txt $remote/geometry-7.txt") | Out-Null
 
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
 Invoke-Adb @('logcat', '-G', '16M') | Out-Null
@@ -158,10 +160,23 @@ if ($checks.geometryAnswered) {
     $geometryReport | ForEach-Object { Write-Host "  $_" }
 } else { $checks.geometryMatchesDarktable = $false }
 
+# Module-frame geometry through Binder + JNI (dd_host_module_geometry, protocol 12) for graduatednd on the same XMP:
+# the round trip, and with no distorting module after graduatednd the identity map at the preview size
+# (check_graduatednd_geometry.py, geometry only).
+$moduleGeometry = Join-Path $run 'geometry-7.txt'
+$checks.moduleGeometryAnswered = (Get-Lines 7) -match 'geometry outcome=success'
+if ($checks.moduleGeometryAnswered) {
+    Invoke-Adb @('pull', "$remote/geometry-7.txt", $moduleGeometry) | Out-Null
+    $moduleReport = @(& $python -B (Join-Path $PSScriptRoot 'check_graduatednd_geometry.py') $moduleGeometry --expect-identity)
+    $checks.moduleGeometryMatchesDarktable = $LASTEXITCODE -eq 0
+    [IO.File]::WriteAllLines((Join-Path $run 'module-geometry-check.txt'), [string[]]$moduleReport)
+    $moduleReport | ForEach-Object { Write-Host "  $_" }
+} else { $checks.moduleGeometryMatchesDarktable = $false }
+
 [ordered]@{
     fixture = $FixtureId; checks = $checks
     maskVsPlain = $maskVsPlain; reloadVsEditPreview = $reloadVsPreview; desktopReloadVsPhonePreview = $desktopMetrics; desktopReload = $desktop
-    jobLines = @(1..6 | ForEach-Object { Get-Lines $_ })
+    jobLines = @(1..7 | ForEach-Object { Get-Lines $_ })
 } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8
 $checks.GetEnumerator() | ForEach-Object { Write-Host ("{0,-32} {1}" -f $_.Key, $(if ($_.Value) { 'PASS' } else { 'FAIL' })) }
 Write-Host "Results: $run"

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks dd_host_module_geometry for graduatednd against the rendered filter.
 
-  check_graduatednd_geometry.py MODULE_GEOMETRY_TXT --before PNG --after PNG --density D --hardness H
-                                --rotation R --offset O [--mask-geometry MASK_GEOMETRY_TXT] [--expect-identity]
+  check_graduatednd_geometry.py MODULE_GEOMETRY_TXT [--before PNG --after PNG --density D --hardness H
+                                --rotation R --offset O] [--mask-geometry MASK_GEOMETRY_TXT] [--expect-identity]
 
 MODULE_GEOMETRY_TXT is the probe's module-geometry.txt (same layout as mask-geometry.txt, but out[0..1] are the
 graduatednd instance's buffer size and the grid maps that buffer <-> the preview). --before is the preview with the
@@ -18,7 +18,8 @@ Checks (PASS/FAIL, non-zero exit on any FAIL):
   identity   with --expect-identity (no distorting module after graduatednd): every forward node is the identity.
   line       of the preview pixels the filter predicts clearly unchanged (0.5+length < -0.02) or clearly darkened
              (0.5+length > 0.3), at least 99 % are classified the same by the rendered before/after difference
-             (pixels darker than 3 % of the range in --before are skipped: black stays black).
+             (pixels darker than 3 % of the range in --before are skipped: black stays black). Skipped without
+             --before/--after (a geometry-only check, e.g. a dump from the phone).
 With --mask-geometry the same line check is printed for the pipe-input mapping (the pre-fix app frame) as
 "line-pipe-input" for the record; it is not a verdict.
 """
@@ -59,12 +60,12 @@ def classify(grid, backward, bw, bh, width, height, before, after, scale, args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("geometry")
-    parser.add_argument("--before", required=True)
-    parser.add_argument("--after", required=True)
-    parser.add_argument("--density", type=float, required=True)
-    parser.add_argument("--hardness", type=float, required=True)
-    parser.add_argument("--rotation", type=float, required=True)
-    parser.add_argument("--offset", type=float, required=True)
+    parser.add_argument("--before")
+    parser.add_argument("--after")
+    parser.add_argument("--density", type=float, default=0.0)
+    parser.add_argument("--hardness", type=float, default=0.0)
+    parser.add_argument("--rotation", type=float, default=0.0)
+    parser.add_argument("--offset", type=float, default=50.0)
     parser.add_argument("--mask-geometry")
     parser.add_argument("--expect-identity", action="store_true")
     args = parser.parse_args()
@@ -90,8 +91,12 @@ def main():
     if args.expect_identity:
         error = max(max(abs(forward[j * grid + i][0] - i / (grid - 1)), abs(forward[j * grid + i][1] - j / (grid - 1)))
                     for j in range(grid) for i in range(grid))
-        verdict("identity", error < 2e-3, f"max node error {error:.2e}")
+        verdict("identity", error < 2e-3 and abs(bw - pw) <= 1 and abs(bh - ph) <= 1,
+                f"max node error {error:.2e}, buffer {bw:.0f}x{bh:.0f} vs preview {pw:.0f}x{ph:.0f}")
 
+    if not args.before or not args.after:
+        print("line: SKIP (no --before/--after: geometry only)")
+        return 1 if failed else 0
     width, height, before, scale = read_png(args.before)
     _w, _h, after, _s = read_png(args.after)
     agree, total = classify(grid, backward, bw, bh, width, height, before, after, scale, args)

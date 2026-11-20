@@ -53,7 +53,8 @@ import java.util.concurrent.TimeUnit
  * `default-n.xmp` and logs its history operations and module order version instead of rendering.
  * `geometry` asks the open preview session for the drawn-mask geometry (session info, dd_host_mask_geometry, grid 65,
  * with the job's edits) and writes it to `geometry-n.txt` in the probe's format (grid, then one float per line)
- * instead of rendering.
+ * instead of rendering; `geomop=OPERATION:PRIORITY` asks for that module instance's own frame instead
+ * (protocol 12, dd_host_module_geometry, same file format).
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -74,6 +75,8 @@ class EngineDebugActivity : Activity() {
         val workflow: Workflow = Workflow.DEFAULT,
         val defaults: Boolean = false,
         val geometry: Boolean = false,
+        /** With [geometry]: `geomop=OPERATION:PRIORITY` asks for that instance's own frame (protocol 12, dd_host_module_geometry). */
+        val geometryOp: String? = null,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +115,7 @@ class EngineDebugActivity : Activity() {
                     } ?: Workflow.DEFAULT,
                     "defaults" in options,
                     "geometry" in options,
+                    options.firstOrNull { it.startsWith("geomop=") }?.substringAfter('='),
                 )
             }
         }
@@ -254,6 +258,8 @@ class EngineDebugActivity : Activity() {
         val request = SafRequests.createInfo(
             contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), sessionKey = Uri.fromFile(raw).toString(),
             workflow = job.workflow.value, maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = session?.edits.orEmpty(),
+            geometryOperation = job.geometryOp?.substringBefore(':'),
+            geometryPriority = job.geometryOp?.substringAfter(':', "0")?.toInt() ?: 0,
         )
         val result = try {
             client.sessionInfo(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)

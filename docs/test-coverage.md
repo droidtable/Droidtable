@@ -897,5 +897,6 @@ compression, the line itself moves the form. `EngineWorkerTest`: the module-fram
 first and calls `moduleGeometry`, and invalid requests (no grid, empty operation, negative priority) and native
 failures are rejected. Native proof: `tools\Test-HostGraduatedndGeometry.ps1` — run
 `compatibility\local\host-graduatednd-geometry\20261120T090549524Z`, all PASS on the three fixtures, each plain, with a
-crop and with a crop plus a 90 degree orientation (see native-engine.md). The view's Compose drawing and gestures are
-UI glue (no JVM test); they are checked on the phone.
+crop and with a crop plus a 90 degree orientation (see native-engine.md); on the phone `tools\Test-AndroidMasks.ps1`
+job 7 checks the module geometry through Binder + JNI (`compatibility\local\android-masks\20261120T095944867Z`, all
+PASS). The view's Compose drawing and gestures are UI glue (no JVM test); they are checked on the phone.

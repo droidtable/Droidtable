@@ -2033,6 +2033,9 @@ instance at density 0 then 3 (hardness 100, rotation 30, offset 40); the module 
 where nothing distorts after graduatednd, and the darkened pixels against the side of the line the grid predicts with
 process()'s formula: 99.99-100 % of the sampled pixels agree in all 9 cases (PASS); the pipe-input frame, for the
 record, agrees on only 36.7-99.3 %). `tools/Test-HostMaskGeometry.ps1` re-run for the shared code path:
-`compatibility/local/host-mask-geometry/20261120T093627639Z`, all PASS. JVM:
+`compatibility/local/host-mask-geometry/20261120T093627639Z`, all PASS. On the phone (engine dd.43):
+`tools/Test-AndroidMasks.ps1 -Install` gains job 7, graduatednd's module geometry through Binder + JNI (debug harness
+option `geomop=graduatednd:0`): round trip and identity map at the preview size, PASS together with all earlier
+device mask checks (`compatibility/local/android-masks/20261120T095944867Z`). JVM:
 `GraduatedndTest` (7), `MaskEditorTest`/`MaskGeometryTest` (ramp edges), `EngineWorkerTest` (module geometry request);
 full suite 851, 0 failures.
