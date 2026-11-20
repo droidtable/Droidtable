@@ -54,6 +54,8 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -1135,48 +1137,51 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * The graduated density view's preview button: renders the photo once with the line as drawn now (the pending
-     * edits plus the instance's current rotation/offset/hardness, DarkroomModel.graduatedndPreviewEdits) and shows it
-     * under the line. Nothing is applied; the check button still applies the line.
+     * The view's preview toggle (menu bar, the mask preview's icon): while on, the screen calls this after each line
+     * change (debounced, like the mask overlay); it renders the photo with the pending edits plus the line as drawn
+     * now (DarkroomModel.graduatedndPreviewEdits) into [graduatedndPreview], shown under the line. Nothing is
+     * applied; the check button still applies the line. Off clears the preview.
      */
-    fun previewGraduatednd() {
+    suspend fun refreshGraduatedndPreview(on: Boolean) {
+        if (!on) {
+            graduatedndPreview = null
+            return
+        }
         val m = model ?: return
         val photo = current ?: return
         val editing = graduatedndEditing ?: return
-        if (graduatedndPreviewing) return
         val edits = m.graduatedndPreviewEdits(editing.editor)
         val app = getApplication<Application>()
         graduatedndPreviewing = true
-        viewModelScope.launch {
-            val pngFile = File.createTempFile("graduatednd", ".png", previewDirectory)
-            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
-            try {
-                baselineFile.writeBytes(m.session.baseline.bytes)
-                val request = try {
-                    SafRequests.create(
-                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
-                        PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
-                    )
-                } catch (e: Exception) {
-                    message = "The preview cannot be requested: ${e.message}"
-                    return@launch
-                }
-                try {
-                    val result = await(client.render(request))
-                    if (graduatedndEditing !== editing) return@launch
-                    if (result.outcome != EngineOutcome.SUCCESS) {
-                        message = "The preview failed: ${result.outcome}: ${result.message}"
-                        return@launch
-                    }
-                    graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
-                } finally {
-                    SafRequests.close(request)
-                }
-            } finally {
-                baselineFile.delete()
-                pngFile.delete()
-                graduatedndPreviewing = false
+        val pngFile = File.createTempFile("graduatednd", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.create(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
+                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                )
+            } catch (e: Exception) {
+                message = "The preview cannot be requested: ${e.message}"
+                return
             }
+            try {
+                val result = await(client.render(request))
+                currentCoroutineContext().ensureActive() // toggled off or the line changed meanwhile
+                if (graduatedndEditing !== editing) return
+                if (result.outcome != EngineOutcome.SUCCESS) {
+                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    return
+                }
+                graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+            } finally {
+                SafRequests.close(request)
+            }
+        } finally {
+            baselineFile.delete()
+            pngFile.delete()
+            graduatedndPreviewing = false
         }
     }
 

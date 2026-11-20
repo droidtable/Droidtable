@@ -17,14 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,13 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import droidtable.R
 import droidtable.storage.MaskType
+import kotlinx.coroutines.delay
 
 /*
  * The "Edit graduated density" view: the module's line drawn on the current preview as a straight gradient form, in
  * the module's own frame (dd_host_module_geometry). It reuses the mask editor's canvas (MaskCanvas): drag the anchor
  * or the line to move it, the arrow handle to rotate it (the arrow points to the dense side), a dashed ramp edge to
- * set the hardness, and with "New line" draw a new line by dragging. "Preview" renders the photo once with the line
- * as drawn and shows it under the line (nothing is applied). X and the back gesture cancel; the check button
+ * set the hardness, and with "New line" draw a new line by dragging. The menu bar's preview toggle (the mask preview's
+ * icon) shows the photo rendered with the line as drawn, re-rendered after each change (nothing is applied). X and the back gesture cancel; the check button
  * applies rotation, offset and hardness. Compose UI cannot run as a JVM test, so the logic sits in
  * GraduatedndEditor/GraduatedndGeometry/MaskEditor (GraduatedndTest, MaskEditorTest); what remains here is drawing
  * and wiring, checked on the phone.
@@ -58,6 +60,12 @@ fun GraduatedndEditorScreen(model: DarkroomViewModel) {
     var revision by remember(editor) { mutableIntStateOf(0) }
     var shapeTool by remember(editor) { mutableStateOf<Int?>(null) }
     var transform by remember(editor) { mutableStateOf(ViewTransform()) }
+    // the preview toggle: while on, the photo is re-rendered with the line as drawn after each change (debounced)
+    var showPreview by remember(editor) { mutableStateOf(false) }
+    LaunchedEffect(editor, showPreview, revision) {
+        if (showPreview) delay(400) // debounce drags: the effect restarts on every revision change
+        model.refreshGraduatedndPreview(showPreview)
+    }
     BackHandler { model.cancelGraduatedndEditor() }
     val onChanged: () -> Unit = { editor.normalize(); revision += 1 }
     val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
@@ -72,32 +80,49 @@ fun GraduatedndEditorScreen(model: DarkroomViewModel) {
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        GraduatedndControls(
-            editor, shapeTool, { shapeTool = it }, revision, model.graduatedndPreviewing, model::previewGraduatednd, modifier,
-        )
+        GraduatedndControls(editor, shapeTool, { shapeTool = it }, revision, modifier)
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
             canvas(Modifier.weight(1f).fillMaxHeight())
             controls(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight())
             VerticalDivider()
-            GraduatedndSideMenuBar(model, transform) { transform = it }
+            GraduatedndSideMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
         }
     } else {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
-            GraduatedndMenuBar(model, transform) { transform = it }
+            GraduatedndMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
             canvas(Modifier.weight(1f).fillMaxWidth())
             controls(Modifier.fillMaxWidth())
         }
     }
 }
 
-/** Portrait menu bar: X cancels, the title, zoom reset and the check button accepts. */
+/** The preview toggle: the mask preview's icon, highlighted while on, a small spinner while it renders. */
 @Composable
-private fun GraduatedndMenuBar(model: DarkroomViewModel, transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit) {
+private fun PreviewToggle(model: DarkroomViewModel, on: Boolean, onToggle: (Boolean) -> Unit) {
+    IconButton(
+        onClick = { onToggle(!on) },
+        colors = if (on) IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) else IconButtonDefaults.iconButtonColors(),
+    ) {
+        if (on && model.graduatedndPreviewing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_mask_show), if (on) "Hide the preview" else "Show the preview", Modifier.size(20.dp))
+    }
+}
+
+/** Portrait menu bar: X cancels, the title, the preview toggle, zoom reset and the check button accepts. */
+@Composable
+private fun GraduatedndMenuBar(
+    model: DarkroomViewModel, showPreview: Boolean, onShowPreview: (Boolean) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(model::cancelGraduatedndEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
         Text("Graduated density", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        PreviewToggle(model, showPreview, onShowPreview)
         if (transform.zoomed) {
             Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
             IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
@@ -106,15 +131,19 @@ private fun GraduatedndMenuBar(model: DarkroomViewModel, transform: ViewTransfor
     }
 }
 
-/** Right-side bar in landscape, like the other full-screen editors. */
+/** Right-side bar in landscape, like the mask editor's: accept, cancel, the preview toggle, the zoom reset at the bottom. */
 @Composable
-private fun GraduatedndSideMenuBar(model: DarkroomViewModel, transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit) {
+private fun GraduatedndSideMenuBar(
+    model: DarkroomViewModel, showPreview: Boolean, onShowPreview: (Boolean) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+) {
     Column(
         Modifier.width(LayoutMode.MENU_BAR_DP.dp).fillMaxHeight().background(Color.Black).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconButton(model::acceptGraduatedndEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
         IconButton(model::cancelGraduatedndEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
+        PreviewToggle(model, showPreview, onShowPreview)
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
             IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
@@ -122,14 +151,10 @@ private fun GraduatedndSideMenuBar(model: DarkroomViewModel, transform: ViewTran
     }
 }
 
-/**
- * The "New line" tool, the "Preview" button (renders the photo once with the line as drawn, shown under the line;
- * nothing is applied) and the line's values as the module's sliders show them (rotation negated like desktop).
- */
+/** The "New line" tool and the line's values as the module's sliders show them (rotation negated like desktop). */
 @Composable
 private fun GraduatedndControls(
-    editor: GraduatedndEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int,
-    previewing: Boolean, onPreview: () -> Unit, modifier: Modifier = Modifier,
+    editor: GraduatedndEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, modifier: Modifier = Modifier,
 ) {
     Column(
         modifier.background(Color.Black.copy(alpha = 0.55f)).verticalScroll(rememberScrollState()).padding(12.dp),
@@ -146,17 +171,13 @@ private fun GraduatedndControls(
                     Text(" New line")
                 },
             )
-            FilledTonalButton(onPreview, enabled = !previewing) {
-                if (previewing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(if (previewing) " Rendering\u2026" else "Preview")
-            }
+            Text(
+                "Rotation %.1f\u00B0 \u00B7 hardness %.0f %%".format(-p.rotation, p.hardness),
+                color = Color.White, style = MaterialTheme.typography.bodyMedium,
+            )
         }
         Text(
-            "Rotation %.1f\u00B0 \u00B7 hardness %.0f %%".format(-p.rotation, p.hardness),
-            color = Color.White, style = MaterialTheme.typography.bodyMedium,
-        )
-        Text(
-            "Drag the line to move it, the arrow to rotate it (it points to the dense side) and a dashed edge to set the hardness. Preview renders the photo with the line as drawn now.",
+            "Drag the line to move it, the arrow to rotate it (it points to the dense side) and a dashed edge to set the hardness. The eye in the menu bar previews the photo with the line as drawn.",
             color = Color.White, style = MaterialTheme.typography.bodySmall,
         )
     }
