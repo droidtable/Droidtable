@@ -260,6 +260,46 @@ class GraduatedndTest {
     }
 
     @Test
+    fun thePreviewRendersTheDrawnLineWithoutApplyingIt() {
+        val m = model()
+        assertEquals(EditOutcome.APPLIED, m.set("gdDensity", 3f))
+        val before = m.session.edits.map { it.operation to it.params.toList() }
+        val editor = m.openGraduatedndEditor(DarkroomModel.GRADUATEDND)!!
+        editor.space = MaskSpace(4000f, 3000f)
+        editor.seed()
+        // unchanged line: the preview renders exactly the pending edits
+        assertEquals(before, m.graduatedndPreviewEdits(editor).map { it.operation to it.params.toList() })
+        editor.mask.rotateSelectedToward(0.2f, 0.3f)
+        editor.normalize()
+        val p = editor.params()
+        val edits = m.graduatedndPreviewEdits(editor)
+        val gd = edits.single { it.operation == "graduatednd" }
+        assertTrue(gd.enabled)
+        assertEquals(3f, le(gd.params).getFloat(0), 1e-6f) // the pending density edit is kept
+        assertEquals(p.rotation, le(gd.params).getFloat(8), 1e-4f)
+        assertEquals(p.offset, le(gd.params).getFloat(12), 1e-3f)
+        assertEquals(p.hardness, le(gd.params).getFloat(4), 1e-4f)
+        assertEquals(edits.size, m.session.edits.size)
+        // nothing reached the session: its edits are byte-identical to before the preview
+        assertEquals(before, m.session.edits.map { it.operation to it.params.toList() })
+        assertFalse(editor.params() == editor.initial)
+    }
+
+    @Test
+    fun thePreviewOfAnAbsentModuleSwitchesItOnOnlyInThePreview() {
+        val m = model()
+        val editor = m.openGraduatedndEditor(DarkroomModel.GRADUATEDND)!!
+        editor.space = MaskSpace.SQUARE
+        editor.seed()
+        assertTrue(m.graduatedndPreviewEdits(editor).none { it.operation == "graduatednd" })
+        editor.mask.addShapeFromDrag(MaskType.GRADIENT, 0.5f, 0.8f, 0.5f, 0.6f)
+        editor.normalize()
+        val gd = m.graduatedndPreviewEdits(editor).single { it.operation == "graduatednd" }
+        assertTrue(gd.enabled)
+        assertTrue(m.session.edits.none { it.operation == "graduatednd" })
+    }
+
+    @Test
     fun anUnchangedLineAddsNoEdit() {
         val m = model()
         val editor = m.openGraduatedndEditor(DarkroomModel.GRADUATEDND)!!

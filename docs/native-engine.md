@@ -2009,7 +2009,10 @@ line to move it, the arrow handle to rotate it (it points to the dense side), a 
 "New line" draws a new one; the check button applies rotation, offset and hardness as ordinary field edits (only the
 changed ones). The card's mask button is a normal mask editor again, so graduated density can carry drawn,
 parametric and raster masks like on desktop (the 2026-11-19 line mode of the mask editor is removed). Overlay only:
-the effect renders after the check button, like the vignette editor.
+the effect renders after the check button, like the vignette editor — or on demand with the view's "Preview" button
+(added 2026-11-20 at the owner's request): one normal preview render of the pending edits plus the instance's line as
+drawn (`EditSession.paramsPreviewEdit`, nothing applied), shown under the line until the next press; the check button
+still applies the line.
 
 Hardness is part of the line: in process() the density ramps over L * fh in [-0.5, 0.5] with fh =
 (1/R) / (1 - (0.5 + 0.45 h)) * 0.5, R = hypot(W, H) / H, so the ramp edges are the lines L = -+R (0.5 - 0.45 h),

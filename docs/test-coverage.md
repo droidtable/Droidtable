@@ -891,7 +891,8 @@ graduatednd.c's stops and darktable's `hsl2rgb`; `GraduatedndGeometry` against p
 the nearest-point anchor off the image, hardness/offset clamping; `GraduatedndEditor`: seed without change, no
 curvature handle, rotation keeps the hardness, an edge drag sets it and clamps at 0 %, a new line replaces the old
 one straight, accept writes rotation/offset/hardness without a blend mask and validates; an unchanged line adds no
-edit; the mask button's editor saves a real drawn mask). `MaskEditorTest` and `MaskGeometryTest`: the gradient mask's
+edit; the mask button's editor saves a real drawn mask; the "Preview" button's edits carry the drawn line and the
+pending density while the session stays byte-identical, and an absent module is switched on only in the preview). `MaskEditorTest` and `MaskGeometryTest`: the gradient mask's
 ramp edges are the two dashed border lines (gradient.c `_gradient_get_pts_border`), either edge grabs and sets the
 compression, the line itself moves the form. `EngineWorkerTest`: the module-frame geometry request applies the edits
 first and calls `moduleGeometry`, and invalid requests (no grid, empty operation, negative priority) and native

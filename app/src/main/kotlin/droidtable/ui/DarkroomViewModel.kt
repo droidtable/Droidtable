@@ -199,6 +199,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The open "Edit graduated density" view, drawn on the current preview bitmap, or null. */
     var graduatedndEditing by mutableStateOf<GraduatedndEditing?>(null)
         private set
+    /** The view's preview button result: the photo rendered with the line as drawn then (not applied), or null. */
+    var graduatedndPreview by mutableStateOf<Bitmap?>(null)
+        private set
+    /** True while the view's preview renders. */
+    var graduatedndPreviewing by mutableStateOf(false)
+        private set
     /** True while the graduated density view waits for the engine's module geometry. */
     private var graduatedndOpening = false
     /**
@@ -517,6 +523,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         maskEditing = null
         retouchEditing = null
         graduatedndEditing = null
+        graduatedndPreview = null
         denoiseEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
@@ -1097,6 +1104,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     }
                     editor.space = mapping.space
                     editor.seed()
+                    graduatedndPreview = null
                     graduatedndEditing = GraduatedndEditing(panelId, editor, mapping, ready.bitmap)
                 } finally {
                     SafRequests.closeInfo(request)
@@ -1113,6 +1121,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val editing = graduatedndEditing ?: return
         graduatedndEditing = null
+        graduatedndPreview = null
         val outcome = m.acceptGraduatedndEditor(editing.editor)
         message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The graduated density could not be changed ($outcome)."
         showPanels(m)
@@ -1122,6 +1131,53 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The graduated density view's X button and the back gesture: nothing changes. */
     fun cancelGraduatedndEditor() {
         graduatedndEditing = null
+        graduatedndPreview = null
+    }
+
+    /**
+     * The graduated density view's preview button: renders the photo once with the line as drawn now (the pending
+     * edits plus the instance's current rotation/offset/hardness, DarkroomModel.graduatedndPreviewEdits) and shows it
+     * under the line. Nothing is applied; the check button still applies the line.
+     */
+    fun previewGraduatednd() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editing = graduatedndEditing ?: return
+        if (graduatedndPreviewing) return
+        val edits = m.graduatedndPreviewEdits(editing.editor)
+        val app = getApplication<Application>()
+        graduatedndPreviewing = true
+        viewModelScope.launch {
+            val pngFile = File.createTempFile("graduatednd", ".png", previewDirectory)
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            try {
+                baselineFile.writeBytes(m.session.baseline.bytes)
+                val request = try {
+                    SafRequests.create(
+                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
+                        PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                    )
+                } catch (e: Exception) {
+                    message = "The preview cannot be requested: ${e.message}"
+                    return@launch
+                }
+                try {
+                    val result = await(client.render(request))
+                    if (graduatedndEditing !== editing) return@launch
+                    if (result.outcome != EngineOutcome.SUCCESS) {
+                        message = "The preview failed: ${result.outcome}: ${result.message}"
+                        return@launch
+                    }
+                    graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+                } finally {
+                    SafRequests.close(request)
+                }
+            } finally {
+                baselineFile.delete()
+                pngFile.delete()
+                graduatedndPreviewing = false
+            }
+        }
     }
 
     /**

@@ -825,6 +825,19 @@ class DarkroomModel(val session: EditSession) {
     }
 
     /**
+     * The edits the graduated density view's preview button renders: the pending edits with the instance's current
+     * line (rotation/offset/hardness from [editor]) in place of its pending edit — nothing is applied to the session.
+     */
+    fun graduatedndPreviewEdits(editor: GraduatedndEditor): List<SidecarEdit> {
+        val p = editor.params()
+        val preview = session.paramsPreviewEdit(
+            GRADUATEDND, editor.priority,
+            listOf(ModuleLayouts.GD_ROTATION to p.rotation, ModuleLayouts.GD_OFFSET to p.offset, ModuleLayouts.GD_HARDNESS to p.hardness),
+        )
+        return session.edits.filter { it.operation != GRADUATEDND || it.priority != editor.priority } + listOfNotNull(preview)
+    }
+
+    /**
      * The graduated density view's check button: the line's rotation, offset and hardness as ordinary field edits of
      * the instance (desktop's button_released: p->rotation, p->offset, one history item), only the ones that changed.
      */

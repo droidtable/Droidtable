@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +44,8 @@ import droidtable.storage.MaskType
  * The "Edit graduated density" view: the module's line drawn on the current preview as a straight gradient form, in
  * the module's own frame (dd_host_module_geometry). It reuses the mask editor's canvas (MaskCanvas): drag the anchor
  * or the line to move it, the arrow handle to rotate it (the arrow points to the dense side), a dashed ramp edge to
- * set the hardness, and with "New line" draw a new line by dragging. X and the back gesture cancel; the check button
+ * set the hardness, and with "New line" draw a new line by dragging. "Preview" renders the photo once with the line
+ * as drawn and shows it under the line (nothing is applied). X and the back gesture cancel; the check button
  * applies rotation, offset and hardness. Compose UI cannot run as a JVM test, so the logic sits in
  * GraduatedndEditor/GraduatedndGeometry/MaskEditor (GraduatedndTest, MaskEditorTest); what remains here is drawing
  * and wiring, checked on the phone.
@@ -63,13 +66,15 @@ fun GraduatedndEditorScreen(model: DarkroomViewModel) {
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             MaskCanvas(
-                editor.mask, editing.mapping, editing.bitmap, transform, { transform = it }, null,
+                editor.mask, editing.mapping, model.graduatedndPreview ?: editing.bitmap, transform, { transform = it }, null,
                 shapeTool, { shapeTool = it }, revision, onChanged,
             )
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        GraduatedndControls(editor, shapeTool, { shapeTool = it }, revision, modifier)
+        GraduatedndControls(
+            editor, shapeTool, { shapeTool = it }, revision, model.graduatedndPreviewing, model::previewGraduatednd, modifier,
+        )
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
@@ -117,10 +122,14 @@ private fun GraduatedndSideMenuBar(model: DarkroomViewModel, transform: ViewTran
     }
 }
 
-/** The "New line" tool and the line's values as the module's sliders show them (rotation negated like desktop). */
+/**
+ * The "New line" tool, the "Preview" button (renders the photo once with the line as drawn, shown under the line;
+ * nothing is applied) and the line's values as the module's sliders show them (rotation negated like desktop).
+ */
 @Composable
 private fun GraduatedndControls(
-    editor: GraduatedndEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, modifier: Modifier = Modifier,
+    editor: GraduatedndEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int,
+    previewing: Boolean, onPreview: () -> Unit, modifier: Modifier = Modifier,
 ) {
     Column(
         modifier.background(Color.Black.copy(alpha = 0.55f)).verticalScroll(rememberScrollState()).padding(12.dp),
@@ -137,13 +146,17 @@ private fun GraduatedndControls(
                     Text(" New line")
                 },
             )
-            Text(
-                "Rotation %.1f\u00B0 \u00B7 hardness %.0f %%".format(-p.rotation, p.hardness),
-                color = Color.White, style = MaterialTheme.typography.bodyMedium,
-            )
+            FilledTonalButton(onPreview, enabled = !previewing) {
+                if (previewing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(if (previewing) " Rendering\u2026" else "Preview")
+            }
         }
         Text(
-            "Drag the line to move it, the arrow to rotate it (it points to the dense side) and a dashed edge to set the hardness.",
+            "Rotation %.1f\u00B0 \u00B7 hardness %.0f %%".format(-p.rotation, p.hardness),
+            color = Color.White, style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Drag the line to move it, the arrow to rotate it (it points to the dense side) and a dashed edge to set the hardness. Preview renders the photo with the line as drawn now.",
             color = Color.White, style = MaterialTheme.typography.bodySmall,
         )
     }

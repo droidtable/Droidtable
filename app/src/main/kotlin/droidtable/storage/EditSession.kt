@@ -522,6 +522,28 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
+     * The wire edit of (operation, priority) with [values] written into its params, without applying it — for
+     * rendering a preview of an in-progress editor state (the graduated density view's preview button). The pending
+     * state is untouched. `null` when the instance cannot be resolved or the result is no edit.
+     */
+    fun paramsPreviewEdit(operation: String, priority: Int, values: List<Pair<ModuleLayouts.Field, Float>>): SidecarEdit? {
+        require(values.all { it.first.operation == operation && it.second.isFinite() }) { "fields of $operation with finite values" }
+        val key = operation to priority
+        val target = targets[key] ?: (resolve(representative(operation), priority) as? Resolved.Found)?.target ?: return null
+        var changed = target.params
+        for ((field, value) in values) changed = ModuleLayouts.write(field, changed, value)
+        val explicit = if (changed.contentEquals(target.params) || target.explicit == true) target.explicit else null
+        val savedParams = target.params
+        val savedExplicit = target.explicit
+        target.params = changed
+        target.explicit = explicit
+        val edit = target.toEdit()
+        target.params = savedParams
+        target.explicit = savedExplicit
+        return edit
+    }
+
+    /**
      * The wire edit the mask state ([blend], [masks]) of (operation, priority) would produce, without applying
      * it — for rendering a mask preview of the in-progress editor state. `null` when the instance cannot be
      * masked or the state equals the opened one (then no mask edit is needed for the preview).
