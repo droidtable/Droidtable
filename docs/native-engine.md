@@ -1997,3 +1997,42 @@ blending module (default blend colorspace scene/display RGB), the host allowlist
 new-instance edit with an ND8-soft tinted line, then the line moved; XMP oracle, pixel-changing incremental
 previews pixel-identical to desktop reloads, HQ render, unchanged repeat, capability bit 30, fail-closed short
 params blob; all PASS on all three fixtures). JVM: `GraduatedndTest` (5 tests; full suite 846, 0 failures).
+
+## Graduated density editor and module-frame geometry (protocol 12, 2026-11-20)
+
+Rework of the graduated density UI to desktop's look and feel (owner's decisions, 2026-11-20). The card shows
+desktop's sliders — density, hardness, rotation, hue (rainbow track, graduatednd.c gui_init stops) and saturation
+(grey 0.2 to `hsl2rgb(hue, 1, 0.5)`, `GraduatedndTracks`) — and no offset slider (desktop has none; the line sets it).
+An "Edit graduated density" button (every instance) opens a dedicated full-screen view: the line drawn on the current
+preview as a straight gradient form (the mask canvas reused, single-line mode of `MaskEditor`): drag the anchor or the
+line to move it, the arrow handle to rotate it (it points to the dense side), a dashed ramp edge to set the hardness,
+"New line" draws a new one; the check button applies rotation, offset and hardness as ordinary field edits (only the
+changed ones). The card's mask button is a normal mask editor again, so graduated density can carry drawn,
+parametric and raster masks like on desktop (the 2026-11-19 line mode of the mask editor is removed). Overlay only:
+the effect renders after the check button, like the vignette editor.
+
+Hardness is part of the line: in process() the density ramps over L * fh in [-0.5, 0.5] with fh =
+(1/R) / (1 - (0.5 + 0.45 h)) * 0.5, R = hypot(W, H) / H, so the ramp edges are the lines L = -+R (0.5 - 0.45 h),
+drawn as the gradient form's border lines (its compression = the ramp half-width in input diagonals; the width of
+one hardness depends on the rotation on a non-square frame, so moves and rotations keep the hardness and re-derive the
+width, a dragged edge sets the hardness, clamped to 0..100 %). `GraduatedndGeometry` is JVM-tested against that
+formula on square, landscape and portrait frames.
+
+Bug fixed on the way: the 2026-11-19 line math worked in pipe-input fractions (the drawn-mask frame), but graduatednd
+positions its line in its OWN buffer — it runs right after crop (iop_order.c), and desktop maps the line with
+`dt_dev_distort_backtransform_plus(..., iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, ...)` then `/ piece->buf_out`
+(`_set_grad_from_points`). With rawprepare's border, orientation, crop or lens the old line landed in the wrong place.
+Protocol 12 adds `InfoRequest.geometryOperation` / `geometryPriority`: with `maskGeometryGrid` the engine answers
+`dd_host_module_geometry` instead of `dd_host_mask_geometry` — the same grid layout, but out[0..1] are the instance's
+buffer size and the lattice maps only through the distorting modules after the instance (DIR_FORW_EXCL); the view uses
+it as its `MaskMapping`. Host adapter change only (no fork change); engine package dd.43.
+
+Proof: `compatibility/local/host-graduatednd-geometry/20261120T090549524Z` (`tools/Test-HostGraduatedndGeometry.ps1` +
+`tools/check_graduatednd_geometry.py`: per fixture and case — none, a crop, a crop plus a 90 degree orientation — the
+instance at density 0 then 3 (hardness 100, rotation 30, offset 40); the module grid's round trip, the identity map
+where nothing distorts after graduatednd, and the darkened pixels against the side of the line the grid predicts with
+process()'s formula: 99.99-100 % of the sampled pixels agree in all 9 cases (PASS); the pipe-input frame, for the
+record, agrees on only 36.7-99.3 %). `tools/Test-HostMaskGeometry.ps1` re-run for the shared code path:
+`compatibility/local/host-mask-geometry/20261120T093627639Z`, all PASS. JVM:
+`GraduatedndTest` (7), `MaskEditorTest`/`MaskGeometryTest` (ramp edges), `EngineWorkerTest` (module geometry request);
+full suite 851, 0 failures.

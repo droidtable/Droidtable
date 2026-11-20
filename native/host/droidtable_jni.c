@@ -429,9 +429,9 @@ static jobject native_hue_auto(JNIEnv *env, jclass type, jlong handle, jdoubleAr
   return result;
 }
 
-static jobject native_mask_geometry(JNIEnv *env, jclass type, jlong handle, jint grid)
+/* dd_host_mask_geometry ([op] NULL) or dd_host_module_geometry as a floats result. */
+static jobject geometry_result(JNIEnv *env, jlong handle, const char *op, jint priority, jint grid)
 {
-  (void)type;
   jobject result = NULL;
   if(!(*env)->ExceptionCheck(env))
   {
@@ -450,7 +450,9 @@ static jobject native_mask_geometry(JNIEnv *env, jclass type, jlong handle, jint
       count = DD_MASK_GEOMETRY_COUNT(grid);
       values = calloc(count, sizeof(float));
       if(values)
-        status = dd_host_mask_geometry((dd_image_handle)handle, (uint32_t)grid, values, count, &error);
+        status = op ? dd_host_module_geometry((dd_image_handle)handle, op, (int32_t)priority, (uint32_t)grid,
+                                              values, count, &error)
+                    : dd_host_mask_geometry((dd_image_handle)handle, (uint32_t)grid, values, count, &error);
       else
       {
         status = DD_MEMORY_FAILED;
@@ -473,6 +475,24 @@ static jobject native_mask_geometry(JNIEnv *env, jclass type, jlong handle, jint
     if(array) (*env)->DeleteLocalRef(env, array);
     if(!result) result = invalid_argument(env);
   }
+  return result;
+}
+
+static jobject native_mask_geometry(JNIEnv *env, jclass type, jlong handle, jint grid)
+{
+  (void)type;
+  return geometry_result(env, handle, NULL, 0, grid);
+}
+
+static jobject native_module_geometry(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
+                                      jint grid)
+{
+  (void)type;
+  char *op = copy_string(env, operation);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+    result = (!op || priority < 0) ? invalid_argument(env) : geometry_result(env, handle, op, priority, grid);
+  free(op);
   return result;
 }
 
@@ -645,7 +665,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       shutdown_signature[160], set_params_signature[160], set_mask_signature[200], write_sidecar_signature[160],
       export_signature[200], workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
       color_balance_auto_signature[160], hue_auto_signature[160], mask_geometry_signature[160],
-      render_mask_signature[200], blending_ops_signature[160];
+      module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -668,6 +688,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            "(J[D)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
   snprintf(mask_geometry_signature, sizeof(mask_geometry_signature),
            "(JI)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(module_geometry_signature, sizeof(module_geometry_signature),
+           "(JLjava/lang/String;II)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(render_mask_signature, sizeof(render_mask_signature),
            "(JLjava/lang/String;ILjava/lang/String;I)%s", result);
   snprintf(blending_ops_signature, sizeof(blending_ops_signature), "(J)Ljava/lang/String;");
@@ -687,6 +709,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "colorBalanceAuto", color_balance_auto_signature, (void *)native_color_balance_auto },
     { "hueAuto", hue_auto_signature, (void *)native_hue_auto },
     { "maskGeometry", mask_geometry_signature, (void *)native_mask_geometry },
+    { "moduleGeometry", module_geometry_signature, (void *)native_module_geometry },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

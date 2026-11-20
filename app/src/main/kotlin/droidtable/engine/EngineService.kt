@@ -211,6 +211,8 @@ class EngineService : Service() {
             pickTarget = request.pickTarget,
             targetLightness = request.targetLightness,
             maskGeometryGrid = request.maskGeometryGrid,
+            geometryOperation = request.geometryOperation?.takeUnless { it.isEmpty() },
+            geometryPriority = request.geometryPriority,
             edits = request.edits?.map {
                 WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),

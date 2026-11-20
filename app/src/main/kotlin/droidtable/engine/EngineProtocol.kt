@@ -23,9 +23,12 @@ object EngineProtocol {
      * 11 adds the open image's blending-capable module operations to every result (dd_host_blending_operations,
      * EngineResult.blendingOperations): the engine's real IOP_FLAGS_SUPPORTS_BLENDING set decides which module
      * rows show the mask button, so modules darktable can mask get the button here too.
+     * 12 adds the module-frame geometry to session info (InfoRequest.geometryOperation / geometryPriority,
+     * dd_host_module_geometry): the grid map in one instance's own buffer, for modules that position a shape in
+     * their params (graduatednd's line, desktop's _set_grad_from_points frame).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 11
+    const val VERSION = 12
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

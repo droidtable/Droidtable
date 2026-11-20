@@ -1003,19 +1003,19 @@ object ModuleLayouts {
      * shown with an " EV" suffix), hardness [0, 100] (default 0, "%"), rotation [-180, 180] (default 0, shown
      * negated like desktop's factor -1), offset unbounded (default 50; the app's hard range allows the line outside
      * the image, -100..200), hue [0, 1] (default 0, shown as 0..360 degrees), saturation [0, 1] (default 0, "%").
-     * rotation/offset are the graduated line's position; the card's mask button sets them from a gradient drawn
-     * in the mask views (see [droidtable.ui.GraduatedndGeometry]). The module supports blending (RGB), so its
-     * default blend colorspace is scene/display RGB like the other RGB modules.
+     * rotation/offset (and hardness) are the graduated line; like desktop, offset has no slider — the card's "Edit
+     * graduated density" view sets it with the line (see [droidtable.ui.GraduatedndGeometry]). The module supports
+     * blending (RGB), so its default blend colorspace is scene/display RGB like the other RGB modules.
      */
     private fun gd(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
-                   decimals: Int, displayScale: Float = 1f) =
+                   decimals: Int, displayScale: Float = 1f, shownWhen: (((Field) -> Float) -> Boolean)? = null) =
         Field("graduatednd", 1, 24, offset, id = id, label = label, min = min, max = max, neutral = neutral,
-            decimals = decimals, displayScale = displayScale)
+            decimals = decimals, displayScale = displayScale, shownWhen = shownWhen)
 
     val GD_DENSITY = gd(0, "gdDensity", "Density", -8f, 8f, 1f, 2)
     val GD_HARDNESS = gd(4, "gdHardness", "Hardness", 0f, 100f, 0f, 1)
     val GD_ROTATION = gd(8, "gdRotation", "Rotation", -180f, 180f, 0f, 1, displayScale = -1f)
-    val GD_OFFSET = gd(12, "gdOffset", "Offset", -100f, 200f, 50f, 1)
+    val GD_OFFSET = gd(12, "gdOffset", "Offset", -100f, 200f, 50f, 1, shownWhen = { false })
     val GD_HUE = gd(16, "gdHue", "Hue", 0f, 1f, 0f, 3, displayScale = 360f)
     val GD_SATURATION = gd(20, "gdSaturation", "Saturation", 0f, 1f, 0f, 3, displayScale = 100f)
     val GRADUATEDND = listOf(GD_DENSITY, GD_HARDNESS, GD_ROTATION, GD_OFFSET, GD_HUE, GD_SATURATION)

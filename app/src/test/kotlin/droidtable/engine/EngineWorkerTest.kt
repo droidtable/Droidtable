@@ -129,6 +129,12 @@ class EngineWorkerTest {
             return NativeFloatsResult(0, 0, 0, "", FloatArray(4 + 4 * grid * grid) { it.toFloat() })
         }
 
+        override fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult {
+            calls += "moduleGeometry:$handle:$operation:$priority:$grid"
+            if (geometryStatus != 0) return NativeFloatsResult(geometryStatus, 7, 0, "geometry failure", FloatArray(0))
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(4 + 4 * grid * grid) { -it.toFloat() })
+        }
+
         var blendingOpsValue: String? = "exposure,denoise,sharpen"
         /** Recorded apart from [calls] so the exact call-list assertions stay comparable. */
         val blendingOpsCalls = mutableListOf<String>()
@@ -214,11 +220,14 @@ class EngineWorkerTest {
         maskGeometryGrid: Int = 0,
         maskOperation: String? = null,
         maskPriority: Int = 0,
+        geometryOperation: String? = null,
+        geometryPriority: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
         sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
+        geometryOperation = geometryOperation, geometryPriority = geometryPriority,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -862,6 +871,39 @@ class EngineWorkerTest {
         val lens = worker.handleSessionInfo(request(id = "geo-5", session = "s1"))
         assertEquals(EngineOutcome.SUCCESS, lens.outcome)
         assertNull(lens.maskGeometry)
+    }
+
+    @Test
+    fun moduleGeometryAsksForTheInstanceFrameAfterTheEdits() {
+        val nd = valued("graduatednd", 2)
+        val result = worker.handleSessionInfo(
+            request(id = "mod-1", session = "s1", edits = listOf(nd), maskGeometryGrid = 5,
+                geometryOperation = "graduatednd", geometryPriority = 1),
+        )
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(-1f, result.maskGeometry!![1])
+        val editAt = bridge.calls.indexOfFirst { it.startsWith("edit:7:graduatednd") }
+        assertTrue(editAt in 0 until bridge.calls.indexOf("moduleGeometry:7:graduatednd:1:5"))
+        assertFalse(bridge.calls.any { it.startsWith("maskGeometry") })
+    }
+
+    @Test
+    fun moduleGeometryNeedsAGridAndAValidInstance() {
+        val noGrid = worker.handleSessionInfo(request(id = "mod-1", session = "s1", geometryOperation = "graduatednd"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noGrid.outcome)
+        val empty = worker.handleSessionInfo(request(id = "mod-2", session = "s1", maskGeometryGrid = 5, geometryOperation = ""))
+        assertEquals(EngineOutcome.INVALID_REQUEST, empty.outcome)
+        val negative = worker.handleSessionInfo(
+            request(id = "mod-3", session = "s1", maskGeometryGrid = 5, geometryOperation = "graduatednd", geometryPriority = -1),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, negative.outcome)
+        assertFalse(bridge.calls.any { it.startsWith("moduleGeometry") })
+        bridge.geometryStatus = 11
+        val failed = worker.handleSessionInfo(
+            request(id = "mod-4", session = "s1", maskGeometryGrid = 5, geometryOperation = "graduatednd"),
+        )
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertNull(failed.maskGeometry)
     }
 
     @Test

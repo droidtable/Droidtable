@@ -4,30 +4,37 @@ package droidtable.ui
 import droidtable.storage.GradientPoint
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Conversion between the graduated density module's line parameters and a gradient mask form, in darktable's
- * stored mask coordinates (fractions of the pixelpipe input, see [MaskSpace]).
+ * Conversion between the graduated density module's params (rotation, offset, hardness) and the gradient form the
+ * "Edit graduated density" view shows, in the module's OWN frame: fractions of the graduatednd instance's buffer
+ * ([MaskSpace] of dd_host_module_geometry: its piece->buf_out, right after crop in the pipe — not the pipe input of
+ * the drawn masks). Desktop maps its line the same way (_set_grad_from_points: distort_backtransform DIR_FORW_EXCL,
+ * then / piece->buf_out).
  *
- * Desktop stores the line in the module params: `rotation` (degrees, [-180, 180]) and `offset` (percent). In
- * graduatednd.c's process(), with v = deg2rad(-rotation), the mid-density line (length = 0) in per-axis input
- * fractions (u, w) is
+ * graduatednd.c process(), with v = deg2rad(-rotation), in per-axis buffer fractions (u, w):
  *
- *     sin(rotation) * u + cos(rotation) * w = (sin(rotation) + cos(rotation) - 1 + 2*offset/100) / 2
+ *     L = sin(v)*(2u-1) - 2*cos(v)*w + cos(v) - 1 + 2*offset/100,   density = 2^(D * clip(0.5 + L * fh))
+ *     fh = (1/R) / (1 - (0.5 + hardness/100 * 0.9/2)) * 0.5,  R = hypot(W, H) / H
  *
- * (derived from length = sin(v)*(2u-1) - cos(v)*2w + cos(v) - 1 + 2*offset/100; the same line desktop's
- * _set_grad_from_points/_set_points_from_grad produce). A gradient form's line (masks/gradient.c, curvature 0) in
- * input pixels is  sin(rg)*X + cos(rg)*Y = sin(rg)*ax*W + cos(rg)*ay*H  with the form's `rotation` rg in isotropic
- * pixel space. Matching both lines (parallel normals in pixel space, (sin rp / W, cos rp / H) ~ (sin rg, cos rg))
- * gives the conversions below. With W = H they reduce to the identity rg = rp, as desktop's square drag does.
- *
- * The app positions the line with the mask views: the mask editor shows the line as one gradient form (built by
- * [paramsToLine]) and, on accept, [lineToParams] turns the drawn/edited gradient back into the params pair.
+ * so the mid-density line is L = 0 — sin(rotation) * u + cos(rotation) * w = (sin(rotation) + cos(rotation) - 1 +
+ * 2*offset/100) / 2 — and the density ramp runs between the parallel lines L = -+0.5/fh = -+R*(0.5 - 0.45*hardness/100).
+ * A gradient form's line (masks/gradient.c, curvature 0) in buffer pixels is sin(rg)*X + cos(rg)*Y = const with its
+ * `rotation` rg in isotropic pixel space; matching the normals, (sin rp / W, cos rp / H) ~ (sin rg, cos rg), gives the
+ * rotation conversion (with W = H the identity, as desktop's square drag). The ramp edges become the form's border
+ * lines: its compression (input diagonals from the line, [MaskOutlines.gradientBorders]) is the ramp half-width in
+ * pixels, 0.5/fh / |grad L|, |grad L| = 2*sqrt(sin^2(rp)/W^2 + cos^2(rp)/H^2), over hypot(W, H). The rising side of
+ * the form ((-sin rg, -cos rg)) is the side L grows towards: the dense side.
  *
  * Pure JVM logic; JVM-tested in GraduatedndTest.
  */
 object GraduatedndGeometry {
+
+    /** The module's line params. */
+    data class Params(val rotation: Float, val offset: Float, val hardness: Float)
 
     /** Wraps an angle in degrees to (-180, 180]. */
     fun wrapDegrees(deg: Float): Float {
@@ -37,37 +44,62 @@ object GraduatedndGeometry {
         return d
     }
 
-    /**
-     * The gradient form (anchor + rotation; compression/steepness/curvature left at display defaults) that
-     * visualizes the line of the given params. The anchor is the line's point closest to the image center.
-     */
-    fun paramsToLine(rotation: Float, offset: Float, space: MaskSpace): GradientPoint {
-        val rp = Math.toRadians(rotation.toDouble())
-        val sinRp = sin(rp).toFloat()
-        val cosRp = cos(rp).toFloat()
-        // gradient form rotation: isotropic-pixel angle of the same line (see class doc)
-        val rg = wrapDegrees(Math.toDegrees(atan2((space.height * sinRp).toDouble(), (space.width * cosRp).toDouble())).toFloat())
-        // line: sin(rp)*u + cos(rp)*w = C; project the image center (0.5, 0.5) onto it
-        val c = (sinRp + cosRp - 1f + 2f * offset / 100f) / 2f
-        val nDotCenter = 0.5f * sinRp + 0.5f * cosRp
-        val ax = (0.5f + sinRp * (c - nDotCenter)).coerceIn(0f, 1f)
-        val ay = (0.5f + cosRp * (c - nDotCenter)).coerceIn(0f, 1f)
-        return GradientPoint(ax, ay, rg, 0.5f, 0f, 0f, 1)
+    /** graduatednd.c's R = hypot(hw, hh) / hh of the buffer. */
+    private fun radius(space: MaskSpace) = hypot(space.width, space.height) / space.height
+
+    /** |grad L| in 1 / buffer pixels for the params rotation [rotation] (degrees). */
+    private fun gradient(rotation: Float, space: MaskSpace): Float {
+        val r = Math.toRadians(rotation.toDouble())
+        val sx = sin(r) / space.width
+        val cy = cos(r) / space.height
+        return (2.0 * sqrt(sx * sx + cy * cy)).toFloat()
+    }
+
+    /** The ramp half-width in input diagonals (the gradient form's compression) for [hardness] percent. */
+    fun hardnessToCompression(hardness: Float, rotation: Float, space: MaskSpace): Float {
+        val halfL = radius(space) * (0.5f - 0.45f * hardness.coerceIn(0f, 100f) / 100f)
+        return halfL / (gradient(rotation, space) * hypot(space.width, space.height))
+    }
+
+    /** The inverse of [hardnessToCompression], clamped to the module's 0..100 % (the ramp cannot get wider/narrower). */
+    fun compressionToHardness(compression: Float, rotation: Float, space: MaskSpace): Float {
+        val halfL = compression * gradient(rotation, space) * hypot(space.width, space.height)
+        return ((0.5f - halfL / radius(space)) / 0.45f * 100f).coerceIn(0f, 100f)
     }
 
     /**
-     * The params pair (rotation degrees, offset percent) of the line through the gradient form's anchor with the
-     * form's rotation — the inverse of [paramsToLine] (see class doc for the derivation; matches desktop's
-     * _set_grad_from_points offset formula). [offset] is clamped to [offsetMin]..[offsetMax].
+     * The straight gradient form (anchor, rotation, compression = ramp half-width) of the given params. The anchor is
+     * the line's point nearest to the buffer center (it may lie outside the image for an offset line).
      */
-    fun lineToParams(anchorX: Float, anchorY: Float, gradientRotation: Float, space: MaskSpace,
-                     offsetMin: Float = -100f, offsetMax: Float = 200f): Pair<Float, Float> {
-        val rg = Math.toRadians(gradientRotation.toDouble())
-        val rp = wrapDegrees(Math.toDegrees(atan2((space.width * sin(rg)), (space.height * cos(rg)))).toFloat())
+    fun paramsToLine(rotation: Float, offset: Float, hardness: Float, space: MaskSpace): GradientPoint {
+        val rp = Math.toRadians(rotation.toDouble())
+        val sinRp = sin(rp).toFloat()
+        val cosRp = cos(rp).toFloat()
+        val rg = wrapDegrees(Math.toDegrees(atan2((space.height * sinRp).toDouble(), (space.width * cosRp).toDouble())).toFloat())
+        // line: sin(rp)*u + cos(rp)*w = C, normal (sin rp, cos rp) in fractions; project the center (0.5, 0.5) onto it
+        // along the pixel-space normal (sin rp / W^2, cos rp / H^2) in fractions, so the anchor is the nearest point
+        val c = (sinRp + cosRp - 1f + 2f * offset / 100f) / 2f
+        val nDotCenter = 0.5f * sinRp + 0.5f * cosRp
+        val dx = sinRp / (space.width * space.width)
+        val dy = cosRp / (space.height * space.height)
+        val t = (c - nDotCenter) / (sinRp * dx + cosRp * dy)
+        val ax = 0.5f + t * dx
+        val ay = 0.5f + t * dy
+        return GradientPoint(ax, ay, rg, hardnessToCompression(hardness, rotation, space), 0f, 0f, 1)
+    }
+
+    /**
+     * The params of the line through the form's anchor with the form's rotation and ramp half-width — the inverse of
+     * [paramsToLine] (the offset matches desktop's _set_grad_from_points). [Params.offset] is clamped to
+     * [offsetMin]..[offsetMax], [Params.hardness] to 0..100.
+     */
+    fun lineToParams(p: GradientPoint, space: MaskSpace, offsetMin: Float = -100f, offsetMax: Float = 200f): Params {
+        val rg = Math.toRadians(p.rotation.toDouble())
+        val rp = wrapDegrees(Math.toDegrees(atan2(space.width * sin(rg), space.height * cos(rg))).toFloat())
         val sinRp = sin(Math.toRadians(rp.toDouble())).toFloat()
         val cosRp = cos(Math.toRadians(rp.toDouble())).toFloat()
-        val offset = (50f * (2f * sinRp * anchorX + 2f * cosRp * anchorY - sinRp - cosRp + 1f))
+        val offset = (50f * (2f * sinRp * p.anchorX + 2f * cosRp * p.anchorY - sinRp - cosRp + 1f))
             .coerceIn(offsetMin, offsetMax)
-        return rp to offset
+        return Params(rp, offset, compressionToHardness(p.compression, rp, space))
     }
 }

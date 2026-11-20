@@ -94,6 +94,12 @@ class MaskEditing(
 class RetouchEditing(val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap)
 
 /**
+ * The open "Edit graduated density" view: the card's id, the line editor (in the module's own frame), the
+ * preview↔module-frame mapping (dd_host_module_geometry) and the preview bitmap it is drawn on.
+ */
+class GraduatedndEditing(val panelId: String, val editor: GraduatedndEditor, val mapping: MaskMapping, val bitmap: Bitmap)
+
+/**
  * The open full-screen "Edit denoise" wavelet curve editor: the card's id, the editor state (the instance's
  * whole params blob with the edited x/y curve arrays) and the current preview bitmap, shown above the graph
  * like the other full-screen editors. No engine call is needed — the check button applies the blob through
@@ -190,6 +196,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** True while the retouch editor waits for the engine's mask geometry. */
     private var retouchOpening = false
         private set
+    /** The open "Edit graduated density" view, drawn on the current preview bitmap, or null. */
+    var graduatedndEditing by mutableStateOf<GraduatedndEditing?>(null)
+        private set
+    /** True while the graduated density view waits for the engine's module geometry. */
+    private var graduatedndOpening = false
     /**
      * The mask editor's "show mask" overlay: the engine-rendered mask of the edited instance (dd_host_render_mask)
      * as a yellow bitmap, alpha = mask value, at the preview's size; null while hidden.
@@ -505,6 +516,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         vignetteEditing = null
         maskEditing = null
         retouchEditing = null
+        graduatedndEditing = null
         denoiseEditing = null
         preview = DarkroomPreview.None
         createsSidecar = false
@@ -935,13 +947,6 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         return@launch
                     }
                     editor.space = mapping.space
-                    if (editor.lineMode) {
-                        // graduated density: the mask views position the module's line; seed the editor's single
-                        // gradient form from the current rotation/offset params
-                        val (r, o) = m.graduatedndLineParams(panelId)
-                            ?: (ModuleLayouts.GD_ROTATION.neutral to ModuleLayouts.GD_OFFSET.neutral)
-                        editor.setLineFromParams(r, o)
-                    }
                     val sources = m.rasterSources(editor.operation, photoWorkflow == Workflow.DISPLAY_REFERRED)
                     maskEditing = MaskEditing(panelId, editor, mapping, ready.bitmap, sources)
                 } finally {
@@ -1047,6 +1052,76 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The retouch editor's X button and the back gesture: nothing changes. */
     fun cancelRetouchEditor() {
         retouchEditing = null
+    }
+
+    /**
+     * The "Edit graduated density" button: asks the engine for the graduatednd instance's own frame (protocol 12,
+     * dd_host_module_geometry, with the same edits the preview renders — the line lives after crop, like desktop's
+     * _set_grad_from_points), then opens the line view on the current preview. The check button
+     * ([acceptGraduatedndEditor]) applies rotation/offset/hardness through the normal edit path.
+     */
+    fun openGraduatedndEditor(panelId: String) {
+        val m = model ?: return
+        val photo = current ?: return
+        if (graduatedndOpening) return
+        val editor = m.openGraduatedndEditor(panelId)
+            ?: run { message = "The graduated density cannot be edited for this photo."; return }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The graduated density editor needs the preview first."; return }
+        val edits = m.session.edits.toList()
+        val app = getApplication<Application>()
+        graduatedndOpening = true
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            try {
+                baselineFile.writeBytes(m.session.baseline.bytes)
+                val request = try {
+                    SafRequests.createInfo(
+                        app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
+                        geometryOperation = editor.operation, geometryPriority = editor.priority,
+                    )
+                } catch (e: Exception) {
+                    message = "The graduated density editor cannot be opened: ${e.message}"
+                    return@launch
+                }
+                try {
+                    val result = await(client.sessionInfo(request))
+                    if (model !== m) return@launch
+                    val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
+                        ?.let(MaskMapping::fromEngine)
+                    if (mapping == null) {
+                        message = "The graduated density editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        return@launch
+                    }
+                    editor.space = mapping.space
+                    editor.seed()
+                    graduatedndEditing = GraduatedndEditing(panelId, editor, mapping, ready.bitmap)
+                } finally {
+                    SafRequests.closeInfo(request)
+                }
+            } finally {
+                baselineFile.delete()
+                graduatedndOpening = false
+            }
+        }
+    }
+
+    /** The graduated density view's check button. */
+    fun acceptGraduatedndEditor() {
+        val m = model ?: return
+        val editing = graduatedndEditing ?: return
+        graduatedndEditing = null
+        val outcome = m.acceptGraduatedndEditor(editing.editor)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The graduated density could not be changed ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The graduated density view's X button and the back gesture: nothing changes. */
+    fun cancelGraduatedndEditor() {
+        graduatedndEditing = null
     }
 
     /**

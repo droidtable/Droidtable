@@ -217,7 +217,25 @@ object MaskOutlines {
                 }
                 offsetSides(bezier(form.points, closed = p is PathPoint), closed = p is PathPoint, bx, by, space)
             }
+            is GradientPoint -> gradientBorders(p, space)
             else -> emptyList()
+        }
+    }
+
+    /**
+     * gradient.c `_gradient_get_pts_border`: the two ramp edges, the (bent) line moved [GradientPoint.compression]
+     * input diagonals to either side (anchors at `-(rotation -+ 90)`), drawn dashed by desktop. Dragging either edge
+     * sets the compression ([MaskEditor.compressionSelectedTo]).
+     */
+    fun gradientBorders(p: GradientPoint, space: MaskSpace): List<Polyline> {
+        val w = space.width.toDouble()
+        val h = space.height.toDouble()
+        val d = p.compression.coerceIn(0.001f, 1f) * hypot(w, h)
+        val r = Math.toRadians(p.rotation.toDouble())
+        return listOf(1.0, -1.0).map { side ->
+            val ax = ((p.anchorX * w + side * d * sin(r)) / w).toFloat()
+            val ay = ((p.anchorY * h + side * d * cos(r)) / h).toFloat()
+            gradient(p.copy(anchorX = ax, anchorY = ay), space)
         }
     }
 
@@ -331,9 +349,9 @@ object MaskOutlines {
     }
 
     /**
-     * The gradient's compression handle: [p.compression] diagonal units from the anchor on the rising side —
-     * the point where the mask ramp reaches 1 (gradient.c `get_mask`: the ramp width is the compression, in
-     * units of the input diagonal, while [gradientHandle]'s units are of min(width, height)).
+     * A point on the gradient's rising ramp edge (one of [gradientBorders]): [p.compression] diagonal units from the
+     * anchor on the rising side — where the mask ramp reaches 1 (gradient.c `get_mask`: the ramp width is the
+     * compression, in units of the input diagonal, while [gradientHandle]'s units are of min(width, height)).
      */
     fun gradientCompressionHandle(p: GradientPoint, space: MaskSpace): Pair<Float, Float> {
         val diagOverUnit = hypot(space.width, space.height) / min(space.width, space.height)

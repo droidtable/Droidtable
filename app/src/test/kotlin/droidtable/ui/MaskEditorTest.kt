@@ -19,6 +19,7 @@ import droidtable.storage.PathPoint
 import droidtable.storage.TestXmp
 import droidtable.storage.XmpCanonical
 import droidtable.storage.openedOf
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -159,6 +160,32 @@ class MaskEditorTest {
         assertEquals(1f, g().compression, 1e-6f)
         e.setCurvature(id, -9f)
         assertEquals(-2f, g().curvature, 1e-6f)
+    }
+
+    @Test
+    fun gradientRampEdgesAreDashedBordersOnBothSidesAndSetTheCompression() {
+        val e = editor()
+        e.space = MaskSpace(300f, 200f)
+        val id = e.addShapeFromDrag(MaskType.GRADIENT, 0.5f, 0.5f, 0.5f, 0.3f) // rises upwards: rotation 0
+        fun g() = e.forms().single { it.formid == id }.points.single() as GradientPoint
+        e.setCompression(id, 0.2f)
+        val form = e.forms().single { it.formid == id }
+        // gradient.c _gradient_get_pts_border: the line moved compression * diagonal to either side (pixels)
+        val borders = MaskOutlines.border(form, e.space)
+        assertEquals(2, borders.size)
+        val shift = 0.2f * kotlin.math.hypot(300f, 200f) / 200f // in fractions of the height at rotation 0
+        assertTrue(borders[0].points.all { abs(it.second - (0.5f + shift)) < 1e-4f }) // falling side (down)
+        assertTrue(borders[1].points.all { abs(it.second - (0.5f - shift)) < 1e-4f }) // rising side (up)
+        // either edge grabs the compression, the line itself moves, the space between is free
+        assertEquals(MaskEditor.Hit.COMPRESSION, e.hitAt(0.2f, 0.5f + shift, 0.01f))
+        assertEquals(MaskEditor.Hit.COMPRESSION, e.hitAt(0.8f, 0.5f - shift, 0.01f))
+        assertEquals(MaskEditor.Hit.MOVE, e.hitAt(0.8f, 0.5f, 0.01f))
+        assertEquals(MaskEditor.Hit.NONE, e.hitAt(0.8f, 0.5f - shift / 2f, 0.01f))
+        // dragging an edge to half the distance halves the compression, on either side
+        e.compressionSelectedTo(0.3f, 0.5f + shift / 2f)
+        assertEquals(0.1f, g().compression, 1e-4f)
+        e.compressionSelectedTo(0.7f, 0.5f - shift)
+        assertEquals(0.2f, g().compression, 1e-4f)
     }
 
     @Test

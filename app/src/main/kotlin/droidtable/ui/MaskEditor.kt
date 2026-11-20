@@ -38,11 +38,12 @@ class MaskEditor(
     blendBytes: ByteArray,
     forms: List<MaskForm>,
     /**
-     * Line mode (the graduated density module): the editor holds exactly one gradient form — the module's
-     * graduated line — and [DarkroomModel.acceptMaskEditor] converts it to the module's rotation/offset params
-     * instead of saving a blend mask. The mask views are reused as the line-positioning UI.
+     * Single-line mode (the graduated density editor, [GraduatedndEditor]): the editor holds exactly one straight
+     * gradient form — the module's graduated line, positioned in the module's own frame — whose anchor/rotation/
+     * compression the graduated density editor turns into its params. Drawing a new gradient replaces it, the
+     * curvature stays 0 (no curvature handle), and no blend mask is made of it.
      */
-    val lineMode: Boolean = false,
+    val singleLine: Boolean = false,
 ) {
     /** The working blend params (a mutable copy of the opened or pending blob). */
     val blend: BlendParams = BlendParams.parse(blendBytes)
@@ -131,19 +132,20 @@ class MaskEditor(
 
     /** Adds [points] as a new form of [shape] and registers it in the instance's group. */
     fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int = MaskStateBits.USE or MaskStateBits.SHOW, opacity: Float = 1f): Int {
-        if (lineMode && shape == MaskType.GRADIENT) {
-            // line mode keeps exactly one line: a new gradient replaces the previous one
+        if (singleLine && shape == MaskType.GRADIENT) {
+            // single-line mode keeps exactly one line: a new gradient replaces the previous one
             for (f in forms.filter { it.shape == MaskType.GRADIENT }.toList()) deleteForm(f.formid)
         }
+        val shapePoints = if (singleLine) points.map { if (it is GradientPoint) it.copy(curvature = 0f) else it } else points
         val id = newFormId()
         val form = MaskForm(0, id, shape, name ?: defaultName(shape), MaskForm.VERSION, floatArrayOf(0f, 0f),
-            MaskPoints.encode(points), points.size)
+            MaskPoints.encode(shapePoints), shapePoints.size)
         forms += form
         if (group == null) {
             val gid = newFormId()
             blend.maskId = gid
-            if (!lineMode) {
-                // in line mode the blend is not saved; the mask id only links the synthetic group
+            if (!singleLine) {
+                // in single-line mode the blend is not saved; the mask id only links the synthetic group
                 blend.maskMode = blend.maskMode or MaskMode.ENABLED or MaskMode.MASK
                 if (blend.blendCst == BlendColorspace.NONE) blend.blendCst = BlendColorspace.RGB_SCENE
             }
@@ -154,19 +156,16 @@ class MaskEditor(
         return id
     }
 
-    /** The current line as a gradient point, or null when the editor holds no gradient form (line mode). */
+    /** The current line as a gradient point, or null when the editor holds no gradient form (single-line mode). */
     fun linePoint(): GradientPoint? {
         val form = forms.firstOrNull { it.shape == MaskType.GRADIENT } ?: return null
         return form.points.filterIsInstance<GradientPoint>().firstOrNull()
     }
 
-    /**
-     * Sets the single line form from the module's rotation/offset params (needs [space], set from the engine's
-     * mask geometry before the editor opens). Used to initialize line mode from the current params.
-     */
-    fun setLineFromParams(rotation: Float, offset: Float) {
-        val p = GraduatedndGeometry.paramsToLine(rotation, offset, space)
-        addShape(MaskType.GRADIENT, listOf(p), name = "graduated line")
+    /** Replaces the line's gradient point (single-line mode), keeping the form id and selection. */
+    fun setLine(p: GradientPoint) {
+        val form = forms.firstOrNull { it.shape == MaskType.GRADIENT } ?: return
+        setGradient(form.formid) { p.copy(curvature = if (singleLine) 0f else p.curvature) }
     }
 
     /** Deletes a form and its group child; the group itself goes when it becomes empty (mask_id 0). */
@@ -378,22 +377,28 @@ class MaskEditor(
     private fun lineFrame(p: GradientPoint, x: Float, y: Float): Pair<Float, Float> {
         val dx = (x - p.anchorX) * space.scaleX
         val dy = (y - p.anchorY) * space.scaleY
-        val diag = hypot(space.width, space.height)
+        val diag = hypot(space.width, space.height) / minOf(space.width, space.height)
         val v = Math.toRadians(-p.rotation.toDouble())
         val c = Math.cos(v)
         val s = Math.sin(v)
         return ((c * dx + s * dy) / diag).toFloat() to ((s * dx - c * dy) / diag).toFloat()
     }
 
-    /** Dragging the compression handle: the ramp width is the touch's perpendicular distance from the line. */
+    /** gradient.c get_mask's signed distance of ([x], [y]) from the (bent) line, in input diagonals. */
+    private fun gradientDistance(p: GradientPoint, x: Float, y: Float): Float {
+        val (x0, y0) = lineFrame(p, x, y)
+        return y0 - p.curvature * x0 * x0
+    }
+
+    /**
+     * Dragging a ramp edge ([MaskOutlines.gradientBorders]): the compression is the touch's distance from the line,
+     * in input diagonals (both edges are symmetric).
+     */
     fun compressionSelectedTo(x: Float, y: Float) {
         val id = selectedId ?: return
         withForm(id) { f ->
             val pts = f.points.map { p ->
-                if (p is GradientPoint) {
-                    val (_, y0) = lineFrame(p, x, y)
-                    p.copy(compression = abs(y0).coerceIn(0.001f, 1f))
-                } else p
+                if (p is GradientPoint) p.copy(compression = abs(gradientDistance(p, x, y)).coerceIn(0.001f, 1f)) else p
             }
             MaskForm(f.num, f.formid, f.type, f.name, f.version, f.source, MaskPoints.encode(pts), f.nb)
         }
@@ -456,13 +461,17 @@ class MaskEditor(
             }
             is GradientPoint -> {
                 val (hx, hy) = MaskOutlines.gradientHandle(p, space, GRADIENT_HANDLE)
-                val (kx, ky) = MaskOutlines.gradientCompressionHandle(p, space)
                 val (ux, uy) = MaskOutlines.gradientCurvatureHandle(p, space)
+                // tol is in MIN(w, h) units, the ramp edges are compression input diagonals from the line
+                val tolDiag = tol * minOf(space.width, space.height) / hypot(space.width, space.height)
+                val distance = gradientDistance(p, x, y)
+                val edge = abs(abs(distance) - p.compression.coerceIn(0.001f, 1f))
                 when {
                     space.distance(p.anchorX, p.anchorY, x, y) <= tol -> Hit.MOVE
                     space.distance(hx, hy, x, y) <= tol * 2 -> Hit.ROTATE
-                    space.distance(kx, ky, x, y) <= tol * 2 -> Hit.COMPRESSION
-                    space.distance(ux, uy, x, y) <= tol * 2 -> Hit.CURVATURE
+                    !singleLine && space.distance(ux, uy, x, y) <= tol * 2 -> Hit.CURVATURE
+                    abs(distance) <= tolDiag -> Hit.MOVE // on the line itself (gradient.c: "in" moves the form)
+                    edge <= tolDiag -> Hit.COMPRESSION
                     else -> Hit.NONE
                 }
             }

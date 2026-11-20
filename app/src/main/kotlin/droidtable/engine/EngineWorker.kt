@@ -40,6 +40,10 @@ class WorkRequest(
     val maskOperation: String? = null,
     /** Protocol 10: the instance priority of [maskOperation]. */
     val maskPriority: Int = 0,
+    /** Session info only (protocol 12): with [maskGeometryGrid], the geometry in this instance's own frame (dd_host_module_geometry). */
+    val geometryOperation: String? = null,
+    /** Protocol 12: the instance priority of [geometryOperation]. */
+    val geometryPriority: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -152,13 +156,16 @@ class EngineWorker(
      * image (dd_host_lens_defaults). With [WorkRequest.pickBox]: [WorkResult.autoValue] carries the
      * region-based auto value for [WorkRequest.pickTarget] (dd_host_exposure_auto / dd_host_color_balance_auto).
      * With [WorkRequest.maskGeometryGrid]: the request's edits are applied to the session first (like a preview
-     * render), then [WorkResult.maskGeometry] carries dd_host_mask_geometry for exactly that state.
+     * render), then [WorkResult.maskGeometry] carries dd_host_mask_geometry for exactly that state — or, with
+     * [WorkRequest.geometryOperation], dd_host_module_geometry of that instance.
      */
     @Synchronized
     fun handleSessionInfo(request: WorkRequest): WorkResult {
         val id = request.requestId
         if (validateCommon(request, writesSidecar = false) != null || request.sessionKey.isEmpty() ||
-            (request.maskGeometryGrid != 0 && request.maskGeometryGrid !in EngineProtocol.MASK_GEOMETRY_GRIDS)
+            (request.maskGeometryGrid != 0 && request.maskGeometryGrid !in EngineProtocol.MASK_GEOMETRY_GRIDS) ||
+            (request.geometryOperation != null &&
+                (request.maskGeometryGrid == 0 || request.geometryOperation.isEmpty() || request.geometryPriority < 0))
         ) {
             return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid session info request")
         }
@@ -177,7 +184,9 @@ class EngineWorker(
                 faults.at("edit")
                 if (request.maskGeometryGrid > 0) {
                     applyChanged(current, request)?.let { return it }
-                    val geometry = bridge.maskGeometry(current.handle, request.maskGeometryGrid)
+                    val geometry = request.geometryOperation
+                        ?.let { bridge.moduleGeometry(current.handle, it, request.geometryPriority, request.maskGeometryGrid) }
+                        ?: bridge.maskGeometry(current.handle, request.maskGeometryGrid)
                     return if (!geometry.ok) {
                         WorkResult(id, EngineOutcome.NATIVE_ERROR, geometry.status, geometry.stage, geometry.nativeCode, geometry.message)
                     } else {

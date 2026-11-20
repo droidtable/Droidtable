@@ -764,6 +764,18 @@ preview w, h, the forward pairs, the backward pairs (row-major, y outer). The pr
 `DD_PROBE_MASK_GEOMETRY=GRID` (`mask-geometry.txt`, after all edits); `tools\Test-HostMaskGeometry.ps1` checks the
 round trip, an analytic rawprepare + orientation (+ crop) golden and the rendered position of a circle mask.
 
+### Module-frame geometry (dd.43, 2026-11-20)
+
+`dd_host_module_geometry(image, operation, priority, grid, out, out_count, error)` returns the same layout for one
+module instance's own frame: out[0..1] are the instance's buffer size (`piece->buf_out` after
+`dt_dev_pixelpipe_get_dimensions`) and the lattices map through the distorting modules after it only
+(`dt_dev_distort_transform_plus` / `_backtransform_plus` with `DT_DEV_TRANSFORM_DIR_FORW_EXCL` at its `iop_order`) —
+the frame graduatednd's rotation/offset line lives in (desktop's `_set_grad_from_points`). Both calls share one
+implementation. JNI: `NativeLibrary.moduleGeometry(handle, operation, priority, grid)`. The probe dumps it with
+`DD_PROBE_MODULE_GEOMETRY=GRID:OPERATION:PRIORITY` (`module-geometry.txt`); `tools\Test-HostGraduatedndGeometry.ps1`
+checks the round trip, the identity map and the rendered side of a hard graduated line on every fixture, also with a
+crop and an orientation change.
+
 ## Denoise (profiled) edits (dd.40, 2026-11-18; wavelet curve editor added app-side 2026-11-19)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `denoiseprofile` (v12, 416 bytes; the layout was
@@ -808,6 +820,6 @@ rotation/offset/hue/saturation floats at 0/4/8/12/16/20; the introspection range
 `introspection_graduatednd.c`). The capability report adds `DD_EDIT_CAPABILITY_GRADUATEDND` (bit 30). The module
 supports blending with default colorspace RGB (scene 4 / display 3), so a new base instance gets the workflow's
 RGB default blend like the other RGB modules. The graduated line is carried in the params (rotation/offset), which
-the app sets from a gradient drawn in the mask views. `tools\Test-HostGraduatednd.ps1` per fixture applies a
+the app sets from its "Edit graduated density" view in the module's own frame (`dd_host_module_geometry`, dd.43). `tools\Test-HostGraduatednd.ps1` per fixture applies a
 new-instance edit (ND8-soft tinted line) and a line move: XMP oracle plus pixel-identical desktop reloads of every
 incremental preview and the HQ render, the probe reports bit 30 set; a short params blob is rejected.

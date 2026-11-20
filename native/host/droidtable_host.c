@@ -1571,8 +1571,11 @@ static void mask_grid_points(float *points, uint32_t grid, float w, float h)
     }
 }
 
-dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out, uint32_t out_count,
-                                dd_error *error)
+/* The grid map of dd_host_mask_geometry ([operation] NULL: pipe input, DIR_ALL) or dd_host_module_geometry (the
+ * module instance's own buffer, piece->buf_out, mapped through the modules after it: DIR_FORW_EXCL at its iop_order,
+ * as graduatednd.c's _set_grad_from_points/_set_points_from_grad do). */
+static dd_status geometry_grid(dd_image_handle image, const char *operation, int32_t priority, uint32_t grid,
+                               float *out, uint32_t out_count, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status = DD_OK;
@@ -1582,6 +1585,8 @@ dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out
   else if(!out || grid < DD_MASK_GRID_MIN || grid > DD_MASK_GRID_MAX || out_count != DD_MASK_GEOMETRY_COUNT(grid))
     status = result(error, DD_INVALID_ARGUMENT, "The mask geometry needs a grid of %d..%d and a matching buffer",
                     DD_MASK_GRID_MIN, DD_MASK_GRID_MAX);
+  else if(operation && (!*operation || priority < 0))
+    status = result(error, DD_INVALID_ARGUMENT, "The module geometry needs an operation and a priority >= 0");
   else if(!preview.ready)
     status = create_preview(0, error);
   float *points = NULL;
@@ -1592,14 +1597,35 @@ dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out
     dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
     dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
                                     &pipe->processed_width, &pipe->processed_height);
-    const float iw = pipe->iwidth, ih = pipe->iheight;
+    float iw = pipe->iwidth, ih = pipe->iheight;
     const float pw = pipe->processed_width, ph = pipe->processed_height;
-    points = g_try_malloc(sizeof(float) * 2 * count);
-    if(iw < 1.f || ih < 1.f || pw < 1.f || ph < 1.f)
+    double iop_order = 0.0;
+    dt_dev_transform_direction_t direction = DT_DEV_TRANSFORM_DIR_ALL;
+    if(operation)
+    {
+      dt_iop_module_t *module = NULL;
+      for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
+      {
+        dt_iop_module_t *candidate = entry->data;
+        if(!strcmp(candidate->op, operation) && candidate->multi_priority == priority) module = candidate;
+      }
+      const dt_dev_pixelpipe_iop_t *piece = module ? dt_dev_distort_get_iop_pipe(&preview.dev, pipe, module) : NULL;
+      if(!piece)
+        status = result(error, DD_UNSUPPORTED_EDIT, "No such module instance in the preview pipe");
+      else
+      {
+        iw = piece->buf_out.width;
+        ih = piece->buf_out.height;
+        iop_order = module->iop_order;
+        direction = DT_DEV_TRANSFORM_DIR_FORW_EXCL;
+      }
+    }
+    if(status == DD_OK) points = g_try_malloc(sizeof(float) * 2 * count);
+    if(status == DD_OK && (iw < 1.f || ih < 1.f || pw < 1.f || ph < 1.f))
       status = result(error, DD_EXPORT_FAILED, "The preview pipe has no dimensions");
-    else if(!points)
+    else if(status == DD_OK && !points)
       status = result(error, DD_MEMORY_FAILED, "Cannot allocate the mask geometry grid");
-    else
+    else if(status == DD_OK)
     {
       out[0] = iw;
       out[1] = ih;
@@ -1608,18 +1634,19 @@ dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out
       float *forward = out + 4;
       float *backward = forward + 2 * count;
       /* Forms are stored normalized by the pipe input (circle.c: backtransform, then / iwidth, iheight) and drawn
-       * through every distorting module (dt_dev_distort_transform, DIR_ALL), as darktable's mask GUI does. */
+       * through every distorting module (dt_dev_distort_transform, DIR_ALL), as darktable's mask GUI does; a module
+       * frame goes only through the modules after the instance (DIR_FORW_EXCL). */
       dt_dev_pixelpipe_t *saved_preview_pipe = preview.dev.preview_pipe;
       preview.dev.preview_pipe = pipe;
       mask_grid_points(points, grid, iw, ih);
-      gboolean ok = dt_dev_distort_transform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, count);
+      gboolean ok = dt_dev_distort_transform_plus(&preview.dev, pipe, iop_order, direction, points, count);
       for(size_t k = 0; ok && k < count; k++)
       {
         forward[2 * k] = points[2 * k] / pw;
         forward[2 * k + 1] = points[2 * k + 1] / ph;
       }
       mask_grid_points(points, grid, pw, ph);
-      if(ok) ok = dt_dev_distort_backtransform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, count);
+      if(ok) ok = dt_dev_distort_backtransform_plus(&preview.dev, pipe, iop_order, direction, points, count);
       for(size_t k = 0; ok && k < count; k++)
       {
         backward[2 * k] = points[2 * k] / iw;
@@ -1633,6 +1660,19 @@ dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out
   g_free(points);
   G_UNLOCK(engine);
   return status;
+}
+
+dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out, uint32_t out_count,
+                                dd_error *error)
+{
+  return geometry_grid(image, NULL, 0, grid, out, out_count, error);
+}
+
+dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, int32_t priority, uint32_t grid,
+                                  float *out, uint32_t out_count, dd_error *error)
+{
+  if(!operation) return result(error, DD_INVALID_ARGUMENT, "The module geometry needs an operation");
+  return geometry_grid(image, operation, priority, grid, out, out_count, error);
 }
 
 dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error)

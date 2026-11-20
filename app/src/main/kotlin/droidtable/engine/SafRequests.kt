@@ -79,6 +79,8 @@ object SafRequests {
         targetLightness: Double = 50.0,
         maskGeometryGrid: Int = 0,
         edits: List<SidecarEdit> = emptyList(),
+        geometryOperation: String? = null,
+        geometryPriority: Int = 0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -100,6 +102,8 @@ object SafRequests {
                 this.targetLightness = targetLightness
                 this.maskGeometryGrid = maskGeometryGrid
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
+                this.geometryOperation = geometryOperation ?: ""
+                this.geometryPriority = geometryPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

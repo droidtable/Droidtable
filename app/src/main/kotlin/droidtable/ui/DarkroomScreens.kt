@@ -117,6 +117,7 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.vignetteEditing != null -> VignetteEditorScreen(model)
                 model.maskEditing != null -> MaskEditorScreen(model)
                 model.retouchEditing != null -> RetouchEditorScreen(model)
+                model.graduatedndEditing != null -> GraduatedndEditorScreen(model)
                 model.denoiseEditing != null -> DenoiseEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
                     Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
@@ -922,6 +923,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
  */
 @Composable
 private fun EditModuleButton(panel: ModulePanel, model: DarkroomViewModel) {
+    // every graduated density instance gets the button; the editor works on the card's instance
+    if (panel.operation == DarkroomModel.GRADUATEDND) {
+        FilledTonalButton({ model.openGraduatedndEditor(panel.id) }, Modifier.fillMaxWidth(), enabled = panel.available) { Text("Edit graduated density") }
+        return
+    }
     when (panel.id) {
         DarkroomModel.ASHIFT ->
             FilledTonalButton(model::openRotateEditor, Modifier.fillMaxWidth(), enabled = panel.canStraighten) { Text("Edit rotation") }
@@ -955,6 +961,12 @@ private fun EditModuleButton(panel: ModulePanel, model: DarkroomViewModel) {
  * every other slider.
  */
 private fun primariesTrack(panel: ModulePanel, s: SliderModel): List<Pair<Float, Color>>? {
+    // graduated density: the hue rainbow and the grey-to-hue saturation track of graduatednd.c (both span 0..1)
+    if (s.field == ModuleLayouts.GD_HUE) return GraduatedndTracks.HUE_STOPS.map { (pos, rgb) -> pos to Color(rgb[0], rgb[1], rgb[2]) }
+    if (s.field == ModuleLayouts.GD_SATURATION) {
+        val hue = panel.sliders.firstOrNull { it.field == ModuleLayouts.GD_HUE }?.value ?: 0f
+        return GraduatedndTracks.saturationStops(hue).map { (pos, rgb) -> pos to Color(rgb[0], rgb[1], rgb[2]) }
+    }
     val stops = ModuleLayouts.PRIM_HUE_FIELDS[s.field.id]?.let {
         PrimariesGradient.hueStops(it, s.field.min, s.field.max, s.range)
     } ?: run {

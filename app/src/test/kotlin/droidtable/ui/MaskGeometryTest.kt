@@ -238,8 +238,13 @@ class MaskGeometryTest {
         assertTrue(sides.none { it.closed })
         for ((_, y) in sides[0].points) assertEquals(0.52f, y, 1e-5f)
         for ((_, y) in sides[1].points) assertEquals(0.48f, y, 1e-5f)
-        // gradients have no border field: no feather outline
-        assertTrue(MaskOutlines.border(form(MaskType.GRADIENT, listOf(GradientPoint(0.5f, 0.5f, 0f, 0.5f, 0f, 0f, 1))), s).isEmpty())
+        // a gradient's ramp edges are its dashed border lines (gradient.c _gradient_get_pts_border), one per side
+        val g = GradientPoint(0.5f, 0.5f, 0f, 0.1f, 0f, 0f, 1)
+        val edges = MaskOutlines.border(form(MaskType.GRADIENT, listOf(g)), MaskSpace.SQUARE)
+        assertEquals(2, edges.size)
+        val shift = (0.1 * kotlin.math.hypot(1.0, 1.0)).toFloat()
+        for ((_, y) in edges[0].points) assertEquals(0.5f + shift, y, 1e-5f)
+        for ((_, y) in edges[1].points) assertEquals(0.5f - shift, y, 1e-5f)
     }
 
     // ---- MaskShapes ---------------------------------------------------------------

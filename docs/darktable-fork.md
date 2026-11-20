@@ -321,3 +321,12 @@ line through the reused mask views (line mode of the mask editor, converted to t
 accept). Proof: `compatibility/local/host-graduatednd/20261119T203859244Z` (`tools/Test-HostGraduatednd.ps1`, all
 PASS on all fixtures); JVM `GraduatedndTest`. Package as a new local dd.NN engine package; do not publish the tag
 until the phone check passes.
+
+## Graduated density module frame (dd.43, 2026-11-20)
+
+Adapter-only change again: the fork is unchanged (local tag `droidtable-5.6.2-dd.43` on the same commit
+`dddf6ace04`). The adapter adds `dd_host_module_geometry` (the grid map in one module instance's own buffer, through
+the distorting modules after it: `DT_DEV_TRANSFORM_DIR_FORW_EXCL`, the frame of desktop's `_set_grad_from_points`)
+and its JNI binding for app protocol 12; the "Edit graduated density" view positions the line with it. Proof:
+`compatibility/local/host-graduatednd-geometry/20261120T090549524Z` (`tools/Test-HostGraduatedndGeometry.ps1`, all
+PASS on all fixtures). Package as local dd.43; do not publish the tag until the phone check passes.

@@ -98,7 +98,7 @@ Instance counts appear in parentheses.
 | orientation | `flip` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | display encoding | `gamma` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | global tonemap | `globaltonemap` | — not tested | — | deprecated in darktable |
-| graduated density | `graduatednd` | ✅ tested | all fixtures via the graduatednd host proof | all 6 params edited step by step (ND8-soft tinted line, then the line moved); XMP oracle + pixel-identical desktop reloads (`host-graduatednd` run); app side in `GraduatedndTest` incl. the line-to-params conversion |
+| graduated density | `graduatednd` | ✅ tested | all fixtures via the graduatednd host proofs | all 6 params edited step by step (ND8-soft tinted line, then the line moved); XMP oracle + pixel-identical desktop reloads (`host-graduatednd` run); the line's module frame (`host-graduatednd-geometry` run: plain, crop, crop + orientation); app side in `GraduatedndTest` incl. the line/hardness-to-params conversion against process()'s formula |
 | grain | `grain` | ✅ tested | all fixtures via the dd.29 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-grain` run), on-device dd.32 PASS |
 | haze removal | `hazeremoval` | ✅ tested | all fixtures via the dd.25 host proof | all 4 params edited; XMP oracle + pixel-identical desktop reloads (`host-hazeremoval` run), on-device dd.25 PASS |
 | highlight reconstruction | `highlights` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 | edits proven: all methods (RAW), clip (JPEG) |
@@ -880,3 +880,22 @@ line moved); each candidate passes the XMP oracle, each incremental preview chan
 desktop darktable-cli reloading it, the HQ render too, the repeat is unchanged, the RAW/sidecar stay untouched, and
 a short params blob is rejected. Run: `compatibility\local\host-graduatednd\20261119T203859244Z` — all checks PASS
 on canon-cr2-sample1, canon-cr2-masks-7894 and canon-cr2-masks-8136.
+
+## Graduated density editor and module frame (protocol 12, dd.43, 2026-11-20)
+
+The line mode of the mask editor above is replaced by the "Edit graduated density" view (single-line `MaskEditor` in
+the module's own frame); the card's mask button is a normal mask editor again. JVM: `GraduatedndTest` (7: layout and
+defaults; the card shows desktop's five sliders, offset hidden but editable; hue/saturation tracks against
+graduatednd.c's stops and darktable's `hsl2rgb`; `GraduatedndGeometry` against process()'s formula on 1:1, 4:3 and
+2:3 frames — the anchor on L = 0, the dashed ramp edges on L * fh = -+0.5, the rising side dense, params round trip,
+the nearest-point anchor off the image, hardness/offset clamping; `GraduatedndEditor`: seed without change, no
+curvature handle, rotation keeps the hardness, an edge drag sets it and clamps at 0 %, a new line replaces the old
+one straight, accept writes rotation/offset/hardness without a blend mask and validates; an unchanged line adds no
+edit; the mask button's editor saves a real drawn mask). `MaskEditorTest` and `MaskGeometryTest`: the gradient mask's
+ramp edges are the two dashed border lines (gradient.c `_gradient_get_pts_border`), either edge grabs and sets the
+compression, the line itself moves the form. `EngineWorkerTest`: the module-frame geometry request applies the edits
+first and calls `moduleGeometry`, and invalid requests (no grid, empty operation, negative priority) and native
+failures are rejected. Native proof: `tools\Test-HostGraduatedndGeometry.ps1` — run
+`compatibility\local\host-graduatednd-geometry\20261120T090549524Z`, all PASS on the three fixtures, each plain, with a
+crop and with a crop plus a 90 degree orientation (see native-engine.md). The view's Compose drawing and gestures are
+UI glue (no JVM test); they are checked on the phone.

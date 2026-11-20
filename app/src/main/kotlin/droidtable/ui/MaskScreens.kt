@@ -104,8 +104,6 @@ internal val COMBINE_MODES = listOf(
 fun MaskEditorScreen(model: DarkroomViewModel) {
     val editing = model.maskEditing ?: return
     val editor = editing.editor
-    // line mode (graduated density): the mask views position the module's graduated line as one gradient form
-    val lineMode = editor.lineMode
     var revision by remember(editor) { mutableIntStateOf(0) }
     // the shape tool is shared by the canvas (drag creates) and the controls (picker)
     var shapeTool by remember(editor) { mutableStateOf<Int?>(null) }
@@ -137,18 +135,18 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier, lineMode)
+        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier)
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
             canvas(Modifier.weight(1f).fillMaxHeight())
             controls(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight())
             VerticalDivider()
-            MaskSideMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, lineMode, editor.operation)
+            MaskSideMenuBar(model, showMask, { showMask = it }, transform, { transform = it })
         }
     } else {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
-            MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, lineMode, editor.operation)
+            MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it })
             canvas(Modifier.weight(1f).fillMaxWidth())
             controls(Modifier.fillMaxWidth())
         }
@@ -160,12 +158,11 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
 private fun MaskMenuBar(
     model: DarkroomViewModel, showMask: Boolean, onShowMask: (Boolean) -> Unit,
     transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
-    lineMode: Boolean = false, operation: String = "",
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(model::cancelMaskEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
-        Text(if (lineMode) "Graduated line" else "Masks", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
-        if (EngineProtocol.MASK_PREVIEW_SUPPORTED && !lineMode) IconButton(
+        Text("Masks", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        if (EngineProtocol.MASK_PREVIEW_SUPPORTED) IconButton(
             onClick = { onShowMask(!showMask) },
             colors = if (showMask) IconButtonDefaults.iconButtonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -188,7 +185,6 @@ private fun MaskMenuBar(
 private fun MaskSideMenuBar(
     model: DarkroomViewModel, showMask: Boolean, onShowMask: (Boolean) -> Unit,
     transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
-    lineMode: Boolean = false, operation: String = "",
 ) {
     Column(
         // opaque dark background: a zoomed photo must not show through behind the icons
@@ -197,7 +193,7 @@ private fun MaskSideMenuBar(
     ) {
         IconButton(model::acceptMaskEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
         IconButton(model::cancelMaskEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
-        if (EngineProtocol.MASK_PREVIEW_SUPPORTED && !lineMode) IconButton(
+        if (EngineProtocol.MASK_PREVIEW_SUPPORTED) IconButton(
             onClick = { onShowMask(!showMask) },
             colors = if (showMask) IconButtonDefaults.iconButtonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -215,7 +211,7 @@ private fun MaskSideMenuBar(
 @Composable
 private fun MaskControls(
     editor: MaskEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
-    rasterSources: List<RasterSource> = emptyList(), modifier: Modifier = Modifier, lineMode: Boolean = false,
+    rasterSources: List<RasterSource> = emptyList(), modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
     // slight dark background at 55% opacity, fixed behind the scrolling content: a zoomed photo must not
@@ -225,10 +221,8 @@ private fun MaskControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         check(revision >= 0)
-        // in line mode (graduated density) the only shape is the gradient that positions the line
-        val tools = if (lineMode) SHAPE_BUTTONS.filter { it.first == MaskType.GRADIENT } else SHAPE_BUTTONS
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            tools.forEach { (shape, icon, label) ->
+            SHAPE_BUTTONS.forEach { (shape, icon, label) ->
                 FilterChip(
                     selected = shapeTool == shape,
                     onClick = { onShapeTool(if (shapeTool == shape) null else shape) },
@@ -236,18 +230,12 @@ private fun MaskControls(
                 )
             }
         }
-        if (lineMode) {
-            Text(
-                "Drag on the image to draw the graduated line; drag its anchor or rotation handle to move it. The check button stores its position.",
-                color = Color.White, style = MaterialTheme.typography.bodySmall,
-            )
-        }
         // the raster mask (blend_gui.c's raster box): mode switch, source combo, polarity — no drawn forms
-        if (!lineMode) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Raster mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(checked = editor.blend.raster, onCheckedChange = { editor.setRaster(it); onChanged() })
         }
-        if (!lineMode && editor.blend.raster) {
+        if (editor.blend.raster) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Source", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 var open by remember { mutableStateOf(false) }
@@ -291,15 +279,14 @@ private fun MaskControls(
             }
         }
         val sel = editor.selectedId?.let { id -> children.firstOrNull { it.first.formId == id } }
-        // in line mode the line's position and rotation are all that matters; blend controls stay hidden
-        if (sel != null && !lineMode) {
+        if (sel != null) {
             val (point, form) = sel
             HorizontalDivider()
             if (form != null && form.shape != MaskType.GROUP) {
                 val first = form.points.firstOrNull()
                 if (first is GradientPoint) {
                     // gradients have no border: their ramp width is the compression, their line bend the
-                    // curvature — both also draggable on the canvas (COMPRESSION / CURVATURE handles)
+                    // curvature — also draggable on the canvas (the dashed ramp edges / the CURVATURE dot)
                     var compression by remember(form.formid, first.compression) { mutableStateOf(first.compression) }
                     Text("Compression: %.3f".format(compression), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     Slider(
@@ -555,7 +542,7 @@ internal fun MaskCanvas(
         for ((point, form) in editor.children) {
             if (form == null) continue
             val color = if (form.formid == editor.selectedId) selected else outline
-            drawForm(form, mapping, editor.space, v, color, linePx, handlePx, form.formid == editor.selectedId)
+            drawForm(form, mapping, editor.space, v, color, linePx, handlePx, form.formid == editor.selectedId, !editor.singleLine)
         }
         // the rubber band of a new shape (or the source crosshair while placing it)
         rubber?.let { (a, b) ->
@@ -601,7 +588,7 @@ private fun span(downs: List<PointerInputChange>): Float {
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
     form: MaskForm, mapping: MaskMapping, space: MaskSpace, v: CropViewport, color: Color, linePx: Float, handlePx: Float,
-    withHandles: Boolean,
+    withHandles: Boolean, curvatureHandle: Boolean = true,
 ) {
     for (line in MaskOutlines.of(form, space)) {
         if (line.points.size < 2) continue
@@ -639,16 +626,11 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
             drawLine(color, a, b, strokeWidth = linePx)
             if (withHandles) {
                 drawCircle(color, handlePx, b)
-                // the compression handle: a diamond at the ramp width on the rising side, with the
-                // anchor-to-handle segment highlighted as the ramp extent
-                val k = toPx(MaskOutlines.gradientCompressionHandle(p, space), mapping, v)
-                drawLine(color, a, k, strokeWidth = linePx * 2f)
-                drawLine(color, k + Offset(handlePx, 0f), k + Offset(0f, handlePx), strokeWidth = linePx)
-                drawLine(color, k + Offset(0f, handlePx), k + Offset(-handlePx, 0f), strokeWidth = linePx)
-                drawLine(color, k + Offset(-handlePx, 0f), k + Offset(0f, -handlePx), strokeWidth = linePx)
-                drawLine(color, k + Offset(0f, -handlePx), k + Offset(handlePx, 0f), strokeWidth = linePx)
-                // the curvature handle: a filled dot on the bent line at half a diagonal along it
-                drawCircle(color, handlePx * 0.8f, toPx(MaskOutlines.gradientCurvatureHandle(p, space), mapping, v), style = Fill)
+                // the ramp edges are the dashed border lines above (dragged to change the compression); the
+                // curvature handle: a filled dot on the bent line at half a diagonal along it
+                if (curvatureHandle) {
+                    drawCircle(color, handlePx * 0.8f, toPx(MaskOutlines.gradientCurvatureHandle(p, space), mapping, v), style = Fill)
+                }
             }
         }
         is PathPoint, is BrushPoint -> if (withHandles) {

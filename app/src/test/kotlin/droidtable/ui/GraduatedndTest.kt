@@ -5,6 +5,7 @@ import droidtable.engine.EngineProtocol
 import droidtable.storage.BlendColorspace
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditSession
+import droidtable.storage.GradientPoint
 import droidtable.storage.MaskType
 import droidtable.storage.ModuleLayouts
 import droidtable.storage.SidecarValidation
@@ -15,22 +16,36 @@ import droidtable.storage.openedOf
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The graduated density module (graduatednd v1): its card, its params layout, and the line positioning through
- * the mask views — the mask editor's line mode shows the module's line as one gradient form and converts it to the
- * rotation/offset params on accept (GraduatedndGeometry, like desktop's _set_grad_from_points).
+ * The graduated density module (graduatednd v1): its card (desktop's sliders, no offset slider, the hue/saturation
+ * tracks), its params layout, and the "Edit graduated density" view — the module's line as one straight gradient
+ * form in the module's own frame, whose anchor/rotation/ramp edges become rotation, offset and hardness
+ * (GraduatedndGeometry against graduatednd.c's process() formula, GraduatedndEditor).
  */
 class GraduatedndTest {
     private fun le(params: ByteArray) = ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN)
 
     private fun model(items: List<TestXmp.Item> = listOf(TestXmp.exposureItem(0.5f))) =
         DarkroomModel(EditSession(openedOf(TestXmp.build(items = items))))
+
+    /** graduatednd.c process(): the scaled line coordinate L * filter_hardness at buffer fractions (u, w). */
+    private fun ramp(u: Float, w: Float, p: GraduatedndGeometry.Params, space: MaskSpace): Float {
+        val v = Math.toRadians(-p.rotation.toDouble())
+        val radius = hypot(space.width, space.height) / space.height
+        val fh = (1.0 / radius) / (1.0 - (0.5 + p.hardness / 100.0 * 0.9 / 2.0)) * 0.5
+        val l = sin(v) * (2 * u - 1) - 2 * cos(v) * w + cos(v) - 1 + 2 * p.offset / 100.0
+        return (l * fh).toFloat()
+    }
 
     @Test
     fun layoutAndDefaultsMatchThePinnedV1Struct() {
@@ -72,13 +87,18 @@ class GraduatedndTest {
     }
 
     @Test
-    fun theCardEditsTheSixSlidersAndValidates() {
+    fun theCardShowsDesktopsFiveSlidersAndEditsAllSixFields() {
         val m = model()
         val panel = m.panels().single { it.id == DarkroomModel.GRADUATEDND }
         assertEquals("Graduated density", panel.title)
         assertEquals(
             listOf("gdDensity", "gdHardness", "gdRotation", "gdOffset", "gdHue", "gdSaturation"),
             panel.sliders.map { it.field.id },
+        )
+        // desktop's gui_init has no offset slider: the line sets it
+        assertEquals(
+            listOf("gdDensity", "gdHardness", "gdRotation", "gdHue", "gdSaturation"),
+            panel.sliders.filter { it.visible }.map { it.field.id },
         )
         assertEquals(listOf(1f, 0f, 0f, 50f, 0f, 0f), panel.sliders.map { it.value }) // the defaults
         assertEquals(EditOutcome.APPLIED, m.set("gdDensity", 3f))
@@ -106,88 +126,128 @@ class GraduatedndTest {
     }
 
     @Test
-    fun lineParamsConvertLikeDesktopsGradFromPoints() {
-        val square = MaskSpace.SQUARE
-        // a horizontal line through the center (rotation 0, offset 50): anchor at the center, gradient rotation 0
-        val p = GraduatedndGeometry.paramsToLine(0f, 50f, square)
-        assertEquals(0.5f, p.anchorX, 1e-5f)
-        assertEquals(0.5f, p.anchorY, 1e-5f)
-        assertEquals(0f, p.rotation, 1e-4f)
-        // ... and back
-        val (r, o) = GraduatedndGeometry.lineToParams(p.anchorX, p.anchorY, p.rotation, square)
-        assertEquals(0f, r, 1e-4f)
-        assertEquals(50f, o, 1e-3f)
-        // a line through the center has offset 50 at any rotation
-        for (deg in listOf(-170f, -90f, -45f, 45f, 90f, 170f)) {
-            val q = GraduatedndGeometry.paramsToLine(deg, 50f, square)
-            val (r2, o2) = GraduatedndGeometry.lineToParams(q.anchorX, q.anchorY, q.rotation, square)
-            assertEquals(deg, r2, 1e-3f)
-            assertEquals(50f, o2, 1e-2f)
-        }
-        // desktop cross-check (square space): the drag line from (0.1, 0.5) to (0.9, 0.5) is horizontal at the
-        // middle -> rotation 0, offset 50 (desktop's _set_grad_from_points on those buf-normalized points)
-        val (rd, od) = GraduatedndGeometry.lineToParams(0.1f, 0.5f, 0f, square)
-        assertEquals(0f, rd, 1e-4f)
-        assertEquals(50f, od, 1e-3f)
-        // a vertical line at the middle (rotation 90, offset 50) round-trips through the gradient form
-        val v = GraduatedndGeometry.paramsToLine(90f, 50f, square)
-        assertEquals(0.5f, v.anchorX, 1e-5f)
-        assertEquals(90f, v.rotation, 1e-3f)
-        val (rv, ov) = GraduatedndGeometry.lineToParams(v.anchorX, v.anchorY, v.rotation, square)
-        assertEquals(90f, rv, 1e-3f)
-        assertEquals(50f, ov, 1e-2f)
-        // off-center line: rotation 0, offset 25 -> the line at w = 0.25 (top quarter); the anchor is on it
-        val t = GraduatedndGeometry.paramsToLine(0f, 25f, square)
-        assertEquals(0.25f, t.anchorY, 1e-4f)
-        val (rt, ot) = GraduatedndGeometry.lineToParams(t.anchorX, t.anchorY, t.rotation, square)
-        assertEquals(0f, rt, 1e-4f)
-        assertEquals(25f, ot, 1e-2f)
-        // aspect ratio: on a 4000x3000 input the same params give a different gradient-form rotation (isotropic
-        // pixel space) but convert back to the same params
-        val wide = MaskSpace(4000f, 3000f)
-        val w = GraduatedndGeometry.paramsToLine(30f, 40f, wide)
-        val (rw, ow) = GraduatedndGeometry.lineToParams(w.anchorX, w.anchorY, w.rotation, wide)
-        assertEquals(30f, rw, 1e-3f)
-        assertEquals(40f, ow, 1e-2f)
-        // square vs wide: the same params map to different form rotations (except the axis-aligned ones)
-        assertTrue(abs(GraduatedndGeometry.paramsToLine(30f, 40f, square).rotation - w.rotation) > 1f)
-        // rotation wraps into (-180, 180]
-        assertEquals(-170f, GraduatedndGeometry.wrapDegrees(190f), 0f)
-        assertEquals(170f, GraduatedndGeometry.wrapDegrees(-190f), 0f)
-        // offset clamps to the slider's hard range
-        val far = GraduatedndGeometry.lineToParams(2f, 0.5f, 0f, square, -100f, 200f)
-        assertTrue(far.second in -100f..200f)
+    fun hueAndSaturationTracksMatchDesktopsStops() {
+        val hue = GraduatedndTracks.HUE_STOPS
+        assertEquals(listOf(0f, 0.166f, 0.322f, 0.498f, 0.664f, 0.830f, 1f), hue.map { it.first })
+        assertArrayEquals(floatArrayOf(1f, 0f, 0f), hue.first().second, 0f)
+        assertArrayEquals(floatArrayOf(0f, 0f, 1f), hue[4].second, 0f)
+        // saturation: grey 0.2 to hsl2rgb(hue, 1, 0.5)
+        val red = GraduatedndTracks.saturationStops(0f)
+        assertArrayEquals(floatArrayOf(0.2f, 0.2f, 0.2f), red[0].second, 0f)
+        assertArrayEquals(floatArrayOf(1f, 0f, 0f), red[1].second, 1e-6f)
+        assertArrayEquals(floatArrayOf(0f, 1f, 0f), GraduatedndTracks.saturationStops(1f / 3f)[1].second, 1e-5f)
+        assertArrayEquals(floatArrayOf(0f, 0.5f, 1f), GraduatedndTracks.saturationStops(7f / 12f)[1].second, 1e-5f)
+        // darktable's grey for s = 0
+        assertArrayEquals(floatArrayOf(0.4f, 0.4f, 0.4f), GraduatedndTracks.hsl2rgb(0.3f, 0f, 0.4f), 1e-6f)
     }
 
     @Test
-    fun lineModeMaskEditorPositionsTheLineAsParams() {
+    fun theLineFormMatchesGraduatedndsProcessFormula() {
+        for (space in listOf(MaskSpace.SQUARE, MaskSpace(4000f, 3000f), MaskSpace(3000f, 4500f))) {
+            for (p in listOf(
+                GraduatedndGeometry.Params(0f, 50f, 0f), GraduatedndGeometry.Params(30f, 40f, 25f),
+                GraduatedndGeometry.Params(-120f, 70f, 100f), GraduatedndGeometry.Params(90f, 20f, 60f),
+                GraduatedndGeometry.Params(180f, 55f, 10f),
+            )) {
+                val line = GraduatedndGeometry.paramsToLine(p.rotation, p.offset, p.hardness, space)
+                assertEquals(0f, line.curvature, 0f)
+                // the anchor lies on the mid-density line (L = 0) ...
+                assertEquals(0f, ramp(line.anchorX, line.anchorY, p, space), 1e-4f)
+                // ... and the ramp edges (the form's dashed borders) on L * fh = -+0.5: the falling and the dense side
+                val (falling, rising) = MaskOutlines.gradientBorders(line, space)
+                for ((u, w) in falling.points.take(3)) assertEquals(-0.5f, ramp(u, w, p, space), 2e-3f)
+                for ((u, w) in rising.points.take(3)) assertEquals(0.5f, ramp(u, w, p, space), 2e-3f)
+                // the rising side of the form points to the dense side
+                val (hx, hy) = MaskOutlines.gradientHandle(line, space, 0.05f)
+                assertTrue(ramp(hx, hy, p, space) > 0f)
+                // ... and the form converts back to the same params
+                val back = GraduatedndGeometry.lineToParams(line, space)
+                assertEquals(0f, GraduatedndGeometry.wrapDegrees(back.rotation - p.rotation), 1e-3f)
+                assertEquals(p.offset, back.offset, 1e-2f)
+                assertEquals(p.hardness, back.hardness, 1e-2f)
+            }
+        }
+        // square space: the form's rotation is the params rotation; a horizontal line through the center
+        val c = GraduatedndGeometry.paramsToLine(0f, 50f, 0f, MaskSpace.SQUARE)
+        assertEquals(0.5f, c.anchorX, 1e-5f)
+        assertEquals(0.5f, c.anchorY, 1e-5f)
+        assertEquals(0f, c.rotation, 1e-4f)
+        // desktop cross-check: the drag line from (0.1, 0.5) to (0.9, 0.5) is rotation 0, offset 50 (_set_grad_from_points)
+        val d = GraduatedndGeometry.lineToParams(GradientPoint(0.1f, 0.5f, 0f, 0.2f, 0f, 0f, 1), MaskSpace.SQUARE)
+        assertEquals(0f, d.rotation, 1e-4f)
+        assertEquals(50f, d.offset, 1e-3f)
+        // the anchor is the line point nearest to the center in pixels, even off the image
+        val far = GraduatedndGeometry.paramsToLine(30f, 180f, 0f, MaskSpace(4000f, 3000f))
+        assertTrue(far.anchorX > 1f || far.anchorY > 1f)
+        // hardness is clamped to the module's 0..100 % (the ramp cannot get wider or narrower)
+        assertEquals(0f, GraduatedndGeometry.compressionToHardness(5f, 0f, MaskSpace.SQUARE), 0f)
+        assertEquals(100f, GraduatedndGeometry.compressionToHardness(0.001f, 0f, MaskSpace.SQUARE), 0f)
+        // rotation wraps into (-180, 180]; offset clamps to the field's hard range
+        assertEquals(-170f, GraduatedndGeometry.wrapDegrees(190f), 0f)
+        assertEquals(170f, GraduatedndGeometry.wrapDegrees(-190f), 0f)
+        val out = GraduatedndGeometry.lineToParams(GradientPoint(5f, 0.5f, 90f, 0.2f, 0f, 0f, 1), MaskSpace.SQUARE, -100f, 200f)
+        assertEquals(200f, out.offset, 0f)
+    }
+
+    @Test
+    fun theEditorKeepsHardnessOnMovesAndSetsItFromTheRampEdges() {
         val m = model()
-        // turn the module on first (a pending edit gives it a default blend state, like the other absent modules)
         assertEquals(EditOutcome.APPLIED, m.set("gdDensity", 3f))
-        val editor = m.openMaskEditor(DarkroomModel.GRADUATEDND)!!
-        assertTrue(editor.lineMode)
-        assertNull(editor.linePoint()) // no line seeded yet (no engine geometry in the JVM test)
-        editor.space = MaskSpace.SQUARE
-        // seed from the current params (rotation 0, offset 50): one gradient form through the center
-        val (r0, o0) = m.graduatedndLineParams(DarkroomModel.GRADUATEDND)!!
-        assertEquals(0f to 50f, r0 to o0)
-        editor.setLineFromParams(r0, o0)
-        val seeded = editor.linePoint()!!
-        assertEquals(0.5f, seeded.anchorX, 1e-5f)
-        assertEquals(0.5f, seeded.anchorY, 1e-5f)
-        assertEquals(0f, seeded.rotation, 1e-4f)
-        assertEquals(1, editor.forms().count { it.shape == MaskType.GRADIENT })
-        // draw a new line by dragging (top-left to bottom-right diagonal): the single line is replaced
-        editor.addShapeFromDrag(MaskType.GRADIENT, 0.2f, 0.2f, 0.8f, 0.8f)
-        assertEquals(1, editor.forms().count { it.shape == MaskType.GRADIENT })
-        val drawn = editor.linePoint()!!
-        // accept: the line becomes the module's rotation/offset params, no blend mask is stored
-        assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
+        assertEquals(EditOutcome.APPLIED, m.set("gdHardness", 40f))
+        val editor = m.openGraduatedndEditor(DarkroomModel.GRADUATEDND)!!
+        assertEquals(GraduatedndGeometry.Params(0f, 50f, 40f), editor.initial)
+        assertTrue(editor.mask.singleLine)
+        assertNull(editor.mask.linePoint()) // no frame yet (the engine's module geometry sets it)
+        editor.space = MaskSpace(4000f, 3000f)
+        editor.seed()
+        assertFalse(editor.changed())
+        assertEquals(editor.initial.offset, editor.params().offset, 1e-3f)
+        assertEquals(40f, editor.params().hardness, 1e-3f)
+        // single-line mode: no curvature handle to hit
+        val line = editor.mask.linePoint()!!
+        val (ux, uy) = MaskOutlines.gradientCurvatureHandle(line, editor.space)
+        assertTrue(editor.mask.hitAt(ux, uy, 0.01f) != MaskEditor.Hit.CURVATURE)
+        // rotating keeps the hardness (the ramp width follows the rotation on a non-square frame)
+        editor.mask.rotateSelectedToward(0.2f, 0.3f)
+        editor.normalize()
+        val rotated = editor.params()
+        assertEquals(40f, rotated.hardness, 1e-3f)
+        assertTrue(abs(rotated.rotation) > 1f)
+        // dragging a ramp edge sets the hardness; beyond the module's range it is clamped
+        val p = editor.mask.linePoint()!!
+        val r = Math.toRadians(p.rotation.toDouble())
+        val unit = minOf(editor.space.width, editor.space.height)
+        val diagUnits = hypot(editor.space.width, editor.space.height) / unit
+        fun along(diagonals: Float) = editor.space.offset(p.anchorX, p.anchorY,
+            (-sin(r) * diagonals * diagUnits).toFloat(), (-cos(r) * diagonals * diagUnits).toFloat())
+        val (ex, ey) = along(p.compression)
+        assertEquals(MaskEditor.Hit.COMPRESSION, editor.mask.hitAt(ex, ey, 0.01f))
+        val half = along(p.compression / 2f)
+        editor.mask.compressionSelectedTo(half.first, half.second)
+        editor.normalize()
+        val harder = editor.params().hardness
+        assertTrue(harder > 40f && harder < 100f)
+        val wide = along(5f)
+        editor.mask.compressionSelectedTo(wide.first, wide.second)
+        editor.normalize()
+        assertEquals(0f, editor.params().hardness, 0f)
+        assertEquals(GraduatedndGeometry.hardnessToCompression(0f, editor.params().rotation, editor.space),
+            editor.mask.linePoint()!!.compression, 1e-6f)
+        // a new line replaces the old one, straight, with the current hardness
+        editor.mask.addShapeFromDrag(MaskType.GRADIENT, 0.2f, 0.8f, 0.6f, 0.4f)
+        editor.normalize()
+        assertEquals(1, editor.mask.forms().count { it.shape == MaskType.GRADIENT })
+        assertEquals(0f, editor.mask.linePoint()!!.curvature, 0f)
+        assertEquals(0f, editor.params().hardness, 0f)
+        assertTrue(editor.changed())
+        // accept: rotation, offset and hardness as ordinary field edits of the instance, no blend mask
+        val result = editor.params()
+        assertEquals(EditOutcome.APPLIED, m.acceptGraduatedndEditor(editor))
         val e = m.session.edits.single { it.operation == "graduatednd" }
-        assertNull(e.masks) // line mode never writes forms
-        val (rr, oo) = GraduatedndGeometry.lineToParams(drawn.anchorX, drawn.anchorY, drawn.rotation, MaskSpace.SQUARE)
-        assertEquals(rr, le(e.params).getFloat(8), 1e-3f)
-        assertEquals(oo, le(e.params).getFloat(12), 1e-2f)
+        assertNull(e.masks)
+        assertEquals(result.rotation, le(e.params).getFloat(8), 1e-3f)
+        assertEquals(result.offset, le(e.params).getFloat(12), 1e-2f)
+        assertEquals(0f, le(e.params).getFloat(4), 1e-6f)
         assertEquals(3f, le(e.params).getFloat(0), 1e-6f) // the density edit rides the same instance's edit
         // the validator accepts the save
         var items = listOf(TestXmp.exposureItem(0.5f))
@@ -197,19 +257,36 @@ class GraduatedndTest {
             SidecarValidation.Accepted,
             SidecarValidator.validate(TestXmp.build(items = listOf(TestXmp.exposureItem(0.5f))), staged, m.session.edits),
         )
-        assertNotNull(editor)
     }
 
     @Test
-    fun genericMaskEditorStaysNonLineMode() {
-        // an exposure instance with a blend blob, like the mask tests use
-        val blend = XmpCanonical.hex(
-            ByteBuffer.wrap(XmpCanonical.decodeBlob(ModuleLayouts.DEFAULT_BLEND_HEX))
-                .order(ByteOrder.LITTLE_ENDIAN).putInt(4, BlendColorspace.RGB_SCENE).array(),
-        )
-        val m = model(listOf(TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7)))
-        val editor = m.openMaskEditor("exposure")!!
-        assertEquals(false, editor.lineMode)
-        assertNull(editor.linePoint())
+    fun anUnchangedLineAddsNoEdit() {
+        val m = model()
+        val editor = m.openGraduatedndEditor(DarkroomModel.GRADUATEDND)!!
+        editor.space = MaskSpace(6000f, 4000f)
+        editor.seed()
+        editor.normalize()
+        assertFalse(editor.changed())
+        assertEquals(EditOutcome.APPLIED, m.acceptGraduatedndEditor(editor))
+        assertTrue(m.session.edits.none { it.operation == "graduatednd" })
+        // only graduated density cards open the view
+        assertNull(m.openGraduatedndEditor("exposure"))
+    }
+
+    @Test
+    fun theMasksButtonOpensTheNormalMaskEditor() {
+        val m = model()
+        // an absent module is switched on explicitly before it can carry a mask (EditSession.maskable)
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.GRADUATEDND, true))
+        assertEquals(EditOutcome.APPLIED, m.set("gdDensity", 3f))
+        val editor = m.openMaskEditor(DarkroomModel.GRADUATEDND)!!
+        assertFalse(editor.singleLine)
+        editor.space = MaskSpace.SQUARE
+        // a drawn mask is a real blend mask of the instance, like on desktop
+        editor.addShapeFromDrag(MaskType.CIRCLE, 0.5f, 0.5f, 0.6f, 0.5f)
+        assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
+        val e = m.session.edits.single { it.operation == "graduatednd" }
+        assertTrue(e.masks != null)
+        assertTrue(e.blend != null)
     }
 }

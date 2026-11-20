@@ -210,6 +210,13 @@ DD_API dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], do
  * (a point the crop removes, or the sensor border). */
 DD_API dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, float *out, uint32_t out_count,
                                        dd_error *error);
+/* The same grid map as dd_host_mask_geometry, but in the own frame of one module instance ([operation],
+ * multi_priority [priority]) instead of the pipe input: out[0..1] = the instance's buffer size (piece->buf_out),
+ * and the lattice is mapped through the distorting modules AFTER the instance only (distort_transform /
+ * distort_backtransform DT_DEV_TRANSFORM_DIR_FORW_EXCL at its iop_order). This is the frame of modules that
+ * position a shape in their own params, e.g. graduatednd's rotation/offset line (_set_grad_from_points). */
+DD_API dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, int32_t priority,
+                                         uint32_t grid, float *out, uint32_t out_count, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes

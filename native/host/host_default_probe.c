@@ -18,6 +18,8 @@
  * With DD_PROBE_BLENDING_OPS=1 the probe writes blending-ops.txt (dd_host_blending_operations of the
  * open image: the comma-separated operations with IOP_FLAGS_SUPPORTS_BLENDING, right after the open).
  * the grid size, then one float per line).
+ * With DD_PROBE_MODULE_GEOMETRY=GRID:OPERATION:PRIORITY the probe writes module-geometry.txt (dd_host_module_geometry
+ * of that instance after all edits, same layout).
  *
  * Outputs in WORKSPACE: sidecar.xmp (the first sidecar), render.png, and default-params.bin / default-params.bin.original
  * are not written here; derive edit params from sidecar.xmp with tools/prepare_host_edit_params.py. */
@@ -208,6 +210,35 @@ static int run(int argc, char **argv)
     if(!report("mask-geometry", status, &error)) { free(values); goto close; }
     char path[4200];
     snprintf(path, sizeof(path), "%s/mask-geometry.txt", argv[3]);
+    FILE *file = fopen(path, "w");
+    if(!file) { free(values); goto close; }
+    fprintf(file, "%u\n", grid);
+    for(uint32_t k = 0; k < count; k++) fprintf(file, "%.9g\n", values[k]);
+    fclose(file);
+    free(values);
+  }
+  const char *module_geometry = getenv("DD_PROBE_MODULE_GEOMETRY");
+  if(module_geometry && *module_geometry)
+  {
+    /* one module instance's frame geometry after all edits (dd_host_module_geometry), as GRID:operation:priority;
+     * module-geometry.txt has the same layout as mask-geometry.txt */
+    char *spec = strdup(module_geometry);
+    char *op = spec ? strchr(spec, ':') : NULL;
+    char *colon = op ? strchr(op + 1, ':') : NULL;
+    if(!colon) { fprintf(stderr, "DD_PROBE_MODULE_GEOMETRY needs grid:operation:priority\n"); free(spec); goto close; }
+    *op++ = '\0';
+    *colon = '\0';
+    const uint32_t grid = (uint32_t)strtoul(spec, NULL, 10);
+    const int32_t priority = (int32_t)strtol(colon + 1, NULL, 10);
+    const uint32_t count = DD_MASK_GEOMETRY_COUNT(grid);
+    float *values = calloc(count, sizeof(float));
+    if(!values) { free(spec); goto close; }
+    const dd_status status = dd_host_module_geometry(image, op, priority, grid, values, count, &error);
+    printf("module-geometry %s:%d grid=%u\n", op, priority, grid);
+    free(spec);
+    if(!report("module-geometry", status, &error)) { free(values); goto close; }
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/module-geometry.txt", argv[3]);
     FILE *file = fopen(path, "w");
     if(!file) { free(values); goto close; }
     fprintf(file, "%u\n", grid);

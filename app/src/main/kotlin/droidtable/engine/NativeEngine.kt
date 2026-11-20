@@ -136,6 +136,12 @@ interface NativeBridge {
     fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
 
     /**
+     * Protocol 12: the same grid map in one module instance's own frame (dd_host_module_geometry): the instance's
+     * buffer size instead of the pipe input, mapped only through the distorting modules after it.
+     */
+    fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -196,6 +202,7 @@ object NativeLibrary {
     @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
     @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
     @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
+    @JvmStatic external fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -234,6 +241,9 @@ object NativeEngine : NativeBridge {
     override fun hueAuto(handle: Long, box: DoubleArray) = NativeLibrary.hueAuto(handle, box)
 
     override fun maskGeometry(handle: Long, grid: Int) = NativeLibrary.maskGeometry(handle, grid)
+
+    override fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int) =
+        NativeLibrary.moduleGeometry(handle, operation, priority, grid)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

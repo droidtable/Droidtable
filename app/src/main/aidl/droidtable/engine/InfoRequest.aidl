@@ -51,4 +51,12 @@ parcelable InfoRequest {
     int maskGeometryGrid;
     /** Protocol 9: the pending edits for maskGeometryGrid (same rules as RenderRequest.edits); null = none. */
     EngineEdit[] edits;
+    /**
+     * Protocol 12: non-empty with maskGeometryGrid > 0 asks for the geometry in this module instance's own frame
+     * (dd_host_module_geometry: its buffer size, mapped only through the distorting modules after it) instead of the
+     * pipe input; e.g. graduatednd's line. Same EngineResult.maskGeometry layout.
+     */
+    String geometryOperation;
+    /** Protocol 12: the instance priority (multi_priority) of geometryOperation. */
+    int geometryPriority;
 }

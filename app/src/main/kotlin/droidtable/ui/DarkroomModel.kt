@@ -23,6 +23,7 @@ import droidtable.storage.SidecarEdit
 import droidtable.storage.SidecarHistoryItem
 import droidtable.storage.SidecarModules
 import droidtable.storage.XmpFormatException
+import kotlin.math.abs
 
 class SliderModel(
     val field: ModuleLayouts.Field,
@@ -801,10 +802,6 @@ class DarkroomModel(val session: EditSession) {
         val state = maskStateOf(operation, priority) ?: return null
         val pending = session.pendingEdit(operation, priority)
         val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
-        // line mode (graduated density): the editor starts with no forms; the mask views position the module's
-        // line as one synthetic gradient form, initialized from the params once the engine's mask geometry set
-        // the editor's space (DarkroomViewModel.openMaskEditor)
-        if (operation == GRADUATEDND) return MaskEditor(operation, priority, blendBytes, emptyList(), lineMode = true)
         // a turned-on instance the history lacks starts with no forms; the sidecar's form snapshot belongs
         // to whichever instance last wrote a mask
         val forms = pending?.masks
@@ -812,42 +809,50 @@ class DarkroomModel(val session: EditSession) {
         return MaskEditor(operation, priority, blendBytes, forms)
     }
 
-    /** The graduated density line's current params (rotation degrees, offset percent), pending edit first. */
-    fun graduatedndLineParams(panelId: String): Pair<Float, Float>? {
+    /**
+     * Opens the "Edit graduated density" view's state on the card's instance (its rotation/offset/hardness, pending
+     * edit first); `null` when the panel is not an editable graduated density instance. The line is placed once the
+     * engine's module geometry set the editor's frame (DarkroomViewModel.openGraduatedndEditor).
+     */
+    fun openGraduatedndEditor(panelId: String): GraduatedndEditor? {
         val module = moduleOf(panelId) ?: return null
         if (module.id != GRADUATEDND) return null
         val instance = instanceOf(panelId)
+        if (!session.canEdit(ModuleLayouts.GD_DENSITY, instance)) return null
         fun rd(f: ModuleLayouts.Field) = session.value(f, instance) ?: f.neutral
-        return rd(ModuleLayouts.GD_ROTATION) to rd(ModuleLayouts.GD_OFFSET)
+        val params = GraduatedndGeometry.Params(rd(ModuleLayouts.GD_ROTATION), rd(ModuleLayouts.GD_OFFSET), rd(ModuleLayouts.GD_HARDNESS))
+        return GraduatedndEditor(GRADUATEDND, instance, params, ModuleLayouts.GD_OFFSET.min, ModuleLayouts.GD_OFFSET.max)
+    }
+
+    /**
+     * The graduated density view's check button: the line's rotation, offset and hardness as ordinary field edits of
+     * the instance (desktop's button_released: p->rotation, p->offset, one history item), only the ones that changed.
+     */
+    fun acceptGraduatedndEditor(editor: GraduatedndEditor): EditOutcome {
+        if (!session.canEdit(ModuleLayouts.GD_DENSITY, editor.priority)) return EditOutcome.NO_SUCH_INSTANCE
+        if (!editor.changed()) return EditOutcome.APPLIED
+        val p = editor.params()
+        val i = editor.initial
+        for ((field, value, before) in listOf(
+            Triple(ModuleLayouts.GD_ROTATION, p.rotation, i.rotation),
+            Triple(ModuleLayouts.GD_OFFSET, p.offset, i.offset),
+            Triple(ModuleLayouts.GD_HARDNESS, p.hardness, i.hardness),
+        )) {
+            if (abs(value - before) <= 1e-3f) continue
+            val outcome = session.set(field, value, editor.priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
     }
 
     /**
      * The editor's check button: one mask edit (blend + complete form list) through the edit session. A
      * raster/parametric-only change on an instance without drawn forms is a plain blend edit (no form rows),
-     * like desktop's dt_dev_add_history_item for the raster combo and the mode radio. In line mode
-     * (graduatednd) the drawn gradient is converted to the module's rotation/offset params instead.
+     * like desktop's dt_dev_add_history_item for the raster combo and the mode radio.
      */
     fun acceptMaskEditor(editor: MaskEditor): EditOutcome {
-        if (editor.lineMode) return acceptGraduatedndLine(editor)
         val masks = if (editor.group != null || editor.drawnTouched) editor.forms() else null
         return session.setMask(editor.operation, editor.priority, editor.blendBytes(), masks)
-    }
-
-    /**
-     * Line mode's check button: the single gradient form (the line positioned in the mask views) becomes the
-     * module's rotation/offset params ([GraduatedndGeometry.lineToParams], like desktop's _set_grad_from_points)
-     * as ordinary field edits — the module's own gradient is its mask, so no blend mask is stored.
-     */
-    fun acceptGraduatedndLine(editor: MaskEditor): EditOutcome {
-        if (!session.canEdit(ModuleLayouts.GD_DENSITY, editor.priority)) return EditOutcome.NO_SUCH_INSTANCE
-        val line = editor.linePoint() ?: return EditOutcome.APPLIED // no line drawn: nothing changes
-        val (rotation, offset) = GraduatedndGeometry.lineToParams(
-            line.anchorX, line.anchorY, line.rotation, editor.space,
-            ModuleLayouts.GD_OFFSET.min, ModuleLayouts.GD_OFFSET.max,
-        )
-        var outcome = session.set(ModuleLayouts.GD_ROTATION, rotation, editor.priority)
-        if (outcome != EditOutcome.APPLIED) return outcome
-        return session.set(ModuleLayouts.GD_OFFSET, offset, editor.priority)
     }
 
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
