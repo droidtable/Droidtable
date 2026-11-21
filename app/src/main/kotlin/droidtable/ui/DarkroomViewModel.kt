@@ -169,7 +169,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** Snapshot of the history panel's rows; replaced together with [panels]. */
     var historySteps by mutableStateOf<List<HistoryStep>>(emptyList())
         private set
-    /** Whether Save XMP would write something (pending edits or a rewound history). */
+    /** Whether the history panel's compress button has something to compress right now. */
+    var canCompressHistory by mutableStateOf(false)
+        private set
+    /** Whether a history compression is pending (shown in the history panel, published by Save XMP). */
+    var historyCompressed by mutableStateOf(false)
+        private set
+    /** Whether Save XMP would write something (pending edits, a rewound or a compressed history). */
     var canSave by mutableStateOf(false)
         private set
     /** The crop card's state; replaced together with [panels]. */
@@ -408,6 +414,18 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.request()
     }
 
+    /**
+     * The history panel's "compress history stack" button (darktable desktop): collapses the saved stack to
+     * one item per module instance, pending until Save XMP; tapping again cancels a pending compression.
+     * The rendered image does not change, so no preview re-render is scheduled.
+     */
+    fun compressHistory() {
+        val m = model ?: return
+        if (!m.compressHistory()) return
+        message = m.takeNotice()
+        showPanels(m)
+    }
+
     /** Tap on the scope panel: histogram, waveform, vectorscope, histogram, ... */
     fun nextScope() {
         darkroomPanels = darkroomPanels.nextScope()
@@ -427,6 +445,25 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
         folderStore.tree = tree.toString()
         useFolder(tree)
+    }
+
+    /**
+     * Releases the persisted grant of the remembered photo folder before the system picker opens. The picker
+     * refuses to grant a tree that overlaps an existing one — the current folder, its parent or its children
+     * all answer "this folder can't be used, choose a different folder" — so without releasing, the folder the
+     * app already uses could never be picked again. When the user cancels the picker, the grant is simply gone
+     * and the next pick (any folder) works.
+     */
+    fun prepareFolderPick() {
+        val saved = folderStore.tree ?: return
+        try {
+            getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                Uri.parse(saved), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (_: SecurityException) {
+            // The grant was session-only; nothing persisted to release.
+        }
+        folderStore.tree = null
     }
 
     private fun useFolder(tree: Uri) {
@@ -562,6 +599,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         model = null
         panels = emptyList()
         historySteps = emptyList()
+        canCompressHistory = false
+        historyCompressed = false
         canSave = false
         cropState = null
         cropEditing = null
@@ -586,8 +625,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         photoWorkflow = workflow
         busy = true
         message = null
+        val raw = PhotoFolder.isRaw(photo.raw.name)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { SessionOpener(store, PhotoFolder.isRaw(photo.raw.name), engineFor(photo)).open(chosen.sidecarLocation(photo)) }
+            val result = withContext(Dispatchers.IO) { SessionOpener(store, raw, engineFor(photo)).open(chosen.sidecarLocation(photo)) }
             busy = false
             when (result) {
                 is SessionOpenResult.Ready -> {
@@ -595,8 +635,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     // the default blend colorspace of RGB modules follows the photo's workflow (turn-on masks)
                     result.session.sceneReferred = photoWorkflow != Workflow.DISPLAY_REFERRED
                     opened.xTrans = DarkroomModel.isXTrans(photo.raw.name)
+                    // a non-RAW image without a readable EXIF orientation (e.g. a messenger-stripped JPEG)
+                    // resolves "auto" to ORIENTATION_NONE, like the engine; only an unparseable RAW keeps it unknown
                     opened.imageOrientation = withContext(Dispatchers.IO) { thumbnails.rawOrientation(Uri.parse(photo.raw.uri)) }
-                        ?.let(ImageOrientation::fromExif)
+                        .let { ImageOrientation.fromExifTag(it, raw) }
                     // a RAW without a lens instance can still get one: the engine searches its Lensfun
                     // database when the module is switched on (dd_host_lens_defaults)
                     opened.lensSearchable = result.session.raw &&
@@ -768,6 +810,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         panels = m.panels()
         cropState = m.cropState()
         historySteps = m.historySteps()
+        canCompressHistory = m.canCompress
+        historyCompressed = m.session.isCompressed
         canSave = m.hasChanges
     }
 

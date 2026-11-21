@@ -127,14 +127,14 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.graduatedndEditing != null -> GraduatedndEditorScreen(model)
                 model.denoiseEditing != null -> DenoiseEditorScreen(model)
                 mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
-                    Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
+                    Lighttable(model, onChooseFolder = { model.prepareFolderPick(); pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
                 }
                 model.current != null -> {
                     BackHandler { model.closePhoto() }
                     Darkroom(model, mode)
                 }
-                else -> Lighttable(model, onChooseFolder = { pickFolder.launch(null) }, Modifier.fillMaxSize())
+                else -> Lighttable(model, onChooseFolder = { model.prepareFolderPick(); pickFolder.launch(null) }, Modifier.fillMaxSize())
             }
         }
     }
@@ -631,9 +631,11 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
 }
 
 /**
- * The history panel, shown instead of the module panel: the saved steps read from the sidecar's history, then the
- * pending edit steps. Tapping a row moves to that step and marks it current: the steps after it are undone, tapping
- * a later row again redoes them.
+ * The history panel, shown instead of the module panel: the saved steps read from the sidecar's history (the
+ * compressed stack while a compression is pending), then the pending edit steps. Tapping a row moves to that
+ * step and marks it current: the steps after it are undone, tapping a later row again redoes them. The
+ * "Compress history" button at the bottom collapses the saved stack like darktable desktop's "compress history
+ * stack"; the compression is pending until Save XMP publishes it.
  */
 @Composable
 private fun HistoryPanel(model: DarkroomViewModel, modifier: Modifier) {
@@ -662,6 +664,19 @@ private fun HistoryPanel(model: DarkroomViewModel, modifier: Modifier) {
                     if (step.current) Text("current", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             }
+        }
+        if (model.historyCompressed) {
+            Text("History compressed; Save XMP keeps it.", style = MaterialTheme.typography.labelMedium)
+        }
+        OutlinedButton(
+            onClick = { model.compressHistory() },
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = if (model.historyCompressed) "Undo the pending history compression"
+                else "Compress history stack: keep only the last step of each module"
+            },
+            enabled = model.canCompressHistory || model.historyCompressed,
+        ) {
+            Text(if (model.historyCompressed) "Undo compression" else "Compress history")
         }
     }
 }
