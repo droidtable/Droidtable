@@ -39,12 +39,65 @@ class AshiftModelTest {
     private val golden = listOf(0.0357606374f, 0.964061081f, 0.0809902549f, 0.919059575f)
 
     @Test
-    fun theModuleIsOfferedWithRotationAndAutomaticCropping() {
+    fun theModuleIsOfferedWithDesktopsControls() {
         val panel = model().panel()
         assertEquals("Rotate and perspective", panel.title)
         assertTrue(panel.available)
         assertFalse(panel.on)
-        assertEquals(listOf("ashiftRotation", "ashiftCropmode"), panel.sliders.map { it.field.id })
+        assertEquals(
+            listOf(
+                "ashiftRotation", "ashiftCropmode", "ashiftLensshiftV", "ashiftLensshiftH", "ashiftShear", "ashiftMode",
+                "ashiftFLength", "ashiftCropFactor", "ashiftAspect",
+            ),
+            panel.sliders.map { it.field.id },
+        )
+        // the lens model's "specific" sliders show only in specific mode, inside the manual perspective section
+        assertEquals(
+            listOf(true, true, true, true, true, true, false, false, false),
+            panel.sliders.map { it.visible },
+        )
+        assertTrue(panel.sliders.drop(2).all { it.field.section == ModuleLayouts.ASHIFT_MANUAL_SECTION })
+        assertNull(panel.structure)
+    }
+
+    @Test
+    fun perspectiveSlidersRecropLikeRotation() {
+        val m = shown()
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_LENSSHIFT_V.id, 0.3f))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_SHEAR.id, 0.02f))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_LENSSHIFT_H.id, -0.1f))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_ROTATION.id, 2f))
+        assertTrue(m.panel().on)
+        val (w, h) = AshiftGeometry.fitFrame(input)
+        val expected = AshiftGeometry.autoCrop(AshiftGeometry.Params(2f, 0.3f, -0.1f, 0.02f), 1, w, h)!!
+        assertMargins(listOf(expected.cl, expected.cr, expected.ct, expected.cb), m.margins())
+        // the hard ranges hold
+        m.set(ModuleLayouts.ASHIFT_SHEAR.id, 3f)
+        assertEquals(0.5f, m.session.value(ModuleLayouts.ASHIFT_SHEAR)!!, 0f)
+    }
+
+    @Test
+    fun theSpecificLensModelShowsItsSlidersAndChangesTheGeometry() {
+        val m = shown()
+        m.set(ModuleLayouts.ASHIFT_LENSSHIFT_V.id, 0.4f)
+        val generic = m.margins()
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_MODE.id, 1f))
+        assertTrue(m.panel().sliders.all { it.visible })
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_F_LENGTH.id, 50f))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_CROP_FACTOR.id, 1.5f))
+        val p = m.ashiftParams()
+        assertEquals(75f, p.fLengthKb, 1e-4f)
+        assertEquals(100f, p.orthocorr, 0f)
+        assertTrue(generic != m.margins())
+    }
+
+    @Test
+    fun lensShiftLabelsFollowTheScreenDirection() {
+        fun labels(m: DarkroomModel) = m.panel().sliders.filter {
+            it.field == ModuleLayouts.ASHIFT_LENSSHIFT_V || it.field == ModuleLayouts.ASHIFT_LENSSHIFT_H
+        }.map { it.label }
+        assertEquals(listOf("Lens shift (vertical)", "Lens shift (horizontal)"), labels(shown()))
+        assertEquals(listOf("Lens shift (horizontal)", "Lens shift (vertical)"), labels(shown(ImageOrientation.SWAP_XY)))
     }
 
     @Test
@@ -94,13 +147,13 @@ class AshiftModelTest {
 
     @Test
     fun aFailedFitSwitchesAutomaticCroppingOffWithANotice() {
-        // pure rotations always fit; this perspective (set on desktop, read-only here) does not at 45 degrees
+        // pure rotations always fit; this perspective does not at 45 degrees
         val (w, h) = AshiftGeometry.fitFrame(input)
         assertNull(AshiftGeometry.autoCrop(AshiftGeometry.Params(45f, -1f, 0.8f), ModuleLayouts.ASHIFT_CROP_LARGEST, w, h))
         val m = shown()
-        assertEquals(EditOutcome.APPLIED, m.session.set(ModuleLayouts.ASHIFT_LENSSHIFT_V, -1f))
-        assertEquals(EditOutcome.APPLIED, m.session.set(ModuleLayouts.ASHIFT_LENSSHIFT_H, 0.8f))
-        assertTrue(m.panel().notes.contains(DarkroomModel.NOTE_ASHIFT_PERSPECTIVE))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_LENSSHIFT_V.id, -1f))
+        assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_LENSSHIFT_H.id, 0.8f))
+        assertNull(m.takeNotice())
         assertEquals(EditOutcome.APPLIED, m.set(ModuleLayouts.ASHIFT_ROTATION.id, 45f))
         assertEquals(ModuleLayouts.ASHIFT_CROP_OFF.toFloat(), m.session.value(ModuleLayouts.ASHIFT_CROPMODE))
         assertEquals(listOf(0f, 1f, 0f, 1f), m.margins())
@@ -170,5 +223,96 @@ class AshiftModelTest {
         }
         assertTrue(ModuleLayouts.canAddAbsent("ashift"))
         assertTrue("ashift" in ModuleLayouts.NO_BLEND_OPERATIONS)
+    }
+
+    private val keystone = listOf(
+        AshiftLine.drawn(300f, 100f, 250f, 600f, AshiftLine.VERTICAL_SELECTED),
+        AshiftLine.drawn(700f, 100f, 750f, 600f, AshiftLine.VERTICAL_SELECTED),
+        AshiftLine.drawn(300f, 100f, 700f, 110f, AshiftLine.HORIZONTAL_SELECTED),
+        AshiftLine.drawn(250f, 600f, 750f, 590f, AshiftLine.HORIZONTAL_SELECTED),
+    )
+
+    @Test
+    fun thePerspectiveEditorRendersAshiftsInput() {
+        val m = shown()
+        assertTrue(m.perspectiveEditorEdits().none { it.operation == "ashift" })
+        m.set(ModuleLayouts.ASHIFT_ROTATION.id, 3.5f)
+        m.set(ModuleLayouts.ASHIFT_LENSSHIFT_V.id, 0.2f)
+        val edit = m.perspectiveEditorEdits().single { it.operation == "ashift" }
+        val b = ByteBuffer.wrap(edit.params).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(listOf(0f, 0f, 0f, 0f), (0 until 4).map { b.getFloat(4 * it) })
+        assertEquals(listOf(0f, 1f, 0f, 1f), listOf(b.getFloat(40), b.getFloat(44), b.getFloat(48), b.getFloat(52)))
+        assertTrue(AshiftGeometry.isNeutral(m.perspectiveEditorKey().ashift!!))
+        assertEquals(0.2f, m.session.value(ModuleLayouts.ASHIFT_LENSSHIFT_V)!!, 0f)
+    }
+
+    @Test
+    fun theEditorGetsAshiftsInputSizeAndTheCurrentParams() {
+        assertNull(model().openPerspectiveEditor(PerspectiveEditor.Method.QUAD, 1000, 667))
+        val m = shown(ImageOrientation.SWAP_XY)
+        m.set(ModuleLayouts.ASHIFT_ROTATION.id, 1.5f)
+        val e = m.openPerspectiveEditor(PerspectiveEditor.Method.QUAD, 667, 1000)!!
+        assertEquals(1000, e.inputWidth)
+        assertEquals(667, e.inputHeight)
+        assertTrue(e.isFlipped)
+        assertEquals(1.5f, e.params.rotation, 0f)
+        assertEquals(4, e.lines.size)
+    }
+
+    @Test
+    fun acceptingTheEditorWritesTheFitAndRemembersTheStructure() {
+        val m = shown()
+        val e = m.openPerspectiveEditor(PerspectiveEditor.Method.LINES, 1000, 667)!!
+        // nothing drawn, nothing fitted: no edit, no structure
+        assertEquals(EditOutcome.APPLIED, m.acceptPerspectiveEditor(e))
+        assertFalse(m.hasPendingEdits)
+        assertNull(m.perspectiveStructure)
+        val q = m.openPerspectiveEditor(PerspectiveEditor.Method.QUAD, 1000, 667)!!
+        q.press(PerspectiveEditor.Point(0.2f, 0.2f), 1000f, 667f, 20f)
+        q.drag(PerspectiveEditor.Point(0.25f, 0.2f), 1000f, 667f, 20f)
+        q.release()
+        val r = q.fit(AshiftFit.VERTICALLY) as AshiftFit.Result.Success
+        assertEquals(EditOutcome.APPLIED, m.acceptPerspectiveEditor(q))
+        assertTrue(m.panel().on)
+        assertEquals(r.lensShiftV, m.session.value(ModuleLayouts.ASHIFT_LENSSHIFT_V)!!, 0f)
+        assertEquals(r.rotation, m.session.value(ModuleLayouts.ASHIFT_ROTATION)!!, 0f)
+        val (w, h) = AshiftGeometry.fitFrame(input)
+        val expected = AshiftGeometry.autoCrop(m.ashiftParams(), 1, w, h)!!
+        assertMargins(listOf(expected.cl, expected.cr, expected.ct, expected.cb), m.margins())
+        assertEquals(PerspectiveEditor.Method.QUAD, m.panel().structure)
+        // the next editor session starts from the remembered rectangle
+        assertEquals(q.lines, m.openPerspectiveEditor(PerspectiveEditor.Method.QUAD, 1000, 667)!!.lines)
+        // a reset drops it, like desktop's gui_reset
+        m.resetModule(DarkroomModel.ASHIFT)
+        assertNull(m.panel().structure)
+    }
+
+    @Test
+    fun theCardsFitButtonsUseTheRememberedStructure() {
+        val m = shown()
+        assertEquals(EditOutcome.OUT_OF_RANGE, m.fitPerspective(AshiftFit.VERTICALLY))
+        val e = m.openPerspectiveEditor(PerspectiveEditor.Method.LINES, 1000, 667)!!
+        e.setDetected(keystone)
+        m.acceptPerspectiveEditor(e)
+        assertFalse(m.hasPendingEdits)
+        assertEquals(PerspectiveEditor.Method.AUTO, m.panel().structure)
+        // the same golden values as desktop's fit (AshiftFitTest), on a 1000 x 667 input
+        assertEquals(EditOutcome.APPLIED, m.fitPerspective(AshiftFit.BOTH))
+        assertNull(m.takeNotice())
+        assertEquals(0.24845767f, m.session.value(ModuleLayouts.ASHIFT_ROTATION)!!, 2e-4f)
+        assertEquals(0.30078581f, m.session.value(ModuleLayouts.ASHIFT_LENSSHIFT_V)!!, 2e-4f)
+        assertEquals(-0.0908471942f, m.session.value(ModuleLayouts.ASHIFT_LENSSHIFT_H)!!, 2e-4f)
+        assertTrue(m.panel().on)
+    }
+
+    @Test
+    fun aFitWithoutEnoughLinesChangesNothingAndSaysWhy() {
+        val m = shown()
+        val e = m.openPerspectiveEditor(PerspectiveEditor.Method.LINES, 1000, 667)!!
+        e.setDetected(keystone.take(3))
+        m.acceptPerspectiveEditor(e)
+        assertEquals(EditOutcome.APPLIED, m.fitPerspective(AshiftFit.HORIZONTALLY))
+        assertEquals(DarkroomModel.NOTE_FIT_NOT_ENOUGH_LINES, m.takeNotice())
+        assertFalse(m.hasPendingEdits)
     }
 }

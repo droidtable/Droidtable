@@ -8,9 +8,10 @@ param(
     [string]$Workflow = 'scene-referred (sigmoid)'
 )
 
-# Rotate and perspective (ashift v5), rotation only. darktable adds no ashift instance by default, so for every image the
-# app enables the absent module with a new instance and no blending, then edits the rotation through every automatic
-# cropping mode: largest area, original format, a negative angle and off (full margins). The margins are the values
+# Rotate and perspective (ashift v5). darktable adds no ashift instance by default, so for every image the app enables
+# the absent module with a new instance and no blending, then edits the rotation through every automatic cropping mode:
+# largest area, original format, a negative angle and off (full margins); then the perspective part: lens shifts and
+# shear in the generic lens model, and the specific lens model (focal length, crop factor, aspect adjust). The margins are the values
 # desktop darktable's own crop fit computes (the golden values of AshiftGeometryTest); the app ports that fit and the
 # engine only crops by what the params say. Each candidate must equal the opened sidecar plus exactly these edits, every
 # preview must change and be pixel-identical to desktop darktable reloading the candidate, and the final HQ export as well.
@@ -69,11 +70,13 @@ function Test-Reload([string]$Dir, [string]$Source, [string]$Xmp, [string]$Rende
     Remove-Item -LiteralPath (Join-Path $Dir (Split-Path -Leaf $Source))
     Compare-Pixels $Render (Join-Path $Dir 'render.png')
 }
-function New-Ashift([single]$Rotation, [int]$Cropmode, [single[]]$Margins) {
+function New-Ashift([single]$Rotation, [int]$Cropmode, [single[]]$Margins, [single]$ShiftV = 0, [single]$ShiftH = 0,
+    [single]$Shear = 0, [int]$Mode = 0, [single]$FLength = 28, [single]$CropFactor = 1, [single]$Aspect = 1) {
     $bytes = New-Object byte[] 892
     $put = { param($o, $v) [Array]::Copy([BitConverter]::GetBytes($v), 0, $bytes, $o, 4) }
-    & $put 0 $Rotation; & $put 16 ([single]28); & $put 20 ([single]1); & $put 24 ([single]100); & $put 28 ([single]1)
-    & $put 32 ([int]0); & $put 36 ([int]$Cropmode)
+    & $put 0 $Rotation; & $put 4 $ShiftV; & $put 8 $ShiftH; & $put 12 $Shear
+    & $put 16 $FLength; & $put 20 $CropFactor; & $put 24 ([single]100); & $put 28 $Aspect
+    & $put 32 ([int]$Mode); & $put 36 ([int]$Cropmode)
     for ($i = 0; $i -lt 4; $i++) { & $put (40 + 4 * $i) ([single]$Margins[$i]) }
     , $bytes
 }
@@ -83,7 +86,10 @@ $steps = @(
     @{ name = 'largestNew'; params = (New-Ashift 3.5 1 @(0.0357606374, 0.964061081, 0.0809902549, 0.919059575)); new = $true },
     @{ name = 'originalFormat'; params = (New-Ashift 3.5 2 @(0.0583040155, 0.941695988, 0.0788149834, 0.921017051)) },
     @{ name = 'negative'; params = (New-Ashift -7 1 @(0.145276561, 0.854946494, 0.0627101064, 0.936506152)) },
-    @{ name = 'off'; params = (New-Ashift 2 0 @(0, 1, 0, 1)) }
+    @{ name = 'off'; params = (New-Ashift 2 0 @(0, 1, 0, 1)) },
+    # the perspective goldens of AshiftGeometryTest (desktop's do_crop on a 3:2 frame)
+    @{ name = 'perspective'; params = (New-Ashift 2 1 @(0.1437186, 0.892524064, 0.0692048222, 0.973439574) 0.3 -0.1 0.02) },
+    @{ name = 'specificLens'; params = (New-Ashift 4 1 @(0.187918231, 0.876364172, 0.087506637, 0.913635373) 0.4 0.1 0 1 50 1.5 1.2) }
 )
 $entry = [ordered]@{ image = (Split-Path -Leaf $Image); sidecar = [bool]$Sidecar; workflow = $Workflow }
 $imageHash = (Get-FileHash $Image -Algorithm SHA256).Hash

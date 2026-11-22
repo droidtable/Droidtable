@@ -462,16 +462,17 @@ through clip, LCh, color, segmentation (recovery, strength), guided laplacians a
 enables the module on a JPEG; every candidate passes the XMP oracle, every preview changes and is pixel-identical to
 desktop darktable reloading the sidecar, and so is the final HQ render (`compatibility\local\host-highlights\`).
 
-## Rotate and perspective edits (dd.12, 2026-11-05) — app side NOT finished (rotation only)
+## Rotate and perspective edits (dd.12, 2026-11-05; perspective in the app 2026-11-22)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `ashift` (capability bit 9,
 `DD_EDIT_CAPABILITY_ASHIFT`). The tag `droidtable-5.6.2-dd.12` points at the same fork commit (`47407f5804`): only the
-adapter changed. Params are v5 (892 bytes; the app edits rotation, the automatic cropping mode and the crop margins
-it fits like desktop's GUI — the perspective part, lens shift/shear/structure detection, is NOT implemented in the app
-yet, so the module is tracked as not finished). Every image gets a new instance without blending. `tools\Test-HostAshift.ps1` enables
-the module and steps it through largest area, original format, a negative angle and cropping off in one native
-session; every candidate passes the XMP oracle, every preview changes and is pixel-identical to desktop darktable
-reloading the sidecar, and so is the final HQ render (`compatibility\local\host-ashift\`).
+adapter changed. Params are v5 (892 bytes; the app edits rotation, the lens shifts, shear, the lens model and the
+automatic cropping mode, and writes the crop margins it fits like desktop's GUI; the perspective fit and structure
+detection run in the app, so the adapter needed no change for them). Every image gets a new instance without
+blending. `tools\Test-HostAshift.ps1` enables the module and steps it through largest area, original format, a
+negative angle, cropping off, lens shifts with shear, and the specific lens model in one native session; every
+candidate passes the XMP oracle, every preview changes and is pixel-identical to desktop darktable reloading the
+sidecar, and so is the final HQ render (`compatibility\local\host-ashift\`).
 
 ## Lens correction edits (dd.13, 2026-11-12)
 

@@ -52,6 +52,6 @@ fun ValueEntryDialog(
 
 @Composable
 fun ModuleValueDialog(slider: SliderModel, onSet: (Float) -> Unit, onDismiss: () -> Unit) = ValueEntryDialog(
-    slider.field.label, slider.valueText, slider.field.min, slider.field.max, slider.field.displayScale, onSet, onDismiss,
+    slider.label, slider.valueText, slider.field.min, slider.field.max, slider.field.displayScale, onSet, onDismiss,
     slider.field.displayOffset,
 )

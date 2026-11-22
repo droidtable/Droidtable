@@ -73,7 +73,7 @@ object AshiftGeometry {
     }
 
     /** darktable's `mat3mulv`. */
-    private fun mulv(m: FloatArray, v: FloatArray): FloatArray {
+    internal fun mulv(m: FloatArray, v: FloatArray): FloatArray {
         val dst = FloatArray(3)
         for (k in 0 until 3) {
             var x = 0f
@@ -84,7 +84,7 @@ object AshiftGeometry {
     }
 
     /** `vec3prodn`: the cross product, normalised to length 1 (left as is when it is null). */
-    private fun cross(a: FloatArray, b: FloatArray): FloatArray {
+    internal fun cross(a: FloatArray, b: FloatArray): FloatArray {
         val l1 = a[1] * b[2] - a[2] * b[1]
         val l2 = a[2] * b[0] - a[0] * b[2]
         val l3 = a[0] * b[1] - a[1] * b[0]
@@ -325,10 +325,10 @@ object AshiftGeometry {
         return (-a).toDouble()
     }
 
-    /** ashift_nmsimplex.c `simplex` (Nelder-Mead with constraints); returns the iterations used. */
-    private fun simplex(
+    /** ashift_nmsimplex.c `simplex` (Nelder-Mead, optionally with constraints); returns the iterations used. */
+    internal fun simplex(
         objfunc: (DoubleArray) -> Double, start: DoubleArray, n: Int, epsilon: Double, scale: Double, maxiter: Int,
-        constrain: (DoubleArray, Int) -> Unit,
+        constrain: ((DoubleArray, Int) -> Unit)?,
     ): Int {
         val alpha = 1.0
         val beta = 0.5
@@ -345,7 +345,7 @@ object AshiftGeometry {
         for (i in 0 until n) v[0][i] = start[i]
         for (i in 1..n) for (j in 0 until n) v[i][j] = (if (i - 1 == j) pn else qn) + start[j]
         // The original constrains only the vertex its loop variable last pointed at (j == n).
-        constrain(v[n], n)
+        constrain?.invoke(v[n], n)
         for (j in 0..n) f[j] = objfunc(v[j])
 
         var itr = 1
@@ -364,7 +364,7 @@ object AshiftGeometry {
             }
 
             for (j in 0 until n) vr[j] = vm[j] + alpha * (vm[j] - v[vg][j])
-            constrain(vr, n)
+            constrain?.invoke(vr, n)
             val fr = objfunc(vr)
 
             if (fr < f[vh] && fr >= f[vs]) {
@@ -374,7 +374,7 @@ object AshiftGeometry {
 
             if (fr < f[vs]) {
                 for (j in 0 until n) ve[j] = vm[j] + gamma * (vr[j] - vm[j])
-                constrain(ve, n)
+                constrain?.invoke(ve, n)
                 val fe = objfunc(ve)
                 if (fe < fr) {
                     for (j in 0 until n) v[vg][j] = ve[j]
@@ -391,7 +391,7 @@ object AshiftGeometry {
                 } else {
                     for (j in 0 until n) vc[j] = vm[j] - beta * (vm[j] - v[vg][j])
                 }
-                constrain(vc, n)
+                constrain?.invoke(vc, n)
                 val fc = objfunc(vc)
                 if (fc < f[vg]) {
                     for (j in 0 until n) v[vg][j] = vc[j]
@@ -400,9 +400,9 @@ object AshiftGeometry {
                     for (row in 0..n) {
                         if (row != vs) for (j in 0 until n) v[row][j] = v[vs][j] + (v[row][j] - v[vs][j]) / 2.0
                     }
-                    constrain(v[vg], n)
+                    constrain?.invoke(v[vg], n)
                     f[vg] = objfunc(v[vg])
-                    constrain(v[vh], n)
+                    constrain?.invoke(v[vh], n)
                     f[vh] = objfunc(v[vh])
                 }
             }

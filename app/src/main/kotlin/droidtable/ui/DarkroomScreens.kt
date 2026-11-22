@@ -120,6 +120,7 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.backlightCheck -> BacklightCheckScreen(model)
                 model.cropEditing != null -> CropEditorScreen(model)
                 model.rotateEditing != null -> RotateEditorScreen(model)
+                model.perspectiveEditing != null -> PerspectiveEditorScreen(model)
                 model.autoPick != null -> AutoPickEditorScreen(model)
                 model.vignetteEditing != null -> VignetteEditorScreen(model)
                 model.maskEditing != null -> MaskEditorScreen(model)
@@ -958,6 +959,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     )
                 }
             }
+            if (panel.id == DarkroomModel.ASHIFT) PerspectiveCardControls(panel, model)
         }
     }
 }

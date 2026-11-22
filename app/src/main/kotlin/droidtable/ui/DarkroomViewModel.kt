@@ -75,6 +75,17 @@ class CropEditing(val editor: CropEditor, val image: Bitmap?)
 /** The open full-screen straightening editor and the level image it is drawn on (`null` while that renders). */
 class RotateEditing(val editor: RotateEditor, val image: Bitmap?)
 
+/**
+ * The open full-screen perspective editor: the structure [method] it opened with, ashift's input image (`null` while
+ * it renders), the editor once the image is known, and [busy] while the automatic structure detection runs.
+ */
+class PerspectiveEditing(
+    val method: PerspectiveEditor.Method,
+    val image: Bitmap?,
+    val editor: PerspectiveEditor?,
+    val busy: Boolean = false,
+)
+
 /** The open region-pick auto editor: the parameter and instance it measures and the preview bitmap it is drawn on. */
 class AutoPick(val fieldId: String, val bitmap: Bitmap, val instance: Int = 0)
 
@@ -186,6 +197,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open full-screen straightening editor, or null. */
     var rotateEditing by mutableStateOf<RotateEditing?>(null)
+        private set
+    /** The open full-screen perspective editor, or null. */
+    var perspectiveEditing by mutableStateOf<PerspectiveEditing?>(null)
         private set
     /** The open region-pick auto editor, drawn on the current preview bitmap, or null. */
     var autoPick by mutableStateOf<AutoPick?>(null)
@@ -605,6 +619,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         cropState = null
         cropEditing = null
         rotateEditing = null
+        perspectiveEditing = null
         autoPick = null
         vignetteEditing = null
         maskEditing = null
@@ -1406,6 +1421,117 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The editor's X button and the back gesture: nothing changes. */
     fun cancelRotateEditor() {
         rotateEditing = null
+    }
+
+    /**
+     * A structure button of the rotate and perspective card (desktop's "structure" row): opens the perspective editor
+     * on one render of ashift's input ([DarkroomModel.perspectiveEditorEdits]); [Method.AUTO] then detects lines with
+     * desktop's [enhance] option (ctrl/shift-click there, a long press here).
+     */
+    fun openPerspectiveEditor(method: PerspectiveEditor.Method, enhance: Int = 0) {
+        val m = model ?: return
+        val photo = current ?: return
+        if (!m.canEditPerspective()) {
+            message = "Perspective cannot be edited until the preview is shown."
+            return
+        }
+        val editing = PerspectiveEditing(method, null, null)
+        perspectiveEditing = editing
+        val edits = m.perspectiveEditorEdits()
+        val key = m.perspectiveEditorKey()
+        viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { render(photo, m, edits) }) {
+                is DarkroomPreview.Ready -> {
+                    if (model === m) m.cropRendered(key, result.bitmap.width, result.bitmap.height)
+                    if (perspectiveEditing !== editing) return@launch
+                    val editor = m.openPerspectiveEditor(method, result.bitmap.width, result.bitmap.height)
+                    if (editor == null) {
+                        perspectiveEditing = null
+                        message = "Perspective cannot be edited for this photo."
+                        return@launch
+                    }
+                    perspectiveEditing = PerspectiveEditing(method, result.bitmap, editor)
+                    if (method == PerspectiveEditor.Method.AUTO && editor.lines.isEmpty()) detectPerspectiveStructure(enhance)
+                }
+                is DarkroomPreview.Failed -> if (perspectiveEditing === editing) {
+                    perspectiveEditing = null
+                    message = "Cannot show the image: ${result.message}"
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** The editor's structure buttons: another method drops the old structure; "auto" detects lines again. */
+    fun selectPerspectiveMethod(method: PerspectiveEditor.Method, enhance: Int = 0) {
+        val editing = perspectiveEditing ?: return
+        val editor = editing.editor ?: return
+        if (method == PerspectiveEditor.Method.AUTO) {
+            detectPerspectiveStructure(enhance)
+            return
+        }
+        editor.selectMethod(method)
+        perspectiveEditing = PerspectiveEditing(method, editing.image, editor)
+    }
+
+    /** `_do_get_structure_auto`: LSD line detection and outlier removal on the editor's image, off the main thread. */
+    private fun detectPerspectiveStructure(enhance: Int) {
+        val editing = perspectiveEditing ?: return
+        val editor = editing.editor ?: return
+        val bitmap = editing.image ?: return
+        val busy = PerspectiveEditing(PerspectiveEditor.Method.AUTO, bitmap, editor, busy = true)
+        perspectiveEditing = busy
+        viewModelScope.launch {
+            val lines = withContext(Dispatchers.Default) {
+                val w = bitmap.width
+                val h = bitmap.height
+                val argb = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+                val rgba = AshiftLineDetector.rgbaOf(argb, w, h)
+                // the editor image is display-referred already, so no raw gamma (desktop's is_raw) is applied
+                AshiftLineDetector.structure(rgba, w, h, enhance, false, java.util.Random())
+                    ?.lines?.map { editor.bitmapLineToInput(it, w, h) }
+            }
+            if (perspectiveEditing !== busy) return@launch
+            editor.setDetected(lines.orEmpty())
+            if (lines.isNullOrEmpty()) message = DarkroomModel.NOTE_NO_STRUCTURE
+            perspectiveEditing = PerspectiveEditing(PerspectiveEditor.Method.AUTO, bitmap, editor)
+        }
+    }
+
+    /** A fit button inside the perspective editor; the corrected image follows at once. */
+    fun fitPerspectiveEditor(dir: Int) {
+        val editor = perspectiveEditing?.editor ?: return
+        message = when (editor.fit(dir)) {
+            is AshiftFit.Result.Success -> null
+            AshiftFit.Result.NotEnoughLines -> DarkroomModel.NOTE_FIT_NOT_ENOUGH_LINES
+            else -> DarkroomModel.NOTE_FIT_FAILED
+        }
+    }
+
+    /** The perspective editor's check button: the fitted parameters become one edit, the structure is remembered. */
+    fun acceptPerspectiveEditor() {
+        val m = model ?: return
+        val editor = perspectiveEditing?.editor
+        perspectiveEditing = null
+        if (editor == null) return
+        val outcome = m.acceptPerspectiveEditor(editor)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The perspective cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The perspective editor's X button and the back gesture: nothing changes. */
+    fun cancelPerspectiveEditor() {
+        perspectiveEditing = null
+    }
+
+    /** A fit button of the card ([AshiftFit.VERTICALLY], ...) on the remembered structure. */
+    fun fitPerspective(dir: Int) {
+        val m = model ?: return
+        val outcome = m.fitPerspective(dir)
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The perspective cannot be changed for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
     }
 
     /** Called by [scheduler] on the main thread; the edits are copied here so the render sees one consistent state. */

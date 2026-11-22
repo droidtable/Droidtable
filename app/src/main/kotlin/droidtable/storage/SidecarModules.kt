@@ -589,14 +589,18 @@ object ModuleLayouts {
 
     /**
      * Rotate and perspective (ashift v5, 892 bytes): rotation, the automatic cropping mode and the crop margins
-     * cl/cr/ct/cb it computes (darktable 5.6.2 ashift.c). Rotation's slider runs over the soft range +-10 degrees and
-     * takes typed values up to +-180. The margins are not controls: they are recomputed with every rotation or
-     * cropping-mode change, as desktop's `gui_changed` does.
+     * cl/cr/ct/cb it computes (darktable 5.6.2 ashift.c), then desktop's collapsible "manual perspective" section:
+     * the lens shifts, shear and the lens model with its "specific" sliders (focal length, crop factor, aspect adjust;
+     * "lens dependence" stays hidden as on desktop). Ranges are `gui_init`'s soft ranges inside the params' hard
+     * ranges. The margins are not controls: they are recomputed with every change, as desktop's `gui_changed` does.
      */
     const val ASHIFT_SIZE = 892
     const val ASHIFT_CROP_OFF = 0
     const val ASHIFT_CROP_LARGEST = 1
     const val ASHIFT_CROP_ASPECT = 2
+    const val ASHIFT_MODE_GENERIC = 0
+    const val ASHIFT_MODE_SPECIFIC = 1
+    const val ASHIFT_MANUAL_SECTION = "Manual perspective"
     val ASHIFT_ROTATION = Field(
         "ashift", 5, ASHIFT_SIZE, 0, id = "ashiftRotation", label = "Rotation", min = -180f, max = 180f, neutral = 0f,
         softMin = -10f, softMax = 10f, decimals = 2,
@@ -609,22 +613,48 @@ object ModuleLayouts {
     val ASHIFT_CR = Field("ashift", 5, ASHIFT_SIZE, 44, id = "ashiftCr", label = "Right", min = 0f, max = 1f, neutral = 1f)
     val ASHIFT_CT = Field("ashift", 5, ASHIFT_SIZE, 48, id = "ashiftCt", label = "Top", min = 0f, max = 1f, neutral = 0f)
     val ASHIFT_CB = Field("ashift", 5, ASHIFT_SIZE, 52, id = "ashiftCb", label = "Bottom", min = 0f, max = 1f, neutral = 1f)
-    /** Read only, for the automatic cropping math (the app does not edit perspective yet). */
-    val ASHIFT_LENSSHIFT_V = Field("ashift", 5, ASHIFT_SIZE, 4, id = "ashiftLensshiftV", label = "Lens shift (vertical)")
-    val ASHIFT_LENSSHIFT_H = Field("ashift", 5, ASHIFT_SIZE, 8, id = "ashiftLensshiftH", label = "Lens shift (horizontal)")
-    val ASHIFT_SHEAR = Field("ashift", 5, ASHIFT_SIZE, 12, id = "ashiftShear", label = "Shear")
-    val ASHIFT_F_LENGTH = Field("ashift", 5, ASHIFT_SIZE, 16, id = "ashiftFLength", label = "Focal length")
-    val ASHIFT_CROP_FACTOR = Field("ashift", 5, ASHIFT_SIZE, 20, id = "ashiftCropFactor", label = "Crop factor")
-    val ASHIFT_ORTHOCORR = Field("ashift", 5, ASHIFT_SIZE, 24, id = "ashiftOrthocorr", label = "Lens dependence")
-    val ASHIFT_ASPECT = Field("ashift", 5, ASHIFT_SIZE, 28, id = "ashiftAspect", label = "Aspect adjust")
-    /** 0 generic (f 28 mm, no lens dependence, aspect 1), 1 specific (the four fields above). */
-    val ASHIFT_MODE = Field("ashift", 5, ASHIFT_SIZE, 32, id = "ashiftMode", label = "Lens model", integer = true)
-    private val ASHIFT_READ_ONLY = listOf(
-        ASHIFT_LENSSHIFT_V, ASHIFT_LENSSHIFT_H, ASHIFT_SHEAR, ASHIFT_F_LENGTH, ASHIFT_CROP_FACTOR, ASHIFT_ORTHOCORR,
-        ASHIFT_ASPECT, ASHIFT_MODE,
+    val ASHIFT_LENSSHIFT_V = Field(
+        "ashift", 5, ASHIFT_SIZE, 4, id = "ashiftLensshiftV", label = "Lens shift (vertical)", min = -2f, max = 2f,
+        neutral = 0f, softMin = -1f, softMax = 1f, decimals = 3, section = ASHIFT_MANUAL_SECTION,
     )
+    val ASHIFT_LENSSHIFT_H = Field(
+        "ashift", 5, ASHIFT_SIZE, 8, id = "ashiftLensshiftH", label = "Lens shift (horizontal)", min = -2f, max = 2f,
+        neutral = 0f, softMin = -1f, softMax = 1f, decimals = 3, section = ASHIFT_MANUAL_SECTION,
+    )
+    val ASHIFT_SHEAR = Field(
+        "ashift", 5, ASHIFT_SIZE, 12, id = "ashiftShear", label = "Shear", min = -0.5f, max = 0.5f, neutral = 0f,
+        softMin = -0.2f, softMax = 0.2f, decimals = 3, section = ASHIFT_MANUAL_SECTION,
+    )
+    private val ashiftSpecific: ((Field) -> Float) -> Boolean = { read -> Math.round(read(ASHIFT_MODE)) == ASHIFT_MODE_SPECIFIC }
+    val ASHIFT_F_LENGTH = Field(
+        "ashift", 5, ASHIFT_SIZE, 16, id = "ashiftFLength", label = "Focal length (mm)", min = 1f, max = 2000f, neutral = 28f,
+        softMin = 10f, softMax = 1000f, decimals = 0, section = ASHIFT_MANUAL_SECTION, shownWhen = ashiftSpecific,
+    )
+    val ASHIFT_CROP_FACTOR = Field(
+        "ashift", 5, ASHIFT_SIZE, 20, id = "ashiftCropFactor", label = "Crop factor", min = 0.5f, max = 10f, neutral = 1f,
+        softMin = 1f, softMax = 2f, decimals = 2, section = ASHIFT_MANUAL_SECTION, shownWhen = ashiftSpecific,
+    )
+    /** Hidden on desktop too (`gtk_widget_set_no_show_all`); kept for the lens model. */
+    val ASHIFT_ORTHOCORR = Field(
+        "ashift", 5, ASHIFT_SIZE, 24, id = "ashiftOrthocorr", label = "Lens dependence", min = 0f, max = 100f, neutral = 100f,
+    )
+    val ASHIFT_ASPECT = Field(
+        "ashift", 5, ASHIFT_SIZE, 28, id = "ashiftAspect", label = "Aspect adjust", min = 0.5f, max = 2f, neutral = 1f,
+        decimals = 2, section = ASHIFT_MANUAL_SECTION, shownWhen = ashiftSpecific,
+    )
+    /** 0 generic (f 28 mm, no lens dependence, aspect 1), 1 specific (the sliders above). */
+    val ASHIFT_MODE = Field(
+        "ashift", 5, ASHIFT_SIZE, 32, id = "ashiftMode", label = "Lens model", min = 0f, max = 1f,
+        neutral = ASHIFT_MODE_GENERIC.toFloat(), choices = listOf("Generic", "Specific"), section = ASHIFT_MANUAL_SECTION,
+    )
+    private val ASHIFT_READ_ONLY = listOf(ASHIFT_ORTHOCORR)
     val ASHIFT_MARGINS = listOf(ASHIFT_CL, ASHIFT_CR, ASHIFT_CT, ASHIFT_CB)
-    val ASHIFT = listOf(ASHIFT_ROTATION, ASHIFT_CROPMODE) + ASHIFT_MARGINS
+    /** The card's controls in desktop's order. */
+    val ASHIFT_CONTROLS = listOf(
+        ASHIFT_ROTATION, ASHIFT_CROPMODE, ASHIFT_LENSSHIFT_V, ASHIFT_LENSSHIFT_H, ASHIFT_SHEAR, ASHIFT_MODE,
+        ASHIFT_F_LENGTH, ASHIFT_CROP_FACTOR, ASHIFT_ASPECT,
+    )
+    val ASHIFT = ASHIFT_CONTROLS + ASHIFT_MARGINS
 
     /**
      * Lens correction (lens v10, 356 bytes, darktable 5.6.2 lens.cc `dt_iop_lens_params_t`): the int enums method,

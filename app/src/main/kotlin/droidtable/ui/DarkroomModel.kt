@@ -35,13 +35,15 @@ class SliderModel(
     val hiddenChoices: Set<Int> = emptySet(),
     /** The module instance this slider edits (see [ModulePanel.instance]). */
     val instance: Int = 0,
+    /** The label shown; darktable renames some controls per photo (ashift's lens shifts on a turned image). */
+    val label: String = field.label,
 ) {
     /** The slider's range: darktable's soft range, widened to the value and kept inside the hard range. */
     val range: ClosedFloatingPointRange<Float>
         get() = minOf(this.field.softMin, value).coerceAtLeast(this.field.min)..maxOf(this.field.softMax, value).coerceAtMost(this.field.max)
 
     val valueText: String get() = "%.${this.field.decimals}f".format(value * this.field.displayScale + this.field.displayOffset)
-    val text: String get() = "${this.field.label}: $valueText"
+    val text: String get() = "$label: $valueText"
 
     /** Numeric entry uses display units, and can reach the hard range beyond the slider's soft range. */
     fun parseValue(text: String): Float? =
@@ -51,7 +53,7 @@ class SliderModel(
     val commitsOnRelease: Boolean get() = true
 
     /** This slider showing [value] instead (the value under the finger of a drag not yet committed). */
-    fun showing(value: Float) = SliderModel(field, value, enabled, visible, hiddenChoices, instance)
+    fun showing(value: Float) = SliderModel(field, value, enabled, visible, hiddenChoices, instance, label)
 }
 
 /** Which module cards are expanded in the darkroom. Purely visual: it never changes a module's on/off state or params. */
@@ -84,6 +86,8 @@ class ModulePanel(
     val operation: String = id,
     /** Rotate and perspective only: whether "Edit" (the full-screen straightening editor) can open. */
     val canStraighten: Boolean = false,
+    /** Rotate and perspective only: the method of the remembered perspective structure (`null`: none, the fit buttons wait). */
+    val structure: PerspectiveEditor.Method? = null,
     /** Denoise (profiled) only: whether "Edit denoise" (the full-screen wavelet curve editor) can open — the wavelet modes only. */
     val canEditWaveletCurves: Boolean = false,
     /**
@@ -301,7 +305,7 @@ class DarkroomModel(val session: EditSession) {
                     val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
                         f.shownWhen?.invoke(::read) != false &&
                         (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
-                    SliderModel(f, value, editable && !locked, visible, hiddenChoices(f), instance)
+                    SliderModel(f, value, editable && !locked, visible, hiddenChoices(f), instance, sliderLabel(f))
                 }
                 val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable)
                 val notes = when {
@@ -327,6 +331,7 @@ class DarkroomModel(val session: EditSession) {
                     notes, m.pages, page, instance = instance, editable = editable,
                     canTransform = m.id != ORIENTATION || resolvedOrientation() != null,
                     operation = m.operation, canStraighten = m.id == ASHIFT && canStraighten(),
+                    structure = if (m.id == ASHIFT) perspectiveStructure?.method else null,
                     // desktop shows the wavelet graph only in the wavelet modes (box_wavelets), like the color mode combobox
                     canEditWaveletCurves = m.id == DENOISEPROFILE && editable &&
                         sliders.firstOrNull { it.field == ModuleLayouts.DN_WAVELET_COLOR_MODE }?.visible == true,
@@ -526,9 +531,19 @@ class DarkroomModel(val session: EditSession) {
      */
     private fun setAshift(field: ModuleLayouts.Field, target: Float): EditOutcome {
         if (!session.canEdit(field)) return session.set(field, target)
-        val input = ashiftInputAspect ?: return EditOutcome.OUT_OF_RANGE
+        if (ashiftInputAspect == null) return EditOutcome.OUT_OF_RANGE
         val outcome = session.set(field, target)
         if (outcome != EditOutcome.APPLIED) return outcome
+        recropAshift()
+        return EditOutcome.APPLIED
+    }
+
+    /**
+     * `do_crop` + `_commit_crop_box` after an ashift change: the automatic cropping margins for the pending params;
+     * a failing fit switches cropping off with full margins and [takeNotice] reports it.
+     */
+    private fun recropAshift() {
+        val input = ashiftInputAspect ?: return
         val (w, h) = AshiftGeometry.fitFrame(input)
         val margins = AshiftGeometry.autoCrop(ashiftParams(), Math.round(read(ModuleLayouts.ASHIFT_CROPMODE)), w, h)
         if (margins == null) {
@@ -541,7 +556,20 @@ class DarkroomModel(val session: EditSession) {
         session.set(ModuleLayouts.ASHIFT_CT, m.ct)
         session.set(ModuleLayouts.ASHIFT_CB, m.cb)
         refreshFrameAspect()
-        return EditOutcome.APPLIED
+    }
+
+    /**
+     * desktop's `reload_defaults` names the lens shift sliders after the screen direction: on a photo shown turned by
+     * 90 degrees "vertical" lens shift acts horizontally, so the labels swap.
+     */
+    private fun sliderLabel(f: ModuleLayouts.Field): String {
+        val flipped = (resolvedOrientation() ?: 0) and ImageOrientation.SWAP_XY != 0
+        return when {
+            !flipped -> f.label
+            f == ModuleLayouts.ASHIFT_LENSSHIFT_V -> ModuleLayouts.ASHIFT_LENSSHIFT_H.label
+            f == ModuleLayouts.ASHIFT_LENSSHIFT_H -> ModuleLayouts.ASHIFT_LENSSHIFT_V.label
+            else -> f.label
+        }
     }
 
     /** Crop's frame derived from the known input aspect after an ashift change, before the next preview shows it. */
@@ -566,13 +594,14 @@ class DarkroomModel(val session: EditSession) {
         val notes = ArrayList<String>()
         if (ashiftInputAspect == null) notes += NOTE_ASHIFT_WAITING
         else if (resolvedOrientation() == null) notes += NOTE_ASHIFT_NO_ORIENTATION
-        val p = ashiftParams()
-        if (p.lensShiftV != 0f || p.lensShiftH != 0f || p.shear != 0f) notes += NOTE_ASHIFT_PERSPECTIVE
         return notes
     }
 
     private fun canStraighten(): Boolean =
         session.canEdit(ModuleLayouts.ASHIFT_ROTATION) && ashiftInputAspect != null && resolvedOrientation() != null
+
+    /** Whether the perspective editor and the card's structure buttons work (the same needs as straightening). */
+    fun canEditPerspective(): Boolean = canStraighten()
 
     /** Opens the straightening editor; `null` while ashift cannot be edited or the image's geometry is unknown. */
     fun openRotateEditor(): RotateEditor? {
@@ -608,6 +637,90 @@ class DarkroomModel(val session: EditSession) {
         if (outcome != EditOutcome.APPLIED) return outcome
         val on = session.setEnabled(ASHIFT_OPERATION, true)
         refreshFrameAspect()
+        return on
+    }
+
+    /**
+     * The perspective structure kept between editor sessions and used by the card's fit buttons (desktop keeps its
+     * `g->lines` while the module has focus); `null` until the perspective editor made one. Not saved: desktop's
+     * `last_drawn_lines`/`last_quad_lines` are absolute coordinates in its own preview pipe and are left untouched.
+     */
+    var perspectiveStructure: PerspectiveStructure? = null
+        private set
+
+    /** ashift's input for the perspective editor: crop off and, while ashift is on, ashift neutral (it passes through). */
+    private fun perspectiveInputParams(): AshiftGeometry.Params? =
+        renderedAshift()?.copy(rotation = 0f, lensShiftV = 0f, lensShiftH = 0f, shear = 0f, cl = 0f, cr = 1f, ct = 0f, cb = 1f)
+
+    /** The edits the perspective editor's image is rendered with (see [perspectiveInputParams]). */
+    fun perspectiveEditorEdits(): List<SidecarEdit> {
+        val edits = uncroppedEdits()
+        if (perspectiveInputParams() == null) return edits
+        val fields = ModuleLayouts.ALL.filter { it.operation == ASHIFT_OPERATION }
+        var params = fields.fold(ModuleLayouts.defaultParams(ASHIFT_OPERATION, session.raw)!!) { p, f -> ModuleLayouts.write(f, p, read(f)) }
+        val neutral = listOf(
+            ModuleLayouts.ASHIFT_ROTATION, ModuleLayouts.ASHIFT_LENSSHIFT_V, ModuleLayouts.ASHIFT_LENSSHIFT_H, ModuleLayouts.ASHIFT_SHEAR,
+        )
+        for (f in neutral) params = ModuleLayouts.write(f, params, 0f)
+        for ((f, v) in ModuleLayouts.ASHIFT_MARGINS.zip(listOf(0f, 1f, 0f, 1f))) params = ModuleLayouts.write(f, params, v)
+        return edits.filter { it.operation != ASHIFT_OPERATION } + SidecarEdit(ASHIFT_OPERATION, params, 0, enabled = true)
+    }
+
+    /** The key of [perspectiveEditorEdits]' render, for [cropRendered]. */
+    fun perspectiveEditorKey(): CropFrameKey = CropFrameKey(resolvedOrientation(), CropBox.FULL, perspectiveInputParams())
+
+    /**
+     * The perspective editor on a rendered [bitmapWidth] x [bitmapHeight] image of [perspectiveEditorEdits] (shown
+     * after orientation), with structure [method]; the remembered structure is reused when its method matches.
+     * `null` while ashift cannot be edited.
+     */
+    fun openPerspectiveEditor(method: PerspectiveEditor.Method, bitmapWidth: Int, bitmapHeight: Int): PerspectiveEditor? {
+        if (!canStraighten() || bitmapWidth < 4 || bitmapHeight < 4) return null
+        val o = resolvedOrientation()!!
+        val swap = o and ImageOrientation.SWAP_XY != 0
+        return PerspectiveEditor(
+            o, if (swap) bitmapHeight else bitmapWidth, if (swap) bitmapWidth else bitmapHeight, ashiftParams(),
+            Math.round(read(ModuleLayouts.ASHIFT_CROPMODE)), method, perspectiveStructure,
+        )
+    }
+
+    /**
+     * The perspective editor's check button: its structure is remembered and, when a fit changed them, the rotation,
+     * lens shifts and shear become one edit with automatic cropping, and the module is switched on.
+     */
+    fun acceptPerspectiveEditor(editor: PerspectiveEditor): EditOutcome {
+        perspectiveStructure = editor.structure()
+        if (!editor.changed) return EditOutcome.APPLIED
+        val p = editor.params
+        return applyPerspective(p.rotation, p.lensShiftV, p.lensShiftH, p.shear)
+    }
+
+    /**
+     * One of the card's fit buttons ([dir], e.g. [AshiftFit.VERTICALLY]) on the remembered structure, like desktop's
+     * `do_fit`. A failing fit changes nothing and [takeNotice] tells why.
+     */
+    fun fitPerspective(dir: Int): EditOutcome {
+        val s = perspectiveStructure ?: return EditOutcome.OUT_OF_RANGE
+        if (!canStraighten()) return EditOutcome.OUT_OF_RANGE
+        val flipped = resolvedOrientation()!! and ImageOrientation.SWAP_XY != 0
+        return when (val r = AshiftFit.fit(ashiftParams(), s.lines, s.width, s.height, dir, flipped)) {
+            is AshiftFit.Result.Success -> applyPerspective(r.rotation, r.lensShiftV, r.lensShiftH, r.shear)
+            AshiftFit.Result.NotEnoughLines -> EditOutcome.APPLIED.also { notice = NOTE_FIT_NOT_ENOUGH_LINES }
+            else -> EditOutcome.APPLIED.also { notice = NOTE_FIT_FAILED }
+        }
+    }
+
+    private fun applyPerspective(rotation: Float, lensShiftV: Float, lensShiftH: Float, shear: Float): EditOutcome {
+        val values = listOf(
+            ModuleLayouts.ASHIFT_ROTATION to rotation, ModuleLayouts.ASHIFT_LENSSHIFT_V to lensShiftV,
+            ModuleLayouts.ASHIFT_LENSSHIFT_H to lensShiftH, ModuleLayouts.ASHIFT_SHEAR to shear,
+        )
+        for ((f, v) in values) {
+            val outcome = session.set(f, v.coerceIn(f.min, f.max))
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        val on = session.setEnabled(ASHIFT_OPERATION, true)
+        recropAshift()
         return on
     }
 
@@ -1027,6 +1140,8 @@ class DarkroomModel(val session: EditSession) {
     fun resetModule(panelId: String) {
         moduleOf(panelId)?.let { session.discard(it.operation, instanceOf(panelId)) }
         if (panelId.substringBefore('#') == COLOR_CALIBRATION) ccState = null
+        // like desktop's gui_reset, a reset drops the perspective structure
+        if (panelId == ASHIFT) perspectiveStructure = null
         refreshFrameAspect()
     }
 
@@ -1145,10 +1260,14 @@ class DarkroomModel(val session: EditSession) {
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
-        const val NOTE_ASHIFT_WAITING = "Rotation can be changed once the preview is shown."
+        const val NOTE_ASHIFT_WAITING = "Rotate and perspective can be changed once the preview is shown."
         const val NOTE_ASHIFT_NO_ORIENTATION =
-            "This photo's own orientation could not be read, so the straightening editor cannot be used."
-        const val NOTE_ASHIFT_PERSPECTIVE = "The perspective correction of this photo is kept; only rotation can be edited here."
+            "This photo's own orientation could not be read, so the rotation and perspective editors cannot be used."
+        /** ashift.c `do_fit`'s messages. */
+        val NOTE_FIT_NOT_ENOUGH_LINES =
+            "Not enough structure for automatic correction: minimum ${AshiftFit.MINIMUM_FITLINES} lines in each relevant direction."
+        const val NOTE_FIT_FAILED = "Automatic correction failed, please correct manually."
+        const val NOTE_NO_STRUCTURE = "Could not detect structural data in image."
         const val NOTE_HIGHLIGHTS_NON_RAW =
             "Only \"clip highlights\" is available for non-raw images; darktable always clips them."
 
@@ -1188,7 +1307,7 @@ class DarkroomModel(val session: EditSession) {
                 listOf(ModuleLayouts.SHARPEN_RADIUS, ModuleLayouts.SHARPEN_AMOUNT, ModuleLayouts.SHARPEN_THRESHOLD),
             ),
             Module(ORIENTATION, "Orientation", "flip", listOf(ModuleLayouts.ORIENTATION)),
-            Module(ASHIFT, "Rotate and perspective", ASHIFT_OPERATION, listOf(ModuleLayouts.ASHIFT_ROTATION, ModuleLayouts.ASHIFT_CROPMODE)),
+            Module(ASHIFT, "Rotate and perspective", ASHIFT_OPERATION, ModuleLayouts.ASHIFT_CONTROLS),
             Module(CROP, "Crop", CROP_OPERATION, ModuleLayouts.CROP),
             Module(LENS, "Lens correction", LENS_OPERATION, ModuleLayouts.LENS),
             Module(VIGNETTE, "Vignette", "vignette", ModuleLayouts.VIGNETTE),

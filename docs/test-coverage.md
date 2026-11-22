@@ -52,7 +52,7 @@ Instance counts appear in parentheses.
 | Module | Operation | Status | RAW files (active instances) | Notes |
 | --- | --- | --- | --- | --- |
 | AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
-| rotate and perspective | `ashift` | ⚠️ partial — NOT finished | IMG_7894.CR2, jpeg7894.jpg | app implements rotation with every automatic cropping mode + the straightening editor; the perspective part (lens shift, shear, structure detection) is NOT implemented yet |
+| rotate and perspective | `ashift` | ✅ | IMG_7894.CR2, jpeg7894.jpg | rotation with every automatic cropping mode + the straightening editor; perspective (2026-11-22): lens shifts, shear, lens model, drawn lines/rectangle/automatic structure and the fit buttons; owner phone check open |
 | contrast equalizer | `atrous` | — not tested | — |  |
 | base curve | `basecurve` | — not tested | — |  |
 | basic adjustments | `basicadj` | — not tested | — | deprecated in darktable |
@@ -196,7 +196,7 @@ old sidecars.
 | Geometry | lens correction added on a RAW without an instance | ✅ | IMG_7894.CR2, IMG_8136.CR2 | engine `dd_host_lens_defaults` (EXIF + Lensfun DB search), found flag; not-found leaves the card disabled |
 | Exposure | auto exposure from a picked region | ✅ | IMG_8136.CR2 | engine `dd_host_exposure_auto` (spot-CORRECT math at the exposure input), oracle + desktop-reload pixel-identical |
 | Color | color balance rgb mask fulcrum auto from a picked region (white fulcrum EV, contrast gray fulcrum) | ✅ | IMG_8136.CR2 | engine `dd_host_color_balance_auto` (region sampled at the module's pipe input; `log2(Y)` / `Y/2^white_fulcrum`), dd.16 probe `evidence/dd16-color-balance-auto-probe.log`; on-device dd.16 package and app preview PASS |
-| Geometry | rotate and perspective: rotation and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | perspective part NOT implemented in the app yet (rotation only) |
+| Geometry | rotate and perspective: rotation, perspective and automatic cropping | ✅ | IMG_7894.CR2, jpeg7894.jpg | fits golden-tested against desktop; automatic line detection runs on the display-referred editor image |
 | Geometry | liquify | — | — | not exercised yet |
 | Input | Canon CR2 (Bayer, rawspeed) | ✅ | all | 2 camera models |
 | Input | other Bayer brands, X-Trans, LibRaw-decoded formats (e.g. CR3), DNG | — | — | planned in fixtures.json |
@@ -700,11 +700,26 @@ orders reduced to the app's modules, the default per workflow, custom lists, rea
 Compose icon row and the icons drawn on a Canvas from desktop's cairo coordinates (Compose UI); their state comes from
 the tested classes. No engine change. Phone: owner check passed (2026-11-05).
 
-## Rotate and perspective, rotation (2026-11-05) — module NOT finished
+## Rotate and perspective (rotation 2026-11-05, perspective 2026-11-22)
 
-Only the rotation part is implemented (slider, automatic cropping, straightening editor). The perspective part
-(lens shift, shear, structure detection, the fit buttons) has no GUI yet, so the module is tracked as not finished.
+Rotation (slider, automatic cropping, straightening editor) and the perspective part (manual perspective sliders,
+structure lines/rectangle/automatic detection, fit buttons, perspective editor) are implemented.
 
+Perspective JVM tests (2026-11-22): `AshiftFitTest` (6: every fit button variant, the turned-display direction swap,
+a non-zero start, the specific lens model and weighted detected lines against golden values from desktop's `nmsfit`/
+`model_fitness` compiled verbatim; too few lines), `AshiftLineDetectorTest` (14: LSD `line_detect` with no/edge/detail
+enhancement, raw gamma and offset/scale against desktop's C goldens on synthetic images; RANSAC outlier removal by
+structure with a seeded random), `PerspectiveEditorTest` (12: the display mapping through homography and orientation,
+the warp corners, drawing/moving/removing lines, the rectangle, selecting detected lines, fits, colours, the bitmap
+to input mapping, structure reuse and the crop area) and `AshiftModelTest` (18: the new controls and their
+visibility, recropping on every slider, the specific lens model, lens shift labels on a turned photo, the editor's
+input render, accept, the card's fit buttons with desktop's golden values, a fit without enough lines). The card's
+buttons and the editor canvas are Compose UI (not JVM-tested); their logic is in the tested classes. 913 JVM tests
+green. Native proof: `tools\Test-HostAshift.ps1` now also steps through lens shifts with shear and the specific lens
+model; all checks PASS on IMG_7894.CR2 in sigmoid (`compatibility\local\host-ashift\20261122T141826491Z`). Phone:
+owner check open.
+
+Rotation (2026-11-05):
 JVM: `AshiftGeometryTest` (homography, fit frame, crop fitness and the automatic crop against golden values from
 desktop darktable 5.6.2's C code compiled verbatim, including portrait, 170 degrees and a lens-shifted case),
 `AshiftModelTest` (10: golden margins from the slider, mode locking, the orientation swap, the failing fit falling back

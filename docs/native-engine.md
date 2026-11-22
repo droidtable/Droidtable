@@ -1335,11 +1335,12 @@ files hide guided laplacians (X-Trans). `MAX_EDITS` is 9. Engine package dd.11
 (`droidtable-engine-5.6.2-dd.11-arm64-v8a.zip`, sha256
 `ca6a1529a86837026d921efb661efb751e3f4a2b8d5ebd3855b58690f8001ce9`; adapter capability bit 8, fork unchanged).
 
-## Rotate and perspective, rotation (dd.12, 2026-11-05) — app module NOT finished
+## Rotate and perspective (dd.12, rotation 2026-11-05, perspective 2026-11-22)
 
-The app implements only the rotation part (rotation slider, automatic cropping, straightening editor). The
-perspective part — `lensshift_v`/`lensshift_h`, `shear`, the structure detection and the fit buttons — is not
-implemented in the app's GUI yet; those params are stored in the sidecar format but stay at their defaults.
+The app implements the whole desktop GUI: rotation, automatic cropping, the "manual perspective" sliders
+(`lensshift_v`/`lensshift_h`, `shear`, the lens model with focal length, crop factor and aspect adjust), the
+structure tools (drawn lines, perspective rectangle, automatic LSD line detection) and the fit buttons. Fits and
+structure live in the app (`AshiftFit`, `AshiftLineDetector`, `PerspectiveEditor`); the engine only renders the params.
 
 `ashift` v5 is 892 bytes: `rotation`, `lensshift_v`, `lensshift_h`, `shear`, `f_length`, `crop_factor`,
 `orthocorr`, `aspect` (floats), `mode` and `cropmode` (ints), the crop margins `cl`, `cr`, `ct`, `cb`, then line and
@@ -1348,7 +1349,12 @@ cropmode 1 (largest area), cl/ct 0 and cr/cb 1; desktop never enables the module
 instance, with no blending (like crop). The margins are not computed by processing: desktop's GUI fits them
 (`do_crop`) and stores them in the params. The app ports that fit (`AshiftGeometry`: `_homography`, `crop_fitness`,
 the simplex) and checks it against golden values from desktop's C code; the input aspect is learned from rendered
-previews. The full-screen editor draws a straightening line like desktop's right drag. Engine package dd.12
+previews. The full-screen editor draws a straightening line like desktop's right drag. The perspective fit
+(`nmsfit`/`model_fitness` with the same simplex) is golden-tested against desktop's C; the automatic structure is a
+Kotlin LSD port run on the editor's display-referred image (desktop uses its linear preview buffer), so detected lines
+may differ slightly while the fit on given lines is desktop's. Drawn lines are not saved to `last_drawn_lines` /
+`last_quad_lines` (desktop stores absolute preview-pipe coordinates there); the app leaves those bytes unchanged.
+Engine package dd.12
 (`droidtable-engine-5.6.2-dd.12-arm64-v8a.zip`, sha256
 `924ea7798eafab032dd2b9ff6b7c7a5ada6eb58672ce087a9bff85d6c4e50fb8`; adapter capability bit 9, fork unchanged).
 
