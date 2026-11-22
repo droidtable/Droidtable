@@ -75,6 +75,9 @@ Product (Step 5):
   The masking plan — darktable 5.6.2 mask internals, the generic-vs-per-module design, and the independently
   shippable steps M0-M6 — is in `Roadmap_mask.md` (M0-M3 done 2026-11-14: read model, validator/oracle, native mask-apply path with host proof, and the generic drawn-mask UI — mask button per blending-capable card, full-screen editor with preview↔module coordinate mapping, one-mask-edit-per-save session rule, 750 JVM tests green, phone check `tools\Test-AndroidMasks.ps1` ALL PASS on the Fairphone 6 with the dd.34 engine package (2026-11-14); 2026-11-15: stored masks were drawn in the wrong place — the editor now uses darktable's own distort chain via `dd_host_mask_geometry` (protocol 9, engine dd.35, proof `tools\Test-HostMaskGeometry.ps1`), see Roadmap_mask.md M3; 2026-11-15: mask editor zoom/pan, icon-only shape buttons, draggable dashed feather outline, highlighted mask button on active modules, and a "show mask" overlay using darktable's exact `dd_host_render_mask` (protocol 10, engine dd.37, host proof `tools\Test-HostMaskPreview.ps1`); 2026-11-16: the mask button now follows the engine's real `IOP_FLAGS_SUPPORTS_BLENDING` set via `dd_host_blending_operations` (protocol 11, `EngineResult.blendingOperations`) and also appears on the red missing-module headers, so every module darktable can mask gets the button (772 JVM tests green, host proof still 44/44); M4 parametric mask next).
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
+- Rotate and perspective: the open differences to desktop (EXIF lens defaults, saved drawn lines, structure on the
+  linear buffer, rotation sign/units, log sliders, original-format crop drag, ...) are listed under the module's
+  Step 5 entry ("Open differences to desktop darktable 5.6.2", 2026-11-22).
 - CR3 and other non-TIFF containers: no thumbnails and no EXIF orientation (rotate/flip disabled while Auto).
 - Fixed 2026-11-21 (owner's Signal JPEG `signal-2026-11-21-12-07-56-681.jpg`, no EXIF at all, flip=auto): a non-RAW
   image without a readable EXIF orientation now resolves "auto" to ORIENTATION_NONE, exactly what the engine does
@@ -1012,6 +1015,40 @@ Consequences to plan (not decided yet):
     - No engine change: the host already takes the whole ashift params. `tools\Test-HostAshift.ps1` gained a
       perspective step (lens shifts + shear) and a specific-lens-model step.
     - [ ] Owner check on the phone (card layout, editor gestures, auto detection speed on large previews).
+    - [ ] Open differences to desktop darktable 5.6.2 (found 2026-11-22; fix them, then strike them here):
+      - [ ] Lens model defaults: desktop's `reload_defaults` sets `f_length`/`crop_factor` from the EXIF focal length
+        and crop factor; the app writes 28 mm / 1. Needs the EXIF focal length and crop factor (own TIFF/EXIF
+        reader or an engine query), then use them for the defaults of a new instance and the sliders' defaults.
+      - [ ] Drawn lines are not saved: desktop writes `last_drawn_lines`/`last_quad_lines` (back-transformed into its
+        preview pipe's input) and restores them when the lines/rectangle button is pressed again; the app leaves
+        those bytes untouched and forgets its structure when the photo is closed. Needs the exact coordinate space
+        desktop uses (preview-pipe scale) before the app can write values desktop reads back correctly.
+      - [ ] Automatic structure runs on the editor's display-referred sRGB render (`is_raw` off) instead of desktop's
+        buffer, ashift's linear input in the preview pipe (with LSD gamma on raws); detected lines can differ.
+        Needs an engine call that returns ashift's input buffer (like `dd_host_module_geometry` returns geometry).
+      - [ ] LSD port details (`AshiftLineDetector`): where desktop's LSD calls `exit()` the port carries on; values
+        desktop reads uninitialised are 0; the bilateral grid of the detail enhancement runs single-threaded
+        (desktop sums per-thread partials, so float rounding can differ); RANSAC uses `java.util.Random` instead of
+        `rand()`; desktop's `-ffast-math` release build can find slightly different lines than the strict-IEEE
+        build the goldens come from.
+      - [ ] Rotation slider sign: desktop shows rotation with `dt_bauhaus_slider_set_factor(-1)`, so a param of 3.5
+        reads "-3.50°"; the app shows the raw param (3.50). Units are also missing (°, " mm", "%").
+      - [ ] Slider curves: desktop's focal length slider is logarithmic (`set_log_curve`) and aspect adjust uses a
+        log2 curve; the app's sliders are linear.
+      - [ ] "Original format" crop adjustment: with cropping mode "original format" desktop lets the user drag the
+        crop area around on the canvas (`crop_adjust`, `adjust_crop`); the app has no way to move it.
+      - [ ] Interaction model: desktop edits on the main darkroom canvas while the module has focus (lines,
+        rectangle, straightening right-drag and crop box all at once); the app uses separate full-screen editors
+        (straightening vs. perspective) and shows the crop area only in the perspective editor.
+      - [ ] Detected-line selection: desktop has left-click/sweep to select, right-click/sweep to deselect and
+        shift+drag rectangle select/deselect; the app has tap/sweep toggling (first line decides), long press to
+        deselect, and no rectangle selection. Desktop's ctrl/shift-click variants are long-press menus.
+      - [ ] Small drawing differences: the app drops zero-length lines (a tap) and clamps newly drawn end points to
+        the image, desktop keeps them and clamps only when a line is moved; desktop warns at more than 50 lines
+        (`MAX_SAVED_LINES`), the app does not.
+      - [ ] Fit while the module is off: desktop enables the module and queues the fit/structure job until the next
+        preview (`jobcode`); the app's editor renders ashift's input itself and its card fit buttons need a
+        structure from the editor first.
 - [x] Denoise (profiled) (dd.40, 2026-11-18; desktop behavior read from `src/iop/denoiseprofile.c` 5.6.2, params v12, 416 bytes, layout verified against `docs/IMG_8136.CR2.xmp`) — finished 2026-11-19: all controls are done (mode combobox with darktable's five modes, strength, the mode-dependent sliders per desktop's `gui_update`, the wavelet color mode combobox, the four toggles; the noise profile autodetects from the EXIF so there is no profile combobox), plus the wavelet curve editor over the x/y arrays (offsets 60..395). The card is a "Denoise (profiled)" card in the correct group after hot pixels. JVM tests (`DenoiseprofileTest`, `DenoiseEditorTest`, `EngineWorkerTest.acceptsDenoiseprofileForPreviewAndSidecarWriting`), engine package dd.40 (host allowlist + capability bit 28, validator accepts the native RGB blend), native proof `tools\Test-HostDenoiseprofile.ps1` passed (see `docs/test-coverage.md`). [ ] Owner check on the phone.
   - [x] Wavelet curve editor (phase 2, 2026-11-19): an "Edit denoise" full-screen editor over the x[6][7]/y[6][7] curve arrays with the channel selector (all/R/G/B in RGB mode, Y0/U0V0 in Y0U0V0, like desktop's two channel notebooks), reusing the tone-equalizer/color-equalizer graph style. Dragging paints the y knots with desktop's gaussian brush (`dt_iop_denoiseprofile_get_params`, radius = the "Brush" slider, desktop's scroll wheel, clamped [0.2/7, 1], default 1/14); the x knots stay as loaded (desktop 5.6.2 never moves them); double-tap resets the channel to the defaults. The curves are drawn through desktop's Catmull-Rom spline (`catmull_rom_set`/`catmull_rom_val` + the two boundary anchors, 64 samples, clamped [0,1]). The button shows only in the wavelet modes (desktop hides `box_wavelets` otherwise). The edit lands as one whole-params edit (`EditSession.setParams`, like retouch's `rt_forms`), so no engine change is needed. Logic in `DenoiseEditor` (JVM-tested in `DenoiseEditorTest`), UI in `DenoiseScreens.kt`; accept through `DarkroomModel.acceptDenoiseEditor`, validator-accepted like the scalar edits. [ ] Owner check on the phone.
 - [x] Lens correction (2026-11-12; desktop behavior read from `src/iop/lens.cc` 5.6.2). The card shows the correction
