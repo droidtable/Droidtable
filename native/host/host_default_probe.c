@@ -144,6 +144,22 @@ static int run(int argc, char **argv)
     }
     else fprintf(stderr, "bad DD_PROBE_HUE_BOX (expected x0,y0,x1,y1)\n");
   }
+  const char *agx_box = getenv("DD_PROBE_AGX_BOX");
+  if(agx_box && *agx_box)
+  {
+    double box[4];
+    if(sscanf(agx_box, "%lf,%lf,%lf,%lf", &box[0], &box[1], &box[2], &box[3]) == 4)
+    {
+      double values[3] = { 0.0, 0.0, 0.0 };
+      for(int stat = DD_AGX_PICK_MIN; stat <= DD_AGX_PICK_LUMINANCE; stat++)
+        if(!report("agx-pick", dd_host_agx_pick(image, box, 0, stat, &values[stat], &error), &error)) goto close;
+      printf("agx-pick min=%.9g max=%.9g luminance=%.9g\n", values[0], values[1], values[2]);
+      double ev = 0.0;
+      if(!report("effective-exposure", dd_host_effective_exposure(image, &ev, &error), &error)) goto close;
+      printf("effective-exposure value=%.9g\n", ev);
+    }
+    else fprintf(stderr, "bad DD_PROBE_AGX_BOX (expected x0,y0,x1,y1)\n");
+  }
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
   if(previews && !preview_step(image, argv[3], "0", dimension, 1, &error)) goto close;

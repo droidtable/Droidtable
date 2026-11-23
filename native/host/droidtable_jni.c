@@ -429,6 +429,55 @@ static jobject native_hue_auto(JNIEnv *env, jclass type, jlong handle, jdoubleAr
   return result;
 }
 
+/* A dd_status + one double as a value result; [message] is the error text on failure. */
+static jobject value_result(JNIEnv *env, dd_status status, const dd_error *error, double value)
+{
+  jobject result = NULL;
+  jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error->message);
+  if(message)
+  {
+    result = (*env)->NewObject(env, value_result_class, value_result_constructor, (jint)status,
+                               (jint)(status == DD_OK ? DD_STAGE_NONE : error->stage),
+                               (jint)(status == DD_OK ? 0 : error->native_code), message, (jdouble)value);
+    (*env)->DeleteLocalRef(env, message);
+  }
+  return result ? result : invalid_argument(env);
+}
+
+static jobject native_agx_pick(JNIEnv *env, jclass type, jlong handle, jdoubleArray box, jint priority, jint stat)
+{
+  (void)type;
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    jdouble *elements = box ? (*env)->GetDoubleArrayElements(env, box, NULL) : NULL;
+    if(!elements || (*env)->GetArrayLength(env, box) != 4)
+    {
+      if(elements) (*env)->ReleaseDoubleArrayElements(env, box, elements, JNI_ABORT);
+      result = invalid_argument(env);
+    }
+    else
+    {
+      dd_error error = { 0 };
+      double value = 0.0;
+      dd_status status = dd_host_agx_pick((dd_image_handle)handle, elements, (int32_t)priority, (int32_t)stat, &value, &error);
+      (*env)->ReleaseDoubleArrayElements(env, box, elements, JNI_ABORT);
+      result = value_result(env, status, &error, value);
+    }
+  }
+  return result;
+}
+
+static jobject native_effective_exposure(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  if((*env)->ExceptionCheck(env)) return NULL;
+  dd_error error = { 0 };
+  double value = 0.0;
+  dd_status status = dd_host_effective_exposure((dd_image_handle)handle, &value, &error);
+  return value_result(env, status, &error, value);
+}
+
 /* dd_host_mask_geometry ([op] NULL) or dd_host_module_geometry as a floats result. */
 static jobject geometry_result(JNIEnv *env, jlong handle, const char *op, jint priority, jint grid)
 {
@@ -665,7 +714,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       shutdown_signature[160], set_params_signature[160], set_mask_signature[200], write_sidecar_signature[160],
       export_signature[200], workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
       color_balance_auto_signature[160], hue_auto_signature[160], mask_geometry_signature[160],
-      module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160];
+      module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160],
+      agx_pick_signature[160], effective_exposure_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -686,6 +736,10 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            "(J[DI)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
   snprintf(hue_auto_signature, sizeof(hue_auto_signature),
            "(J[D)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(agx_pick_signature, sizeof(agx_pick_signature),
+           "(J[DII)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(effective_exposure_signature, sizeof(effective_exposure_signature),
+           "(J)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
   snprintf(mask_geometry_signature, sizeof(mask_geometry_signature),
            "(JI)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(module_geometry_signature, sizeof(module_geometry_signature),
@@ -708,6 +762,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "exposureAuto", exposure_auto_signature, (void *)native_exposure_auto },
     { "colorBalanceAuto", color_balance_auto_signature, (void *)native_color_balance_auto },
     { "hueAuto", hue_auto_signature, (void *)native_hue_auto },
+    { "agxPick", agx_pick_signature, (void *)native_agx_pick },
+    { "effectiveExposure", effective_exposure_signature, (void *)native_effective_exposure },
     { "maskGeometry", mask_geometry_signature, (void *)native_mask_geometry },
     { "moduleGeometry", module_geometry_signature, (void *)native_module_geometry },
     { "close", close_signature, (void *)native_close },

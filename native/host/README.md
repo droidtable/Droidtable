@@ -824,3 +824,29 @@ RGB default blend like the other RGB modules. The graduated line is carried in t
 the app sets from its "Edit graduated density" view in the module's own frame (`dd_host_module_geometry`, dd.43). `tools\Test-HostGraduatednd.ps1` per fixture applies a
 new-instance edit (ND8-soft tinted line) and a line move: XMP oracle plus pixel-identical desktop reloads of every
 incremental preview and the HQ render, the probe reports bit 30 set; a short params blob is rejected.
+
+## AgX (agx edits, pickers and "read exposure", 2026-11-23)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `agx` (v7, 144 bytes: 36 four-byte fields, the
+`auto_gamma`, `disable_primaries_adjustments` and `completely_reverse_primaries` toggles and the `base_primaries` enum
+as ints; layout in `agx.c` `dt_iop_agx_params_t`). The capability report adds `DD_EDIT_CAPABILITY_AGX` (bit 31; a macro,
+since `1u << 31` does not fit a C enum constant). AgX is an RGB blending module (scene/display RGB default blend).
+
+Two calls back AgX's GUI tools (app protocol 14):
+
+- `dd_host_agx_pick(image, box, priority, stat, &value)`: the box is sampled at the input of the agx instance
+  `priority` (the shared pick-box path, now with an instance priority) with desktop's area picker statistics,
+  `dt_color_picker_helper` with `DT_COLOR_PICKER_DENOISE` (B-spline denoised, RGB in RGB). `DD_AGX_PICK_MIN` returns
+  min3 of the box minimum (black point picker), `DD_AGX_PICK_MAX` max3 of the box maximum (white point picker),
+  `DD_AGX_PICK_LUMINANCE` the box mean's luminance with the pipe work profile (the pivot pickers,
+  `_luminance_from_profile`). The app applies them like `color_picker_apply` (`AgxMath`).
+- `dd_host_effective_exposure(image, &ev)`: what "read exposure" uses (`dt_dev_exposure_get_effective_exposure`): the
+  enabled exposure instance desktop prefers (`_find_preferred_instance`: unmasked first, then first in the pipe), its
+  effective EV as `commit_params` leaves it in the piece data (user exposure, minus the camera bias, plus the highlight
+  preservation when compensated); 0 when no exposure instance is enabled. The preview dev's modules keep their
+  defaults, so it reads the synched pipe pieces.
+
+`tools\Test-HostAgx.ps1` per fixture applies a curve/look/range edit and a primaries edit (new instance on sample1,
+the auto-applied instance on the AgX fixtures): XMP oracle plus pixel-identical desktop reloads of every incremental
+preview and the HQ render; the probe reports bit 31 set, the picker statistics (`DD_PROBE_AGX_BOX`) and the effective
+exposure; a short params blob is rejected.

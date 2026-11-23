@@ -92,7 +92,7 @@ fun AutoPickEditorScreen(model: DarkroomViewModel) {
                 Icon(painterResource(android.R.drawable.ic_menu_close_clear_cancel), "Cancel")
             }
             Text(
-                AUTO_PICK_HINTS[pick.fieldId] ?: "Drag a region to measure",
+                pick.hint ?: AUTO_PICK_HINTS[pick.fieldId] ?: "Drag a region to measure",
                 Modifier.weight(1f).padding(top = 12.dp), fontSize = 14.sp,
             )
             TextButton(onClick = { box?.let(model::acceptAutoPick) }, enabled = box != null) { Text("OK") }

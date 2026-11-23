@@ -330,3 +330,11 @@ the distorting modules after it: `DT_DEV_TRANSFORM_DIR_FORW_EXCL`, the frame of 
 and its JNI binding for app protocol 12; the "Edit graduated density" view positions the line with it. Proof:
 `compatibility/local/host-graduatednd-geometry/20261120T090549524Z` (`tools/Test-HostGraduatedndGeometry.ps1`, all
 PASS on all fixtures). Package as local dd.43; do not publish the tag until the phone check passes.
+
+## AgX (dd.44, 2026-11-23)
+
+Adapter-only change: `src/iop/agx.c` is already in the engine, so the fork is unchanged (local tag
+`droidtable-5.6.2-dd.44` on the same commit `dddf6ace04`). The adapter adds `agx` to the edit allowlist with capability
+bit 31 (`DD_EDIT_CAPABILITY_AGX`), `dd_host_agx_pick` (AgX's picker statistics at the instance's input, desktop's
+denoised area picker) and `dd_host_effective_exposure` ("read exposure"), with their JNI bindings for app protocol 14.
+Proof: `tools/Test-HostAgx.ps1`. Package as local dd.44; do not publish the tag until the phone check passes.

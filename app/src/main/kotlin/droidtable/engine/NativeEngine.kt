@@ -67,6 +67,11 @@ class NativeFloatsResult(
 const val CB_FULCRUM_WHITE = 0
 const val CB_FULCRUM_GRAY = 1
 
+/** Statistic selectors for [NativeBridge.agxPick]; keep in sync with DD_AGX_PICK_* in droidtable_host.h. */
+const val AGX_PICK_MIN = 0
+const val AGX_PICK_MAX = 1
+const val AGX_PICK_LUMINANCE = 2
+
 /** dd_status values the worker interprets; keep in sync with droidtable_host.h. */
 object NativeStatus {
     const val UNSUPPORTED_EDIT = 16
@@ -128,6 +133,15 @@ interface NativeBridge {
      * preview (x0, y0, x1, y1); the value is the mean region color's darktable UCS hue fraction [0,1).
      */
     fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+
+    /**
+     * AgX's picker statistic of a picked region at the agx instance [priority]'s input (dd_host_agx_pick): [stat]
+     * [AGX_PICK_MIN] / [AGX_PICK_MAX] / [AGX_PICK_LUMINANCE], measured like desktop's denoised area picker.
+     */
+    fun agxPick(handle: Long, box: DoubleArray, priority: Int, stat: Int): NativeValueResult
+
+    /** The preferred enabled exposure instance's effective EV, AgX's "read exposure" (dd_host_effective_exposure). */
+    fun effectiveExposure(handle: Long): NativeValueResult
 
     /**
      * The drawn-mask coordinate geometry of the open image's preview (dd_host_mask_geometry): pipe input and preview
@@ -201,6 +215,8 @@ object NativeLibrary {
     @JvmStatic external fun exposureAuto(handle: Long, box: DoubleArray, targetL: Double): NativeValueResult
     @JvmStatic external fun colorBalanceAuto(handle: Long, box: DoubleArray, fulcrum: Int): NativeValueResult
     @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
+    @JvmStatic external fun agxPick(handle: Long, box: DoubleArray, priority: Int, stat: Int): NativeValueResult
+    @JvmStatic external fun effectiveExposure(handle: Long): NativeValueResult
     @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
     @JvmStatic external fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
@@ -239,6 +255,11 @@ object NativeEngine : NativeBridge {
         NativeLibrary.colorBalanceAuto(handle, box, fulcrum)
 
     override fun hueAuto(handle: Long, box: DoubleArray) = NativeLibrary.hueAuto(handle, box)
+
+    override fun agxPick(handle: Long, box: DoubleArray, priority: Int, stat: Int) =
+        NativeLibrary.agxPick(handle, box, priority, stat)
+
+    override fun effectiveExposure(handle: Long) = NativeLibrary.effectiveExposure(handle)
 
     override fun maskGeometry(handle: Long, grid: Int) = NativeLibrary.maskGeometry(handle, grid)
 

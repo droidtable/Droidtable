@@ -4,6 +4,7 @@
 #include "xmp_semantics.h"
 
 #include "common/colorspaces.h"
+#include "common/color_picker.h"
 #include "common/darktable.h"
 #include "common/database.h"
 #include "common/exif.h"
@@ -523,7 +524,8 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "blurs") || !strcmp(operation, "enlargecanvas")
                        || !strcmp(operation, "colorharmonizer") || !strcmp(operation, "borders")
                        || !strcmp(operation, "retouch") || !strcmp(operation, "denoiseprofile")
-                       || !strcmp(operation, "rasterfile") || !strcmp(operation, "graduatednd"));
+                       || !strcmp(operation, "rasterfile") || !strcmp(operation, "graduatednd")
+                       || !strcmp(operation, "agx"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -664,6 +666,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_RASTERFILE;
     else if(!strcmp(module->op, "graduatednd"))
       report->editable_modules |= DD_EDIT_CAPABILITY_GRADUATEDND;
+    else if(!strcmp(module->op, "agx"))
+      report->editable_modules |= DD_EDIT_CAPABILITY_AGX;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
@@ -1293,9 +1297,13 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
  * (normalized to the displayed preview) is mapped back through the distort transforms to [op]'s pipe
  * input, the pipe runs once with that module and everything after it disabled, and the box's mean there
  * is what desktop's color picker would read at the module's input. The engine lock must be held.
+ * [priority] < 0 takes the module's first instance, otherwise the instance with that multi_priority. With [stats]
+ * the box is also measured like desktop's area picker with DT_COLOR_PICKER_DENOISE (dt_color_picker_helper:
+ * B-spline denoised, mean/min/max per channel); [mean_rgb] stays the plain box mean of the existing pickers.
  * On success [module_out] is the module and [mean_rgb] the box's mean linear RGB at its input. */
-static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const double box[4],
-                                   dt_iop_module_t **module_out, dt_aligned_pixel_t mean_rgb, dd_error *error)
+static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t priority, const double box[4],
+                                 lib_colorpicker_stats *stats, dt_iop_module_t **module_out,
+                                 dt_aligned_pixel_t mean_rgb, dd_error *error)
 {
   dd_status status = DD_OK;
   if(!preview.ready)
@@ -1307,8 +1315,14 @@ static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const do
   for(GList *entry = preview.dev.iop; entry; entry = entry->next)
   {
     dt_iop_module_t *candidate = entry->data;
-    if(!strcmp(candidate->op, op) && candidate->instance == 0) { module = candidate; break; }
-    if(!strcmp(candidate->op, op) && !module) module = candidate;
+    if(strcmp(candidate->op, op)) continue;
+    if(priority >= 0)
+    {
+      if(candidate->multi_priority == priority) { module = candidate; break; }
+      continue;
+    }
+    if(candidate->instance == 0) { module = candidate; break; }
+    if(!module) module = candidate;
   }
   if(!module)
     status = result(error, DD_MISSING_MODULE, "The %s module is not loaded", op);
@@ -1403,6 +1417,14 @@ static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const do
             mean_rgb[1] = (float)(sum[1] / count);
             mean_rgb[2] = (float)(sum[2] / count);
             mean_rgb[3] = 0.0f;
+            if(stats)
+            {
+              /* desktop's area picker on the module input: the same box, an RGB buffer read in RGB */
+              const dt_iop_buffer_dsc_t dsc = { .channels = 4, .datatype = TYPE_FLOAT };
+              const dt_iop_roi_t roi = { .x = 0, .y = 0, .width = width, .height = height, .scale = 1.0f };
+              const int picker_box[4] = { x0, y0, x1, y1 };
+              dt_color_picker_helper(&dsc, backbuf, &roi, picker_box, TRUE, *stats, IOP_CS_RGB, IOP_CS_RGB, NULL);
+            }
             *module_out = module;
             status = result(error, DD_OK, "Pick box sampled");
           }
@@ -1416,6 +1438,13 @@ static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const do
     }
   }
   return status;
+}
+
+/* pick_box_sample for the first instance, without picker statistics (exposure, color balance rgb, harmonizer). */
+static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const double box[4],
+                                   dt_iop_module_t **module_out, dt_aligned_pixel_t mean_rgb, dd_error *error)
+{
+  return pick_box_sample(op, params_size, -1, box, NULL, module_out, mean_rgb, error);
 }
 
 /* The picked box's mean RGB converted to XYZ with the pipe input profile, like the desktop picker. */
@@ -1554,6 +1583,99 @@ dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *h
       *hue_out = (double)h;
       status = result(error, DD_OK, "Hue auto computed");
     }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* agx.c v7 params size (144 bytes), as ModuleLayouts.AGX mirrors it. */
+#define DD_AGX_PARAMS_SIZE 144
+
+dd_status dd_host_agx_pick(dd_image_handle image, const double box[4], int32_t priority, int32_t stat,
+                           double *value_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the AgX pick");
+  else if(!box || !value_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Pick box and output are required");
+  else if(priority < 0)
+    status = result(error, DD_INVALID_ARGUMENT, "The AgX instance priority must not be negative");
+  else if(stat != DD_AGX_PICK_MIN && stat != DD_AGX_PICK_MAX && stat != DD_AGX_PICK_LUMINANCE)
+    status = result(error, DD_INVALID_ARGUMENT, "Unknown AgX pick statistic");
+  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
+    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
+  else
+  {
+    dt_iop_module_t *module = NULL;
+    dt_aligned_pixel_t mean;
+    lib_colorpicker_stats stats;
+    status = pick_box_sample("agx", DD_AGX_PARAMS_SIZE, priority, box, &stats, &module, mean, error);
+    if(status == DD_OK)
+    {
+      if(stat == DD_AGX_PICK_MIN)
+        *value_out = (double)fminf(stats[DT_PICK_MIN][0], fminf(stats[DT_PICK_MIN][1], stats[DT_PICK_MIN][2]));
+      else if(stat == DD_AGX_PICK_MAX)
+        *value_out = (double)fmaxf(stats[DT_PICK_MAX][0], fmaxf(stats[DT_PICK_MAX][1], stats[DT_PICK_MAX][2]));
+      else
+      {
+        /* agx.c _luminance_from_profile with the pipe's work profile (color_picker_apply) */
+        const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&preview.pipe);
+        if(!profile)
+          status = result(error, DD_MISSING_RESOURCE, "No pipe work profile for the AgX pick");
+        else
+          *value_out = (double)dt_ioppr_get_rgb_matrix_luminance(stats[DT_PICK_MEAN], profile->matrix_in,
+                                                                 profile->lut_in, profile->unbounded_coeffs_in,
+                                                                 profile->lutsize, profile->nonlinearlut);
+      }
+      if(status == DD_OK) status = result(error, DD_OK, "AgX pick computed");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the effective exposure");
+  else if(!ev_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Exposure output is required");
+  else
+  {
+    if(!preview.ready) status = create_preview(0, error);
+  }
+  if(status == DD_OK)
+  {
+    /* The preview dev's modules keep their defaults (dt_dev_load_image does not pop the history); the synched pipe
+     * pieces carry the history's state. imageop.c _find_preferred_instance(enabled required, prefer unmasked,
+     * prefer first), walking the pipe backwards so the first instance wins a tie. */
+    dt_dev_pixelpipe_synch_all(&preview.pipe, &preview.dev);
+    const dt_dev_pixelpipe_iop_t *best = NULL;
+    int best_score = -1;
+    for(GList *node = g_list_last(preview.pipe.nodes); node; node = g_list_previous(node))
+    {
+      const dt_dev_pixelpipe_iop_t *piece = node->data;
+      if(strcmp(piece->module->op, "exposure") || piece->module->iop_order == INT_MAX || !piece->enabled || !piece->data)
+        continue;
+      const dt_develop_blend_params_t *blend = piece->blendop_data;
+      const gboolean no_mask = !blend || blend->mask_mode == DEVELOP_MASK_DISABLED || blend->mask_mode == DEVELOP_MASK_ENABLED;
+      const int score = no_mask ? 2 : 0;
+      if(score + 1 > best_score) { best_score = score; best = piece; }
+    }
+    double ev = 0.0;
+    if(best && best->module->params_size == DD_EXP_PARAMS_SIZE)
+    {
+      /* exposure.c commit_params leaves the effective exposure (the user exposure minus the camera bias plus the
+       * highlight preservation, as its GUI caches it) in the piece data, which starts with the params struct */
+      float exposure;
+      memcpy(&exposure, (const uint8_t *)best->data + 8, 4);
+      ev = exposure;
+    }    *ev_out = ev;
+    status = result(error, DD_OK, "Effective exposure computed");
   }
   G_UNLOCK(engine);
   return status;

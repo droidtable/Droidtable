@@ -59,6 +59,9 @@ import java.util.concurrent.TimeUnit
  * with the job's edits) and writes it to `geometry-n.txt` in the probe's format (grid, then one float per line)
  * instead of rendering; `geomop=OPERATION:PRIORITY` asks for that module instance's own frame instead
  * (protocol 12, dd_host_module_geometry, same file format).
+ * AgX option: `agxpick=X0:Y0:X1:Y1` asks the open preview session for AgX's picker statistics of that box at agx
+ * instance 0 (protocol 14, dd_host_agx_pick: min, max, luminance) and the effective exposure (dd_host_effective_exposure)
+ * and logs them as `agxpick min= max= luminance= exposure=` instead of rendering.
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -83,6 +86,8 @@ class EngineDebugActivity : Activity() {
         val geometry: Boolean = false,
         /** With [geometry]: `geomop=OPERATION:PRIORITY` asks for that instance's own frame (protocol 12, dd_host_module_geometry). */
         val geometryOp: String? = null,
+        /** `agxpick=X0:Y0:X1:Y1`: AgX's picker statistics of that box and the effective exposure (protocol 14). */
+        val agxPick: DoubleArray? = null,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +128,7 @@ class EngineDebugActivity : Activity() {
                     "defaults" in options,
                     "geometry" in options,
                     options.firstOrNull { it.startsWith("geomop=") }?.substringAfter('='),
+                    options.firstOrNull { it.startsWith("agxpick=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
                 )
             }
         }
@@ -182,6 +188,10 @@ class EngineDebugActivity : Activity() {
         }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
+            return
+        }
+        job.agxPick?.let { box ->
+            logAgxPick(job, n, raw, xmp, rawHash, box, started)
             return
         }
         if (job.geometry) {
@@ -292,6 +302,35 @@ class EngineDebugActivity : Activity() {
             TAG,
             "#$n case=${job.label} geometry outcome=${result?.outcome} values=${values?.size} ms=$ms " +
                 "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+        )
+    }
+
+    /** AgX's three picker statistics of [box] at agx instance 0 and the effective exposure, one session info each. */
+    private fun logAgxPick(job: Job, n: Int, raw: File, xmp: File, rawHash: String, box: DoubleArray, started: Long) {
+        fun value(target: String, pickBox: DoubleArray?): String {
+            val request = SafRequests.createInfo(
+                contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), sessionKey = Uri.fromFile(raw).toString(),
+                workflow = job.workflow.value, pickBox = pickBox, pickTarget = target,
+            )
+            val result = try {
+                client.sessionInfo(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
+            } catch (t: Throwable) {
+                null
+            } finally {
+                SafRequests.closeInfo(request)
+            }
+            return if (result?.outcome == EngineOutcome.SUCCESS) result.autoValue.toString()
+            else "FAILED(${result?.outcome}: ${result?.message})"
+        }
+        val min = value(EngineProtocol.PICK_AGX_MIN, box)
+        val max = value(EngineProtocol.PICK_AGX_MAX, box)
+        val luminance = value(EngineProtocol.PICK_AGX_LUMINANCE, box)
+        val exposure = value(EngineProtocol.PICK_EFFECTIVE_EXPOSURE, null)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.i(
+            TAG,
+            "#$n case=${job.label} agxpick min=$min max=$max luminance=$luminance exposure=$exposure ms=$ms " +
+                "rawUnchanged=${hash(raw) == rawHash}",
         )
     }
 

@@ -44,6 +44,8 @@ class WorkRequest(
     val geometryOperation: String? = null,
     /** Protocol 12: the instance priority of [geometryOperation]. */
     val geometryPriority: Int = 0,
+    /** Protocol 14: the agx instance priority the AgX pick targets sample (EngineProtocol.PICK_AGX). */
+    val pickPriority: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -194,15 +196,31 @@ class EngineWorker(
                     }
                 }
                 val box = request.pickBox
-                if (box != null) {
+                if (request.pickTarget == EngineProtocol.PICK_EFFECTIVE_EXPOSURE) {
+                    // AgX's "read exposure": no region, the preferred exposure instance's effective EV
+                    if (box != null) return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "The effective exposure takes no pick box")
+                    val auto = bridge.effectiveExposure(current.handle)
+                    if (!auto.ok) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, auto.status, auto.stage, auto.nativeCode, auto.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, autoValue = auto.value, blendingOps = current.blendingOps)
+                    }
+                } else if (box != null) {
                     if (box.size != 4 || box.any { it < 0.0 || it > 1.0 } || box[2] <= box[0] || box[3] <= box[1]) {
                         return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid pick box")
+                    }
+                    if (request.pickTarget in EngineProtocol.PICK_AGX && request.pickPriority < 0) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid AgX instance")
                     }
                     val auto = when (request.pickTarget) {
                         EngineProtocol.PICK_EXPOSURE -> bridge.exposureAuto(current.handle, box, request.targetLightness)
                         EngineProtocol.PICK_CB_WHITE_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_WHITE)
                         EngineProtocol.PICK_CB_GRAY_FULCRUM -> bridge.colorBalanceAuto(current.handle, box, CB_FULCRUM_GRAY)
                         in EngineProtocol.PICK_CH_HUE -> bridge.hueAuto(current.handle, box)
+                        EngineProtocol.PICK_AGX_MIN -> bridge.agxPick(current.handle, box, request.pickPriority, AGX_PICK_MIN)
+                        EngineProtocol.PICK_AGX_MAX -> bridge.agxPick(current.handle, box, request.pickPriority, AGX_PICK_MAX)
+                        EngineProtocol.PICK_AGX_LUMINANCE ->
+                            bridge.agxPick(current.handle, box, request.pickPriority, AGX_PICK_LUMINANCE)
                         else -> return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Unknown pick target: ${request.pickTarget}")
                     }
                     if (!auto.ok) {

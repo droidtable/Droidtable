@@ -102,8 +102,8 @@ try {
 
         $probeLog = (Get-Content (Join-Path $work 'probe.log')) -join "`n"
         if (-not ($probeLog -match 'editable=(\d+)')) { throw 'The probe did not report the capability bits' }
-        $entry = [ordered]@{ id = $id; workflow = $Workflow; editableBits = [int]$Matches[1]
-            cacorrectCapable = ([int]$Matches[1] -band (1 -shl 18)) -ne 0 }
+        $entry = [ordered]@{ id = $id; workflow = $Workflow; editableBits = [uint32]$Matches[1]
+            cacorrectCapable = ([uint32]$Matches[1] -band (1 -shl 18)) -ne 0 }
         $baseline = Join-Path $work 'sidecar-0.xmp'
         $baselineDoc = New-Object System.Xml.XmlDocument
         $baselineDoc.Load($baseline)

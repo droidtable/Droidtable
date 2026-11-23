@@ -29,9 +29,12 @@ object EngineProtocol {
      * 13 allows a sidecar write with an empty edit list: the engine re-serializes the passed sidecar as-is
      * (dd_host_write_sidecar needs no edit), which is how a baseline-only change is published — a rewound or
      * compressed history step saved without pending edits.
+     * 14 adds AgX's pickers and its "read exposure" button to session info: the pick targets [PICK_AGX_MIN],
+     * [PICK_AGX_MAX] and [PICK_AGX_LUMINANCE] (dd_host_agx_pick at the agx instance InfoRequest.pickPriority)
+     * and [PICK_EFFECTIVE_EXPOSURE] (dd_host_effective_exposure, no pick box), all delivered as EngineResult.autoValue.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 13
+    const val VERSION = 14
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -66,7 +69,19 @@ object EngineProtocol {
     const val PICK_CB_GRAY_FULCRUM = "cbGrayFulcrum"
     /** The color harmonizer's hue fields (dd_host_hue_auto): the value is a UCS hue fraction, shown as RYB degrees. */
     val PICK_CH_HUE = setOf("chAnchor", "chCustomHue0", "chCustomHue1", "chCustomHue2", "chCustomHue3")
-    val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE
+    /**
+     * AgX's picker statistics at the agx instance's input (dd_host_agx_pick, protocol 14): the smallest channel of
+     * the denoised box minimum, the largest channel of its maximum, and the box mean's work-profile luminance. The
+     * app turns them into params like agx.c (AgxMath); they are not field ids.
+     */
+    const val PICK_AGX_MIN = "agxPickMin"
+    const val PICK_AGX_MAX = "agxPickMax"
+    const val PICK_AGX_LUMINANCE = "agxPickLuminance"
+    val PICK_AGX = setOf(PICK_AGX_MIN, PICK_AGX_MAX, PICK_AGX_LUMINANCE)
+    /** AgX's "read exposure": the preferred exposure instance's effective EV (dd_host_effective_exposure); no pick box. */
+    const val PICK_EFFECTIVE_EXPOSURE = "effectiveExposure"
+    val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE + PICK_AGX +
+        PICK_EFFECTIVE_EXPOSURE
     const val MAX_DIMENSION = 32768
 
     /** Grid sizes the engine accepts for the mask geometry (DD_MASK_GRID_MIN..MAX in droidtable_host.h). */
@@ -77,11 +92,11 @@ object EngineProtocol {
     /**
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
      * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer, framing, denoise (profiled),
-     * external raster masks, graduated density of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * external raster masks, graduated density, AgX of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 31
+    const val MAX_EDITS = 32
     /** Retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), so the wire cap is 16 KiB. */
     const val MAX_PARAMS_BYTES = 16384
     /**
@@ -93,7 +108,7 @@ object EngineProtocol {
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
             "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
-            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd")
+            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

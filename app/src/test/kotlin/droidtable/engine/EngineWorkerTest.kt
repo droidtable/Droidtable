@@ -121,6 +121,21 @@ class EngineWorkerTest {
             return NativeValueResult(0, 0, 0, "", hueValue)
         }
 
+        var agxPickStatus = 0
+
+        override fun agxPick(handle: Long, box: DoubleArray, priority: Int, stat: Int): NativeValueResult {
+            calls += "agxPick:${box.joinToString(",")}:$priority:$stat"
+            if (agxPickStatus != 0) return NativeValueResult(agxPickStatus, 7, 0, "pick failure", 0.0)
+            return NativeValueResult(0, 0, 0, "", 0.1 * (stat + 1))
+        }
+
+        var effectiveExposureEv = 0.7
+
+        override fun effectiveExposure(handle: Long): NativeValueResult {
+            calls += "effectiveExposure:$handle"
+            return NativeValueResult(0, 0, 0, "", effectiveExposureEv)
+        }
+
         var geometryStatus = 0
 
         override fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult {
@@ -222,12 +237,13 @@ class EngineWorkerTest {
         maskPriority: Int = 0,
         geometryOperation: String? = null,
         geometryPriority: Int = 0,
+        pickPriority: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
         sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
-        geometryOperation = geometryOperation, geometryPriority = geometryPriority,
+        geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1009,8 +1025,46 @@ class EngineWorkerTest {
     }
 
     @Test
-    fun sessionInfoWithAPickBoxAnswersWithTheColorHarmonizerHue() {
-        bridge.hueValue = 0.31
+    fun sessionInfoAnswersTheAgxPickerStatisticsAndTheEffectiveExposure() {
+        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+        val stats = listOf(EngineProtocol.PICK_AGX_MIN, EngineProtocol.PICK_AGX_MAX, EngineProtocol.PICK_AGX_LUMINANCE)
+        stats.forEachIndexed { stat, target ->
+            val result = worker.handleSessionInfo(
+                request(id = "agx-$stat", session = "s1", pickBox = box, pickTarget = target, pickPriority = 2),
+            )
+            assertEquals(EngineOutcome.SUCCESS, result.outcome)
+            assertEquals(0.1 * (stat + 1), result.autoValue, 1e-12)
+            assertTrue(bridge.calls.contains("agxPick:0.1,0.1,0.4,0.4:2:$stat"))
+        }
+        assertEquals(listOf(AGX_PICK_MIN, AGX_PICK_MAX, AGX_PICK_LUMINANCE), listOf(0, 1, 2))
+        // read exposure needs no box, and rejects one
+        val exposure = worker.handleSessionInfo(request(id = "agx-ev", session = "s1", pickTarget = EngineProtocol.PICK_EFFECTIVE_EXPOSURE))
+        assertEquals(EngineOutcome.SUCCESS, exposure.outcome)
+        assertEquals(0.7, exposure.autoValue, 0.0)
+        val withBox = worker.handleSessionInfo(
+            request(id = "agx-ev2", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_EFFECTIVE_EXPOSURE),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, withBox.outcome)
+        // a negative instance and a statistic without a box are rejected before the engine
+        val negative = worker.handleSessionInfo(
+            request(id = "agx-n", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_AGX_MAX, pickPriority = -1),
+        )
+        assertEquals(EngineOutcome.INVALID_REQUEST, negative.outcome)
+        val noBox = worker.handleSessionInfo(request(id = "agx-nb", session = "s1", pickTarget = EngineProtocol.PICK_AGX_MAX))
+        assertEquals(EngineOutcome.INVALID_REQUEST, noBox.outcome)
+        assertEquals(3, bridge.calls.count { it.startsWith("agxPick") })
+        assertEquals(1, bridge.calls.count { it.startsWith("effectiveExposure") })
+        // a native failure is reported, not turned into a value
+        bridge.agxPickStatus = 5
+        val failed = worker.handleSessionInfo(
+            request(id = "agx-f", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_AGX_MIN),
+        )
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertTrue(failed.autoValue.isNaN())
+    }
+
+    @Test
+    fun sessionInfoWithAPickBoxAnswersWithTheColorHarmonizerHue() {        bridge.hueValue = 0.31
         val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
         val result = worker.handleSessionInfo(
             request(id = "ch-1", session = "s1", pickBox = box, pickTarget = "chAnchor"),

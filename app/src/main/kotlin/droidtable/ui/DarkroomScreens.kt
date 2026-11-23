@@ -832,6 +832,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 ColorHarmonizerPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
                 return@Column
             }
+            if (panel.operation == DarkroomModel.AGX) {
+                // desktop's AgX notebook pages: pickers, buttons, the curve graph and colored primaries tracks
+                AgxPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
             if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {
                 // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws
                 // the graph and its own darktable-style sliders, so the generic slider list below is skipped

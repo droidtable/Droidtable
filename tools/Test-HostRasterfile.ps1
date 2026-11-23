@@ -163,7 +163,7 @@ try {
         $entry = [ordered]@{ id = $id; workflow = $Workflow }
         $probeLog = (Get-Content (Join-Path $work 'probe.log')) -join "`n"
         if (-not ($probeLog -match 'editable=(\d+)')) { throw 'The probe did not report the capability bits' }
-        $entry.rasterfileCapable = ([int]$Matches[1] -band (1 -shl 29)) -ne 0
+        $entry.rasterfileCapable = ([uint32]$Matches[1] -band (1 -shl 29)) -ne 0
 
         $baseline = Join-Path $work 'sidecar-0.xmp'
         # step 1: the rasterfile edit appends its row; pixels must stay unchanged (passthrough module)

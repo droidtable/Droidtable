@@ -1130,6 +1130,125 @@ object ModuleLayouts {
     val GRADUATEDND = listOf(GD_DENSITY, GD_HARDNESS, GD_ROTATION, GD_OFFSET, GD_HUE, GD_SATURATION)
 
     /**
+     * AgX (agx v7, 144 bytes, darktable 5.6.2 agx.c dt_iop_agx_params_t): 35 four-byte fields in struct order —
+     * look (lift, slope, brightness, saturation, preserve hue), the log mapping (black/white relative exposure,
+     * dynamic range scaling), the curve (pivot x/y, contrast, toe/shoulder start and power, gamma, auto gamma,
+     * target black/white) and the primaries (base primaries enum, disable toggle, inset/rotation per channel, the
+     * two master ratios, outset/unrotation per channel, reverse all). Ranges, soft ranges, digits and display
+     * factors are desktop's (gui_init; dt_bauhaus_slider_from_params gives every slider 2 digits), the neutral values the
+     * introspection defaults. The card is drawn by
+     * [droidtable.ui.AgxPanel] on desktop's two notebook pages; [droidtable.ui.AgxMath] holds the GUI's cascades
+     * (pivot kept on its EV, auto gamma, presets, pickers).
+     */
+    const val AGX_SIZE = 144
+    const val AGX_PAGE_SETTINGS = "settings"
+    const val AGX_PAGE_PRIMARIES = "primaries"
+    const val AGX_SECTION_GRAPH = "show curve"
+    const val AGX_SECTION_ADVANCED = "advanced curve parameters"
+    const val AGX_SECTION_LOOK = "look"
+    /** agx.c's base primaries enum (DT_AGX_EXPORT_PROFILE..DT_AGX_SRGB); the default is Rec2020. */
+    const val AGX_REC2020 = 2
+    const val AGX_WORK_PROFILE = 1
+    private fun ag(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+        softMin: Float = min, softMax: Float = max, decimals: Int = 2, displayScale: Float = 1f,
+        page: String = AGX_PAGE_SETTINGS, section: String? = null, toggle: Boolean = false,
+        choices: List<String>? = null, shownWhen: (((Field) -> Float) -> Boolean)? = null,
+    ) = Field("agx", 7, AGX_SIZE, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        softMin = softMin, softMax = softMax, decimals = if (toggle || choices != null) 0 else decimals,
+        displayScale = displayScale, page = page, section = section, toggle = toggle, choices = choices,
+        shownWhen = shownWhen)
+
+    private val AGX_RAD_2_DEG = (180.0 / Math.PI).toFloat()
+    private const val AGX_ROTATION_LIMIT = 0.5236f
+    // settings page: input exposure range
+    val AGX_WHITE = ag(24, "agxWhite", "White relative exposure", 0.1f, 20f, 6.5f, 1f, 10f)
+    val AGX_BLACK = ag(20, "agxBlack", "Black relative exposure", -20f, -0.1f, -10f, -20f, -1f)
+    val AGX_DR_SCALING = ag(28, "agxDrScaling", "Dynamic range scaling", -0.5f, 2f, 0.1f, -0.5f, 0.5f, 2, 100f)
+    // settings page: basic curve parameters; the pivot's x is shown in EV (AgxMath.pivotEv)
+    val AGX_PIVOT_X = ag(32, "agxPivotX", "Pivot relative exposure", 0f, 1f, 0.606060606061f, decimals = 2)
+    val AGX_PIVOT_Y = ag(36, "agxPivotY", "Pivot target output", 0f, 1f, 0.18f, decimals = 2, displayScale = 100f)
+    val AGX_CONTRAST = ag(40, "agxContrast", "Contrast", 0.1f, 10f, 3f, 0.1f, 5f)
+    val AGX_SHOULDER_POWER = ag(56, "agxShoulderPower", "Shoulder power", 0f, 10f, 3.3f, 1f, 5f)
+    val AGX_TOE_POWER = ag(52, "agxToePower", "Toe power", 0f, 10f, 1.5f, 1f, 5f)
+    // settings page: advanced curve parameters
+    private fun agAdv(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+                      softMin: Float = min, softMax: Float = max, decimals: Int = 2, displayScale: Float = 100f,
+                      toggle: Boolean = false, shownWhen: (((Field) -> Float) -> Boolean)? = null) =
+        ag(offset, id, label, min, max, neutral, softMin, softMax, decimals, displayScale,
+            section = AGX_SECTION_ADVANCED, toggle = toggle, shownWhen = shownWhen)
+    val AGX_SHOULDER_START = agAdv(48, "agxShoulderStart", "Shoulder start", 0f, 1f, 0f)
+    val AGX_TARGET_WHITE = agAdv(72, "agxTargetWhite", "Target white", 0.2f, 1f, 1f, 0.5f, 1f)
+    val AGX_TOE_START = agAdv(44, "agxToeStart", "Toe start", 0f, 1f, 0f)
+    val AGX_TARGET_BLACK = agAdv(68, "agxTargetBlack", "Target black", 0f, 0.15f, 0f, 0f, 0.025f)
+    val AGX_AUTO_GAMMA = agAdv(64, "agxAutoGamma", "Keep the pivot on the diagonal", 0f, 1f, 0f, toggle = true)
+    val AGX_GAMMA = agAdv(
+        60, "agxGamma", "Curve y gamma", 0.01f, 100f, 2.2f, 1f, 5f, 2, 1f,
+        shownWhen = { rd -> rd(AGX_AUTO_GAMMA) < 0.5f },
+    )
+    // settings page: look
+    private fun agLook(offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
+                       softMin: Float, softMax: Float, decimals: Int = 2, displayScale: Float = 1f) =
+        ag(offset, id, label, min, max, neutral, softMin, softMax, decimals, displayScale, section = AGX_SECTION_LOOK)
+    val AGX_SLOPE = agLook(4, "agxSlope", "Slope", 0f, 10f, 1f, 0f, 2f)
+    val AGX_LIFT = agLook(0, "agxLift", "Lift", -1f, 1f, 0f, -0.5f, 0.5f, 2)
+    val AGX_BRIGHTNESS = agLook(8, "agxBrightness", "Brightness", 0f, 100f, 1f, 0f, 2f)
+    val AGX_SATURATION = agLook(12, "agxSaturation", "Saturation", 0f, 10f, 1f, 0f, 2f, 2, 100f)
+    val AGX_HUE_MIX = agLook(16, "agxHueMix", "Preserve hue", 0f, 1f, 0.6f, 0f, 1f, 2, 100f)
+    // primaries page
+    val AGX_BASE_PRIMARIES = ag(
+        76, "agxBasePrimaries", "Base primaries", 0f, 5f, AGX_REC2020.toFloat(), page = AGX_PAGE_PRIMARIES,
+        choices = listOf("export profile", "working profile", "Rec2020", "Display P3", "Adobe RGB (compatible)", "sRGB"),
+    )
+    val AGX_DISABLE_PRIMARIES = ag(
+        80, "agxDisablePrimaries", "Disable adjustments", 0f, 1f, 0f, page = AGX_PAGE_PRIMARIES, toggle = true,
+    )
+    private val agxAdjustable: ((Field) -> Float) -> Boolean = { rd -> rd(AGX_DISABLE_PRIMARIES) < 0.5f }
+    private val agxReversible: ((Field) -> Float) -> Boolean =
+        { rd -> rd(AGX_DISABLE_PRIMARIES) < 0.5f && rd(AGX_REVERSE_ALL) < 0.5f }
+    private fun agPurity(offset: Int, id: String, label: String, post: Boolean) =
+        ag(offset, id, label, 0f, 0.99f, 0f, decimals = 2, displayScale = 100f, page = AGX_PAGE_PRIMARIES,
+            shownWhen = if (post) agxReversible else agxAdjustable)
+    private fun agHue(offset: Int, id: String, label: String, post: Boolean) =
+        ag(offset, id, label, -AGX_ROTATION_LIMIT, AGX_ROTATION_LIMIT, 0f, decimals = 1, displayScale = AGX_RAD_2_DEG,
+            page = AGX_PAGE_PRIMARIES, shownWhen = if (post) agxReversible else agxAdjustable)
+    val AGX_RED_INSET = agPurity(84, "agxRedInset", "Red attenuation", false)
+    val AGX_RED_ROTATION = agHue(88, "agxRedRotation", "Red rotation", false)
+    val AGX_GREEN_INSET = agPurity(92, "agxGreenInset", "Green attenuation", false)
+    val AGX_GREEN_ROTATION = agHue(96, "agxGreenRotation", "Green rotation", false)
+    val AGX_BLUE_INSET = agPurity(100, "agxBlueInset", "Blue attenuation", false)
+    val AGX_BLUE_ROTATION = agHue(104, "agxBlueRotation", "Blue rotation", false)
+    val AGX_REVERSE_ALL = ag(
+        140, "agxReverseAll", "Reverse all", 0f, 1f, 0f, page = AGX_PAGE_PRIMARIES, toggle = true,
+        shownWhen = { rd -> rd(AGX_DISABLE_PRIMARIES) < 0.5f },
+    )
+    val AGX_MASTER_OUTSET = ag(
+        108, "agxMasterOutset", "Master purity boost", 0f, 2f, 1f, decimals = 2, displayScale = 100f,
+        page = AGX_PAGE_PRIMARIES, shownWhen = agxReversible,
+    )
+    val AGX_MASTER_UNROTATION = ag(
+        112, "agxMasterUnrotation", "Master rotation reversal", 0f, 2f, 1f, decimals = 2, displayScale = 100f,
+        page = AGX_PAGE_PRIMARIES, shownWhen = agxReversible,
+    )
+    val AGX_RED_OUTSET = agPurity(116, "agxRedOutset", "Red purity boost", true)
+    val AGX_RED_UNROTATION = agHue(120, "agxRedUnrotation", "Red reverse rotation", true)
+    val AGX_GREEN_OUTSET = agPurity(124, "agxGreenOutset", "Green purity boost", true)
+    val AGX_GREEN_UNROTATION = agHue(128, "agxGreenUnrotation", "Green reverse rotation", true)
+    val AGX_BLUE_OUTSET = agPurity(132, "agxBlueOutset", "Blue purity boost", true)
+    val AGX_BLUE_UNROTATION = agHue(136, "agxBlueUnrotation", "Blue reverse rotation", true)
+    /** Desktop's widget order: the settings page (exposure range, basic curve, advanced, look), then primaries. */
+    val AGX = listOf(
+        AGX_WHITE, AGX_BLACK, AGX_DR_SCALING,
+        AGX_PIVOT_X, AGX_PIVOT_Y, AGX_CONTRAST, AGX_SHOULDER_POWER, AGX_TOE_POWER,
+        AGX_SHOULDER_START, AGX_TARGET_WHITE, AGX_TOE_START, AGX_TARGET_BLACK, AGX_AUTO_GAMMA, AGX_GAMMA,
+        AGX_SLOPE, AGX_LIFT, AGX_BRIGHTNESS, AGX_SATURATION, AGX_HUE_MIX,
+        AGX_BASE_PRIMARIES, AGX_DISABLE_PRIMARIES,
+        AGX_RED_INSET, AGX_RED_ROTATION, AGX_GREEN_INSET, AGX_GREEN_ROTATION, AGX_BLUE_INSET, AGX_BLUE_ROTATION,
+        AGX_REVERSE_ALL, AGX_MASTER_OUTSET, AGX_MASTER_UNROTATION,
+        AGX_RED_OUTSET, AGX_RED_UNROTATION, AGX_GREEN_OUTSET, AGX_GREEN_UNROTATION, AGX_BLUE_OUTSET, AGX_BLUE_UNROTATION,
+    )
+
+    /**
      * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
      * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
      * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
@@ -1512,7 +1631,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1542,7 +1661,7 @@ object ModuleLayouts {
      * `has_been_set` on (so desktop keeps the app's params instead of re-running its EXIF autodetection). On a RAW
      * the defaults are camera-dependent, so `null` there: only an existing instance is edited.
      */
-    fun defaultParams(operation: String, raw: Boolean = true): ByteArray? = when (operation) {
+    fun defaultParams(operation: String, raw: Boolean = true, sceneReferred: Boolean = true): ByteArray? = when (operation) {
         "bilat" -> ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(1).putFloat(0.5f).putFloat(0.5f).putFloat(0.25f).putFloat(0.5f).array()
         "sharpen" -> ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putFloat(2f).putFloat(0.5f).putFloat(0.5f).array()
@@ -1601,6 +1720,10 @@ object ModuleLayouts {
         // hue 0, saturation 0 (neutral gray)
         "graduatednd" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 1f).putFloat(12, 50f).array()
+        // agx v7: reload_defaults gives the scene-referred workflows _set_scene_referred_default_params (the
+        // default curve and look plus the Blender-like primaries); display-referred and "none" keep the
+        // introspection defaults (unmodified primaries, both master ratios 1)
+        "agx" -> agxDefaults(sceneReferred)
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
@@ -1671,6 +1794,29 @@ object ModuleLayouts {
     /** Whether some image kind lets [operation] be switched on when its history lacks it. */
     fun canAddAbsent(operation: String): Boolean = defaultParams(operation, raw = false) != null
 
+    /**
+     * agx.c v7 default params: the introspection defaults, and with [sceneReferred] reload_defaults'
+     * _set_scene_referred_default_params (curve/look defaults with pivot x = 10/16.5 and _set_blenderlike_primaries).
+     */
+    fun agxDefaults(sceneReferred: Boolean): ByteArray {
+        val b = ByteBuffer.allocate(AGX_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        AGX.forEach { f -> if (f.toggle || f.choices != null) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral) }
+        // _set_default_curve_and_look_params: pivot x = -black / (white - black), in float like the C code
+        b.putFloat(AGX_PIVOT_X.offset, 10f / (6.5f - -10f))
+        if (sceneReferred) {
+            b.putFloat(AGX_RED_INSET.offset, 0.29462451f).putFloat(AGX_GREEN_INSET.offset, 0.25861925f)
+                .putFloat(AGX_BLUE_INSET.offset, 0.14641371f)
+                .putFloat(AGX_RED_ROTATION.offset, 0.03540329f).putFloat(AGX_GREEN_ROTATION.offset, -0.02108586f)
+                .putFloat(AGX_BLUE_ROTATION.offset, -0.06305724f)
+                .putFloat(AGX_MASTER_OUTSET.offset, 1f).putFloat(AGX_MASTER_UNROTATION.offset, 0f)
+                .putFloat(AGX_RED_OUTSET.offset, 0.290776401758f).putFloat(AGX_GREEN_OUTSET.offset, 0.263155400753f)
+                .putFloat(AGX_BLUE_OUTSET.offset, 0.045810721815f)
+                .putFloat(AGX_RED_UNROTATION.offset, 0.03540329f).putFloat(AGX_GREEN_UNROTATION.offset, -0.02108586f)
+                .putFloat(AGX_BLUE_UNROTATION.offset, -0.06305724f)
+        }
+        return b.array()
+    }
+
     /** Native blend state (blendop_version 14, no mask) of a module switched on by its first edit. */
     const val DEFAULT_BLEND_VERSION = "14"
     val DEFAULT_BLEND_HEX: String = "000000000200000018000000000000000000c84200000000000000000000000000000000" +
@@ -1690,7 +1836,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
-            "denoiseprofile", "graduatednd")
+            "denoiseprofile", "graduatednd", "agx")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =

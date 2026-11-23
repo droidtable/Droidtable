@@ -108,6 +108,8 @@ typedef enum dd_edit_capability
   DD_EDIT_CAPABILITY_RASTERFILE = 1u << 29,
   DD_EDIT_CAPABILITY_GRADUATEDND = 1u << 30
 } dd_edit_capability;
+/* Bit 31 does not fit a C enum constant (int), so it is a macro: AgX (agx v7) edits. */
+#define DD_EDIT_CAPABILITY_AGX 0x80000000u
 
 typedef struct dd_history_report
 {
@@ -194,6 +196,24 @@ DD_API dd_status dd_host_color_balance_auto(dd_image_handle image, const double 
  * module's pipe input exactly like dd_host_exposure_auto samples for the exposure module. [hue_out] receives the
  * mean region color's darktable UCS hue fraction [0,1); the app shows it as RYB wheel degrees. */
 DD_API dd_status dd_host_hue_auto(dd_image_handle image, const double box[4], double *hue_out, dd_error *error);
+/* Statistic selectors for dd_host_agx_pick. */
+#define DD_AGX_PICK_MIN 0
+#define DD_AGX_PICK_MAX 1
+#define DD_AGX_PICK_LUMINANCE 2
+/* What AgX's color pickers read (agx.c color_picker_apply): [box] is the rectangle in normalized coordinates of the
+ * displayed preview (x0, y0, x1, y1 in 0..1), sampled at the pipe input of the agx instance [priority]
+ * (multi_priority) with desktop's picker statistics (dt_color_picker_helper with DT_COLOR_PICKER_DENOISE).
+ * [stat] selects the value: DD_AGX_PICK_MIN the smallest channel of the box minimum (min3(picked_color_min), the
+ * black point picker), DD_AGX_PICK_MAX the largest channel of the box maximum (max3(picked_color_max), the white
+ * point picker), DD_AGX_PICK_LUMINANCE the box mean's luminance with the pipe's work profile (the pivot pickers,
+ * _luminance_from_profile). The app turns the value into params exactly like agx.c does. */
+DD_API dd_status dd_host_agx_pick(dd_image_handle image, const double box[4], int32_t priority, int32_t stat,
+                                  double *value_out, dd_error *error);
+/* The exposure AgX's "read exposure" button uses (dt_dev_exposure_get_effective_exposure): the effective exposure
+ * (EV, with the camera-exposure and highlight-preservation bias compensations, as exposure.c commit_params computes
+ * it) of the enabled exposure instance desktop prefers (unmasked first, then the first in the pipe); 0 when no
+ * exposure instance is enabled. */
+DD_API dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_out, dd_error *error);
 /* Grid sizes and output length of dd_host_mask_geometry. */
 #define DD_MASK_GRID_MIN 2
 #define DD_MASK_GRID_MAX 129

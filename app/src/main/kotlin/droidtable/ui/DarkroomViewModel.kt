@@ -86,8 +86,15 @@ class PerspectiveEditing(
     val busy: Boolean = false,
 )
 
-/** The open region-pick auto editor: the parameter and instance it measures and the preview bitmap it is drawn on. */
-class AutoPick(val fieldId: String, val bitmap: Bitmap, val instance: Int = 0)
+/**
+ * The open region-pick auto editor: the parameter and instance it measures and the preview bitmap it is drawn on.
+ * An AgX picker ([agx] non-null, [fieldId] the card's panel id) measures the statistics [AgxPicks.targets] names and
+ * applies them through [DarkroomModel.agxApplyPick]; [hint] replaces the field's hint text.
+ */
+class AutoPick(
+    val fieldId: String, val bitmap: Bitmap, val instance: Int = 0,
+    val agx: AgxMath.Picker? = null, val hint: String? = null,
+)
 
 /** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
 class VignetteEditing(val bitmap: Bitmap, val initial: VignetteGeometry.Params)
@@ -679,6 +686,24 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.request()
     }
 
+    /** The AgX card's params for its graph and curve warnings (the panels are rebuilt after every edit). */
+    fun agxParams(panelId: String): AgxParams? = model?.agxParams(panelId)
+
+    /** The AgX primaries tab's "reset primaries" menu. */
+    fun agxResetPrimaries(panelId: String, preset: AgxMath.PrimariesPreset) =
+        agxEdit { it.agxResetPrimaries(panelId, preset) }
+
+    /** The AgX primaries tab's "set from above" button. */
+    fun agxSetFromAbove(panelId: String) = agxEdit { it.agxSetFromAbove(panelId) }
+
+    private fun agxEdit(edit: (DarkroomModel) -> EditOutcome) {
+        val m = model ?: return
+        val outcome = edit(m)
+        message = if (outcome == EditOutcome.APPLIED) null else "This control cannot be used for this photo ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
     /** The orientation module's rotate and flip buttons, and "auto". */
     fun transform(action: OrientationAction?) {
         val m = model ?: return
@@ -946,6 +971,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val photo = current ?: return
         val pick = autoPick ?: return
         autoPick = null
+        pick.agx?.let { which -> acceptAgxPick(m, photo, pick, which, box); return }
         val app = getApplication<Application>()
         viewModelScope.launch {
             val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
@@ -979,6 +1005,73 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 SafRequests.closeInfo(request)
                 baselineFile.delete()
             }
+        }
+    }
+
+    /** An AgX card's picker button: opens the region editor; the check button measures and applies it ([acceptAutoPick]). */
+    fun openAgxPick(panelId: String, which: AgxMath.Picker) {
+        val m = model ?: return
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The picker needs the preview first."; return }
+        autoPick = AutoPick(panelId, ready.bitmap, m.instanceOf(panelId), agx = which, hint = AgxPicks.hint(which))
+    }
+
+    /** The AgX picker's measurement: one dd_host_agx_pick request per statistic, then the params like color_picker_apply. */
+    private fun acceptAgxPick(m: DarkroomModel, photo: PhotoItem, pick: AutoPick, which: AgxMath.Picker, box: DoubleArray) {
+        viewModelScope.launch {
+            val values = HashMap<String, Double>()
+            for (target in AgxPicks.targets(which)) {
+                val result = sessionInfoValue(m, photo, target, box, pick.instance) ?: return@launch
+                if (model !== m) return@launch
+                values[target] = result
+            }
+            val outcome = AgxPicks.apply(m, pick.fieldId, which, values)
+            message = if (outcome == EditOutcome.APPLIED) null else "The picked value could not be applied ($outcome)."
+            showPanels(m)
+            scheduler.request()
+        }
+    }
+
+    /** AgX's "read exposure" (camera button): the exposure module's effective EV sets the exposure range. */
+    fun agxReadExposure(panelId: String) {
+        val m = model ?: return
+        val photo = current ?: return
+        viewModelScope.launch {
+            val ev = sessionInfoValue(m, photo, EngineProtocol.PICK_EFFECTIVE_EXPOSURE, null, 0) ?: return@launch
+            if (model !== m) return@launch
+            val outcome = m.agxReadExposure(panelId, ev.toFloat())
+            message = if (outcome == EditOutcome.APPLIED) null else "The exposure could not be applied ($outcome)."
+            showPanels(m)
+            scheduler.request()
+        }
+    }
+
+    /** One session-info value (EngineResult.autoValue) for [target]; `null` after reporting a failure in [message]. */
+    private suspend fun sessionInfoValue(
+        m: DarkroomModel, photo: PhotoItem, target: String, box: DoubleArray?, priority: Int,
+    ): Double? {
+        val app = getApplication<Application>()
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val request = try {
+            SafRequests.createInfo(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box, pickTarget = target,
+                pickPriority = priority,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            message = "Cannot measure the image: ${e.message}"
+            return null
+        }
+        try {
+            val result = await(client.sessionInfo(request))
+            if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) return result.autoValue
+            message = "The measurement failed: ${result.outcome}: ${result.message}"
+            return null
+        } finally {
+            SafRequests.closeInfo(request)
+            baselineFile.delete()
         }
     }
 

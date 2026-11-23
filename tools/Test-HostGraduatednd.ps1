@@ -123,7 +123,7 @@ try {
         $entry = [ordered]@{ id = $id; workflow = $Workflow }
         $probeLog = (Get-Content (Join-Path $work 'probe.log')) -join "`n"
         if (-not ($probeLog -match 'editable=(\d+)')) { throw 'The probe did not report the capability bits' }
-        $entry.graduatedndCapable = ([int]$Matches[1] -band (1 -shl 30)) -ne 0
+        $entry.graduatedndCapable = ([uint32]$Matches[1] -band (1 -shl 30)) -ne 0
         $baseline = Join-Path $work 'sidecar-0.xmp'
         $baselineDoc = New-Object System.Xml.XmlDocument
         $baselineDoc.Load($baseline)

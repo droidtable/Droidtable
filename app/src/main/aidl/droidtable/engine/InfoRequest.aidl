@@ -59,4 +59,6 @@ parcelable InfoRequest {
     String geometryOperation;
     /** Protocol 12: the instance priority (multi_priority) of geometryOperation. */
     int geometryPriority;
+    /** Protocol 14: the instance priority (multi_priority) the AgX pick targets sample (dd_host_agx_pick). */
+    int pickPriority;
 }

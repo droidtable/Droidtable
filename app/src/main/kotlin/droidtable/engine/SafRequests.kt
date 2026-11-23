@@ -81,6 +81,7 @@ object SafRequests {
         edits: List<SidecarEdit> = emptyList(),
         geometryOperation: String? = null,
         geometryPriority: Int = 0,
+        pickPriority: Int = 0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -104,6 +105,7 @@ object SafRequests {
                 this.edits = edits.map(::toEngineEdit).toTypedArray()
                 this.geometryOperation = geometryOperation ?: ""
                 this.geometryPriority = geometryPriority
+                this.pickPriority = pickPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

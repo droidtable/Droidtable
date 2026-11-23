@@ -131,8 +131,8 @@ try {
         Invoke-Native $probe $args $work (Join-Path $work 'probe.log')
         $probeLog = (Get-Content (Join-Path $work 'probe.log')) -join "`n"
         if (-not ($probeLog -match 'editable=(\d+)')) { throw 'The probe did not report the capability bits' }
-        $entry.editableBits = [int]$Matches[1]
-        $entry.retouchCapable = ([int]$Matches[1] -band (1 -shl 27)) -ne 0
+        $entry.editableBits = [uint32]$Matches[1]
+        $entry.retouchCapable = ([uint32]$Matches[1] -band (1 -shl 27)) -ne 0
         $ops = Get-Content (Join-Path $work 'blending-ops.txt') -ErrorAction SilentlyContinue
         $entry.inBlendingOps = ($ops -match '(^|,)retouch(,|$)')
         $baseline = Join-Path $work 'sidecar-0.xmp'

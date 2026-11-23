@@ -2049,3 +2049,49 @@ option `geomop=graduatednd:0`): round trip and identity map at the preview size,
 device mask checks (`compatibility/local/android-masks/20261120T095944867Z`). JVM:
 `GraduatedndTest` (7), `MaskEditorTest`/`MaskGeometryTest` (ramp edges), `EngineWorkerTest` (module geometry request);
 full suite 851, 0 failures.
+
+## AgX (agx, protocol 14, dd.44, 2026-11-23)
+
+The darkroom gets an "AgX" card (agx v7, 144 bytes, `ModuleLayouts.AGX`: 36 four-byte fields in struct order, desktop's
+ranges, soft ranges, 2-digit sliders and display factors) laid out like desktop's `gui_init` (`AgxPanel`, the pure parts
+in `AgxPanelLayout`): the card's tabs are desktop's notebook pages. **settings**: "input exposure range" (white and black
+relative exposure in EV, each with a picker; dynamic range scaling; "auto tune levels" picker and the camera button
+"read exposure"), "basic curve parameters" (pivot relative exposure shown in EV — desktop's slider factor = range and
+offset = black — and pivot target output, both with pickers; contrast; shoulder and toe power with desktop's warning
+when the curve lost its S shape, tap the warning for the explanation), then the collapsible "show curve" (the
+`_agx_draw_curve` graph: EV and linear-output guides, the curve, the yellow fallback toe/shoulder and the toe, shoulder
+and pivot points), "advanced curve parameters" (shoulder/toe start, target white/black, "keep the pivot on the
+diagonal", curve y gamma hidden while auto gamma is on) and "look" (slope, lift, brightness, saturation, preserve hue),
+all three closed by default like desktop's conf. **primaries**: base primaries, "disable adjustments" (hides the rest),
+"reset primaries" (blender-like / smooth / unmodified menu), "before tone mapping" attenuation/rotation sliders and
+"after tone mapping" "reverse all" (hides the controls below) with "set from above", master purity boost / rotation
+reversal and the per-channel purity boost / reverse rotation sliders; the purity and hue sliders carry desktop's
+colored tracks (`_paint_slider_gradient`). Desktop's optional "curve" tab (conf `enable_curve_tab`, off by default) is
+not offered.
+
+Desktop's `gui_changed` cascades are in `AgxMath` and run on every card edit (all writes coalesce into the instance's
+one edit): changing black or white keeps the pivot's EV (`_update_pivot_x`), dynamic range scaling scales black and
+white by the same ratio, auto gamma writes the computed gamma rounded to the slider's 2 digits (the slider set in
+`gui_changed` is not inside a GUI update). The pickers follow `color_picker_apply` (black: log2(min3(min)/0.18) scaled,
+white: max3(max), auto tune both, pivot x: the luminance's EV, pivot x+y: also the current curve's output there
+linearized; the gamma slider update there is inside a GUI update, so the stored gamma stays), "read exposure"
+`_adjust_relative_exposure_from_exposure_params`. The tone curve math (`_calculate_tone_mapping_params`,
+`_apply_curve`) is golden-tested against agx.c compiled verbatim (`AgxMathTest`, 5 parameter sets including auto gamma,
+toe/shoulder start and both fallback curves). Defaults follow `reload_defaults`: the scene-referred default
+(byte-identical to desktop's auto-applied preset) when the photo's workflow is scene-referred, else the introspection
+defaults.
+
+Engine side (adapter only, fork unchanged, local tag dd.44): `agx` in the edit allowlist with capability bit 31,
+`dd_host_agx_pick` (the picker statistics at the agx instance's input with desktop's denoised area picker,
+`dt_color_picker_helper`) and `dd_host_effective_exposure` (the preferred enabled exposure instance's effective EV from
+the synched pipe piece). Protocol 14 adds the pick targets `agxPickMin` / `agxPickMax` / `agxPickLuminance` (with
+`InfoRequest.pickPriority`, the instance) and `effectiveExposure` (no box), all answered as `EngineResult.autoValue`;
+`MAX_EDITS` 31 -> 32. Proof: `compatibility/local/host-agx/20261123T131403970Z` (`tools/Test-HostAgx.ps1`: per fixture a
+curve/look/range edit then a primaries edit with auto gamma, new instance on sample1; XMP oracle, pixel-changing
+previews pixel-identical to desktop reloads, HQ render, unchanged repeat, bit 31, picker statistics ordered, effective
+exposure 0.7 EV = desktop's value on both AgX fixtures, fail-closed short params blob; all PASS). On the phone (engine
+dd.44, debug harness option `agxpick=`): the picker statistics through Binder + JNI agree with the x86 host to ~1e-5
+relative and the effective exposure is 0.7 EV; an agx params edit renders (harness `op=agx,params=`). JVM: `AgxTest`
+(8), `AgxMathTest` (7), `EngineWorkerTest` (AgX picks); full suite 942 tests, 0 failures. The owner's phone check of
+the card is open. Bit 31 made the history report's `editable` exceed Int32, so the earlier `tools\Test-Host*.ps1` proofs
+parse it as UInt32 now; `Test-HostColorHarmonizer.ps1` re-run as the regression of the shared pick-box path (all PASS).

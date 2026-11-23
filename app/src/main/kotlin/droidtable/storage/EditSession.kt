@@ -730,7 +730,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
             is InstanceState.Disabled ->
                 state.instance?.let { found(field, priority, it, false, bytes) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
-                val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw)
+                val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw, sceneReferred)
                 val placeable = try { SidecarModules.hasOrderSlot(parsedOf(bytes), field.operation, priority) } catch (e: XmpFormatException) { false }
                 if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)

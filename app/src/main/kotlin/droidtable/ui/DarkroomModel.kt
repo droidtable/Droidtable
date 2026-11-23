@@ -183,6 +183,8 @@ class DarkroomModel(val session: EditSession) {
     private val defaultCollapsedSections = mapOf(
         SIGMOID to setOf(ModuleLayouts.SG_DISPLAY_LUMINANCE_SECTION, ModuleLayouts.SG_PRIMARIES_SECTION),
         COLOR_EQUALIZER to setOf(CE_OPTIONS_SECTION),
+        // agx.c's collapsible sections start closed (expand_curve_graph, expand_curve_advanced, expand_look_params)
+        AGX to setOf(ModuleLayouts.AGX_SECTION_GRAPH, ModuleLayouts.AGX_SECTION_ADVANCED, ModuleLayouts.AGX_SECTION_LOOK),
     )
 
     fun isSectionCollapsed(moduleId: String, section: String): Boolean =
@@ -427,6 +429,7 @@ class DarkroomModel(val session: EditSession) {
             return outcome
         }
         if (module.id == COLOR_HARMONIZER && field == ModuleLayouts.CH_RULE) return setColorHarmonizerRule(target)
+        if (module.id == AGX) return editAgx(priority, field) { p -> val previous = p[field]; p[field] = target; AgxMath.changed(p, field, previous) }
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -981,6 +984,46 @@ class DarkroomModel(val session: EditSession) {
         return session.setMask(editor.operation, editor.priority, editor.blendBytes(), masks)
     }
 
+    // ---- AgX (agx.c's GUI cascades, see AgxMath) ------------------------------------------------
+
+    /** The AgX instance's pending params as the GUI sees them; `null` for any other card. */
+    fun agxParams(panelId: String): AgxParams? {
+        if (moduleOf(panelId)?.id != AGX) return null
+        val instance = instanceOf(panelId)
+        return AgxParams.read { f -> session.value(f, instance) ?: f.neutral }
+    }
+
+    /**
+     * Applies [change] to the instance's params and writes every field it changed, the [first] field first (its
+     * outcome tells whether the instance can be edited); all writes coalesce into the instance's one edit.
+     */
+    private fun editAgx(priority: Int, first: ModuleLayouts.Field?, change: (AgxParams) -> Unit): EditOutcome {
+        val before = AgxParams.read { f -> session.value(f, priority) ?: f.neutral }
+        val after = before.copy().also(change)
+        val fields = listOfNotNull(first) + ModuleLayouts.AGX.filter { it != first && after[it] != before[it] }
+        if (fields.isEmpty()) return session.set(ModuleLayouts.AGX_WHITE, before[ModuleLayouts.AGX_WHITE], priority)
+        for (f in fields) {
+            val outcome = session.set(f, after[f], priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
+    /** The "reset primaries" menu of the primaries tab. */
+    fun agxResetPrimaries(panelId: String, preset: AgxMath.PrimariesPreset): EditOutcome =
+        editAgx(instanceOf(panelId), null) { AgxMath.resetPrimaries(it, preset) }
+
+    /** "set from above": the after-tone-mapping controls completely reverse the ones before it. */
+    fun agxSetFromAbove(panelId: String): EditOutcome = editAgx(instanceOf(panelId), null) { AgxMath.setFromAbove(it) }
+
+    /** A picker's measurement (dd_host_agx_pick values) applied like agx.c's color_picker_apply. */
+    fun agxApplyPick(panelId: String, which: AgxMath.Picker, minimum: Float, maximum: Float, luminance: Float): EditOutcome =
+        editAgx(instanceOf(panelId), null) { AgxMath.applyPick(it, which, minimum, maximum, luminance) }
+
+    /** "read exposure": the exposure range from the exposure module's effective [exposure] (EV). */
+    fun agxReadExposure(panelId: String, exposure: Float): EditOutcome =
+        editAgx(instanceOf(panelId), null) { AgxMath.readExposure(it, exposure) }
+
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
 
     /**
@@ -1275,6 +1318,7 @@ class DarkroomModel(val session: EditSession) {
         const val DENOISEPROFILE = "denoiseprofile"
         const val RASTERFILE = "rasterfile"
         const val GRADUATEDND = "graduatednd"
+        const val AGX = "agx"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1347,6 +1391,7 @@ class DarkroomModel(val session: EditSession) {
             Module(DENOISEPROFILE, "Denoise (profiled)", "denoiseprofile", ModuleLayouts.DENOISEPROFILE),
             Module(RASTERFILE, "External raster masks", "rasterfile", ModuleLayouts.RASTERFILE),
             Module(GRADUATEDND, "Graduated density", "graduatednd", ModuleLayouts.GRADUATEDND),
+            Module(AGX, "AgX", "agx", ModuleLayouts.AGX, listOf(ModuleLayouts.AGX_PAGE_SETTINGS, ModuleLayouts.AGX_PAGE_PRIMARIES)),
         )
     }
 }
