@@ -1161,6 +1161,9 @@ class DarkroomModel(val session: EditSession) {
     fun selectHistoryStep(row: Int): Boolean {
         val savedCount = savedHistoryEnd()
         val baseCount = if (savedCount == 0) 1 else 0
+        // while a compression is pending the saved rows show the compressed stack; they become selectable
+        // again once the compression is saved or cleared
+        if (session.isCompressed && row in 0 until baseCount + savedCount) return false
         val ok = when {
             row < 0 -> false
             row < baseCount + savedCount -> session.selectSavedStep(row + 1 - baseCount)
@@ -1193,26 +1196,41 @@ class DarkroomModel(val session: EditSession) {
         val savedCount = savedRows.size
         val pendingRows = session.history.map { HistoryStep(stepLabel(it), it.operation, false, false) }
         val rows = base + savedRows + pendingRows
-        // a pending step is current when one is applied; otherwise the active saved step (the cursor)
+        // a pending step is current when one is applied; otherwise the active saved step (the cursor);
+        // with a pending compression the compressed stack's top is the active saved step
         val current = if (session.historyIndex > 0) savedCount + session.historyIndex
-        else (session.activeSavedEnd + base.size).coerceAtLeast(1)
+        else ((if (session.isCompressed) savedCount else session.activeSavedEnd) + base.size).coerceAtLeast(1)
         return rows.mapIndexed { i, r -> r.copy(current = i == current - 1) }
     }
 
-    /** Whether a save would write something: pending edits or a rewound (truncated) history. */
-    val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.rewound
+    /** Whether a save would write something: pending edits, a rewound (truncated) or a compressed history. */
+    val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.rewound || session.isCompressed
 
-    private fun savedHistoryEnd(): Int = try {
-        SidecarModules.history(session.parsedOf(session.opened.bytes)).end
-    } catch (e: XmpFormatException) {
-        0
+    /**
+     * Whether the history panel's compress button has something to do: no compression pending, no rewind
+     * pending (desktop compresses only with `history_end` at the top of the stack) and duplicates in the stack.
+     */
+    val canCompress: Boolean
+        get() = !session.isCompressed && !session.rewound && SidecarModules.compressHistory(session.opened.bytes) != null
+
+    /**
+     * The history panel's "compress history stack" button (darktable desktop): collapses the saved stack to
+     * one item per module instance, pending until Save XMP publishes it; tapping again cancels a pending
+     * compression. The rendered image does not change. Returns `false` when nothing can change.
+     */
+    fun compressHistory(): Boolean {
+        if (session.isCompressed) {
+            session.clearCompress()
+            return true
+        }
+        if (!session.compress()) return false
+        notice = "History compressed; Save XMP keeps it."
+        return true
     }
 
-    private fun savedHistoryItems(): List<SidecarHistoryItem> = try {
-        SidecarModules.history(session.parsedOf(session.opened.bytes)).let { it.items.take(it.end) }
-    } catch (e: XmpFormatException) {
-        emptyList()
-    }
+    private fun savedHistoryEnd(): Int = session.panelHistory().end
+
+    private fun savedHistoryItems(): List<SidecarHistoryItem> = session.panelHistory().let { it.items.take(it.end) }
 
     private fun baseLabel() = if (session.opened.existsOnDisk) "As opened" else "Default (no XMP yet)"
 

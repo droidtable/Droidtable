@@ -52,8 +52,11 @@ class SidecarSaveFlow(private val store: SidecarStore, private val stager: Sidec
     /** [rawName] is the display name of the RAW the engine was given (expected as xmpMM:DerivedFrom). */
     fun save(location: SidecarLocation, session: EditSession, rawName: String? = null): SaveReport {
         val edits = session.edits
-        // A rewound history step (session.rewound) is a change even without pending edits.
-        if (edits.isEmpty() && !session.rewound) return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
+        // A rewound history step (session.rewound) or a pending history compression (session.isCompressed)
+        // is a change even without pending edits.
+        if (edits.isEmpty() && !session.rewound && !session.isCompressed) {
+            return SaveReport(SaveKind.NO_CHANGES, "No changes to save")
+        }
         val opened = session.baseline
         val staged = when (val result = stager.stage(opened, edits)) {
             is StageResult.Staged -> result.bytes
@@ -63,7 +66,7 @@ class SidecarSaveFlow(private val store: SidecarStore, private val stager: Sidec
                 "The engine could not prepare the sidecar (${result.outcome}): ${result.message}. The sidecar was not changed.",
             )
         }
-        return when (val result = store.save(location, opened, staged, edits, rawName, baselineChanged = session.rewound)) {
+        return when (val result = store.save(location, opened, staged, edits, rawName, baselineChanged = session.rewound || session.isCompressed)) {
             SaveResult.NoChanges -> SaveReport(SaveKind.NO_CHANGES, "No changes to save")
             is SaveResult.Published -> {
                 session.rebase(result.sidecar)

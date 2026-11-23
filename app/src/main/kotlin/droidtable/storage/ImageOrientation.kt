@@ -11,6 +11,7 @@ enum class OrientationAction { ROTATE_CCW, ROTATE_CW, FLIP_HORIZONTALLY, FLIP_VE
  */
 object ImageOrientation {
     const val AUTO = -1
+    const val NONE = 0
     const val FLIP_Y = 1
     const val FLIP_X = 2
     const val SWAP_XY = 4
@@ -22,7 +23,7 @@ object ImageOrientation {
      * flags equal what "auto" renders, pixel for pixel.
      */
     fun fromExif(tag: Int): Int? = when (tag) {
-        1 -> 0
+        1 -> NONE
         2 -> FLIP_X
         3 -> FLIP_Y or FLIP_X
         4 -> FLIP_Y
@@ -30,6 +31,21 @@ object ImageOrientation {
         6 -> FLIP_Y or SWAP_XY
         7 -> FLIP_Y or FLIP_X or SWAP_XY
         8 -> FLIP_X or SWAP_XY
+        else -> null
+    }
+
+    /**
+     * The photo's own orientation flags behind an "auto" orientation, from the EXIF tag the reader found
+     * ([EmbeddedPreview.rawOrientation], `null` when absent or unreadable). darktable leaves the image orientation
+     * at ORIENTATION_NONE when the photo has no EXIF orientation tag (exif.cc only sets `img->orientation` from a
+     * tag it finds), so a non-RAW image without a readable tag — a JPEG whose EXIF is the only possible source,
+     * e.g. one stripped by a messenger app — resolves to [NONE], exactly like the engine renders it, and the
+     * rotate controls work. A RAW container the reader cannot parse at all keeps the orientation unknown (`null`):
+     * the engine may still read an orientation from it, so "auto" stays unresolved there.
+     */
+    fun fromExifTag(tag: Int?, raw: Boolean): Int? = when {
+        tag != null -> fromExif(tag)
+        !raw -> NONE
         else -> null
     }
 

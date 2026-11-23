@@ -148,6 +148,85 @@ object SidecarModules {
         return XmpCanonical.serialize(document)
     }
 
+    /**
+     * Compresses the history stack like darktable desktop's "compress history stack" button
+     * (src/libs/history.c -> `_lib_history_truncate(TRUE)` -> `dt_history_compress_on_image` /
+     * `dt_history_compress`, src/common/history.c): per module instance (operation, multi_priority)
+     * only the last active item is kept, all `mask_manager` entries are removed, the `masks_history`
+     * is reduced to its last active snapshot and re-owned by a mask manager at slot 0, and the stack
+     * is renumbered from 0 with `history_end` on top. The rendered image does not change: an
+     * instance's effective state is its last history item before and after. Returns `null` when
+     * there is nothing to compress, or when `history_end` is not at the top of the stack (desktop
+     * refuses to compress then as well, see `_history_end_attop`).
+     */
+    fun compressHistory(sidecar: ByteArray): ByteArray? {
+        val document = XmpCanonical.parse(sidecar)
+        val dt = XmpCanonical.DT_NS
+        val description = XmpCanonical.versionedDescription(document)
+        val seq = childSeq(description, "history") ?: return null
+        val items = elements(seq)
+        if (items.isEmpty()) return null
+        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: items.size
+        if (end != items.size) return null
+        fun op(li: Element) = li.getAttributeNS(dt, "operation")
+        fun priority(li: Element) = li.getAttributeNS(dt, "multi_priority").toIntOrNull() ?: 0
+        fun itemNum(li: Element, index: Int) = li.getAttributeNS(dt, "num").toIntOrNull() ?: index
+        fun maskNum(li: Element) = li.getAttributeNS(dt, "mask_num").toIntOrNull() ?: Int.MAX_VALUE
+        // a mask_manager row to clone for the new slot-0 entry (its params/blend blobs are module-specific)
+        val managerTemplate = items.firstOrNull { op(it) == "mask_manager" }
+        val managerAtSlot0 = items.withIndex().any { (i, li) -> op(li) == "mask_manager" && itemNum(li, i) == 0 }
+        // keep only the last item of each (operation, multi_priority); mask_manager entries are dropped
+        val kept = mutableListOf<Element>()
+        for ((i, li) in items.withIndex()) {
+            if (op(li) == "mask_manager") continue
+            val superseded = items.subList(i + 1, items.size).any { op(it) == op(li) && priority(it) == priority(li) }
+            if (!superseded) kept += li
+        }
+        // masks_history: keep only the rows of the last active snapshot (MAX(num) with num < history_end)
+        val masks = childSeq(description, "masks_history")
+        val maskRows = masks?.let { elements(it) } ?: emptyList()
+        val maxMaskNum = maskRows.map { maskNum(it) }.filter { it < end }.maxOrNull()
+        val keptMasks = if (maxMaskNum == null) emptyList() else maskRows.filter { maskNum(it) == maxMaskNum }
+        val duplicateDropped = kept.size != items.count { op(it) != "mask_manager" }
+        val masksDropped = masks != null && keptMasks.size != maskRows.size
+        // a mask manager removed for good (no masks left to re-own), or re-owning masks to slot 0
+        val managerGone = managerTemplate != null && keptMasks.isEmpty()
+        val reownMasks = keptMasks.isNotEmpty() && (maxMaskNum != 0 || !managerAtSlot0)
+        if (!duplicateDropped && !masksDropped && !managerGone && !reownMasks) return null
+        for (li in items) if (op(li) == "mask_manager" || kept.none { it === li }) seq.removeChild(li)
+        if (masks != null) for (li in maskRows) if (keptMasks.none { it === li }) masks.removeChild(li)
+        if (keptMasks.isNotEmpty()) {
+            for (li in keptMasks) li.setAttributeNS(dt, "darktable:mask_num", "0")
+            val manager = (managerTemplate?.cloneNode(true) as Element?)?.also {
+                it.setAttributeNS(dt, "darktable:num", "0")
+            } ?: document.createElementNS(XmpCanonical.RDF_NS, "rdf:li").also { li ->
+                li.setAttributeNS(dt, "darktable:num", "0")
+                li.setAttributeNS(dt, "darktable:operation", "mask_manager")
+                li.setAttributeNS(dt, "darktable:enabled", "0")
+                li.setAttributeNS(dt, "darktable:modversion", "2")
+                li.setAttributeNS(dt, "darktable:params", "00000000")
+                li.setAttributeNS(dt, "darktable:multi_name", "")
+                li.setAttributeNS(dt, "darktable:multi_name_hand_edited", "0")
+                li.setAttributeNS(dt, "darktable:multi_priority", "0")
+                li.setAttributeNS(dt, "darktable:blendop_version", ModuleLayouts.DEFAULT_BLEND_VERSION)
+                li.setAttributeNS(dt, "darktable:blendop_params", maskManagerBlendHex())
+            }
+            seq.insertBefore(manager, kept.firstOrNull())
+            kept.add(0, manager)
+        }
+        // renumber the compressed stack from 0 and put history_end on top (dt_history_compress)
+        kept.forEachIndexed { i, li -> li.setAttributeNS(dt, "darktable:num", i.toString()) }
+        description.setAttributeNS(dt, "darktable:history_end", kept.size.toString())
+        return XmpCanonical.serialize(document)
+    }
+
+    /** darktable's default blend blob (blendop v14) with colorspace "none", as the mask manager carries it. */
+    private fun maskManagerBlendHex(): String {
+        val bytes = XmpCanonical.decodeBlob(ModuleLayouts.DEFAULT_BLEND_HEX)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, 0)
+        return XmpCanonical.hex(bytes)
+    }
+
     /** The `rdf:Seq` child of the description's `darktable:[localName]` element. */
     private fun childSeq(description: Element, localName: String): Element? =
         description.getElementsByTagNameNS(XmpCanonical.RDF_NS, "Seq").let { seqs ->

@@ -192,6 +192,17 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
     private var savedCursor: Int = savedEndOf(opened)
 
+    /**
+     * True while a history compression (darktable's "compress history stack") is pending: the effective
+     * baseline is the compressed sidecar, published by the next save or materialized by the next edit,
+     * like a pending rewind. The rendered image does not change.
+     */
+    private var compressed = false
+    private var compCache: ByteArray? = null
+
+    /** True while a history compression is pending (see [compress]). */
+    val isCompressed: Boolean get() = compressed
+
     private var endCache: Pair<OpenedSidecar, Int>? = null
     private var truncCache: Triple<OpenedSidecar, Int, ByteArray>? = null
 
@@ -215,9 +226,10 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** True when an older saved step is selected: the effective baseline is truncated and not saved yet. */
     val rewound: Boolean get() = savedCursor < savedEnd
 
-    /** The opened sidecar truncated to the active saved step; the full one while [rewound] is false. */
+    /** The opened sidecar truncated to the active saved step and compressed if [compressed]; else the full one. */
     private val effectiveBytes: ByteArray
         get() {
+            if (compressed) return compCache ?: opened.bytes
             if (savedCursor >= savedEnd) return opened.bytes
             truncCache?.let { if (it.first === opened && it.second == savedCursor) return it.third }
             val truncated = SidecarModules.truncateHistory(opened.bytes, savedCursor) ?: opened.bytes
@@ -227,10 +239,39 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
 
     /**
      * The baseline the pending edits replay on: the opened sidecar, truncated to the active saved step when an
-     * older one is selected. Its stat and hash stay the opened file's, for the conflict check.
+     * older one is selected and compressed while a compression is pending. Its stat and hash stay the opened
+     * file's, for the conflict check.
      */
     val baseline: OpenedSidecar
-        get() = if (!rewound) opened else OpenedSidecar(effectiveBytes, opened.stat, opened.sha256)
+        get() = if (!rewound && !compressed) opened else OpenedSidecar(effectiveBytes, opened.stat, opened.sha256)
+
+    /**
+     * Compresses the history stack like darktable desktop's "compress history stack" button: per module
+     * instance only the last active item is kept and the stack is renumbered (see
+     * [SidecarModules.compressHistory]). The compression is pending: it becomes the effective baseline and
+     * is published by the next save or materialized by the next edit. Returns `false` when there is nothing
+     * to compress or a rewind is pending (desktop compresses only with `history_end` at the top).
+     */
+    fun compress(): Boolean {
+        if (compressed || rewound) return false
+        val c = SidecarModules.compressHistory(opened.bytes) ?: return false
+        compressed = true
+        compCache = c
+        return true
+    }
+
+    /** Cancels a pending compression; the opened sidecar is the baseline again. */
+    fun clearCompress() {
+        compressed = false
+        compCache = null
+    }
+
+    /** The saved history the darkroom panel lists: the opened sidecar's, the compressed one while [isCompressed]. */
+    fun panelHistory(): SidecarHistory = try {
+        SidecarModules.history(parsedOf(if (compressed) effectiveBytes else opened.bytes))
+    } catch (e: XmpFormatException) {
+        SidecarHistory(0, emptyList())
+    }
 
     /**
      * Selects saved sidecar step [end] (0 = empty history, [savedEnd] = the full sidecar): only the cursor moves.
@@ -325,9 +366,11 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      */
     private fun onNewBranch() {
         undone.clear()
-        if (rewound) {
+        if (rewound || compressed) {
             opened = OpenedSidecar(effectiveBytes, opened.stat, opened.sha256)
             savedCursor = savedEnd
+            compressed = false
+            compCache = null
             truncCache = null
         }
     }
@@ -607,8 +650,9 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         undone.removeAll { it.operation == operation && it.priority == priority }
     }
 
-    /** Drops all pending edits and a saved-step selection: back to the opened sidecar. Both stay in [history]. */
+    /** Drops all pending edits, a saved-step selection and a pending compression: back to the opened sidecar. */
     fun reset() {
+        clearCompress()
         selectSavedStep(savedEnd)
     }
 
@@ -660,6 +704,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         targets.clear()
         undone.clear()
         savedCursor = savedEnd
+        compressed = false
+        compCache = null
         endCache = null
         truncCache = null
     }

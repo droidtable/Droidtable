@@ -538,7 +538,10 @@ class EngineWorker(
         request.workflow !in EngineProtocol.WORKFLOWS -> "Unsupported workflow: ${request.workflow}"
         request.edits.map { it.operation to it.priority }.toSet().size != request.edits.size ->
             "Two edits of the same module instance in one request"
-        writesSidecar && request.sidecar != null && request.edits.isEmpty() -> "A sidecar write needs an edit"
+        // A sidecar write without edits and with a sidecar is a baseline-only save (protocol 13): the passed
+        // sidecar differs from the on-disk one (rewound or compressed history) and is re-serialized as-is.
+        // Without a sidecar and without edits it creates the default sidecar of a RAW that has none.
+        // A plain no-op save never reaches the engine (SidecarSaveFlow answers NO_CHANGES first).
         writesSidecar && request.sidecar == null && request.edits.isNotEmpty() ->
             "Edits need the opened sidecar; create the default sidecar first and pass it back"
         else -> request.edits.firstNotNullOfOrNull(::invalidEdit)

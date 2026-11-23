@@ -125,6 +125,64 @@ class HistoryPanelTest {
         assertTrue(m.panels()[9].edited)
     }
 
+    // exposure p0, bilat p0, exposure p1 twice (the second wins): compressible
+    private val dupItems = listOf(
+        TestXmp.exposureItem(0.5f),
+        TestXmp.localContrastItem(0.5f),
+        TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 1f), name = "second", modversion = 7),
+        TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 2f), name = "second", modversion = 7),
+    )
+
+    @Test
+    fun theCompressButtonCollapsesTheSavedStackUntilSaved() {
+        val m = model(dupItems)
+        assertTrue(m.canCompress)
+        assertTrue(m.compressHistory())
+        assertTrue(m.session.isCompressed)
+        assertTrue(m.hasChanges)
+        // the panel shows the compressed stack: one row per module instance
+        val steps = m.historySteps()
+        assertEquals(listOf("Exposure", "Local contrast", "Exposure second"), steps.map { it.label })
+        assertEquals(listOf(true, true, true), steps.map { it.saved })
+        assertEquals(listOf(false, false, true), steps.map { it.current })
+        // the opened sidecar is untouched until saved
+        assertEquals(4, SidecarModules.history(m.session.opened.bytes).end)
+        // saved rows are not selectable while the compression is pending
+        assertFalse(m.selectHistoryStep(0))
+        assertTrue(m.session.isCompressed)
+        // a pending edit still appears after the compressed saved rows and materializes the compression
+        assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
+        assertFalse(m.session.isCompressed)
+        assertEquals(listOf("Exposure", "Local contrast", "Exposure second", "Sharpen"), m.historySteps().map { it.label })
+        assertEquals(3, SidecarModules.history(m.session.opened.bytes).end)
+    }
+
+    @Test
+    fun aPendingCompressionCanBeCancelledWithTheSameButton() {
+        val m = model(dupItems)
+        assertTrue(m.compressHistory())
+        assertTrue(m.session.isCompressed)
+        assertTrue(m.compressHistory()) // toggles back
+        assertFalse(m.session.isCompressed)
+        assertFalse(m.hasChanges)
+        assertEquals(4, m.historySteps().size)
+        assertTrue(m.canCompress) // still something to compress
+        assertEquals(4, SidecarModules.history(m.session.baseline.bytes).end)
+    }
+
+    @Test
+    fun theCompressButtonIsOffWhenThereIsNothingToCompressOrWhileRewound() {
+        val m = model()
+        assertFalse(m.canCompress)
+        assertFalse(m.compressHistory())
+        val d = model(dupItems)
+        d.set("sharpenAmount", 1.2f)
+        assertTrue(d.selectHistoryStep(0)) // rewound
+        assertFalse(d.canCompress)
+        assertFalse(d.compressHistory())
+        assertFalse(d.session.isCompressed)
+    }
+
     @Test
     fun selectingAPendingStepUndoesTheLaterEditsAndMarksItCurrent() {
         val m = model()

@@ -165,4 +165,19 @@ class RotateEditorTest {
         assertEquals(0f, e.displayTurn(1000f, 500f), 0f)
         assertEquals(Point(0.9f, 0.5f), e.shown(e.end!!, 1000f, 500f))
     }
+
+    @Test
+    fun zoomingTheDisplayKeepsTheRotationAndOnlyGrowsTheLine() {
+        val e = RotateEditor(3f, 0)
+        line(e, Point(0.1f, 0.4f), Point(0.9f, 0.5f), 1000f, 500f)
+        val fit = e.result(1000f, 500f)!!
+        // the same line on a 2x zoomed display: the angle is scale-invariant, only the on-screen length doubles
+        assertEquals(2f * e.lengthPx(1000f, 500f), e.lengthPx(2000f, 1000f), 1e-3f)
+        assertEquals(fit, e.result(2000f, 1000f)!!, 1e-4f)
+        assertEquals(e.previewRotation(1000f, 500f), e.previewRotation(2000f, 1000f), 1e-4f)
+        // and a mirrored orientation stays scale-invariant too
+        val m = RotateEditor(3f, ImageOrientation.FLIP_X)
+        line(m, Point(0.1f, 0.4f), Point(0.9f, 0.5f), 1000f, 500f)
+        assertEquals(m.result(1000f, 500f)!!, m.result(2000f, 1000f)!!, 1e-4f)
+    }
 }

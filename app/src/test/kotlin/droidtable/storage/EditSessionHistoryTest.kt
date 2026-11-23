@@ -266,4 +266,76 @@ class EditSessionHistoryTest {
         assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.5f))
         assertEquals(listOf("exposure"), s.history.map { it.operation })
     }
+
+    // exposure p0, bilat p0, exposure p1 twice (the second wins): compressible
+    private val dupBaseline = listOf(
+        TestXmp.exposureItem(0f),
+        TestXmp.localContrastItem(0.5f),
+        TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 1f), name = "second", modversion = 7),
+        TestXmp.Item("exposure", 1, TestXmp.floatBlob(28, 8, 2f), name = "second", modversion = 7),
+    )
+    private fun dupSession() = EditSession(openedOf(TestXmp.build(items = dupBaseline)))
+
+    @Test
+    fun aPendingCompressionBecomesTheBaselineButNotTheOpenedSidecar() {
+        val s = dupSession()
+        assertTrue(s.compress())
+        assertTrue(s.isCompressed)
+        assertFalse(s.rewound)
+        assertEquals(4, SidecarModules.history(s.opened.bytes).end) // untouched until saved or edited
+        assertEquals(3, SidecarModules.history(s.baseline.bytes).end) // the compressed stack
+        assertEquals(3, s.panelHistory().items.size)
+        // the last item of the duplicate instance still wins
+        assertEquals(2f, s.value(ModuleLayouts.EXPOSURE, 1)!!, 0f)
+        assertEquals(0f, s.exposure()!!, 0f)
+        // the on-disk identity is kept for the conflict check
+        assertEquals(1L, s.baseline.stat!!.lastModified)
+        assertEquals("hash", s.baseline.sha256)
+        assertFalse(s.compress()) // already pending
+        s.clearCompress()
+        assertFalse(s.isCompressed)
+        assertEquals(4, SidecarModules.history(s.baseline.bytes).end)
+    }
+
+    @Test
+    fun compressIsRefusedWhileRewoundLikeOnDesktop() {
+        val s = dupSession()
+        assertTrue(s.selectSavedStep(2))
+        assertTrue(s.rewound)
+        assertFalse(s.compress())
+        assertFalse(s.isCompressed)
+    }
+
+    @Test
+    fun theNextEditMaterializesTheCompressionIntoTheOpenedSidecar() {
+        val s = dupSession()
+        assertTrue(s.compress())
+        assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.5f))
+        assertFalse(s.isCompressed)
+        assertEquals(3, SidecarModules.history(s.opened.bytes).end)
+        assertEquals(3, SidecarModules.history(s.baseline.bytes).end)
+        assertEquals(0.5f, s.exposure()!!, 0f)
+        assertEquals(2f, s.value(ModuleLayouts.EXPOSURE, 1)!!, 0f)
+    }
+
+    @Test
+    fun resetClearsAPendingCompression() {
+        val s = dupSession()
+        assertTrue(s.compress())
+        s.reset()
+        assertFalse(s.isCompressed)
+        assertFalse(s.rewound)
+        assertEquals(4, SidecarModules.history(s.baseline.bytes).end)
+    }
+
+    @Test
+    fun rebaseClearsAPendingCompression() {
+        val s = dupSession()
+        assertTrue(s.compress())
+        val published = SidecarModules.compressHistory(TestXmp.build(items = dupBaseline))!!
+        s.rebase(openedOf(published))
+        assertFalse(s.isCompressed)
+        assertEquals(3, s.savedEnd)
+        assertEquals(2f, s.value(ModuleLayouts.EXPOSURE, 1)!!, 0f)
+    }
 }

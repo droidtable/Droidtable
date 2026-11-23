@@ -226,6 +226,39 @@ class SidecarSaveFlowTest {
     }
 
     @Test
+    fun aPendingCompressionIsPublishedEvenWithoutPendingEdits() {
+        // an opened sidecar with a duplicate exposure item: there is something to compress
+        val dup = baseline + TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0.25f), modversion = 7)
+        val originalDup = TestXmp.build(items = dup)
+        val location = FakeLocation(originalDup)
+        val s = EditSession((store.open(location) as OpenResult.Opened).sidecar)
+        assertTrue(s.compress())
+        assertTrue(s.isCompressed)
+        assertTrue(s.edits.isEmpty())
+        assertEquals(3, SidecarModules.history(s.opened.bytes).end) // not removed until published
+        assertEquals(2, SidecarModules.history(s.baseline.bytes).end)
+        val compressed = SidecarModules.compressHistory(originalDup)!!
+        stagerBehavior = { o, edits ->
+            assertTrue(edits.isEmpty())
+            assertArrayEquals(compressed, o.bytes) // the engine stages the compressed baseline
+            // the engine rewrites it with a fresh current-hash
+            StageResult.Staged(String(compressed).replace(TestXmp.HASH_A, HASH_B).toByteArray())
+        }
+        val report = flow.save(location, s)
+        assertEquals(report.message, SaveKind.PUBLISHED, report.kind)
+        assertEquals(2, SidecarModules.history(location.content!!).end)
+        assertEquals(listOf("bilat", "exposure"), SidecarModules.history(location.content!!).items.map { it.operation })
+        // the session continues from the published compressed sidecar; the last exposure item won
+        assertFalse(s.isCompressed)
+        assertEquals(2, SidecarModules.history(s.opened.bytes).end)
+        assertEquals(0.25f, s.exposure()!!, 0f)
+        // saving again without changes writes nothing
+        stagerCalls = 0
+        assertEquals(SaveKind.NO_CHANGES, flow.save(location, s).kind)
+        assertEquals(0, stagerCalls)
+    }
+
+    @Test
     fun severalModulesAreSavedInOneVerifiedPublish() {
         val location = FakeLocation(original)
         val s = session(location)

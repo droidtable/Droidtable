@@ -26,9 +26,12 @@ object EngineProtocol {
      * 12 adds the module-frame geometry to session info (InfoRequest.geometryOperation / geometryPriority,
      * dd_host_module_geometry): the grid map in one instance's own buffer, for modules that position a shape in
      * their params (graduatednd's line, desktop's _set_grad_from_points frame).
+     * 13 allows a sidecar write with an empty edit list: the engine re-serializes the passed sidecar as-is
+     * (dd_host_write_sidecar needs no edit), which is how a baseline-only change is published — a rewound or
+     * compressed history step saved without pending edits.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 12
+    const val VERSION = 13
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

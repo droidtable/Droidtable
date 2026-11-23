@@ -1029,7 +1029,7 @@ class EngineWorkerTest {
     @Test
     fun rejectsInvalidEditsWithoutTouchingTheEngine() {
         val invalid = listOf(
-            worker.handleSidecar(request()), // a sidecar write needs an edit
+            worker.handleSidecar(request(withSidecar = false, edits = listOf(edit()))), // edits need the sidecar
             worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
             worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
             worker.handle(request(edits = listOf(edit("diffuse")))),
@@ -1039,6 +1039,18 @@ class EngineWorkerTest {
         )
         invalid.forEach { assertEquals(EngineOutcome.INVALID_REQUEST, it.outcome) }
         assertTrue(bridge.calls.isEmpty())
+    }
+
+    @Test
+    fun aSidecarWriteWithoutEditsReserializesThePassedSidecar() {
+        // protocol 13: a baseline-only save (rewound or compressed history) carries no edits; the engine
+        // re-serializes the passed sidecar and the Kotlin validator adopts the fresh native hash
+        bridge.calls.clear()
+        val result = worker.handleSidecar(request(id = "rewind", sidecar = "TRUNCATED-XMP"))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals("TRUNCATED-XMP", bridge.stagedSidecar)
+        assertTrue(bridge.calls.contains("write:7"))
+        assertFalse(bridge.calls.any { it.startsWith("edit") })
     }
 
     @Test
@@ -1108,10 +1120,9 @@ class EngineWorkerTest {
     }
 
     @Test
-    fun editsNeedTheOpenedSidecarAndAPresentSidecarNeedsAnEdit() {
+    fun editsNeedTheOpenedSidecar() {
         // edits on a RAW without sidecar: create the default first and pass it back
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request(edits = listOf(edit()), withSidecar = false)).outcome)
-        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request()).outcome)
         assertTrue(bridge.calls.isEmpty())
     }
 

@@ -6,26 +6,37 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -33,11 +44,16 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import droidtable.R
 
 /*
  * The full-screen straightening editor of the rotate and perspective card. Compose UI cannot run as a JVM test, so the
@@ -50,7 +66,9 @@ import androidx.compose.ui.unit.sp
  * The level image (ashift's rotation 0, no crop) with a fixed grid. In view A the user draws a line along something
  * that should be horizontal or vertical and drags its end dots; view B shows the image turned by the resulting
  * rotation, and the line can be drawn and dragged there too. X and the back gesture cancel, the check button applies
- * the rotation.
+ * the rotation. The magnifier button switches to zoom mode: pinch, drag and double-tap then only zoom and move the
+ * image ([ViewTransform]) and the line is not touched. Like the other editors, landscape puts the menu bar as a
+ * vertical strip on the right screen edge; the angle and the hint then overlay the canvas.
  */
 @Composable
 fun RotateEditorScreen(model: DarkroomViewModel) {
@@ -59,36 +77,147 @@ fun RotateEditorScreen(model: DarkroomViewModel) {
     var revision by remember(editor) { mutableIntStateOf(0) }
     // the displayed image size in pixels, needed for the line's angle and minimum length
     var shown by remember(editor) { mutableStateOf(0f to 0f) }
+    // zoom mode (the menubar's magnifier button): gestures pan/zoom the image and never touch the line
+    var zoomMode by remember(editor) { mutableStateOf(false) }
+    // zoom/pan of the canvas, the same ViewTransform as the darkroom preview; reset per editor session
+    var transform by remember(editor) { mutableStateOf(ViewTransform()) }
     BackHandler { model.cancelRotateEditor() }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(model::cancelRotateEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
-            check(revision >= 0) // recomposes the title with the current angle
-            val angle = editor.result(shown.first, shown.second) ?: editor.rotation
-            Text(
-                "Rotation: %.2f\u00B0".format(angle), Modifier.weight(1f), color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            TextButton({ editor.togglePreview(); revision++ }, enabled = editing.image != null) {
-                Text(if (editor.rotatedPreview) "Line" else "Preview", color = Color.White)
-            }
-            IconButton({ model.acceptRotateEditor(shown.first, shown.second) }, enabled = editing.image != null) {
-                Text("\u2713", color = if (editing.image != null) Color.White else Color.Gray, fontSize = 24.sp)
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+    check(revision >= 0) // recomposes the angle with the current line
+    val angle = editor.result(shown.first, shown.second) ?: editor.rotation
+    val imageReady = editing.image != null
+    val onAccept: () -> Unit = { model.acceptRotateEditor(shown.first, shown.second) }
+    val onChanged: () -> Unit = { revision++ }
+    val hint = if (zoomMode) "Zoom mode: pinch or double-tap to zoom, drag to move the image. The line is not changed."
+        else if (editor.rotatedPreview) "Preview of the rotated image. Draw or drag the line to adjust it."
+        else "Draw a line along a horizontal or vertical edge."
+    val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
+    val landscape = mode != LayoutMode.COMPACT ||
+        LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    val canvas: @Composable (Modifier) -> Unit = { modifier ->
+        Box(modifier, contentAlignment = Alignment.Center) {
             val image = editing.image
             if (image == null) {
                 CircularProgressIndicator()
             } else {
-                RotateCanvas(editor, image, revision, { w, h -> shown = w to h }) { revision++ }
+                RotateCanvas(editor, image, revision, zoomMode, transform, { transform = it }, { w, h -> shown = w to h }) { revision++ }
+            }
+            if (landscape) {
+                // the side bar has no room for a title: the angle and the hint overlay the canvas edges
+                Column(Modifier.fillMaxSize().padding(8.dp)) {
+                    Text(
+                        "Rotation: %.2f\u00B0".format(angle), color = Color.White, style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        hint, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
+    }
+    if (landscape) {
+        Row(Modifier.fillMaxSize().background(Color.Black)) {
+            canvas(Modifier.weight(1f).fillMaxHeight())
+            VerticalDivider()
+            RotateSideMenuBar(model, editor, zoomMode, { zoomMode = !zoomMode }, transform, { transform = it }, onAccept, imageReady, onChanged)
+        }
+    } else {
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
+            RotateMenuBar(model, editor, angle, zoomMode, { zoomMode = !zoomMode }, transform, { transform = it }, onAccept, imageReady, onChanged)
+            canvas(Modifier.weight(1f).fillMaxWidth())
+            Text(hint, Modifier.padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Portrait menu bar: X cancels, the title with the current angle, the zoom toggle, the preview toggle, the check accepts. */
+@Composable
+private fun RotateMenuBar(
+    model: DarkroomViewModel, editor: RotateEditor, angle: Float,
+    zoomMode: Boolean, onZoomMode: () -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+    onAccept: () -> Unit, imageReady: Boolean, onChanged: () -> Unit,
+) {
+    // opaque dark background: a zoomed photo must not show through behind the icons
+    Row(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(model::cancelRotateEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
         Text(
-            if (editor.rotatedPreview) "Preview of the rotated image. Draw or drag the line to adjust it."
-            else "Draw a line along a horizontal or vertical edge.",
-            Modifier.padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium,
+            "Rotation: %.2f\u00B0".format(angle), Modifier.weight(1f), color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
         )
+        ZoomToggle(zoomMode, onZoomMode)
+        if (transform.zoomed) {
+            Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+        }
+        PreviewToggle(editor.rotatedPreview, imageReady) { editor.togglePreview(); onChanged() }
+        IconButton(onAccept, enabled = imageReady) {
+            Text("\u2713", color = if (imageReady) Color.White else Color.Gray, fontSize = 24.sp)
+        }
+    }
+}
+
+/**
+ * Right-side bar of the rotate editor in landscape, like the other editors': the check button accepts on top, then
+ * cancel, the zoom and preview toggles; the zoom reset sits at the bottom.
+ */
+@Composable
+private fun RotateSideMenuBar(
+    model: DarkroomViewModel, editor: RotateEditor,
+    zoomMode: Boolean, onZoomMode: () -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+    onAccept: () -> Unit, imageReady: Boolean, onChanged: () -> Unit,
+) {
+    Column(
+        // opaque dark background: a zoomed photo must not show through behind the icons
+        Modifier.width(LayoutMode.MENU_BAR_DP.dp).fillMaxHeight().background(Color.Black).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconButton(onAccept, enabled = imageReady) {
+            Text("\u2713", color = if (imageReady) Color.White else Color.Gray, fontSize = 24.sp)
+        }
+        IconButton(model::cancelRotateEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
+        ZoomToggle(zoomMode, onZoomMode)
+        PreviewToggle(editor.rotatedPreview, imageReady) { editor.togglePreview(); onChanged() }
+        Spacer(Modifier.weight(1f))
+        if (transform.zoomed) {
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+        }
+    }
+}
+
+/** The zoom-mode toggle: the magnifier, highlighted while on. */
+@Composable
+private fun ZoomToggle(on: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        colors = if (on) IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) else IconButtonDefaults.iconButtonColors(),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_zoom),
+            if (on) "Leave the zoom mode" else "Zoom and move the image without touching the line",
+            Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * The preview vs line toggle: the eye, like the menubar toggles of the darkroom — checked (filled) shows the rotated
+ * image (preview mode), unchecked (transparent) the line mode.
+ */
+@Composable
+private fun PreviewToggle(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalIconToggleButton(
+        checked = on, onCheckedChange = { onClick() }, enabled = enabled,
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors().withTransparentUncheckedContainer(),
+        modifier = Modifier.semantics { stateDescription = if (on) "preview" else "line" },
+    ) {
+        Icon(painterResource(R.drawable.ic_mask_show), if (on) "Show the line view" else "Preview the rotated image")
     }
 }
 
@@ -97,6 +226,9 @@ private fun RotateCanvas(
     editor: RotateEditor,
     bitmap: android.graphics.Bitmap,
     revision: Int,
+    zoomMode: Boolean,
+    transform: ViewTransform,
+    onTransform: (ViewTransform) -> Unit,
     onShown: (Float, Float) -> Unit,
     onChanged: () -> Unit,
 ) {
@@ -108,33 +240,66 @@ private fun RotateCanvas(
     val linePx = with(density) { 2.dp.toPx() }
     val gridPx = with(density) { 40.dp.toPx() }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    fun viewport() = CropViewport(canvasSize.width.toFloat(), canvasSize.height.toFloat(), bitmap.width, bitmap.height, insetPx)
+    // read live in the gesture handlers (the pointerInput keys do not include the transform)
+    val currentTransform by rememberUpdatedState(transform)
+    // the scale-1 fit keeps the inset margin; zoom/pan is clamped against the full canvas, like the mask editor
+    fun fit() = ViewTransform.fit(
+        (canvasSize.width - 2 * insetPx).toFloat().coerceAtLeast(0f),
+        (canvasSize.height - 2 * insetPx).toFloat().coerceAtLeast(0f),
+        bitmap.width, bitmap.height,
+    )
+    fun viewport(t: ViewTransform) = CropViewport(
+        canvasSize.width.toFloat(), canvasSize.height.toFloat(), bitmap.width, bitmap.height, insetPx,
+        t.scale, t.offsetX, t.offsetY,
+    )
     Canvas(
-        Modifier.fillMaxSize().onSizeChanged {
-            canvasSize = it
-            val v = viewport()
-            onShown(v.width, v.height)
-        }.pointerInput(editor, bitmap) {
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val v = viewport()
-                if (!v.usable) return@awaitEachGesture
-                fun point(o: Offset) = RotateEditor.Point(v.fractionX(o.x), v.fractionY(o.y))
-                editor.press(point(down.position), v.width, v.height, touchPx)
-                down.consume()
-                onChanged()
-                drag(down.id) { change ->
-                    editor.drag(point(change.position))
-                    change.consume()
+        // clipped to the canvas: a zoomed image must not draw over the menu bar and the hint
+        Modifier.fillMaxSize().clipToBounds().onSizeChanged { size ->
+            val old = canvasSize
+            canvasSize = size
+            val f = fit()
+            onShown(f.width, f.height)
+            if (old != IntSize.Zero && old != size) {
+                // the layout changed (device rotated): keep the image centre where it was, re-clamped for the new size
+                onTransform(currentTransform.resizedTo(old.width.toFloat(), old.height.toFloat(), size.width.toFloat(), size.height.toFloat(), f))
+            }
+        }.pointerInput(editor, bitmap, zoomMode) {
+            if (zoomMode) {
+                // zoom mode: pinch zooms about the centroid, a drag pans; the line is never touched
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val w = canvasSize.width.toFloat()
+                    val h = canvasSize.height.toFloat()
+                    onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
                     onChanged()
                 }
-                editor.release()
-                onChanged()
+            } else {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val v = viewport(currentTransform)
+                    if (!v.usable) return@awaitEachGesture
+                    fun point(o: Offset) = RotateEditor.Point(v.fractionX(o.x), v.fractionY(o.y))
+                    editor.press(point(down.position), v.width, v.height, touchPx)
+                    down.consume()
+                    onChanged()
+                    drag(down.id) { change ->
+                        editor.drag(point(change.position))
+                        change.consume()
+                        onChanged()
+                    }
+                    editor.release()
+                    onChanged()
+                }
             }
+        }.pointerInput(editor, bitmap, zoomMode) {
+            // zoom mode only: double tap zooms in at the tap, or back to the fit when already zoomed
+            if (zoomMode) detectTapGestures(onDoubleTap = { at ->
+                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), fit()))
+                onChanged()
+            })
         },
     ) {
         check(revision >= 0) // redraws when the editor changed
-        val v = viewport()
+        val v = viewport(transform)
         if (!v.usable) return@Canvas
         val centre = Offset(v.left + v.width / 2, v.top + v.height / 2)
         clipRect(v.left, v.top, v.left + v.width, v.top + v.height) {

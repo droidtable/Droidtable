@@ -48,6 +48,10 @@ import java.util.concurrent.TimeUnit
  * `EditSession.setEnabled`) and/or `params=HEXBLOB` (replace its whole native params blob via
  * `EditSession.setParams`), then renders with the edit or saves it; the outcomes are logged as
  * `enableOutcome=`/`paramsOutcome=`.
+ * History option: `compress` opens a session and applies `EditSession.compress` (darktable's
+ * "compress history stack"): the outcome and the compressed saved-step count are logged as
+ * `compressOutcome=`/`compressed=`/`savedSteps=`; with `save` the compressed stack is published
+ * through the safe save flow.
  * Workflow options: `workflow=sigmoid|filmic|agx|display|none` sends darktable's workflow preference with the job's
  * requests (default: sigmoid); `defaults` asks the engine for the default sidecar of the RAW, writes it to
  * `default-n.xmp` and logs its history operations and module order version instead of rendering.
@@ -68,6 +72,8 @@ class EngineDebugActivity : Activity() {
         val maskPrefix: String? = null, val maskOp: String = "exposure", val maskPrio: Int = 0,
         /** Module params edit (`op=NAME`): optional `on` and `params=HEX`, instance priority 0. */
         val op: String? = null, val opEnable: Boolean = false, val opParamsHex: String? = null,
+        /** History compression (`compress`): `EditSession.compress`, pending until `save` publishes it. */
+        val compress: Boolean = false,
         /** Step 4e fault injection: `conflict` changes the XMP after it was opened, `failwrite` fails the publish half way. */
         val conflict: Boolean = false, val failWrite: Boolean = false,
         /** Step 5 export: `export=MODULE` exports with that format module, `max` as both size bounds. */
@@ -108,6 +114,7 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("op=") }?.substringAfter('='),
                     "on" in options,
                     options.firstOrNull { it.startsWith("params=") }?.substringAfter('='),
+                    "compress" in options,
                     "conflict" in options, "failwrite" in options,
                     options.firstOrNull { it.startsWith("export=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("workflow=") }?.substringAfter('=')?.let {
@@ -140,8 +147,13 @@ class EngineDebugActivity : Activity() {
             exportImage(job, n, raw, xmp, rawHash, started)
             return
         }
-        val session = if (job.exposureDelta != null || job.maskPrefix != null || job.op != null) openSession(raw, xmp, job.workflow) else null
+        val session = if (job.exposureDelta != null || job.maskPrefix != null || job.op != null || job.compress) openSession(raw, xmp, job.workflow) else null
         session?.let { s ->
+            if (job.compress) {
+                val outcome = s.compress()
+                Log.i(TAG, "#$n case=${job.label} compressOutcome=$outcome compressed=${s.isCompressed} " +
+                    "savedSteps=${s.panelHistory().items.size} savedEnd=${s.panelHistory().end} openedEnd=${s.savedEnd}")
+            }
             job.exposureDelta?.let { s.adjustExposure(it) }
             job.op?.let { op ->
                 if (job.opEnable) {

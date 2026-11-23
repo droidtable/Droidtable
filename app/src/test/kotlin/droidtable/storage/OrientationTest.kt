@@ -72,6 +72,28 @@ class OrientationTest {
     }
 
     @Test
+    fun aPhotoWithoutAnExifOrientationTagResolvesAutoToNoRotationLikeTheEngine() {
+        // darktable leaves img->orientation at ORIENTATION_NONE when no EXIF tag is found (exif.cc), so a
+        // non-RAW image without a readable tag — a messenger-stripped JPEG — is "no rotation" for the engine;
+        // only a RAW container the reader cannot parse keeps the orientation unknown
+        assertEquals(0, ImageOrientation.fromExifTag(null, raw = false))
+        assertEquals(6, ImageOrientation.fromExifTag(8, raw = false))
+        assertEquals(0, ImageOrientation.fromExifTag(1, raw = true))
+        assertNull(ImageOrientation.fromExifTag(null, raw = true))
+        // with that resolution, Auto transforms work immediately and the rotate-and-perspective module
+        // unlocks as soon as the first preview is shown (its input aspect is learned from the render)
+        val m = model(TestXmp.flipItem())
+        m.imageOrientation = ImageOrientation.fromExifTag(null, raw = false)
+        assertTrue(panel(m).canTransform)
+        assertTrue(panel(m).notes.isEmpty())
+        assertEquals(EditOutcome.APPLIED, m.transform(OrientationAction.ROTATE_CW))
+        assertEquals(ImageOrientation.apply(OrientationAction.ROTATE_CW, 0).toFloat(), panel(m).sliders.single().value, 0f)
+        assertNull(m.openRotateEditor()) // no preview yet: the input aspect is unknown
+        m.cropRendered(m.cropFrameKey(), 1024, 768)
+        assertNotNull(m.openRotateEditor())
+    }
+
+    @Test
     fun anExistingOrientationOtherThanThePresetsIsShownAndTransforms() {
         val m = model(TestXmp.flipItem(orientation = 7))
         assertEquals(7f, panel(m).sliders.single().value, 0f)
