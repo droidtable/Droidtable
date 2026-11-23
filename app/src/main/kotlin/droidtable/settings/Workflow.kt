@@ -34,6 +34,12 @@ interface AppSettingsStore {
 
     /** The selected module group's name, like darktable's `plugins/darkroom/groups`; `null`: never chosen. */
     var moduleGroup: String?
+
+    /**
+     * The calibrated app-window backlight from the "Check display backlight" view (see [DisplayBacklight]);
+     * `null`: the system default. Invalid values read back as `null`.
+     */
+    var displayBacklight: Float?
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -50,8 +56,15 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putString(MODULE_GROUP, value).apply()
         }
 
+    override var displayBacklight: Float?
+        get() = DisplayBacklight.sanitize(runCatching { preferences.getFloat(BACKLIGHT, Float.NaN) }.getOrNull())
+        set(value) {
+            preferences.edit().putFloat(BACKLIGHT, DisplayBacklight.sanitize(value) ?: Float.NaN).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
         const val MODULE_GROUP = "moduleGroup"
+        const val BACKLIGHT = "displayBacklight"
     }
 }

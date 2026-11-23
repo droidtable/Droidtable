@@ -1028,6 +1028,33 @@ Consequences to plan (not decided yet):
   one. Engine `dd_host_set_workflow` (package `dd.7`, protocol 4) is proven against `darktable-cli --conf` by
   `tools\Test-HostWorkflow.ps1`, and on the phone (all five workflows equal desktop darktable apart from two ARM libm
   floats). [x] UI run on the phone (2026-10-30): menubar and gear shown, the dialog lists the five workflows, a choice survives an app restart.
+- [x] "Check display backlight" (2026-11-22): a button in the Settings dialog opens a full-screen view
+  (`ui/BacklightScreens.kt`) with a black-point test strip on black and a slider that live-sets the app window's
+  backlight (`WindowManager.LayoutParams.screenBrightness`; an app window can only dim below the system level, never
+  exceed it). "Use for editing" persists the level in the settings store (`settings/DisplayBacklight.kt`,
+  `AppSettingsStore.displayBacklight`, JVM-tested by `DisplayBacklightTest`), and `DroidtableApp` applies it to the
+  window while editing; "System default" clears it. [x] Phone check `tools\Test-AndroidBacklight.ps1` ALL PASS on the
+  Fairphone 6 (2026-11-22): settings button shown, view opens with the test strip, a slider tap at fraction 0.29 shows
+  "27 %", "Use for editing" writes `displayBacklight=0.3110615` to `shared_prefs/settings.xml`, reopening starts the
+  slider at the saved level and shows "Editing uses 31 % of the backlight.", "System default" clears it to NaN, no
+  FATAL EXCEPTION in logcat; evidence `compatibility\local\android-backlight\20261122T154544773Z`.
+- [x] Display-color-shift warning on the Lighttable (2026-11-22/23): while any display-level color shift is
+  active, the Lighttable shows an amber warning row under the menu bar — "A display color shift is active on this
+  phone (blue light filter / Night Light, color correction or inversion); the screen colors may not be accurate
+  for editing." Detected switches (`settings/DisplayFilter.kt`): AOSP Night Light (`Settings.Secure`
+  `night_display_activated`), accessibility color correction (`accessibility_display_daltonizer_enabled`) and
+  color inversion (`accessibility_display_inversion_enabled`), curated OEM keys (Samsung `blue_light_filter` /
+  `eye_comfort_shield`, Xiaomi `reading_mode`, ...), plus a scan of both settings tables for other
+  `*_enabled`/`*_activated` keys with a known name fragment, so unknown OEM keys are caught too. The dark theme
+  (night mode) is not checked: it re-themes app UIs but does not change the display's colors (decided 2026-11-22
+  after the phone check showed the warning permanently lit on a phone with dark theme forced on). The applied
+  color matrix itself is not visible to a normal app (needs root or a MediaProjection capture). The state is
+  re-read when the Lighttable is composed and on app resume (`DarkroomViewModel.refreshDisplayFilter`); the
+  decision is JVM-tested with Robolectric (`DisplayFilterTest`). [x] Phone check
+  `tools\Test-AndroidDisplayFilter.ps1` ALL PASS on the Fairphone 6 (2026-11-23): all switches off -> no warning
+  (night mode on), each of Night Light / daltonizer / inversion on -> warning, all off again -> gone; previous
+  values restored; no FATAL EXCEPTION; evidence
+  `compatibility\local\android-display-filter\20261123T101639131Z`.
 - [ ] "Open with" for RAW files (design, 2026-11-14): add an `ACTION_VIEW` intent-filter to `MainActivity` in
   `app/src/main/AndroidManifest.xml` — `android:exported="true"` (already), `launchMode="singleTask"`, categories
   `DEFAULT` + `BROWSABLE`, schemes `content` and `file`, `host="*"`, `mimeType` `image/*` and

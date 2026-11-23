@@ -6,11 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -18,17 +22,26 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import droidtable.R
 import droidtable.settings.Workflow
 
 /**
  * The Lighttable's settings. darktable's "auto-apply pixel workflow defaults" (preferences > processing) decides the
  * default module order and the modules applied to a photo that has no history yet. The choices and their texts are
- * [Workflow]'s, which is JVM-tested together with its store; this Compose layer only shows them.
+ * [Workflow]'s, which is JVM-tested together with its store; this Compose layer only shows them. The "Check display
+ * backlight" button opens the calibration view (droidtable.ui.BacklightScreens) that sets the app window's backlight
+ * so editing can be judged accurately.
  */
 @Composable
-fun SettingsDialog(workflow: Workflow, onWorkflow: (Workflow) -> Unit, onDismiss: () -> Unit) {
+fun SettingsDialog(
+    workflow: Workflow,
+    onWorkflow: (Workflow) -> Unit,
+    onCheckBacklight: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings") },
@@ -56,6 +69,17 @@ fun SettingsDialog(workflow: Workflow, onWorkflow: (Workflow) -> Unit, onDismiss
                             }
                         }
                     }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Display", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Calibrate the display backlight so shadow detail stays visible while editing. " +
+                        "The chosen level is applied to the app while you edit.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FilledTonalButton(onCheckBacklight, Modifier.fillMaxWidth()) {
+                    Icon(painterResource(R.drawable.ic_backlight), "Display backlight", Modifier.size(20.dp).padding(end = 8.dp))
+                    Text("Check display backlight")
                 }
             }
         },

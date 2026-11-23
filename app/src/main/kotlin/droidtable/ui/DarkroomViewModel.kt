@@ -24,6 +24,8 @@ import droidtable.export.ExportSettingsStore
 import droidtable.export.PhotoExporter
 import droidtable.export.PreferencesExportSettingsStore
 import droidtable.settings.AppSettingsStore
+import droidtable.settings.DisplayBacklight
+import droidtable.settings.DisplayFilter
 import droidtable.settings.PreferencesAppSettingsStore
 import droidtable.settings.Workflow
 import droidtable.storage.ColorHarmonizerMath
@@ -240,6 +242,22 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     var settingsOpen by mutableStateOf(false)
         private set
+    /** True while the "Check display backlight" view is open (the Lighttable settings' button). */
+    var backlightCheck by mutableStateOf(false)
+        private set
+    /** The view's slider draft while [backlightCheck] is open; applied live to the app window (see DroidtableApp). */
+    var backlightDraft by mutableStateOf(DisplayBacklight.MAX)
+        private set
+    /** The calibrated app-window backlight, or null for the system default; chosen in the backlight view. */
+    var displayBacklight by mutableStateOf(settingsStore.displayBacklight)
+        private set
+    /**
+     * The Lighttable's warning while a display-level color shift is active (blue light filter / Night Light,
+     * accessibility color correction or inversion, OEM variants — see [DisplayFilter]), or null; re-read by
+     * [refreshDisplayFilter]. The dark theme is not checked: it does not change the display's colors.
+     */
+    var displayFilterWarning by mutableStateOf<String?>(null)
+        private set
     /** The workflow the open photo was opened with; its renders and saves keep using it. */
     private var photoWorkflow = workflow
     /** Whether the engine was already asked for this photo's lens defaults (one search per photo). */
@@ -270,6 +288,34 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissSettings() {
         settingsOpen = false
+    }
+
+    /** The settings' "Check display backlight" button: opens the calibration view with the current level as draft. */
+    fun openBacklightCheck() {
+        backlightDraft = displayBacklight ?: DisplayBacklight.MAX
+        backlightCheck = true
+    }
+
+    /** The view's X button and the back gesture. */
+    fun closeBacklightCheck() {
+        backlightCheck = false
+    }
+
+    /** The view's slider, live: the draft becomes the app window's backlight while the view is open. */
+    fun updateBacklightDraft(brightness: Float) {
+        backlightDraft = DisplayBacklight.clamp(brightness)
+    }
+
+    /** "Use for editing" / "System default": persists the calibrated backlight, applied to the window by DroidtableApp. */
+    fun chooseDisplayBacklight(brightness: Float?) {
+        settingsStore.displayBacklight = brightness
+        displayBacklight = brightness
+    }
+
+    /** Re-reads the phone's display color-shift switches (blue light filter, color correction, ...) for the warning. */
+    fun refreshDisplayFilter() {
+        val app = getApplication<Application>()
+        displayFilterWarning = DisplayFilter.warning(DisplayFilter.activeColorShift(app.contentResolver))
     }
 
     /**

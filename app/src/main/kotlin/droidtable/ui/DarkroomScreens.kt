@@ -62,10 +62,14 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,9 +112,12 @@ import droidtable.storage.PhotoFolder
 fun DroidtableApp(model: DarkroomViewModel) {
     val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::chooseFolder) }
+    // the calibrated display backlight: the check view's draft while it is open, otherwise the persisted level
+    ApplyWindowBacklight(if (model.backlightCheck) model.backlightDraft else model.displayBacklight)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.safeDrawingPadding()) {
             when {
+                model.backlightCheck -> BacklightCheckScreen(model)
                 model.cropEditing != null -> CropEditorScreen(model)
                 model.rotateEditing != null -> RotateEditorScreen(model)
                 model.autoPick != null -> AutoPickEditorScreen(model)
@@ -142,8 +149,28 @@ private fun DarkroomOrHint(model: DarkroomViewModel, mode: LayoutMode) {
 @Composable
 fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
     var filterOpen by remember { mutableStateOf(false) }
+    // re-check the phone's blue light filter when the Lighttable is composed and when the app resumes
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.refreshDisplayFilter() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        model.refreshDisplayFilter()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Column(modifier) {
         LighttableMenuBar(model, onFilter = { filterOpen = true })
+        model.displayFilterWarning?.let { warning ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_stop), "Warning",
+                    tint = Color(0xFFFFB300), modifier = Modifier.size(18.dp).padding(end = 8.dp),
+                )
+                Text(warning, color = Color(0xFFFFB300), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         HorizontalDivider()
         LighttableContent(model, onChooseFolder, Modifier.weight(1f).padding(16.dp))
     }
@@ -153,7 +180,11 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
             onExport = model::export, onDismiss = model::dismissExport,
         )
     }
-    if (model.settingsOpen) SettingsDialog(model.workflow, model::chooseWorkflow, model::dismissSettings)
+    if (model.settingsOpen) SettingsDialog(
+        model.workflow, model::chooseWorkflow,
+        onCheckBacklight = { model.dismissSettings(); model.openBacklightCheck() },
+        onDismiss = model::dismissSettings,
+    )
     if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model::updateLighttableFilter) { filterOpen = false }
 }
 
