@@ -4,6 +4,7 @@ package droidtable.storage
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import java.io.FileOutputStream
 import java.io.IOException
 
 /**
@@ -47,4 +48,32 @@ class SafPhotoFolder(private val resolver: ContentResolver, val tree: Uri) {
     /** The location of [photo]'s sidecar: the existing document, or a new one to be created in this folder. */
     fun sidecarLocation(photo: PhotoItem): SafSidecarLocation =
         SafSidecarLocation(resolver, photo.sidecar?.let { Uri.parse(it.uri) }, photo.sidecarName, folderDocument)
+
+    /**
+     * Creates the file [name] in the folder with [data] and verifies name and content afterwards. Providers rename
+     * on a name conflict ("name (1)"); that is reported as [IOException] and the wrongly named document is removed,
+     * so the caller can retry with the next name (see Duplicates). Returns the new document's URI.
+     */
+    @Throws(IOException::class)
+    fun createFile(name: String, data: ByteArray): Uri {
+        val created = try {
+            DocumentsContract.createDocument(resolver, folderDocument, "application/octet-stream", name)
+        } catch (e: RuntimeException) {
+            null
+        } ?: throw IOException("The provider refused to create $name")
+        try {
+            (resolver.openFileDescriptor(created, "wt") ?: throw IOException("Cannot open $name for writing")).use {
+                FileOutputStream(it.fileDescriptor).use { out -> out.write(data); out.flush(); out.fd.sync() }
+            }
+            val actual = resolver.query(created, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            if (actual != name) throw IOException("A file named $name already exists (the provider created '$actual')")
+            val readBack = resolver.openInputStream(created)?.use { it.readBytes() }
+            if (readBack == null || !readBack.contentEquals(data)) throw IOException("Read-back of $name differs from what was written")
+        } catch (e: IOException) {
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            throw e
+        }
+        return created
+    }
 }

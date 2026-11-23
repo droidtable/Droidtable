@@ -29,6 +29,7 @@ import droidtable.settings.DisplayFilter
 import droidtable.settings.PreferencesAppSettingsStore
 import droidtable.settings.Workflow
 import droidtable.storage.ColorHarmonizerMath
+import droidtable.storage.Duplicates
 import droidtable.storage.EditOutcome
 import droidtable.storage.EngineSidecarStager
 import droidtable.storage.FilePrivateBackups
@@ -53,6 +54,7 @@ import droidtable.storage.SidecarStore
 import droidtable.storage.ThumbnailLoader
 import droidtable.storage.ThumbnailStore
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -560,7 +562,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val request = try {
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(previewFile),
-                THUMBNAIL_RENDER_MAX_DIMENSION, emptyList(), sessionKey = photo.raw.uri, workflow = workflow.value,
+                THUMBNAIL_RENDER_MAX_DIMENSION, emptyList(), sessionKey = photo.key, workflow = workflow.value,
             )
         } catch (e: Exception) {
             baselineFile.delete()
@@ -607,9 +609,64 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val listed = withContext(Dispatchers.IO) { runCatching { PhotoFolder.items(chosen.list(), includeNonRaw = true) } }
         listed.onSuccess { items ->
             folderPhotos = items
-            val openUri = current?.raw?.uri
-            if (openUri != null) items.firstOrNull { it.raw.uri == openUri }?.let { current = it }
+            val openKey = current?.key
+            if (openKey != null) items.firstOrNull { it.key == openKey }?.let { current = it }
         }.onFailure { message = "Cannot read the folder: ${it.message}" }
+    }
+
+    /**
+     * The Lighttable long-press menu's duplicate entries, like darktable's duplicate manager: a new sidecar
+     * `<name>_NN.<ext>.xmp` (next free index, the RAW is never copied) that appears as its own tile and is edited
+     * independently. [IMAGE] copies the current sidecar's content; [ORIGINAL] writes the engine's default sidecar
+     * (the content of a first open), so no edits are carried over. Both are disabled while the app is busy.
+     */
+    enum class DuplicateMode { IMAGE, ORIGINAL }
+
+    fun duplicate(photo: PhotoItem, mode: DuplicateMode) {
+        val chosen = folder ?: return
+        if (busy) return
+        busy = true
+        message = null
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { duplicateBlocking(chosen, photo, mode) }
+            busy = false
+            message = outcome.second
+            if (outcome.first) reloadListing()
+        }
+    }
+
+    private fun duplicateBlocking(chosen: SafPhotoFolder, photo: PhotoItem, mode: DuplicateMode): Pair<Boolean, String> {
+        try {
+        val bytes = when (mode) {
+            DuplicateMode.IMAGE -> {
+                val location = chosen.sidecarLocation(photo)
+                if (location.stat() != null) location.read() else defaultSidecarBytes(photo)
+            }
+            DuplicateMode.ORIGINAL -> defaultSidecarBytes(photo)
+        } ?: return Pair(false, "The engine could not create the default sidecar.")
+        // A provider renames on a name conflict; then the name was taken and we retry with the next index.
+        var lastError = ""
+        for (attempt in 1..5) {
+            val names = chosen.list().map { it.name }
+            val name = Duplicates.sidecarName(photo.raw.name, Duplicates.nextIndex(photo.raw.name, names))
+            try {
+                chosen.createFile(name, bytes)
+                return Pair(true, "Created $name" + if (mode == DuplicateMode.ORIGINAL) " (default history)" else "")
+            } catch (e: IOException) {
+                lastError = e.message ?: "create failed"
+                if (!lastError.contains("already exists")) throw e
+            }
+        }
+        return Pair(false, "Could not create a duplicate sidecar: $lastError")
+        } catch (e: Exception) {
+            return Pair(false, "Duplicate failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** The default sidecar the engine creates for a fresh import of [photo] (same as a first open), or null. */
+    private fun defaultSidecarBytes(photo: PhotoItem): ByteArray? {
+        val reply = engineFor(photo, workflow).create()
+        return if (reply.outcome == EngineOutcome.SUCCESS) reply.staged else null
     }
 
     fun closePhoto() {
@@ -738,7 +795,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val request = try {
                 SafRequests.createInfo(
                     app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                    sessionKey = photo.key, workflow = photoWorkflow.value,
                 )
             } catch (e: Exception) {
                 baselineFile.delete()
@@ -979,7 +1036,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val request = try {
                 SafRequests.createInfo(
                     app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                    sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box, pickTarget = pick.fieldId,
+                    sessionKey = photo.key, workflow = photoWorkflow.value, pickBox = box, pickTarget = pick.fieldId,
                 )
             } catch (e: Exception) {
                 baselineFile.delete()
@@ -1056,7 +1113,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val request = try {
             SafRequests.createInfo(
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                sessionKey = photo.raw.uri, workflow = photoWorkflow.value, pickBox = box, pickTarget = target,
+                sessionKey = photo.key, workflow = photoWorkflow.value, pickBox = box, pickTarget = target,
                 pickPriority = priority,
             )
         } catch (e: Exception) {
@@ -1137,7 +1194,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 val request = try {
                     SafRequests.createInfo(
                         app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        sessionKey = photo.key, workflow = photoWorkflow.value,
                         maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
                     )
                 } catch (e: Exception) {
@@ -1212,7 +1269,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 val request = try {
                     SafRequests.createInfo(
                         app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        sessionKey = photo.key, workflow = photoWorkflow.value,
                         maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
                     )
                 } catch (e: Exception) {
@@ -1285,7 +1342,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 val request = try {
                     SafRequests.createInfo(
                         app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
-                        sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                        sessionKey = photo.key, workflow = photoWorkflow.value,
                         maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
                         geometryOperation = editor.operation, geometryPriority = editor.priority,
                     )
@@ -1358,7 +1415,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val request = try {
                 SafRequests.create(
                     app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
-                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
                 )
             } catch (e: Exception) {
                 message = "The preview cannot be requested: ${e.message}"
@@ -1475,7 +1532,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val request = try {
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(maskFile),
-                PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
                 maskOperation = operation, maskPriority = priority,
             )
         } catch (e: Exception) {
@@ -1741,8 +1798,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * The RAW URI is the engine's session key: while it and the sidecar stay the same, the engine keeps the photo
-     * open and reprocesses only from the first changed module.
+     * The photo's [PhotoItem.key] (RAW URI, or the sidecar URI for a duplicate) is the engine's session key: while
+     * it and the sidecar stay the same, the engine keeps the photo open and reprocesses only from the first
+     * changed module.
      */
     private suspend fun render(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>): DarkroomPreview {
         val app = getApplication<Application>()
@@ -1757,7 +1815,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val request = try {
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
-                sessionKey = photo.raw.uri, workflow = photoWorkflow.value,
+                sessionKey = photo.key, workflow = photoWorkflow.value,
             )
         } catch (e: Exception) {
             baselineFile.delete()

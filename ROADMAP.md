@@ -1143,6 +1143,17 @@ Consequences to plan (not decided yet):
   (night mode on), each of Night Light / daltonizer / inversion on -> warning, all off again -> gone; previous
   values restored; no FATAL EXCEPTION; evidence
   `compatibility\local\android-display-filter\20261123T101639131Z`.
+- [x] Duplicate manager on the Lighttable (2026-11-23): long-press a photo -> "Duplicate image" / "Duplicate
+  original" (separator above "Export…"; both disabled while the app is busy). A duplicate is a new sidecar
+  `<name>_NN.<ext>.xmp` — next free index, `_01`, `_02`, …, darktable's naming, the RAW file is never copied —
+  that appears as its own tile (`IMG_8136_01.CR2`) and is edited and saved independently. "Duplicate image"
+  copies the current sidecar's content (or the engine default when none exists yet); "Duplicate original"
+  writes the engine's default sidecar (first-open content, edits not carried over). Pairing (`PhotoFolder.items`)
+  consumes the exact `<image>.xmp` first, then `_NN` duplicates; tiles and engine sessions key on the sidecar
+  (`PhotoItem.key`), so the same RAW can be open as different duplicates. Works for RAW and non-RAW images.
+  JVM-tested (`DuplicatesTest`, `PhotoFolderTest`, `SafPhotoFolderTest`); phone check
+  `tools\Test-AndroidDuplicate.ps1`. TODO: per-duplicate thumbnails — duplicates currently share the RAW's
+  thumbnail (the thumbnail store is keyed by the RAW URI).
 - [ ] "Open with" for RAW files (design, 2026-11-14): add an `ACTION_VIEW` intent-filter to `MainActivity` in
   `app/src/main/AndroidManifest.xml` — `android:exported="true"` (already), `launchMode="singleTask"`, categories
   `DEFAULT` + `BROWSABLE`, schemes `content` and `file`, `host="*"`, `mimeType` `image/*` and

@@ -62,6 +62,38 @@ class PhotoFolderTest {
     }
 
     @Test
+    fun duplicateSidecarsPairToTheSameImageAsAdditionalItems() {
+        val items = PhotoFolder.items(
+            listOf(
+                file("IMG_1.CR2"), file("IMG_1.CR2.xmp"), file("IMG_1_01.CR2.xmp"),
+                file("IMG_1_02.CR2.xmp"), file("IMG_1.CR2_01.xmp"), file("IMG_2.CR2"),
+            ),
+        )
+        assertEquals(listOf("IMG_1.CR2", "IMG_1_01.CR2", "IMG_1_02.CR2", "IMG_2.CR2"), items.map { it.displayName })
+        assertEquals(listOf("IMG_1.CR2", "IMG_1.CR2", "IMG_1.CR2", "IMG_2.CR2"), items.map { it.raw.name })
+        assertEquals(listOf("IMG_1.CR2.xmp", "IMG_1_01.CR2.xmp", "IMG_1_02.CR2.xmp", null), items.map { it.sidecar?.name })
+        // each duplicate is its own tile/session, keyed by the sidecar document, but shares the RAW
+        assertEquals(4, items.map { it.key }.toSet().size)
+        assertEquals(items[0].raw.uri, items[1].raw.uri)
+        assertEquals(items[3].raw.uri, items[3].key) // no sidecar: the key is the RAW uri
+        assertEquals("IMG_1_01.CR2.xmp", items[1].sidecarName)
+        assertEquals("IMG_2.CR2.xmp", items[3].sidecarName) // no sidecar yet: darktable's default name
+        // the malformed IMG_1.CR2_01.xmp (index after the extension) stays unpaired
+    }
+
+    @Test
+    fun anExactSidecarOfAnUnderscoreNumberedImageWinsOverTheDuplicatePattern() {
+        val items = PhotoFolder.items(
+            listOf(file("IMG_0001.CR2"), file("IMG_0001_01.CR2"), file("IMG_0001_01.CR2.xmp"), file("IMG_0001_02.CR2.xmp")),
+        )
+        assertEquals(listOf("IMG_0001.CR2", "IMG_0001_01.CR2", "IMG_0001_02.CR2"), items.map { it.displayName })
+        assertEquals("IMG_0001_01.CR2.xmp", items[1].sidecar?.name) // exact pairing of the real IMG_0001_01.CR2
+        assertEquals("IMG_0001_02.CR2.xmp", items[2].sidecar?.name) // duplicate of IMG_0001.CR2
+        assertEquals("IMG_0001.CR2", items[2].raw.name)
+        assertNull(items[0].sidecar)
+    }
+
+    @Test
     fun includesNonRawOnlyWhenRequestedAndPairsTheirExactSidecars() {
         val entries = listOf(
             file("c.png"), file("b.JPG"), file("b.JPG.xmp"), file("a.CR2"), file("c.xmp"),

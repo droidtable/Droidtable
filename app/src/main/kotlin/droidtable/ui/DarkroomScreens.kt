@@ -217,8 +217,8 @@ private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Un
             GridCells.Adaptive(112.dp), Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(model.photos, key = { it.raw.uri }) { photo ->
-                PhotoTile(model, photo, selected = model.current?.raw?.uri == photo.raw.uri) { model.open(photo) }
+            items(model.photos, key = { it.key }) { photo ->
+                PhotoTile(model, photo, selected = model.current?.key == photo.key) { model.open(photo) }
             }
         }
     }
@@ -242,11 +242,28 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
                     ?: Text(if (PhotoFolder.isRaw(photo.raw.name)) "RAW" else photo.raw.name.substringAfterLast('.').uppercase(), style = MaterialTheme.typography.labelMedium)
             }
             Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(photo.raw.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                Text(photo.displayName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 Text(if (photo.sidecar != null) "XMP" else "", style = MaterialTheme.typography.labelSmall)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Duplicate image") },
+                enabled = !model.busy,
+                onClick = {
+                    menu = false
+                    model.duplicate(photo, DarkroomViewModel.DuplicateMode.IMAGE)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Duplicate original") },
+                enabled = !model.busy,
+                onClick = {
+                    menu = false
+                    model.duplicate(photo, DarkroomViewModel.DuplicateMode.ORIGINAL)
+                },
+            )
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Export…") },
                 enabled = !model.exporting,
