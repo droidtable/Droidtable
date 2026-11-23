@@ -2093,5 +2093,5 @@ exposure 0.7 EV = desktop's value on both AgX fixtures, fail-closed short params
 dd.44, debug harness option `agxpick=`): the picker statistics through Binder + JNI agree with the x86 host to ~1e-5
 relative and the effective exposure is 0.7 EV; an agx params edit renders (harness `op=agx,params=`). JVM: `AgxTest`
 (8), `AgxMathTest` (7), `EngineWorkerTest` (AgX picks); full suite 942 tests, 0 failures. The owner's phone check of
-the card is open. Bit 31 made the history report's `editable` exceed Int32, so the earlier `tools\Test-Host*.ps1` proofs
+the card passed (2026-11-23); dd.44 is published on the fork and pinned. Bit 31 made the history report's `editable` exceed Int32, so the earlier `tools\Test-Host*.ps1` proofs
 parse it as UInt32 now; `Test-HostColorHarmonizer.ps1` re-run as the regression of the shared pick-box path (all PASS).

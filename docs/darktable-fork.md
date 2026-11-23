@@ -337,4 +337,5 @@ Adapter-only change: `src/iop/agx.c` is already in the engine, so the fork is un
 `droidtable-5.6.2-dd.44` on the same commit `dddf6ace04`). The adapter adds `agx` to the edit allowlist with capability
 bit 31 (`DD_EDIT_CAPABILITY_AGX`), `dd_host_agx_pick` (AgX's picker statistics at the instance's input, desktop's
 denoised area picker) and `dd_host_effective_exposure` ("read exposure"), with their JNI bindings for app protocol 14.
-Proof: `tools/Test-HostAgx.ps1`. Package as local dd.44; do not publish the tag until the phone check passes.
+Proof: `tools/Test-HostAgx.ps1`. The owner's phone check passed (2026-11-23); the tag is pushed to the fork and pinned in
+`compatibility/darktable-target.json`.

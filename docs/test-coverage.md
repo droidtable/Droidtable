@@ -51,7 +51,7 @@ Instance counts appear in parentheses.
 
 | Module | Operation | Status | RAW files (active instances) | Notes |
 | --- | --- | --- | --- | --- |
-| AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2; all fixtures via the agx host proof | editable since 2026-11-23: a curve/look/range edit and a primaries edit (new instance on sample1) — XMP oracle + pixel-identical desktop reloads (`host-agx` run); picker statistics and the effective exposure (0.7 EV, desktop's value) through the probe; `AgxMathTest` golden against agx.c; owner phone check open |
+| AgX | `agx` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2; all fixtures via the agx host proof | editable since 2026-11-23: a curve/look/range edit and a primaries edit (new instance on sample1) — XMP oracle + pixel-identical desktop reloads (`host-agx` run); picker statistics and the effective exposure (0.7 EV, desktop's value) through the probe; `AgxMathTest` golden against agx.c; owner phone check passed 2026-11-23 |
 | rotate and perspective | `ashift` | ✅ | IMG_7894.CR2, jpeg7894.jpg | rotation with every automatic cropping mode + the straightening editor; perspective (2026-11-22): lens shifts, shear, lens model, drawn lines/rectangle/automatic structure and the fit buttons; owner phone check open |
 | contrast equalizer | `atrous` | — not tested | — |  |
 | base curve | `basecurve` | — not tested | — |  |
