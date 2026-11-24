@@ -1,5 +1,7 @@
 # Snapshot comparison plan
 
+**Status: done 2026-11-24** (implemented P0–P4, owner's check passed; 961 JVM tests green).
+
 ## Goal
 
 Add a darktable-style snapshot workflow to Darkroom. A snapshot captures the appearance and the edit state of the current session, so the user can continue editing, compare the current result with a saved-in-session appearance in a split view, and roll the edits back to the captured state.
