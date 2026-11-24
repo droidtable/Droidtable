@@ -354,7 +354,10 @@ private fun DarkroomMenuBar(model: DarkroomViewModel) {
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
-        MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
+            SnapshotMenuButton(model)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(model::save, enabled = !model.busy && model.canSave) {
                 Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
@@ -382,6 +385,7 @@ private fun DarkroomSideMenuBar(model: DarkroomViewModel) {
         MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
         MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
         Spacer(Modifier.weight(1f))
+        SnapshotMenuButton(model)
         MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
     }
 }
@@ -405,6 +409,60 @@ private fun MenuToggle(icon: Int, label: String, on: Boolean, onClick: () -> Uni
         colors = toggleButtonColors(),
         modifier = Modifier.semantics { stateDescription = if (on) "shown" else "hidden" },
     ) { Icon(painterResource(icon), label) }
+}
+
+/**
+ * The snapshot menu button, next to the histogram toggle in both menu bars (docs/snapshot-comparison.md,
+ * decided 2026-11-24). Filled while a snapshot is active (compared). The menu lists "Take snapshot" and,
+ * newest first, one toggle row per snapshot: tapping a row selects it for the split comparison (tapping
+ * the active one deselects it), and the down-arrow at the row's right rolls the edits back to it.
+ */
+@Composable
+private fun SnapshotMenuButton(model: DarkroomViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        if (model.comparingId != null) {
+            FilledTonalIconButton(onClick = { menu = true }, enabled = model.current != null) {
+                Icon(painterResource(R.drawable.ic_snapshot), "Snapshots")
+            }
+        } else {
+            IconButton(onClick = { menu = true }, enabled = model.current != null) {
+                Icon(painterResource(R.drawable.ic_snapshot), "Snapshots")
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Take snapshot") },
+                enabled = model.canTakeSnapshot,
+                onClick = { menu = false; model.takeSnapshot() },
+            )
+            if (model.snapshots.isNotEmpty()) {
+                HorizontalDivider()
+                model.snapshots.asReversed().forEach { snap ->
+                    val label = remember(snap.id, snap.takenAtMillis) {
+                        "Snapshot ${snap.id}, " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date(snap.takenAtMillis))
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (model.comparingId == snap.id) Icon(painterResource(R.drawable.ic_check), "active", Modifier.size(18.dp))
+                                else Spacer(Modifier.size(18.dp))
+                                Text(label, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // this button's own clickable consumes its taps, so it rolls back instead of toggling the row
+                                IconButton(
+                                    onClick = { menu = false; model.rollbackToSnapshot(snap.id) },
+                                    enabled = model.canRollback(snap.id),
+                                    modifier = Modifier.size(32.dp),
+                                ) { Icon(painterResource(R.drawable.ic_arrow_down), "Roll back to snapshot ${snap.id}") }
+                            }
+                        },
+                        onClick = { menu = false; model.toggleCompare(snap.id) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** The scope panel; a tap cycles histogram, waveform and the two vectorscopes. */

@@ -297,10 +297,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val photo = current ?: return
         if (busy) return
-        if (cropEditing != null || rotateEditing != null || perspectiveEditing != null || autoPick != null ||
-            vignetteEditing != null || maskEditing != null || retouchEditing != null || denoiseEditing != null ||
-            graduatedndEditing != null
-        ) {
+        if (editorOpen()) {
             message = "Close the open editor before taking a snapshot."
             return
         }
@@ -339,6 +336,49 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         snapshotBitmaps[state.id] = copy
         snapshots = list + state
         message = "Snapshot taken (${state.width} x ${state.height} px)."
+    }
+
+    /** True while a modal editor (crop, rotate, perspective, mask, ...) is open. */
+    private fun editorOpen() = cropEditing != null || rotateEditing != null || perspectiveEditing != null ||
+        autoPick != null || vignetteEditing != null || maskEditing != null || retouchEditing != null ||
+        denoiseEditing != null || graduatedndEditing != null
+
+    /** Whether the snapshot menu's "Take snapshot" is currently available. */
+    val canTakeSnapshot: Boolean
+        get() = model != null && current != null && !busy && !editorOpen() && preview is DarkroomPreview.Ready
+
+    /**
+     * A snapshot menu row's toggle (decided 2026-11-24): tapping the active snapshot deselects it and
+     * stops the comparison, tapping another snapshot switches the comparison to it.
+     */
+    fun toggleCompare(id: Long) {
+        comparingId = if (comparingId == id) null else id
+    }
+
+    /** Whether snapshot [id] can currently be rolled back to (its captured history is still the session's prefix). */
+    fun canRollback(id: Long): Boolean {
+        val m = model ?: return false
+        val snap = snapshots.firstOrNull { it.id == id } ?: return false
+        return SnapshotRollback.canRollback(m.session, snap)
+    }
+
+    /**
+     * The down-arrow next to a snapshot row: rolls the edit state back to the snapshot's captured state —
+     * full state (saved cursor + pending steps), the later edits permanently dropped
+     * (docs/snapshot-comparison.md). The comparison, if it shows this snapshot, stays open. Publishes
+     * nothing until Save XMP, like the history panel's rewind.
+     */
+    fun rollbackToSnapshot(id: Long) {
+        val m = model ?: return
+        val snap = snapshots.firstOrNull { it.id == id } ?: return
+        if (!SnapshotRollback.canRollback(m.session, snap)) {
+            message = "The edits changed since this snapshot; rolling back is not possible."
+            return
+        }
+        if (!m.session.rollbackTo(snap.savedCursor, snap.historyIndex)) return
+        message = m.takeNotice()
+        showPanels(m)
+        scheduler.request()
     }
 
     var message by mutableStateOf<String?>(null)
