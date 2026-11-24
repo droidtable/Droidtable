@@ -250,6 +250,32 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
     var rendering by mutableStateOf(false)
         private set
+
+    /**
+     * The open photo's snapshots (docs/snapshot-comparison.md), oldest first; at most [MAX_SNAPSHOTS].
+     * Cleared together with their bitmaps when the photo changes ([closePhoto]).
+     */
+    var snapshots by mutableStateOf<List<SnapshotState>>(emptyList())
+        private set
+
+    /** The snapshot shown in the split comparison, or null for the normal preview (toggled from the snapshot menu). */
+    var comparingId by mutableStateOf<Long?>(null)
+        private set
+
+    /** The snapshots' owned preview-bitmap copies, keyed by [SnapshotState.id]; recycled when removed. */
+    private val snapshotBitmaps = HashMap<Long, Bitmap>()
+
+    /** The owned bitmap copy of snapshot [id], or null when it has none. */
+    fun snapshotBitmap(id: Long): Bitmap? = snapshotBitmaps[id]
+
+    /** Clears all snapshots and recycles their bitmaps (photo change, [onCleared]). */
+    private fun clearSnapshots() {
+        snapshotBitmaps.values.forEach { it.recycle() }
+        snapshotBitmaps.clear()
+        snapshots = emptyList()
+        comparingId = null
+    }
+
     var message by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -695,6 +721,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         createsSidecar = false
         lensSearched = false
         thumbnailSavePending = false
+        clearSnapshots()
     }
 
     fun open(photo: PhotoItem) {
@@ -1853,6 +1880,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         scheduler.stop()
         client.close()
+        clearSnapshots()
         previewDirectory.deleteRecursively()
         exportDirectory.deleteRecursively()
     }

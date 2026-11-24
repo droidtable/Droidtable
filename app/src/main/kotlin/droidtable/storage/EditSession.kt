@@ -670,6 +670,30 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         return true
     }
 
+    /**
+     * Whether the current [history] still starts with [prefix] (a captured snapshot's history,
+     * docs/snapshot-comparison.md): the snapshot's rollback is only meaningful while the session has
+     * not branched away from the captured steps.
+     */
+    fun historyStartsWith(prefix: List<SidecarEdit>): Boolean =
+        prefix.size <= history.size && sameEdits(history.take(prefix.size), prefix)
+
+    /**
+     * Rollback to a captured snapshot state (docs/snapshot-comparison.md, decided 2026-11-24): selects
+     * the saved sidecar step [savedStep] and the pending step [index] (the full captured state), then
+     * PERMANENTLY drops the steps after them — the undone steps are cleared, not kept for redo, unlike
+     * [selectHistoryStep]. Returns `false` for out-of-range values, changing nothing.
+     */
+    fun rollbackTo(savedStep: Int, index: Int): Boolean {
+        if (savedStep < 0 || savedStep > savedEnd) return false
+        val all = history
+        if (index < 0 || index > all.size) return false
+        if (!selectSavedStep(savedStep)) return false
+        if (!selectHistoryStep(index)) return false
+        undone.clear()
+        return true
+    }
+
     /** Rebuilds the pending targets from [list], keeping their order. */
     private fun restore(list: List<SidecarEdit>) {
         targets.clear()
