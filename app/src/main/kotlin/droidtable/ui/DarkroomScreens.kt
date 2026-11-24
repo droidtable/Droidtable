@@ -718,6 +718,8 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
  * current preview on the other side. Both images are drawn into ONE shared frame (the bounding box of
  * the two bitmaps, fitted into the view) with the SAME [transform], so pinch zoom, drag pan and
  * double-tap — the same gestures as [ZoomableImage] — move both sides simultaneously and aligned.
+ * The divider is fixed in SCREEN space: zooming and panning move both images underneath it, and the
+ * handle always stays on the visible line, so it can be dragged and tapped at any zoom level.
  * Dragging the divider handle moves it ([fraction] along its axis); tapping it rotates it 90°
  * ([SnapshotSide.next], cycling left → top → right → bottom → left). The comparison is left with the
  * back gesture or by deselecting the snapshot in the snapshot menu — there is no ✕ handle.
@@ -754,30 +756,33 @@ private fun SplitComparisonView(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = transform.scale
-                scaleY = transform.scale
-                translationX = transform.offsetX
-                translationY = transform.offsetY
-            },
-        ) {
+        Canvas(Modifier.fillMaxSize()) {
             val vw = size.width.toFloat()
             val vh = size.height.toFloat()
             if (vw <= 0f || vh <= 0f) return@Canvas
             val f = fit()
             val baseLeft = (vw - f.width) / 2
             val baseTop = (vh - f.height) / 2
+            // The shared transform is applied MANUALLY (not via graphicsLayer) so that the divider,
+            // its clipping and its touch handle stay fixed in SCREEN space at every zoom level: both
+            // images move together under the line, and the line always sits on its handle.
+            val cx = vw / 2
+            val cy = vh / 2
+            fun mapX(x: Float) = cx + (x - cx) * transform.scale + transform.offsetX
+            fun mapY(y: Float) = cy + (y - cy) * transform.scale + transform.offsetY
             // each image keeps its aspect ratio inside the shared frame: never stretched
             fun drawFitted(image: ImageBitmap, clip: Rect) {
                 val s = minOf(f.width / image.width, f.height / image.height)
                 val dw = image.width * s
                 val dh = image.height * s
+                val l = baseLeft + (f.width - dw) / 2
+                val t = baseTop + (f.height - dh) / 2
+                val dst = Rect(mapX(l), mapY(t), mapX(l + dw), mapY(t + dh))
                 clipRect(clip.left, clip.top, clip.right, clip.bottom) {
                     drawImage(
                         image,
-                        dstOffset = IntOffset((baseLeft + (f.width - dw) / 2).roundToInt(), (baseTop + (f.height - dh) / 2).roundToInt()),
-                        dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+                        dstOffset = IntOffset(dst.left.roundToInt(), dst.top.roundToInt()),
+                        dstSize = IntSize(maxOf(1, (dst.right - dst.left).roundToInt()), maxOf(1, (dst.bottom - dst.top).roundToInt())),
                     )
                 }
             }
