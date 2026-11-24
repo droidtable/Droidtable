@@ -11,7 +11,7 @@ Snapshots are session-only references. Capturing one is not an XMP history entry
 - A snapshot button sits in the Darkroom menu bar next to the histogram button, in both the portrait top bar and the landscape side bar. It opens the snapshot menu.
 - The menu always contains **Take snapshot**. While snapshots exist, it also lists them, newest first. The menu stays openable while a comparison is active; the menu-bar button shows an active (checked) state while one snapshot is selected.
 - Each snapshot row is a **toggle**: tapping the active snapshot deselects it and stops the comparison (normal preview returns); tapping another snapshot switches the comparison to it. To the right of each row is a **down-arrow** button that rolls the edit state back to that snapshot.
-- Tapping a snapshot row opens the **split comparison**: the snapshot side starts on the **left**, the current preview on the right. **Tapping the divider rotates it 90°** and cycles the snapshot side left → top → right → bottom → left; **dragging** the divider moves it along its axis. An ✕ handle on the divider (and the back gesture) exits the comparison.
+- Tapping a snapshot row opens the **split comparison**: the snapshot side starts on the **left**, the current preview on the right. **Tapping the divider rotates it 90°** and cycles the snapshot side left → top → right → bottom → left; **dragging** the divider moves it along its axis. The comparison is exited with the **back gesture** or by deselecting the snapshot in the menu (there is no ✕ handle).
 - In the split view both images share **one zoom/pan transform**: pinch zoom, drag pan and double-tap stay active and move both sides simultaneously, always aligned.
 - **Rollback** (the down-arrow) restores the **full captured state** — the saved XMP history cursor and the pending edits — and **permanently discards** the edits made after the snapshot (they are not redoable). Rollback is also available while comparing; the comparison stays open.
 - **Take snapshot** waits for the fresh render of the exact current edit state (no stale captures) and does not change which snapshot is selected.
@@ -22,7 +22,7 @@ Snapshots are session-only references. Capturing one is not an XMP history entry
 - Capture the currently displayed edit state (rendered preview plus the session's edit state) as a snapshot from the menu.
 - List the session's snapshots in the same menu as toggles; select one to compare, tap it again to deselect.
 - Per-snapshot down-arrow button that rolls the edit state back to the snapshot (full state, later edits permanently dropped).
-- Compare the current preview with the selected snapshot in a split view: draggable, tappable (rotating) divider, shared simultaneous zoom/pan, ✕/back to exit.
+- Compare the current preview with the selected snapshot in a split view: draggable, tappable (rotating) divider, shared simultaneous zoom/pan, back gesture or menu deselect to exit.
 - Keep snapshots in memory for the open Darkroom photo only. They are discarded when that photo/session closes; persistence and snapshot management in Lighttable are out of scope.
 - Reuse the app's rendered preview. Do not implement darktable's image-processing math in Kotlin and do not create or alter XMP to represent a snapshot.
 
@@ -56,7 +56,7 @@ The menu bars (`DarkroomMenuBar`, `DarkroomSideMenuBar`) and the existing `Dropd
 
 - Add the snapshot button next to the histogram toggle in both menu bars; checked look while `comparingId != null`; the menu is always openable while snapshots exist.
 - Menu rows: **Take snapshot**; then one toggle row per snapshot (check indicator on the active one) with the down-arrow rollback button to its right. Tapping the active row deselects (`comparingId = null`), tapping another switches.
-- `SplitComparisonView` in `PreviewArea` while comparing: both images drawn into the same destination rect (shared normalized frame, no stretching on dimension changes) with the one shared `ViewTransform`; pinch/drag/double-tap move both sides simultaneously. The divider's side starts LEFT and **tap cycles LEFT → TOP → RIGHT → BOTTOM → LEFT** (vertical divider for left/right, horizontal for top/bottom) while **drag moves the fraction** (0..1, clamped); the handle consumes drags so they don't pan. Snapshot clipped to its side, current preview to the other, with side labels; ✕ handle and back gesture exit.
+- `SplitComparisonView` in `PreviewArea` while comparing: both images drawn into the same destination rect (shared normalized frame, no stretching on dimension changes) with the one shared `ViewTransform`; pinch/drag/double-tap move both sides simultaneously. The divider's side starts LEFT and **tap cycles LEFT → TOP → RIGHT → BOTTOM → LEFT** (vertical divider for left/right, horizontal for top/bottom) while **drag moves the fraction** (0..1, clamped); the handle consumes drags so they don't pan. Snapshot clipped to its side, current preview to the other, with side labels; back gesture (or menu deselect) exits.
 - Continue rendering current edits while comparison is visible; the snapshot side stays frozen.
 
 **Gate:** UI/model tests cover the toggle semantics, the divider cycle and drag bounds, side clipping, and mode transitions; manually inspect on phone and tablet-sized layouts.
@@ -74,7 +74,7 @@ The menu bars (`DarkroomMenuBar`, `DarkroomSideMenuBar`) and the existing `Dropd
 - JVM unit tests (`testDebugUnitTest`, per `docs/development.md`) for the snapshot model, `SnapshotSide.next()` cycle, toggle-compare logic, photo scoping, `canRollback` (including branch divergence), and `EditSession.rollbackTo` (saved cursor + prefix restored, rest permanently dropped).
 - Compose/UI tests where existing test infrastructure permits; otherwise a repeatable manual checklist.
 - Verify the split view with a synthetic image pair that makes sides and divider movement unambiguous; verify both sides zoom together.
-- On a physical phone: take two snapshots, edit, compare (zoom/pan, drag and tap the divider through all four sides, ✕ exit), switch/deselect from the menu, roll back from the menu while comparing, undo/redo, change photos, and confirm the XMP and export contain only normal edit-session state.
+- On a physical phone: take two snapshots, edit, compare (zoom/pan, drag and tap the divider through all four sides, back-gesture exit), switch/deselect from the menu, roll back from the menu while comparing, undo/redo, change photos, and confirm the XMP and export contain only normal edit-session state.
 - Check memory use with a large preview and ensure cleanup after leaving the photo.
 
 **Exit gate:** users can capture, compare (split view with rotating divider and simultaneous zoom), and roll back to a stable prior state; snapshots never change XMP, undo/redo semantics, or export output on their own.

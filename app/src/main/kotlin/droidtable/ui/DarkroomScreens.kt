@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -658,7 +657,7 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                         SplitComparisonView(
                             p.bitmap, compare.second, transform, { transform = it },
                             side, { side = it }, fraction, { fraction = it },
-                            model::exitCompare, Modifier.weight(1f).fillMaxWidth(),
+                            Modifier.weight(1f).fillMaxWidth(),
                         )
                     } else {
                         ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
@@ -720,13 +719,14 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
  * the two bitmaps, fitted into the view) with the SAME [transform], so pinch zoom, drag pan and
  * double-tap — the same gestures as [ZoomableImage] — move both sides simultaneously and aligned.
  * Dragging the divider handle moves it ([fraction] along its axis); tapping it rotates it 90°
- * ([SnapshotSide.next], cycling left → top → right → bottom → left). The ✕ handle calls [onExit].
+ * ([SnapshotSide.next], cycling left → top → right → bottom → left). The comparison is left with the
+ * back gesture or by deselecting the snapshot in the snapshot menu — there is no ✕ handle.
  */
 @Composable
 private fun SplitComparisonView(
     current: Bitmap, snapshot: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
     side: SnapshotSide, onSide: (SnapshotSide) -> Unit, fraction: Float, onFraction: (Float) -> Unit,
-    onExit: () -> Unit, modifier: Modifier,
+    modifier: Modifier,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val transformState by rememberUpdatedState(transform)
@@ -804,7 +804,7 @@ private fun SplitComparisonView(
                 drawLine(Color.White, Offset(0f, split), Offset(vw, split), 2f)
             }
         }
-        // side labels, divider handle and the ✕ exit handle on top
+        // side labels and the divider handle on top
         Box(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val labelBg = Modifier.background(Color.Black.copy(alpha = 0.45f))
@@ -853,17 +853,6 @@ private fun SplitComparisonView(
                         .pointerInput(side) { detectTapGestures { onSide(side.next()) } },
                 )
             }
-            IconButton(
-                onClick = onExit,
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .offset {
-                        val x = if (side.verticalDivider) fractionState * size.width else size.width / 2f
-                        val y = if (side.verticalDivider) size.height / 2f else fractionState * size.height
-                        with(density) { IntOffset((x - 16.dp.toPx()).roundToInt(), (y - 16.dp.toPx()).roundToInt()) }
-                    }
-                    .size(32.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-            ) { Icon(painterResource(R.drawable.ic_close), "Exit comparison") }
         }
     }
 }
