@@ -163,6 +163,22 @@ class SnapshotTest {
     }
 
     @Test
+    fun rollbackToAnOlderSnapshotInvalidatesSnapshotsTakenAfterIt() {
+        val s = session()
+        assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.5f))
+        val older = capture(s, id = 1)
+        assertEquals(EditOutcome.APPLIED, s.adjustLocalContrastDetail(0.2f))
+        val newer = capture(s, id = 2) // prefix [exposure, bilat]
+        assertTrue(SnapshotRollback.canRollback(s, older))
+        assertTrue(SnapshotRollback.canRollback(s, newer))
+        assertTrue(s.rollbackTo(older.savedCursor, older.historyIndex))
+        // the older snapshot's prefix is exactly the restored state, so it stays valid...
+        assertTrue(SnapshotRollback.canRollback(s, older))
+        // ...but the newer snapshot's later steps were permanently discarded, so it is not rollback-able
+        assertFalse(SnapshotRollback.canRollback(s, newer))
+    }
+
+    @Test
     fun editListsCompareByContent() {
         val s = session()
         assertTrue(s.sameEditsAs(emptyList()))

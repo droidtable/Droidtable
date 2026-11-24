@@ -370,6 +370,14 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      */
     fun rollbackToSnapshot(id: Long) {
         val m = model ?: return
+        if (busy) {
+            message = "Wait for the save to finish before rolling back."
+            return
+        }
+        if (editorOpen()) {
+            message = "Close the open editor before rolling back."
+            return
+        }
         val snap = snapshots.firstOrNull { it.id == id } ?: return
         if (!SnapshotRollback.canRollback(m.session, snap)) {
             message = "The edits changed since this snapshot; rolling back is not possible."

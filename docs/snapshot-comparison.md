@@ -63,7 +63,7 @@ The menu bars (`DarkroomMenuBar`, `DarkroomSideMenuBar`) and the existing `Dropd
 
 ### S4 — Rollback and lifecycle
 
-- New `EditSession.rollbackTo(savedEnd, index)`: `selectSavedStep(savedEnd)` + `selectHistoryStep(index)` + clear the undone steps (permanent discard — later edits are not redoable). The ViewModel validates with `canRollback` first; a diverged history means a message and no change. Then `showPanels` + re-render; the comparison, if open on that snapshot, stays open.
+- New `EditSession.rollbackTo(savedEnd, index)`: `selectSavedStep(savedEnd)` + `selectHistoryStep(index)` + clear the undone steps (permanent discard — later edits are not redoable). The ViewModel validates with `canRollback` first; a diverged history means a message and no change. Rollback is refused while a save is running or a modal editor is open. Then `showPanels` + re-render; the comparison, if open on that snapshot, stays open.
 - Clearing/deselecting a snapshot never affects current edits, history cursor, undo/redo, or sidecar save state. Rollback publishes nothing until Save XMP.
 - Disable capture while a modal editor is open or the photo is changing; release bitmaps on backgrounding, view-model clearing, and render failure.
 
