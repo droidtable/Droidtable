@@ -355,6 +355,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         comparingId = if (comparingId == id) null else id
     }
 
+    /** Leaves the split comparison (the divider's ✕ handle or the back gesture). */
+    fun exitCompare() {
+        comparingId = null
+    }
+
     /** Whether snapshot [id] can currently be rolled back to (its captured history is still the session's prefix). */
     fun canRollback(id: Long): Boolean {
         val m = model ?: return false

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -83,7 +86,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -95,8 +100,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import droidtable.R
 import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.ModuleLayouts
@@ -640,8 +647,22 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
             is DarkroomPreview.Ready -> {
                 // zoom and pan belong to the open photo; a new preview of the same photo keeps them
                 var transform by remember(model.current?.raw?.uri) { mutableStateOf(ViewTransform()) }
+                // a selected snapshot shows the split comparison instead of the plain preview
+                val compare = model.comparingId?.let { id -> model.snapshotBitmap(id)?.let { bmp -> id to bmp } }
+                BackHandler(enabled = compare != null) { model.exitCompare() }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
+                    if (compare != null) {
+                        // entering/switching a comparison restarts the divider on the left at the middle
+                        var side by remember(compare.first, model.current?.raw?.uri) { mutableStateOf(SnapshotSide.LEFT) }
+                        var fraction by remember(compare.first, model.current?.raw?.uri) { mutableStateOf(0.5f) }
+                        SplitComparisonView(
+                            p.bitmap, compare.second, transform, { transform = it },
+                            side, { side = it }, fraction, { fraction = it },
+                            model::exitCompare, Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    } else {
+                        ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
+                    }
                     Text(
                         (if (model.rendering) "Updating... " else "") +
                             "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
@@ -689,6 +710,161 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
             },
             contentScale = ContentScale.Fit,
         )
+    }
+}
+
+/**
+ * The split comparison of the current preview [current] with a [snapshot]
+ * (docs/snapshot-comparison.md, decided 2026-11-24): the snapshot is shown on [side] of the divider, the
+ * current preview on the other side. Both images are drawn into ONE shared frame (the bounding box of
+ * the two bitmaps, fitted into the view) with the SAME [transform], so pinch zoom, drag pan and
+ * double-tap — the same gestures as [ZoomableImage] — move both sides simultaneously and aligned.
+ * Dragging the divider handle moves it ([fraction] along its axis); tapping it rotates it 90°
+ * ([SnapshotSide.next], cycling left → top → right → bottom → left). The ✕ handle calls [onExit].
+ */
+@Composable
+private fun SplitComparisonView(
+    current: Bitmap, snapshot: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
+    side: SnapshotSide, onSide: (SnapshotSide) -> Unit, fraction: Float, onFraction: (Float) -> Unit,
+    onExit: () -> Unit, modifier: Modifier,
+) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val transformState by rememberUpdatedState(transform)
+    val fractionState by rememberUpdatedState(fraction)
+    val currentImage = remember(current) { current.asImageBitmap() }
+    val snapshotImage = remember(snapshot) { snapshot.asImageBitmap() }
+    val frameW = maxOf(current.width, snapshot.width)
+    val frameH = maxOf(current.height, snapshot.height)
+    fun fit() = ViewTransform.fit(size.width.toFloat(), size.height.toFloat(), frameW, frameH)
+    Box(
+        modifier
+            .clipToBounds()
+            .onSizeChanged { size = it }
+            .pointerInput(frameW, frameH) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    onTransform(transformState.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                }
+            }
+            .pointerInput(frameW, frameH) {
+                detectTapGestures(onDoubleTap = { at ->
+                    onTransform(transformState.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), fit()))
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = transform.scale
+                scaleY = transform.scale
+                translationX = transform.offsetX
+                translationY = transform.offsetY
+            },
+        ) {
+            val vw = size.width.toFloat()
+            val vh = size.height.toFloat()
+            if (vw <= 0f || vh <= 0f) return@Canvas
+            val f = fit()
+            val baseLeft = (vw - f.width) / 2
+            val baseTop = (vh - f.height) / 2
+            // each image keeps its aspect ratio inside the shared frame: never stretched
+            fun drawFitted(image: ImageBitmap, clip: Rect) {
+                val s = minOf(f.width / image.width, f.height / image.height)
+                val dw = image.width * s
+                val dh = image.height * s
+                clipRect(clip.left, clip.top, clip.right, clip.bottom) {
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset((baseLeft + (f.width - dw) / 2).roundToInt(), (baseTop + (f.height - dh) / 2).roundToInt()),
+                        dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+                    )
+                }
+            }
+            val split = if (side.verticalDivider) fraction * vw else fraction * vh
+            val snapClip = when (side) {
+                SnapshotSide.LEFT -> Rect(0f, 0f, split, vh)
+                SnapshotSide.RIGHT -> Rect(split, 0f, vw, vh)
+                SnapshotSide.TOP -> Rect(0f, 0f, vw, split)
+                SnapshotSide.BOTTOM -> Rect(0f, split, vw, vh)
+            }
+            val curClip = when (side) {
+                SnapshotSide.LEFT -> Rect(split, 0f, vw, vh)
+                SnapshotSide.RIGHT -> Rect(0f, 0f, split, vh)
+                SnapshotSide.TOP -> Rect(0f, split, vw, vh)
+                SnapshotSide.BOTTOM -> Rect(0f, 0f, vw, split)
+            }
+            drawFitted(currentImage, curClip)
+            drawFitted(snapshotImage, snapClip)
+            if (side.verticalDivider) {
+                drawLine(Color.Black, Offset(split, 0f), Offset(split, vh), 6f)
+                drawLine(Color.White, Offset(split, 0f), Offset(split, vh), 2f)
+            } else {
+                drawLine(Color.Black, Offset(0f, split), Offset(vw, split), 6f)
+                drawLine(Color.White, Offset(0f, split), Offset(vw, split), 2f)
+            }
+        }
+        // side labels, divider handle and the ✕ exit handle on top
+        Box(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val labelBg = Modifier.background(Color.Black.copy(alpha = 0.45f))
+            Text(
+                "snapshot",
+                Modifier.align(when (side) {
+                    SnapshotSide.LEFT, SnapshotSide.TOP -> Alignment.TopStart
+                    SnapshotSide.RIGHT -> Alignment.TopEnd
+                    SnapshotSide.BOTTOM -> Alignment.BottomStart
+                }).then(labelBg).padding(4.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall,
+            )
+            Text(
+                "current",
+                Modifier.align(when (side) {
+                    SnapshotSide.LEFT, SnapshotSide.TOP -> Alignment.TopEnd
+                    SnapshotSide.RIGHT -> Alignment.TopStart
+                    SnapshotSide.BOTTOM -> Alignment.BottomEnd
+                }).then(labelBg).padding(4.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall,
+            )
+            if (side.verticalDivider) {
+                Box(
+                    Modifier.align(Alignment.CenterStart)
+                        .offset { IntOffset((fractionState * size.width - with(density) { 14.dp.toPx() }).roundToInt(), 0) }
+                        .width(28.dp).fillMaxHeight()
+                        .pointerInput(side) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                onFraction((fractionState + drag.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                            }
+                        }
+                        .pointerInput(side) { detectTapGestures { onSide(side.next()) } },
+                )
+            } else {
+                Box(
+                    Modifier.align(Alignment.TopStart)
+                        .offset { IntOffset(0, (fractionState * size.height - with(density) { 14.dp.toPx() }).roundToInt()) }
+                        .fillMaxWidth().height(28.dp)
+                        .pointerInput(side) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                onFraction((fractionState + drag.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f))
+                            }
+                        }
+                        .pointerInput(side) { detectTapGestures { onSide(side.next()) } },
+                )
+            }
+            IconButton(
+                onClick = onExit,
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .offset {
+                        val x = if (side.verticalDivider) fractionState * size.width else size.width / 2f
+                        val y = if (side.verticalDivider) size.height / 2f else fractionState * size.height
+                        with(density) { IntOffset((x - 16.dp.toPx()).roundToInt(), (y - 16.dp.toPx()).roundToInt()) }
+                    }
+                    .size(32.dp)
+                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+            ) { Icon(painterResource(R.drawable.ic_close), "Exit comparison") }
+        }
     }
 }
 
