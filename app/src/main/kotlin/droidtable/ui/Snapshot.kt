@@ -64,3 +64,37 @@ object SnapshotRollback {
     fun canRollback(session: EditSession, snapshot: SnapshotState): Boolean =
         session.historyStartsWith(snapshot.historyPrefix)
 }
+
+/**
+ * A snapshot being captured: the edit state frozen when "Take snapshot" was pressed. The preview
+ * bitmap is attached only when a render of exactly the current edits completes — either immediately
+ * (the visible preview already shows them) or later via the ViewModel's pending capture — so a queued
+ * newer edit never produces a stale capture (decided 2026-11-24: wait for the fresh render).
+ */
+class SnapshotCapture(
+    val id: Long,
+    val photoKey: String,
+    val takenAtMillis: Long,
+    val savedCursor: Int,
+    val historyIndex: Int,
+    historyPrefix: List<SidecarEdit>,
+    edits: List<SidecarEdit>,
+) {
+    /** The session's [EditSession.history] at capture, copied. */
+    val historyPrefix: List<SidecarEdit> = historyPrefix.toList()
+
+    /** The pending edits at capture, copied; the bitmap must be a render of exactly these. */
+    val edits: List<SidecarEdit> = edits.toList()
+
+    /** The immutable [SnapshotState] once the preview geometry is known. */
+    fun toState(width: Int, height: Int) =
+        SnapshotState(id, photoKey, takenAtMillis, savedCursor, historyIndex, historyPrefix, width, height)
+
+    companion object {
+        /** Freezes [session]'s current edit state as a capture with id [id]. */
+        fun of(session: EditSession, id: Long, photoKey: String, takenAtMillis: Long) = SnapshotCapture(
+            id, photoKey, takenAtMillis, session.activeSavedEnd, session.historyIndex,
+            session.history.toList(), session.edits.toList(),
+        )
+    }
+}

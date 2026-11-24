@@ -719,6 +719,12 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
                 x.params.contentEquals(y.params) && sameBytes(x.blend, y.blend) && Masks.formsEqual(x.masks, y.masks)
         }
 
+    /** Whether the pending [edits] are identical to [other] (same steps, params, enabled, blend, masks). */
+    fun sameEditsAs(other: List<SidecarEdit>): Boolean = sameEdits(edits, other)
+
+    /** Whether two edit lists are identical — the comparison [edits] uses against the baseline. */
+    fun sameEditLists(a: List<SidecarEdit>, b: List<SidecarEdit>): Boolean = sameEdits(a, b)
+
     private fun sameBytes(a: ByteArray?, b: ByteArray?): Boolean =
         (a == null && b == null) || (a != null && b != null && a.contentEquals(b))
 

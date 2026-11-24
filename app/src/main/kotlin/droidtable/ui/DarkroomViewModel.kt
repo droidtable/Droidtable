@@ -274,6 +274,71 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         snapshotBitmaps.clear()
         snapshots = emptyList()
         comparingId = null
+        pendingCapture = null
+        lastRenderedEdits = emptyList()
+    }
+
+    /** A snapshot capture waiting for a render of the current edits (the stale-render guard, docs/snapshot-comparison.md S2). */
+    private var pendingCapture: SnapshotCapture? = null
+
+    /** The edits the visible ready preview was rendered from; set by [renderLatest] on success. */
+    private var lastRenderedEdits: List<SidecarEdit> = emptyList()
+
+    /** The next snapshot id. */
+    private var nextSnapshotId = 1L
+
+    /**
+     * The snapshot menu's "Take snapshot" (docs/snapshot-comparison.md): freezes the current edit state
+     * and stores a copy of the preview rendered from exactly those edits. While a newer edit is still
+     * rendering or queued, the capture waits for that render ([pendingCapture]) instead of labelling the
+     * older bitmap as the current state. Taking a snapshot never changes [comparingId].
+     */
+    fun takeSnapshot() {
+        val m = model ?: return
+        val photo = current ?: return
+        if (busy) return
+        if (cropEditing != null || rotateEditing != null || perspectiveEditing != null || autoPick != null ||
+            vignetteEditing != null || maskEditing != null || retouchEditing != null || denoiseEditing != null ||
+            graduatedndEditing != null
+        ) {
+            message = "Close the open editor before taking a snapshot."
+            return
+        }
+        val capture = SnapshotCapture.of(m.session, nextSnapshotId, photo.key, System.currentTimeMillis())
+        nextSnapshotId++
+        val ready = preview as? DarkroomPreview.Ready
+        if (ready != null && !rendering && !scheduler.active && m.session.sameEditsAs(lastRenderedEdits)) {
+            // the visible preview is a render of exactly the current edits: capture it now
+            storeSnapshot(capture, ready.bitmap)
+        } else {
+            pendingCapture = capture
+            scheduler.request()
+            message = "Capturing snapshot…"
+        }
+    }
+
+    /**
+     * Stores [capture] with an independent copy of [bitmap] as a new snapshot — never the mutable preview
+     * bitmap, which the next render may replace. Beyond [MAX_SNAPSHOTS] the oldest snapshot is replaced
+     * (its bitmap recycled); a failed copy leaves the previous snapshots unchanged.
+     */
+    private fun storeSnapshot(capture: SnapshotCapture, bitmap: Bitmap) {
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        if (copy == null) {
+            message = "The snapshot could not be captured: no readable preview."
+            return
+        }
+        val state = capture.toState(copy.width, copy.height)
+        var list = snapshots
+        if (list.size >= MAX_SNAPSHOTS) {
+            val oldest = list.first()
+            snapshotBitmaps.remove(oldest.id)?.recycle()
+            if (comparingId == oldest.id) comparingId = null
+            list = list.drop(1)
+        }
+        snapshotBitmaps[state.id] = copy
+        snapshots = list + state
+        message = "Snapshot taken (${state.width} x ${state.height} px)."
     }
 
     var message by mutableStateOf<String?>(null)
@@ -1724,12 +1789,21 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             if (model === m) {
                 preview = result
                 if (result is DarkroomPreview.Ready) {
+                    lastRenderedEdits = edits
                     m.cropRendered(frameKey, result.bitmap.width, result.bitmap.height)
                     showPanels(m)
                     // a save happened while this render was queued: this bitmap carries the saved edits
                     if (thumbnailSavePending) {
                         thumbnailSavePending = false
                         storeThumbnail()
+                    }
+                    // a snapshot capture waiting for a render of the current edits takes this bitmap:
+                    // the bitmap shows exactly the session's edits, so the capture is re-frozen from
+                    // the session and stored (decided 2026-11-24: wait for the fresh render)
+                    val pc = pendingCapture
+                    if (pc != null && m.session.sameEditsAs(edits)) {
+                        pendingCapture = null
+                        storeSnapshot(SnapshotCapture.of(m.session, pc.id, pc.photoKey, pc.takenAtMillis), result.bitmap)
                     }
                 } else {
                     thumbnailSavePending = false

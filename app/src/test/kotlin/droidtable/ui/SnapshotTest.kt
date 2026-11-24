@@ -138,4 +138,43 @@ class SnapshotTest {
         assertEquals(1, s.historyIndex)
         assertEquals(s.savedEnd, s.activeSavedEnd)
     }
+
+    @Test
+    fun aCaptureFreezesTheEditStateAtTakeTime() {
+        val s = session()
+        assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.5f))
+        val cap = SnapshotCapture.of(s, 3L, "photo-key", 1234L)
+        // later edits do not change the frozen capture
+        assertEquals(EditOutcome.APPLIED, s.adjustLocalContrastDetail(0.2f))
+        assertEquals(3L, cap.id)
+        assertEquals("photo-key", cap.photoKey)
+        assertEquals(1234L, cap.takenAtMillis)
+        assertEquals(s.savedEnd, cap.savedCursor)
+        assertEquals(1, cap.historyIndex)
+        assertEquals(listOf("exposure"), cap.historyPrefix.map { it.operation })
+        assertEquals(listOf("exposure"), cap.edits.map { it.operation })
+        // the stored state keeps the frozen edit state and takes the bitmap's geometry
+        val state = cap.toState(1024, 768)
+        assertEquals(1024, state.width)
+        assertEquals(768, state.height)
+        assertEquals(1, state.historyIndex)
+        assertEquals(listOf("exposure"), state.historyPrefix.map { it.operation })
+        assertEquals(3L, state.id)
+    }
+
+    @Test
+    fun editListsCompareByContent() {
+        val s = session()
+        assertTrue(s.sameEditsAs(emptyList()))
+        assertTrue(s.sameEditLists(emptyList(), emptyList()))
+        assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.5f))
+        val copy = s.edits.toList()
+        assertTrue(s.sameEditsAs(copy))
+        assertTrue(s.sameEditLists(copy, copy.toList()))
+        assertFalse(s.sameEditsAs(emptyList()))
+        assertFalse(s.sameEditLists(copy, emptyList()))
+        assertEquals(EditOutcome.APPLIED, s.adjustExposure(0.25f))
+        assertFalse(s.sameEditsAs(copy)) // the params changed
+        assertFalse(s.sameEditLists(copy, s.edits))
+    }
 }
