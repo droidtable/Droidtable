@@ -61,4 +61,11 @@ parcelable InfoRequest {
     int geometryPriority;
     /** Protocol 14: the instance priority (multi_priority) the AgX pick targets sample (dd_host_agx_pick). */
     int pickPriority;
+    /** Protocol 15: the module whose input pickTarget `pickStats` measures (dd_host_pick_stats), at pickPriority. */
+    String pickOperation;
+    /**
+     * Protocol 15: non-empty asks for this module's default params for the open image (dd_host_module_defaults, its
+     * reload_defaults with the EXIF and workflow), delivered as EngineResult.moduleDefaults.
+     */
+    String defaultsOperation;
 }

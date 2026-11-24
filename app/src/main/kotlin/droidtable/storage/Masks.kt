@@ -544,7 +544,7 @@ object Masks {
     val BLENDING_OPERATIONS = setOf(
         "exposure", "bilat", "sharpen", "channelmixerrgb", "colorbalancergb", "highlights", "vignette",
         "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans", "hazeremoval", "hotpixels",
-        "cacorrectrgb", "grain", "censorize", "blurs", "colorharmonizer", "retouch", "graduatednd", "agx",
+        "cacorrectrgb", "grain", "censorize", "blurs", "colorharmonizer", "retouch", "graduatednd", "agx", "filmicrgb",
     )
 
     /** The `rdf:Seq` child of the description's `darktable:[localName]` element (as in [SidecarModules]). */

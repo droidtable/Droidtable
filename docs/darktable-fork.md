@@ -339,3 +339,11 @@ bit 31 (`DD_EDIT_CAPABILITY_AGX`), `dd_host_agx_pick` (AgX's picker statistics a
 denoised area picker) and `dd_host_effective_exposure` ("read exposure"), with their JNI bindings for app protocol 14.
 Proof: `tools/Test-HostAgx.ps1`. The owner's phone check passed (2026-11-23); the tag is pushed to the fork and pinned in
 `compatibility/darktable-target.json`.
+
+## Filmic rgb (dd.45, 2026-11-24)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.45` on `dddf6ace04`; the fork is unchanged): `filmicrgb` editable
+(`editable_modules_ext` bit 0), `dd_host_module_defaults`, `dd_host_pick_stats` and `dd_host_render_filmic_mask` with
+their JNI bindings for app protocol 15. The highlight reconstruction mask is computed in the adapter (filmic's own
+display needs the GUI), so no engine guard was needed. Proof: `tools/Test-HostFilmic.ps1`. Push the tag and pin it after
+the owner's phone check.

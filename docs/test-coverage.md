@@ -93,7 +93,7 @@ Instance counts appear in parentheses.
 | legacy equalizer | `equalizer` | — not tested | — | deprecated in darktable |
 | exposure | `exposure` | ✅ tested | sample1.cr2, IMG_7894.CR2 (3), IMG_8136.CR2 (4) |  |
 | filmic | `filmic` | — not tested | — | deprecated in darktable |
-| filmic rgb | `filmicrgb` | — not tested | — |  |
+| filmic rgb | `filmicrgb` | ✅ tested | all fixtures via the filmicrgb host proof | editable since 2026-11-24: a scene/look/display edit and a reconstruction/options edit as a new instance — XMP oracle + pixel-identical desktop reloads (`host-filmicrgb` run); module defaults byte-identical to desktop's auto-applied filmic (filmic workflow); picker statistics and the highlight mask through the probe; `FilmicMathTest` golden against filmicrgb.c; owner phone check open |
 | scale into final size | `finalscale` | ✅ tested (implicit) | every RAW file | never stored in history; darktable runs it in every export |
 | orientation | `flip` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | display encoding | `gamma` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |

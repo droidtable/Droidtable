@@ -32,6 +32,7 @@ object SafRequests {
         workflow: String = EngineProtocol.DEFAULT_WORKFLOW,
         maskOperation: String? = null,
         maskPriority: Int = 0,
+        highlightMask: Boolean = false,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -54,6 +55,7 @@ object SafRequests {
                 this.workflow = workflow
                 this.maskOperation = maskOperation ?: ""
                 this.maskPriority = maskPriority
+                this.highlightMask = highlightMask
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -82,6 +84,8 @@ object SafRequests {
         geometryOperation: String? = null,
         geometryPriority: Int = 0,
         pickPriority: Int = 0,
+        pickOperation: String? = null,
+        defaultsOperation: String? = null,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -106,6 +110,8 @@ object SafRequests {
                 this.geometryOperation = geometryOperation ?: ""
                 this.geometryPriority = geometryPriority
                 this.pickPriority = pickPriority
+                this.pickOperation = pickOperation ?: ""
+                this.defaultsOperation = defaultsOperation ?: ""
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

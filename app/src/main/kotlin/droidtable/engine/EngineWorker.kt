@@ -40,12 +40,18 @@ class WorkRequest(
     val maskOperation: String? = null,
     /** Protocol 10: the instance priority of [maskOperation]. */
     val maskPriority: Int = 0,
+    /** Protocol 15: with [maskOperation] filmicrgb, its highlight reconstruction mask (dd_host_render_filmic_mask). */
+    val highlightMask: Boolean = false,
     /** Session info only (protocol 12): with [maskGeometryGrid], the geometry in this instance's own frame (dd_host_module_geometry). */
     val geometryOperation: String? = null,
     /** Protocol 12: the instance priority of [geometryOperation]. */
     val geometryPriority: Int = 0,
     /** Protocol 14: the agx instance priority the AgX pick targets sample (EngineProtocol.PICK_AGX). */
     val pickPriority: Int = 0,
+    /** Protocol 15: the module [EngineProtocol.PICK_STATS] measures at (with [pickPriority]). */
+    val pickOperation: String? = null,
+    /** Protocol 15: asks for this module's default params for the open image (dd_host_module_defaults). */
+    val defaultsOperation: String? = null,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -77,6 +83,10 @@ class WorkResult(
     val maskGeometry: FloatArray? = null,
     /** Protocol 11: the open image's blending-capable module operations, comma-separated (dd_host_blending_operations); null when not queried. */
     val blendingOps: String? = null,
+    /** Protocol 15: the default params of [WorkRequest.defaultsOperation]; null when not requested. */
+    val moduleDefaults: ByteArray? = null,
+    /** Protocol 15: [EngineProtocol.PICK_STATS]' values (mean, min, max RGB and the mean's luminance); null when not requested. */
+    val pickStats: FloatArray? = null,
 )
 
 /**
@@ -195,7 +205,34 @@ class EngineWorker(
                         WorkResult(id, EngineOutcome.SUCCESS, maskGeometry = geometry.values, blendingOps = current.blendingOps)
                     }
                 }
+                request.defaultsOperation?.let { op ->
+                    // protocol 15: a module's defaults for the open image (its reload_defaults)
+                    if (op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickTarget != null || request.pickBox != null) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid module defaults request")
+                    }
+                    val defaults = bridge.moduleDefaults(current.handle, op)
+                    return if (!defaults.ok) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, moduleDefaults = defaults.params, blendingOps = current.blendingOps)
+                    }
+                }
                 val box = request.pickBox
+                if (request.pickTarget == EngineProtocol.PICK_STATS) {
+                    // protocol 15: desktop's area picker statistics at a module instance's input
+                    val op = request.pickOperation
+                    if (box == null || box.size != 4 || box.any { it < 0.0 || it > 1.0 } || box[2] <= box[0] || box[3] <= box[1] ||
+                        op == null || op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickPriority < 0
+                    ) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid pick statistics request")
+                    }
+                    val stats = bridge.pickStats(current.handle, op, request.pickPriority, box)
+                    return if (!stats.ok || stats.values.size != EngineProtocol.PICK_STATS_COUNT) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, stats.status, stats.stage, stats.nativeCode, stats.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, pickStats = stats.values, blendingOps = current.blendingOps)
+                    }
+                }
                 if (request.pickTarget == EngineProtocol.PICK_EFFECTIVE_EXPOSURE) {
                     // AgX's "read exposure": no region, the preferred exposure instance's effective EV
                     if (box != null) return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "The effective exposure takes no pick box")
@@ -387,7 +424,9 @@ class EngineWorker(
         val png = File(current.directory, "render.png")
         try {
             // protocol 10: a mask preview renders the module's mask (dd_host_render_mask) as the PNG
-            val produced = if (request.maskOperation != null)
+            val produced = if (request.maskOperation != null && request.highlightMask)
+                bridge.renderFilmicMask(current.handle, request.maskPriority, png.path, request.maxDimension)
+            else if (request.maskOperation != null)
                 bridge.renderMask(current.handle, request.maskOperation, request.maskPriority, png.path, request.maxDimension)
             else
                 bridge.renderPreview(current.handle, png.path, request.maxDimension)
@@ -523,11 +562,12 @@ class EngineWorker(
         if (kind == Kind.RENDER) {
             val maskOp = request.maskOperation
             when {
-                maskOp == null -> Unit
+                maskOp == null -> if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"
                 maskOp.isEmpty() -> return "An empty mask operation is not a mask preview"
                 request.sessionKey.isEmpty() -> return "A mask preview is a preview render and needs a session key"
                 maskOp !in EngineProtocol.EDITABLE_OPERATIONS -> return "Unsupported mask operation: $maskOp"
                 request.maskPriority < 0 -> return "Negative mask instance priority"
+                request.highlightMask && maskOp != "filmicrgb" -> return "A highlight mask preview needs filmicrgb"
             }
         }
         return validateCommon(request, writesSidecar)

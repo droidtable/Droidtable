@@ -110,6 +110,8 @@ class EngineService : Service() {
                     autoValue = result.autoValue
                     maskGeometry = result.maskGeometry
                     blendingOperations = result.blendingOps
+                    moduleDefaults = result.moduleDefaults
+                    pickStats = result.pickStats
                 },
             )
         } catch (e: Exception) {
@@ -173,6 +175,7 @@ class EngineService : Service() {
             workflow = fields.workflow ?: "",
             maskOperation = (request as? RenderRequest)?.maskOperation?.takeUnless { it.isEmpty() },
             maskPriority = (request as? RenderRequest)?.maskPriority ?: 0,
+            highlightMask = (request as? RenderRequest)?.highlightMask ?: false,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
@@ -214,6 +217,8 @@ class EngineService : Service() {
             geometryOperation = request.geometryOperation?.takeUnless { it.isEmpty() },
             geometryPriority = request.geometryPriority,
             pickPriority = request.pickPriority,
+            pickOperation = request.pickOperation?.takeUnless { it.isEmpty() },
+            defaultsOperation = request.defaultsOperation?.takeUnless { it.isEmpty() },
             edits = request.edits?.map {
                 WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),

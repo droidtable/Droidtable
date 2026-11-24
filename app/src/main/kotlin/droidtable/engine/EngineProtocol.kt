@@ -32,9 +32,13 @@ object EngineProtocol {
      * 14 adds AgX's pickers and its "read exposure" button to session info: the pick targets [PICK_AGX_MIN],
      * [PICK_AGX_MAX] and [PICK_AGX_LUMINANCE] (dd_host_agx_pick at the agx instance InfoRequest.pickPriority)
      * and [PICK_EFFECTIVE_EXPOSURE] (dd_host_effective_exposure, no pick box), all delivered as EngineResult.autoValue.
+     * 15 adds filmic rgb: module defaults for the open image (InfoRequest.defaultsOperation, dd_host_module_defaults,
+     * EngineResult.moduleDefaults), picker statistics at any module's input (pick target [PICK_STATS] with
+     * InfoRequest.pickOperation/pickPriority, dd_host_pick_stats, EngineResult.pickStats) and the highlight
+     * reconstruction mask preview (RenderRequest.highlightMask, dd_host_render_filmic_mask).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 14
+    const val VERSION = 15
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -80,8 +84,12 @@ object EngineProtocol {
     val PICK_AGX = setOf(PICK_AGX_MIN, PICK_AGX_MAX, PICK_AGX_LUMINANCE)
     /** AgX's "read exposure": the preferred exposure instance's effective EV (dd_host_effective_exposure); no pick box. */
     const val PICK_EFFECTIVE_EXPOSURE = "effectiveExposure"
+    /** Picker statistics at InfoRequest.pickOperation's input (dd_host_pick_stats, protocol 15), as EngineResult.pickStats. */
+    const val PICK_STATS = "pickStats"
+    /** The number of values of a [PICK_STATS] answer (DD_PICK_STATS_COUNT). */
+    const val PICK_STATS_COUNT = 10
     val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE + PICK_AGX +
-        PICK_EFFECTIVE_EXPOSURE
+        PICK_EFFECTIVE_EXPOSURE + PICK_STATS
     const val MAX_DIMENSION = 32768
 
     /** Grid sizes the engine accepts for the mask geometry (DD_MASK_GRID_MIN..MAX in droidtable_host.h). */
@@ -92,11 +100,11 @@ object EngineProtocol {
     /**
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
      * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer, framing, denoise (profiled),
-     * external raster masks, graduated density, AgX of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * external raster masks, graduated density, AgX, filmic rgb of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 32
+    const val MAX_EDITS = 33
     /** Retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), so the wire cap is 16 KiB. */
     const val MAX_PARAMS_BYTES = 16384
     /**
@@ -108,7 +116,7 @@ object EngineProtocol {
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
             "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
-            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx")
+            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx", "filmicrgb")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

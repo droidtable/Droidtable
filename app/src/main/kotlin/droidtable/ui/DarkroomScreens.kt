@@ -1056,6 +1056,8 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
             if (panel.id == DarkroomModel.CROP) CropControls(model)
+            // filmic rgb: desktop's graph sits above its notebook
+            if (panel.operation == DarkroomModel.FILMIC) FilmicGraph(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
             if (panel.pages.isNotEmpty()) {
                 val isColorEqualizer = panel.operation == "colorequal"
                 // the color equalizer's options tab only exists while its node sliders are shown, like desktop
@@ -1075,6 +1077,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             if (panel.operation == "colorharmonizer") {
                 // draws its own rule combobox, hue sliders with rainbow tracks, swatches and saturation section
                 ColorHarmonizerPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
+            if (panel.operation == DarkroomModel.FILMIC) {
+                FilmicPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
                 return@Column
             }
             if (panel.operation == DarkroomModel.AGX) {

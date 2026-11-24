@@ -96,6 +96,8 @@ class PerspectiveEditing(
 class AutoPick(
     val fieldId: String, val bitmap: Bitmap, val instance: Int = 0,
     val agx: AgxMath.Picker? = null, val hint: String? = null,
+    /** A filmic rgb picker ([fieldId] the card's panel id): dd_host_pick_stats applied by [DarkroomModel.filmicApplyPick]. */
+    val filmic: FilmicMath.Picker? = null,
 )
 
 /** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
@@ -867,6 +869,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     // database when the module is switched on (dd_host_lens_defaults)
                     opened.lensSearchable = result.session.raw &&
                         SidecarModules.instanceState(result.session.parsedOf(result.session.opened.bytes), "lens", 0) is InstanceState.Absent
+                    // filmic rgb's RAW defaults depend on the photo: asked from the engine when it is switched on
+                    opened.filmicSearchable = result.session.raw &&
+                        SidecarModules.instanceState(result.session.parsedOf(result.session.opened.bytes), "filmicrgb", 0) is InstanceState.Absent
+                    filmicMaskPanel = null
                     model = opened
                     createsSidecar = result.createsSidecar
                     showPanels(model!!)
@@ -925,6 +931,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             searchLensDefaults(m)
             return
         }
+        if (outcome == EditOutcome.NO_SUCH_INSTANCE && moduleId == DarkroomModel.FILMIC && on && m.filmicSearchable) {
+            // a RAW without filmic rgb: its defaults (exposure-dependent black/white, hardness) come from the engine
+            fetchFilmicDefaults(m)
+            return
+        }
+        if (!on && moduleId.substringBefore('#') == DarkroomModel.FILMIC && filmicMaskPanel == moduleId) filmicMaskPanel = null
         message = if (outcome == EditOutcome.APPLIED) null else "This module cannot be switched for this photo ($outcome)."
         showPanels(m)
         scheduler.request()
@@ -952,7 +964,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 if (model !== m) return@launch
                 val lensParams = result.lensParams
                 if (result.outcome == EngineOutcome.SUCCESS && result.lensFound && lensParams != null && lensParams.isNotEmpty()) {
-                    m.session.absentDefaults = mapOf("lens" to lensParams!!)
+                    m.session.absentDefaults = m.session.absentDefaults + ("lens" to lensParams!!)
                     m.setModuleOn(DarkroomModel.LENS, true)
                     message = null
                 } else {
@@ -970,6 +982,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     fun selectPage(moduleId: String, page: String) {
         val m = model ?: return
+        // like desktop's gui_focus: leaving the reconstruct tab hides filmic's highlight mask
+        if (filmicMaskPanel != null && page != ModuleLayouts.FILMIC_PAGE_RECONSTRUCT) { filmicMaskPanel = null; scheduler.request() }
         m.selectPage(moduleId, page)
         showPanels(m)
     }
@@ -1174,6 +1188,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val pick = autoPick ?: return
         autoPick = null
         pick.agx?.let { which -> acceptAgxPick(m, photo, pick, which, box); return }
+        pick.filmic?.let { which -> acceptFilmicPick(m, photo, pick, which, box); return }
         val app = getApplication<Application>()
         viewModelScope.launch {
             val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
@@ -1245,6 +1260,109 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             message = if (outcome == EditOutcome.APPLIED) null else "The exposure could not be applied ($outcome)."
             showPanels(m)
             scheduler.request()
+        }
+    }
+
+    // ---- filmic rgb ----
+
+    /** The filmic rgb card's params for its graph and dependent controls. */
+    fun filmicParams(panelId: String): FilmicParams? = model?.filmicParams(panelId)
+
+    /** The filmic graph's view (desktop's conf `graph_view`) and its axis labels toggle (`graph_show_labels`). */
+    var filmicGraphView by mutableStateOf(FilmicMath.GraphView.LOOK)
+    var filmicGraphLabels by mutableStateOf(true)
+
+    /**
+     * The filmic rgb card ("filmicrgb" or "filmicrgb#N") whose highlight reconstruction mask the preview shows
+     * (desktop's "display highlight reconstruction mask"), or `null`. Leaving the reconstruct tab, switching the
+     * module off, saving or opening another photo hides it, like desktop's gui_focus.
+     */
+    var filmicMaskPanel by mutableStateOf<String?>(null)
+        private set
+
+    fun toggleFilmicMask(panelId: String) {
+        filmicMaskPanel = if (filmicMaskPanel == panelId) null else panelId
+        scheduler.request()
+    }
+
+    /** A filmic picker button (gray, white, black, "auto tune levels"): opens the region editor on the preview. */
+    fun openFilmicPick(panelId: String, which: FilmicMath.Picker) {
+        val m = model ?: return
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The picker needs the preview first."; return }
+        autoPick = AutoPick(panelId, ready.bitmap, m.instanceOf(panelId), filmic = which, hint = FilmicPanelLayout.pickHint(which))
+    }
+
+    private fun acceptFilmicPick(m: DarkroomModel, photo: PhotoItem, pick: AutoPick, which: FilmicMath.Picker, box: DoubleArray) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.key, workflow = photoWorkflow.value, pickBox = box,
+                    pickTarget = EngineProtocol.PICK_STATS, pickPriority = pick.instance, pickOperation = DarkroomModel.FILMIC,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "Cannot measure the image: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                val stats = result.pickStats
+                if (result.outcome == EngineOutcome.SUCCESS && stats != null && stats.size == EngineProtocol.PICK_STATS_COUNT) {
+                    val outcome = m.filmicApplyPick(pick.fieldId, which, stats)
+                    message = if (outcome == EditOutcome.APPLIED) null else "The picked value could not be applied ($outcome)."
+                } else {
+                    message = "The measurement failed: ${result.outcome}: ${result.message}"
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
+        }
+    }
+
+    /** Filmic rgb on a RAW that lacks it: the engine's defaults for this photo (dd_host_module_defaults), then switch on. */
+    private fun fetchFilmicDefaults(m: DarkroomModel) {
+        val photo = current ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.key, workflow = photoWorkflow.value, defaultsOperation = DarkroomModel.FILMIC,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "The filmic rgb defaults cannot be requested: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                val defaults = result.moduleDefaults
+                if (result.outcome == EngineOutcome.SUCCESS && defaults != null && defaults.size == ModuleLayouts.FILMIC_SIZE) {
+                    m.session.absentDefaults = m.session.absentDefaults + (DarkroomModel.FILMIC to defaults)
+                    val outcome = m.setModuleOn(DarkroomModel.FILMIC, true)
+                    message = if (outcome == EditOutcome.APPLIED) null else "Filmic rgb cannot be switched on for this photo ($outcome)."
+                } else {
+                    m.filmicSearchable = false
+                    message = "The filmic rgb defaults failed: ${result.outcome}: ${result.message}"
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
         }
     }
 
@@ -1835,16 +1953,20 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val photo = current ?: return
         val edits = m.session.edits.toList()
         val frameKey = m.cropFrameKey()
+        // filmic's highlight reconstruction mask replaces the preview, like desktop's center view
+        val maskPanel = filmicMaskPanel
         if (preview !is DarkroomPreview.Ready) preview = DarkroomPreview.Rendering
         rendering = true
         try {
-            val result = withContext(Dispatchers.IO) { render(photo, m, edits) }
+            val result = withContext(Dispatchers.IO) { render(photo, m, edits, maskPanel) }
             if (model === m) {
                 preview = result
                 if (result is DarkroomPreview.Ready) {
                     lastRenderedEdits = edits
                     m.cropRendered(frameKey, result.bitmap.width, result.bitmap.height)
                     showPanels(m)
+                    // a mask preview is no thumbnail or snapshot: those wait for the next normal render
+                    if (maskPanel != null) return
                     // a save happened while this render was queued: this bitmap carries the saved edits
                     if (thumbnailSavePending) {
                         thumbnailSavePending = false
@@ -1872,6 +1994,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val photo = current ?: return
         val chosen = folder ?: return
         if (busy) return
+        if (filmicMaskPanel != null) { filmicMaskPanel = null; scheduler.request() }
         busy = true
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
@@ -1956,7 +2079,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * it and the sidecar stay the same, the engine keeps the photo open and reprocesses only from the first
      * changed module.
      */
-    private suspend fun render(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>): DarkroomPreview {
+    private suspend fun render(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>, filmicMask: String? = null): DarkroomPreview {
         val app = getApplication<Application>()
         val started = System.nanoTime()
         // Own files per render: a render the UI stopped waiting for may still be writing its files.
@@ -1970,6 +2093,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), sidecarUri, Uri.fromFile(previewFile), PREVIEW_MAX_DIMENSION, edits,
                 sessionKey = photo.key, workflow = photoWorkflow.value,
+                maskOperation = filmicMask?.let { DarkroomModel.FILMIC }, maskPriority = filmicMask?.let { m.instanceOf(it) } ?: 0,
+                highlightMask = filmicMask != null,
             )
         } catch (e: Exception) {
             baselineFile.delete()

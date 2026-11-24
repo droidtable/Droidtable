@@ -62,6 +62,10 @@ import java.util.concurrent.TimeUnit
  * AgX option: `agxpick=X0:Y0:X1:Y1` asks the open preview session for AgX's picker statistics of that box at agx
  * instance 0 (protocol 14, dd_host_agx_pick: min, max, luminance) and the effective exposure (dd_host_effective_exposure)
  * and logs them as `agxpick min= max= luminance= exposure=` instead of rendering.
+ * Filmic options (protocol 15): `filmic=X0:Y0:X1:Y1` logs filmic rgb's module defaults for the open image
+ * (dd_host_module_defaults, hex) and the picker statistics of that box at its instance 0 (dd_host_pick_stats) as
+ * `filmic defaults= stats=`, then renders its highlight reconstruction mask (dd_host_render_filmic_mask) to
+ * `render-n.png` instead of the image.
  * Output of job n lands in `render-n.png` next to the inputs. The UI process stays alive whatever happens.
  */
 class EngineDebugActivity : Activity() {
@@ -88,6 +92,8 @@ class EngineDebugActivity : Activity() {
         val geometryOp: String? = null,
         /** `agxpick=X0:Y0:X1:Y1`: AgX's picker statistics of that box and the effective exposure (protocol 14). */
         val agxPick: DoubleArray? = null,
+        /** `filmic=X0:Y0:X1:Y1`: filmic rgb's defaults, pick statistics and highlight mask (protocol 15). */
+        val filmic: DoubleArray? = null,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,6 +135,7 @@ class EngineDebugActivity : Activity() {
                     "geometry" in options,
                     options.firstOrNull { it.startsWith("geomop=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("agxpick=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
+                    options.firstOrNull { it.startsWith("filmic=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
                 )
             }
         }
@@ -188,6 +195,10 @@ class EngineDebugActivity : Activity() {
         }
         if (job.save) {
             saveEdit(job, n, raw, xmp, rawHash, session, started)
+            return
+        }
+        job.filmic?.let { box ->
+            logFilmic(job, n, raw, xmp, rawHash, box, output, started)
             return
         }
         job.agxPick?.let { box ->
@@ -302,6 +313,47 @@ class EngineDebugActivity : Activity() {
             TAG,
             "#$n case=${job.label} geometry outcome=${result?.outcome} values=${values?.size} ms=$ms " +
                 "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+        )
+    }
+
+    /** Filmic rgb's protocol 15 calls through Binder + JNI: module defaults, pick statistics, the highlight mask render. */
+    private fun logFilmic(job: Job, n: Int, raw: File, xmp: File, rawHash: String, box: DoubleArray, output: File, started: Long) {
+        fun info(configure: (DoubleArray?) -> InfoRequest): EngineResult? {
+            val request = configure(box)
+            return try {
+                client.sessionInfo(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
+            } catch (t: Throwable) {
+                null
+            } finally {
+                SafRequests.closeInfo(request)
+            }
+        }
+        val key = Uri.fromFile(raw).toString()
+        val defaults = info {
+            SafRequests.createInfo(contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), sessionKey = key,
+                workflow = job.workflow.value, defaultsOperation = "filmicrgb")
+        }
+        val stats = info { b ->
+            SafRequests.createInfo(contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), sessionKey = key,
+                workflow = job.workflow.value, pickBox = b, pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb")
+        }
+        val request = SafRequests.create(
+            contentResolver, Uri.fromFile(raw), Uri.fromFile(xmp), Uri.fromFile(output), job.max, emptyList(),
+            sessionKey = key, workflow = job.workflow.value, maskOperation = "filmicrgb", maskPriority = 0, highlightMask = true,
+        )
+        val mask = try {
+            client.render(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            SafRequests.close(request)
+        }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.i(
+            TAG,
+            "#$n case=${job.label} filmic defaults=${defaults?.moduleDefaults?.joinToString("") { "%02x".format(it) } ?: "FAILED(${defaults?.message})"} " +
+                "stats=${stats?.pickStats?.joinToString(",") ?: "FAILED(${stats?.message})"} mask=${mask?.outcome} maskBytes=${output.length()} " +
+                "ms=$ms rawUnchanged=${hash(raw) == rawHash}",
         )
     }
 

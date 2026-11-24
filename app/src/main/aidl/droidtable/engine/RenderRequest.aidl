@@ -44,6 +44,11 @@ parcelable RenderRequest {
     /** Protocol 10: the instance priority (multi_priority) of [maskOperation]; required when it is non-empty. */
     int maskPriority;
     /**
+     * Protocol 15: with maskOperation `filmicrgb`, render filmic rgb's highlight reconstruction mask of that instance
+     * (dd_host_render_filmic_mask, desktop's "display highlight reconstruction mask") instead of its blend mask.
+     */
+    boolean highlightMask;
+    /**
      * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
      * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
      */

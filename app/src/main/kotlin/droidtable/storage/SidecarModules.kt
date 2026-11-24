@@ -1249,6 +1249,105 @@ object ModuleLayouts {
     )
 
     /**
+     * Filmic rgb (filmicrgb v6, 116 bytes, darktable 5.6.2 filmicrgb.c dt_iop_filmicrgb_params_t): 29 four-byte fields
+     * in struct order — 18 floats, then the preserve-chrominance/color-science enums, the auto-hardness and
+     * custom-gray toggles, the reconstruction iterations (int), the noise distribution and shadows/highlights curve
+     * enums, the ICC black compensation and spline-version fields (no desktop widget, kept unchanged) and the
+     * reconstruction toggle. Desktop's notebook pages (scene, reconstruct, look, display, options), slider ranges, soft
+     * ranges, digits and units (gui_init); values are stored as shown (percent and EV), so no display scaling.
+     * [droidtable.ui.FilmicPanel] draws the card, [droidtable.ui.FilmicMath] holds the spline, graph and cascades.
+     */
+    const val FILMIC_SIZE = 116
+    const val FILMIC_PAGE_SCENE = "scene"
+    const val FILMIC_PAGE_RECONSTRUCT = "reconstruct"
+    const val FILMIC_PAGE_LOOK = "look"
+    const val FILMIC_PAGE_DISPLAY = "display"
+    const val FILMIC_PAGE_OPTIONS = "options"
+    val FILMIC_PAGES = listOf(FILMIC_PAGE_SCENE, FILMIC_PAGE_RECONSTRUCT, FILMIC_PAGE_LOOK, FILMIC_PAGE_DISPLAY, FILMIC_PAGE_OPTIONS)
+    /** filmicrgb.c enum values the GUI logic needs. */
+    const val FILMIC_COLORSCIENCE_V1 = 0
+    const val FILMIC_COLORSCIENCE_V4 = 3
+    const val FILMIC_COLORSCIENCE_V5 = 4
+    const val FILMIC_METHOD_EUCLIDEAN_V1 = 4
+    const val FILMIC_SPLINE_V3 = 2
+    private fun fm(
+        index: Int, id: String, label: String, min: Float, max: Float, neutral: Float, page: String,
+        softMin: Float = min, softMax: Float = max, decimals: Int = 2, toggle: Boolean = false,
+        choices: List<String>? = null, integer: Boolean = false,
+        shownWhen: (((Field) -> Float) -> Boolean)? = null, unselectable: Set<Int> = emptySet(),
+    ) = Field("filmicrgb", 6, FILMIC_SIZE, index * 4, id = id, label = label, min = min, max = max, neutral = neutral,
+        softMin = softMin, softMax = softMax, decimals = if (toggle || choices != null || integer) 0 else decimals,
+        page = page, toggle = toggle, choices = choices, integer = integer, shownWhen = shownWhen,
+        unselectable = unselectable)
+
+    private val CURVE_TYPES = listOf("hard", "soft", "safe")
+    // scene
+    val FM_GREY_SOURCE = fm(0, "fmGreySource", "Middle gray luminance", 0f, 100f, 18.45f, FILMIC_PAGE_SCENE, 0.1f, 36f,
+        shownWhen = { rd -> rd(FM_CUSTOM_GREY) >= 0.5f })
+    val FM_WHITE_SOURCE = fm(2, "fmWhiteSource", "White relative exposure", 0.1f, 16f, 4f, FILMIC_PAGE_SCENE, 2f, 8f)
+    val FM_BLACK_SOURCE = fm(1, "fmBlackSource", "Black relative exposure", -16f, -0.1f, -8f, FILMIC_PAGE_SCENE, -14f, -3f)
+    val FM_SECURITY = fm(8, "fmSecurity", "Dynamic range scaling", -50f, 200f, 0f, FILMIC_PAGE_SCENE, -50f, 50f)
+    // reconstruct
+    val FM_ENABLE_RECONSTRUCTION = fm(28, "fmEnableReconstruction", "Enable highlight reconstruction", 0f, 1f, 0f,
+        FILMIC_PAGE_RECONSTRUCT, toggle = true)
+    val FM_THRESHOLD = fm(3, "fmThreshold", "Threshold", -6f, 6f, 0f, FILMIC_PAGE_RECONSTRUCT)
+    val FM_FEATHER = fm(4, "fmFeather", "Transition", 0.25f, 6f, 3f, FILMIC_PAGE_RECONSTRUCT)
+    val FM_STRUCTURE_VS_TEXTURE = fm(7, "fmStructureVsTexture", "Structure \u2194 texture", -100f, 100f, 0f, FILMIC_PAGE_RECONSTRUCT)
+    val FM_BLOOM_VS_DETAILS = fm(5, "fmBloomVsDetails", "Bloom \u2194 reconstruct", -100f, 100f, 100f, FILMIC_PAGE_RECONSTRUCT)
+    val FM_GREY_VS_COLOR = fm(6, "fmGreyVsColor", "Gray \u2194 colorful details", -100f, 100f, 100f, FILMIC_PAGE_RECONSTRUCT)
+    // look
+    val FM_CONTRAST = fm(14, "fmContrast", "Contrast", 0f, 5f, 1f, FILMIC_PAGE_LOOK, 0.5f, 3f, decimals = 3)
+    val FM_OUTPUT_POWER = fm(12, "fmOutputPower", "Hardness", 1f, 10f, 4f, FILMIC_PAGE_LOOK,
+        shownWhen = { rd -> rd(FM_AUTO_HARDNESS) < 0.5f })
+    val FM_LATITUDE = fm(13, "fmLatitude", "Linear region", 0.01f, 99f, 0.01f, FILMIC_PAGE_LOOK, 0.1f, 90f)
+    val FM_BALANCE = fm(16, "fmBalance", "Shadows \u2194 highlights balance", -50f, 50f, 0f, FILMIC_PAGE_LOOK)
+    val FM_SATURATION = fm(15, "fmSaturation", "Extreme luminance saturation", -200f, 200f, 0f, FILMIC_PAGE_LOOK, -50f, 50f)
+    // display
+    val FM_BLACK_TARGET = fm(10, "fmBlackTarget", "Target black luminance", 0f, 20f, 0.01517634f, FILMIC_PAGE_DISPLAY, decimals = 4)
+    val FM_GREY_TARGET = fm(9, "fmGreyTarget", "Target middle gray", 1f, 50f, 18.45f, FILMIC_PAGE_DISPLAY, decimals = 4,
+        shownWhen = { rd -> rd(FM_CUSTOM_GREY) >= 0.5f })
+    val FM_WHITE_TARGET = fm(11, "fmWhiteTarget", "Target white luminance", 0f, 1600f, 100f, FILMIC_PAGE_DISPLAY,
+        softMax = 100f, decimals = 4)
+    // options
+    val FM_VERSION = fm(19, "fmVersion", "Color science", 0f, 4f, 4f, FILMIC_PAGE_OPTIONS,
+        choices = listOf("v3 (2019)", "v4 (2020)", "v5 (2021)", "v6 (2022)", "v7 (2023)"))
+    val FM_PRESERVE_COLOR = fm(18, "fmPreserveColor", "Preserve chrominance", 0f, 5f, 3f, FILMIC_PAGE_OPTIONS,
+        choices = listOf("no", "max RGB", "luminance Y", "RGB power norm", "RGB euclidean norm (legacy)", "RGB euclidean norm"),
+        shownWhen = { rd -> Math.round(rd(FM_VERSION)) != FILMIC_COLORSCIENCE_V5 })
+    val FM_HIGHLIGHTS = fm(25, "fmHighlights", "Contrast in highlights", 0f, 2f, 0f, FILMIC_PAGE_OPTIONS, choices = CURVE_TYPES)
+    val FM_SHADOWS = fm(24, "fmShadows", "Contrast in shadows", 0f, 2f, 0f, FILMIC_PAGE_OPTIONS, choices = CURVE_TYPES)
+    val FM_CUSTOM_GREY = fm(21, "fmCustomGrey", "Use custom middle-gray values", 0f, 1f, 0f, FILMIC_PAGE_OPTIONS, toggle = true)
+    val FM_AUTO_HARDNESS = fm(20, "fmAutoHardness", "Auto adjust hardness", 0f, 1f, 1f, FILMIC_PAGE_OPTIONS, toggle = true)
+    val FM_HQ_RECONSTRUCTION = fm(22, "fmHqReconstruction", "Iterations of high-quality reconstruction", 0f, 10f, 1f,
+        FILMIC_PAGE_OPTIONS, integer = true)
+    val FM_NOISE_LEVEL = fm(17, "fmNoiseLevel", "Add noise in highlights", 0f, 6f, 0.2f, FILMIC_PAGE_OPTIONS)
+    val FM_NOISE_DISTRIBUTION = fm(23, "fmNoiseDistribution", "Type of noise", 0f, 2f, 1f, FILMIC_PAGE_OPTIONS,
+        choices = listOf("uniform", "gaussian", "poissonian"))
+    // no desktop widget: carried unchanged
+    val FM_COMPENSATE_ICC_BLACK = fm(26, "fmCompensateIccBlack", "Compensate output ICC profile black point", 0f, 1f, 0f,
+        FILMIC_PAGE_OPTIONS, toggle = true, shownWhen = { false })
+    val FM_SPLINE_VERSION = fm(27, "fmSplineVersion", "Spline handling", 0f, 2f, 2f, FILMIC_PAGE_OPTIONS,
+        choices = listOf("v1 (2019)", "v2 (2020)", "v3 (2021)"), shownWhen = { false })
+    /** Desktop's widget order per page (gui_init). */
+    val FILMIC = listOf(
+        FM_GREY_SOURCE, FM_WHITE_SOURCE, FM_BLACK_SOURCE, FM_SECURITY,
+        FM_ENABLE_RECONSTRUCTION, FM_THRESHOLD, FM_FEATHER, FM_STRUCTURE_VS_TEXTURE, FM_BLOOM_VS_DETAILS, FM_GREY_VS_COLOR,
+        FM_CONTRAST, FM_OUTPUT_POWER, FM_LATITUDE, FM_BALANCE, FM_SATURATION,
+        FM_BLACK_TARGET, FM_GREY_TARGET, FM_WHITE_TARGET,
+        FM_VERSION, FM_PRESERVE_COLOR, FM_HIGHLIGHTS, FM_SHADOWS, FM_CUSTOM_GREY, FM_AUTO_HARDNESS,
+        FM_HQ_RECONSTRUCTION, FM_NOISE_LEVEL, FM_NOISE_DISTRIBUTION, FM_COMPENSATE_ICC_BLACK, FM_SPLINE_VERSION,
+    )
+
+    /** filmicrgb v6 introspection defaults (reload_defaults keeps them for a non-raw image and display-referred). */
+    fun filmicDefaults(): ByteArray {
+        val b = ByteBuffer.allocate(FILMIC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        FILMIC.forEach { f ->
+            if (f.toggle || f.choices != null || f.integer) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral)
+        }
+        return b.array()
+    }
+
+    /**
      * Hot pixels (hotpixels v1, 16 bytes, darktable 5.6.2 hotpixels.c): the threshold and strength sliders (both 4
      * digits in the GUI) plus the "detect by 3 neighbors" (permissive) and "mark fixed pixels" (markfixed) toggles, in
      * the desktop's widget order. The module works on raw pixels (its blend colorspace is raw, like highlights).
@@ -1631,7 +1730,7 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1724,6 +1823,11 @@ object ModuleLayouts {
         // default curve and look plus the Blender-like primaries); display-referred and "none" keep the
         // introspection defaults (unmodified primaries, both master ratios 1)
         "agx" -> agxDefaults(sceneReferred)
+        // filmicrgb v6: reload_defaults moves black/white with the camera's exposure bias and computes the hardness on
+        // a RAW in the scene-referred workflows (dt_image_is_matrix_correction_supported), so a RAW gets its defaults
+        // from the engine (dd_host_module_defaults, EditSession.absentDefaults); a non-raw image keeps the
+        // introspection defaults
+        "filmicrgb" -> if (raw) null else filmicDefaults()
         // cacorrect v2 defaults: avoidshift off, iterations twice (image-independent; Bayer raw only at runtime)
         "cacorrect" -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(4, 2).array()
@@ -1836,7 +1940,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
-            "denoiseprofile", "graduatednd", "agx")
+            "denoiseprofile", "graduatednd", "agx", "filmicrgb")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =

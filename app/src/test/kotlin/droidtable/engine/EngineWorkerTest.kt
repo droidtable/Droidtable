@@ -131,6 +131,22 @@ class EngineWorkerTest {
 
         var effectiveExposureEv = 0.7
 
+        override fun moduleDefaults(handle: Long, operation: String): NativeLensResult {
+            calls += "moduleDefaults:$operation"
+            return NativeLensResult(0, 0, 0, "", true, ByteArray(116) { 7 })
+        }
+
+        override fun pickStats(handle: Long, operation: String, priority: Int, box: DoubleArray): NativeFloatsResult {
+            calls += "pickStats:$operation:$priority:${box.joinToString(",")}"
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(10) { it * 0.1f })
+        }
+
+        override fun renderFilmicMask(handle: Long, priority: Int, output: String, maxDimension: Int): NativeResult {
+            calls += "renderFilmicMask:$priority:$maxDimension"
+            File(output).writeText("FILMIC-MASK-DATA")
+            return NativeResult(0, 0, 0, "", 0L)
+        }
+
         override fun effectiveExposure(handle: Long): NativeValueResult {
             calls += "effectiveExposure:$handle"
             return NativeValueResult(0, 0, 0, "", effectiveExposureEv)
@@ -238,12 +254,16 @@ class EngineWorkerTest {
         geometryOperation: String? = null,
         geometryPriority: Int = 0,
         pickPriority: Int = 0,
+        pickOperation: String? = null,
+        defaultsOperation: String? = null,
+        highlightMask: Boolean = false,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
         sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
+        pickOperation = pickOperation, defaultsOperation = defaultsOperation, highlightMask = highlightMask,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1025,8 +1045,37 @@ class EngineWorkerTest {
     }
 
     @Test
-    fun sessionInfoAnswersTheAgxPickerStatisticsAndTheEffectiveExposure() {
-        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
+    fun protocol15AnswersModuleDefaultsPickStatsAndTheHighlightMask() {
+        val defaults = worker.handleSessionInfo(request(id = "fd-1", session = "s1", defaultsOperation = "filmicrgb"))
+        assertEquals(EngineOutcome.SUCCESS, defaults.outcome)
+        assertEquals(116, defaults.moduleDefaults!!.size)
+        assertTrue(bridge.calls.contains("moduleDefaults:filmicrgb"))
+        // only editable modules, and no mix with a pick
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(request(id = "fd-2", session = "s1", defaultsOperation = "diffuse")).outcome)
+        val box = doubleArrayOf(0.1, 0.2, 0.3, 0.4)
+        val stats = worker.handleSessionInfo(
+            request(id = "ps-1", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb", pickPriority = 1),
+        )
+        assertEquals(EngineOutcome.SUCCESS, stats.outcome)
+        assertEquals(EngineProtocol.PICK_STATS_COUNT, stats.pickStats!!.size)
+        assertTrue(bridge.calls.contains("pickStats:filmicrgb:1:0.1,0.2,0.3,0.4"))
+        listOf(
+            request(id = "ps-2", session = "s1", pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb"),
+            request(id = "ps-3", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_STATS),
+            request(id = "ps-4", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb", pickPriority = -1),
+        ).forEach { assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(it).outcome) }
+        assertEquals(1, bridge.calls.count { it.startsWith("pickStats") })
+        // the highlight mask preview renders through dd_host_render_filmic_mask
+        val out = ByteArrayOutputStream()
+        val mask = worker.handle(request(id = "hm-1", session = "s1", output = out, maskOperation = "filmicrgb", maskPriority = 0, highlightMask = true))
+        assertEquals(EngineOutcome.SUCCESS, mask.outcome)
+        assertEquals("FILMIC-MASK-DATA", out.toString())
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-2", session = "s1", maskOperation = "exposure", highlightMask = true)).outcome)
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-3", session = "s1", highlightMask = true)).outcome)
+    }
+
+    @Test
+    fun sessionInfoAnswersTheAgxPickerStatisticsAndTheEffectiveExposure() {        val box = doubleArrayOf(0.1, 0.1, 0.4, 0.4)
         val stats = listOf(EngineProtocol.PICK_AGX_MIN, EngineProtocol.PICK_AGX_MAX, EngineProtocol.PICK_AGX_LUMINANCE)
         stats.forEachIndexed { stat, target ->
             val result = worker.handleSessionInfo(

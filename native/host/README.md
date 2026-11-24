@@ -850,3 +850,30 @@ Two calls back AgX's GUI tools (app protocol 14):
 the auto-applied instance on the AgX fixtures): XMP oracle plus pixel-identical desktop reloads of every incremental
 preview and the HQ render; the probe reports bit 31 set, the picker statistics (`DD_PROBE_AGX_BOX`) and the effective
 exposure; a short params blob is rejected.
+
+## Filmic rgb (filmicrgb edits, module defaults, pick statistics, highlight mask, 2026-11-24)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `filmicrgb` (v6, 116 bytes: 18 floats, then the
+preserve-chrominance/color-science enums, two toggles, the reconstruction iterations, the noise/curve enums, the ICC black
+toggle, the spline version and the reconstruction toggle). The 32 capability bits of `editable_modules` are used up, so
+the history report gains `editable_modules_ext`; filmic rgb is `DD_EDIT_CAPABILITY_EXT_FILMICRGB` (bit 0). RGB blending.
+
+Three new calls (app protocol 15):
+
+- `dd_host_module_defaults(image, op, ...)`: any editable module's default params for the open image — its
+  `reload_defaults` with the image's EXIF and the current workflow, like `dd_host_lens_defaults` but generic. Filmic rgb's
+  defaults depend on the camera's exposure bias and the workflow (black/white moved by the exposure, hardness computed),
+  so the app asks for them when the module is switched on for a RAW that lacks it.
+- `dd_host_pick_stats(image, op, priority, box, out[10])`: desktop's area picker (denoised) at the input of any module
+  instance: mean, min and max RGB and the mean's work-profile luminance. Filmic's four pickers use it.
+- `dd_host_render_filmic_mask(image, priority, output, max)`: "display highlight reconstruction mask". Desktop's display
+  is GUI-only (`gui_attached`, `g->show_mask`), so the adapter runs the preview pipe up to filmic (it and the
+  non-distorting modules after it disabled, so the geometry stays the preview's) and writes filmicrgb.c's
+  `mask_clipped_pixels` weight from the instance's committed threshold/feathering as sRGB-encoded gray — desktop's
+  `display_mask` through the output profile, minus the pixel modules after filmic. (Desktop leaves the buffer
+  uninitialized when the reconstruction is off; the adapter always computes the mask.)
+
+`tools\Test-HostFilmic.ps1` per fixture: a new-instance scene/look/display edit and a reconstruction/options edit (XMP
+oracle, pixel-identical desktop reloads, HQ render, unchanged repeat), `editable_ext` bit 0, ordered picker statistics, a
+gray non-uniform highlight mask, a fail-closed short blob, and `dd_host_module_defaults` under the filmic workflow
+byte-identical to the filmic rgb params darktable-cli auto-applies to a fresh import of the same RAW.

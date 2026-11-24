@@ -2095,3 +2095,46 @@ relative and the effective exposure is 0.7 EV; an agx params edit renders (harne
 (8), `AgxMathTest` (7), `EngineWorkerTest` (AgX picks); full suite 942 tests, 0 failures. The owner's phone check of
 the card passed (2026-11-23); dd.44 is published on the fork and pinned. Bit 31 made the history report's `editable` exceed Int32, so the earlier `tools\Test-Host*.ps1` proofs
 parse it as UInt32 now; `Test-HostColorHarmonizer.ps1` re-run as the regression of the shared pick-box path (all PASS).
+
+## Filmic rgb (filmicrgb, protocol 15, dd.45, 2026-11-24)
+
+The darkroom gets a "Filmic rgb" card (filmicrgb v6, 116 bytes, `ModuleLayouts.FILMIC`: 29 four-byte fields in struct
+order, desktop's ranges, soft ranges, digits and units) laid out like desktop's `gui_init` (`FilmicPanel`, pure parts in
+`FilmicPanelLayout`). Above the tabs, like desktop's vbox(graph, notebook), the `dt_iop_tonecurve_draw` graph in all
+four views — look only, look + mapping (lin), look + mapping (log), dynamic range mapping — with the orange gray node,
+the latitude nodes (red at the display bounds, half circles when the v3 contrast is clamped), the orange overshoot, the
+gray desaturation curve for color science v3..v5 and the axis labels; desktop's two hover buttons are always shown (tap
+cycles the view, long-press cycles back, double-tap returns to look only; the labels button toggles the labels, off by
+default as on desktop). The tabs: **scene** (middle gray luminance with custom gray, white and black relative exposure,
+each with a picker, dynamic range scaling, "auto tune levels"), **reconstruct** (enable, threshold, transition, "display
+highlight reconstruction mask", the three balance sliders, insensitive like desktop), **look** (contrast, hardness hidden
+with auto hardness, linear region, balance, the saturation slider renamed per color science), **display** (targets,
+middle gray only with custom gray), **options** (color science, preserve chrominance — hidden in v7, legacy euclidean
+norm not offered —, highlight/shadow contrast, custom gray, auto hardness, reconstruction iterations, noise level and
+type). `ICC black compensation` and `spline handling` have no desktop widget and are carried unchanged.
+
+`FilmicMath` ports `dt_iop_filmic_rgb_compute_spline`, `filmic_spline`, the desaturation curves, the log/exp mapping and
+the graph geometry (golden-tested against filmicrgb.c compiled verbatim, 7 parameter sets covering hard/soft/safe curves,
+balance, custom gray, the clamped v3 contrast and spline versions v1/v2), `gui_changed`'s cascades (dynamic range scaling
+scales black and white, a new middle gray shifts them, auto hardness recomputes the exact hardness, threshold/transition
+switch the reconstruction on) and `color_picker_apply` (gray from the preserve-chrominance norm of the mean, black from
+max3 of the minimum, white from max3 of the maximum, auto tune; all set the hardness). Defaults: on a non-raw image the
+introspection defaults; on a RAW they depend on the camera's exposure bias and the workflow, so switching filmic on for a
+RAW that lacks it asks the engine (`dd_host_module_defaults`, the module's `reload_defaults`) — byte-identical to the
+params darktable-cli auto-applies in the filmic workflow on all three fixtures. The highlight mask toggle makes the
+preview render `dd_host_render_filmic_mask` (desktop's mask display needs its GUI; the adapter computes
+`mask_clipped_pixels` at filmic's input and shows it as gray); leaving the reconstruct tab, switching the module off,
+saving or opening another photo hides it, like desktop's gui_focus, and the mask never becomes a thumbnail or snapshot.
+
+Engine side (adapter only, fork unchanged, local tag dd.45): `filmicrgb` in the edit allowlist, the history report's new
+`editable_modules_ext` word (bit 0; the 32 bits of `editable_modules` are used up), `dd_host_module_defaults`,
+`dd_host_pick_stats`, `dd_host_render_filmic_mask`. Protocol 15: `InfoRequest.defaultsOperation` ->
+`EngineResult.moduleDefaults`, pick target `pickStats` with `InfoRequest.pickOperation`/`pickPriority` ->
+`EngineResult.pickStats`, `RenderRequest.highlightMask`; `MAX_EDITS` 32 -> 33. Proof:
+`compatibility/local/host-filmicrgb/20261124T133845348Z` (`tools/Test-HostFilmic.ps1` + `tools/check_filmic_host.py`):
+per fixture the new-instance scene/look/display and reconstruction/options edits pass the XMP oracle, change pixels and
+are pixel-identical to desktop reloads (preview and HQ), the repeat is unchanged, the capability bit is set, the picker
+statistics are ordered, the highlight mask is a gray non-uniform image, the module defaults equal desktop's, and a short
+blob is rejected; all PASS. JVM: `FilmicTest` (7), `FilmicMathTest` (6), `EngineWorkerTest` (protocol 15); full suite 973
+tests, 0 failures. The device check (debug harness option `filmic=`) and the owner's phone check are open: the phone was
+not connected.

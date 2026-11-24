@@ -218,6 +218,13 @@ class DarkroomModel(val session: EditSession) {
     var lensSearchable: Boolean = false
 
     /**
+     * Whether filmic rgb's switch works although the opened history has no filmic instance on a RAW: its defaults
+     * depend on the photo (reload_defaults: exposure bias, workflow), so the view model asks the engine for them
+     * (dd_host_module_defaults) when the module is switched on.
+     */
+    var filmicSearchable: Boolean = false
+
+    /**
      * Enum values darktable's highlights.c `reload_defaults` leaves out of the method menu: a non-raw image only has
      * "clip highlights" (its pipeline always clips), an X-Trans RAW has no guided laplacians.
      */
@@ -309,7 +316,8 @@ class DarkroomModel(val session: EditSession) {
                         (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
                     SliderModel(f, value, editable && !locked, visible, hiddenChoices(f), instance, sliderLabel(f))
                 }
-                val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable)
+                val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable) ||
+                    (m.id == FILMIC && filmicSearchable)
                 val notes = when {
                     !editable -> emptyList()
                     m.id == WHITE_BALANCE -> listOf(presetNote()) + (if (cat) listOf(ColorCalibration.NOTE_WB_LOCKED) else emptyList()) + warnings
@@ -430,6 +438,7 @@ class DarkroomModel(val session: EditSession) {
         }
         if (module.id == COLOR_HARMONIZER && field == ModuleLayouts.CH_RULE) return setColorHarmonizerRule(target)
         if (module.id == AGX) return editAgx(priority, field) { p -> val previous = p[field]; p[field] = target; AgxMath.changed(p, field, previous) }
+        if (module.id == FILMIC) return editFilmic(priority, field) { p -> val previous = p[field]; p[field] = target; FilmicMath.changed(p, field, previous) }
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -1024,6 +1033,33 @@ class DarkroomModel(val session: EditSession) {
     fun agxReadExposure(panelId: String, exposure: Float): EditOutcome =
         editAgx(instanceOf(panelId), null) { AgxMath.readExposure(it, exposure) }
 
+    // ---- filmic rgb (filmicrgb.c's GUI cascades, see FilmicMath) --------------------------------
+
+    /** The filmic rgb instance's pending params as the GUI sees them; 
+ull for any other card. */
+    fun filmicParams(panelId: String): FilmicParams? {
+        if (moduleOf(panelId)?.id != FILMIC) return null
+        val instance = instanceOf(panelId)
+        return FilmicParams.read { f -> session.value(f, instance) ?: f.neutral }
+    }
+
+    /** Like [editAgx]: [change] on the instance's params, every changed field written, [first] first; one coalesced edit. */
+    private fun editFilmic(priority: Int, first: ModuleLayouts.Field?, change: (FilmicParams) -> Unit): EditOutcome {
+        val before = FilmicParams.read { f -> session.value(f, priority) ?: f.neutral }
+        val after = before.copy().also(change)
+        val fields = listOfNotNull(first) + ModuleLayouts.FILMIC.filter { it != first && after[it] != before[it] }
+        if (fields.isEmpty()) return session.set(ModuleLayouts.FM_WHITE_SOURCE, before[ModuleLayouts.FM_WHITE_SOURCE], priority)
+        for (f in fields) {
+            val outcome = session.set(f, after[f], priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
+    /** A filmic picker's measurement (dd_host_pick_stats values) applied like filmicrgb.c's color_picker_apply. */
+    fun filmicApplyPick(panelId: String, which: FilmicMath.Picker, stats: FloatArray): EditOutcome =
+        editFilmic(instanceOf(panelId), null) { FilmicMath.applyPick(it, which, stats) }
+
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
 
     /**
@@ -1319,6 +1355,7 @@ class DarkroomModel(val session: EditSession) {
         const val RASTERFILE = "rasterfile"
         const val GRADUATEDND = "graduatednd"
         const val AGX = "agx"
+        const val FILMIC = "filmicrgb"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1392,6 +1429,7 @@ class DarkroomModel(val session: EditSession) {
             Module(RASTERFILE, "External raster masks", "rasterfile", ModuleLayouts.RASTERFILE),
             Module(GRADUATEDND, "Graduated density", "graduatednd", ModuleLayouts.GRADUATEDND),
             Module(AGX, "AgX", "agx", ModuleLayouts.AGX, listOf(ModuleLayouts.AGX_PAGE_SETTINGS, ModuleLayouts.AGX_PAGE_PRIMARIES)),
+            Module(FILMIC, "Filmic rgb", "filmicrgb", ModuleLayouts.FILMIC, ModuleLayouts.FILMIC_PAGES),
         )
     }
 }

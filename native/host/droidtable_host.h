@@ -110,6 +110,8 @@ typedef enum dd_edit_capability
 } dd_edit_capability;
 /* Bit 31 does not fit a C enum constant (int), so it is a macro: AgX (agx v7) edits. */
 #define DD_EDIT_CAPABILITY_AGX 0x80000000u
+/* The first word is full; later modules report in dd_history_report.editable_modules_ext. */
+#define DD_EDIT_CAPABILITY_EXT_FILMICRGB (1u << 0)
 
 typedef struct dd_history_report
 {
@@ -120,6 +122,8 @@ typedef struct dd_history_report
   uint32_t mask_history_count;
   uint32_t iop_order_version;
   uint32_t editable_modules;
+  /* DD_EDIT_CAPABILITY_EXT_* bits (filmic rgb, ...); struct_size tells whether the field exists */
+  uint32_t editable_modules_ext;
 } dd_history_report;
 
 /* Lens correction defaults of the open image: what desktop darktable's lens module computes in its
@@ -214,6 +218,26 @@ DD_API dd_status dd_host_agx_pick(dd_image_handle image, const double box[4], in
  * it) of the enabled exposure instance desktop prefers (unmasked first, then the first in the pipe); 0 when no
  * exposure instance is enabled. */
 DD_API dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_out, dd_error *error);
+/* The default params desktop gives [operation] for the open image: the module's reload_defaults with the image's
+ * EXIF and the current workflow (e.g. filmic rgb's exposure-dependent scene-referred black/white and hardness), at the
+ * engine's module version. [out] receives at most [out_size] bytes; [size_out] the params size, [modversion_out] the
+ * module version. */
+DD_API dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, uint8_t *out, uint32_t out_size,
+                                         uint32_t *size_out, uint32_t *modversion_out, dd_error *error);
+/* Number of floats dd_host_pick_stats writes. */
+#define DD_PICK_STATS_COUNT 10
+/* Desktop's area color picker on the input of the module instance [operation]/[priority] (dt_color_picker_helper with
+ * DT_COLOR_PICKER_DENOISE): [box] in normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1). [out]
+ * receives mean R, G, B, min R, G, B, max R, G, B (picked_color, picked_color_min, picked_color_max) and the mean's
+ * luminance with the pipe work profile (dt_ioppr_get_rgb_matrix_luminance). */
+DD_API dd_status dd_host_pick_stats(dd_image_handle image, const char *operation, int32_t priority, const double box[4],
+                                    float out[DD_PICK_STATS_COUNT], dd_error *error);
+/* Filmic rgb's "display highlight reconstruction mask" as a preview PNG: the pipe runs up to the filmicrgb instance
+ * [priority] (it and the non-distorting modules after it disabled, so the geometry stays the preview's), and every
+ * pixel shows filmic's clipped-highlights weight (filmicrgb.c mask_clipped_pixels with the instance's committed
+ * threshold and feathering) as sRGB-encoded gray, like desktop's display_mask through the output profile. */
+DD_API dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, const char *output,
+                                            uint32_t max_dimension, dd_error *error);
 /* Grid sizes and output length of dd_host_mask_geometry. */
 #define DD_MASK_GRID_MIN 2
 #define DD_MASK_GRID_MAX 129

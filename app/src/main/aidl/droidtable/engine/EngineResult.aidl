@@ -37,4 +37,11 @@ parcelable EngineResult {
      * shows a mask button for. Null when the engine did not report them.
      */
     String blendingOperations;
+    /** Protocol 15: the default params of InfoRequest.defaultsOperation; null when not requested. */
+    byte[] moduleDefaults;
+    /**
+     * Protocol 15: pick target `pickStats` (dd_host_pick_stats): mean R, G, B, min R, G, B, max R, G, B and the mean's
+     * work-profile luminance of the box at the module's input; null when not requested.
+     */
+    float[] pickStats;
 }

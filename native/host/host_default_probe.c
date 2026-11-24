@@ -118,8 +118,9 @@ static int run(int argc, char **argv)
     goto shutdown;
   dd_history_report history;
   if(!report("report", dd_host_get_history_report(image, &history, &error), &error)) goto close;
-  printf("history count=%u end=%u masks=%u order=%u editable=%u\n", history.history_count, history.history_end,
-         history.mask_history_count, history.iop_order_version, history.editable_modules);
+  printf("history count=%u end=%u masks=%u order=%u editable=%u editable_ext=%u\n", history.history_count,
+         history.history_end, history.mask_history_count, history.iop_order_version, history.editable_modules,
+         history.editable_modules_ext);
   const char *blending_ops = getenv("DD_PROBE_BLENDING_OPS");
   if(blending_ops && !strcmp(blending_ops, "1"))
   {
@@ -159,6 +160,33 @@ static int run(int argc, char **argv)
       printf("effective-exposure value=%.9g\n", ev);
     }
     else fprintf(stderr, "bad DD_PROBE_AGX_BOX (expected x0,y0,x1,y1)\n");
+  }
+  const char *defaults_op = getenv("DD_PROBE_DEFAULTS_OP");
+  if(defaults_op && *defaults_op)
+  {
+    uint8_t buffer[16384];
+    uint32_t size = 0, modversion = 0;
+    if(!report("module-defaults", dd_host_module_defaults(image, defaults_op, buffer, sizeof(buffer), &size, &modversion,
+                                                          &error), &error)) goto close;
+    printf("module-defaults op=%s modversion=%u size=%u hex=", defaults_op, modversion, size);
+    for(uint32_t i = 0; i < size; i++) printf("%02x", buffer[i]);
+    printf("\n");
+  }
+  const char *stats_spec = getenv("DD_PROBE_STATS");
+  if(stats_spec && *stats_spec)
+  {
+    char op[64] = { 0 };
+    int priority = 0;
+    double box[4];
+    if(sscanf(stats_spec, "%63[^:]:%d:%lf,%lf,%lf,%lf", op, &priority, &box[0], &box[1], &box[2], &box[3]) == 6)
+    {
+      float stats[DD_PICK_STATS_COUNT];
+      if(!report("pick-stats", dd_host_pick_stats(image, op, priority, box, stats, &error), &error)) goto close;
+      printf("pick-stats");
+      for(int i = 0; i < DD_PICK_STATS_COUNT; i++) printf(" %.9g", stats[i]);
+      printf("\n");
+    }
+    else fprintf(stderr, "bad DD_PROBE_STATS (expected op:priority:x0,y0,x1,y1)\n");
   }
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
@@ -278,6 +306,15 @@ static int run(int argc, char **argv)
     printf("mask-preview %s:%d ms=%.1f\n", op, priority, now_ms() - start);
     free(op);
     if(!report("mask-preview", status, &error)) goto close;
+  }
+  const char *filmic_mask = getenv("DD_PROBE_FILMIC_MASK");
+  if(filmic_mask && *filmic_mask)
+  {
+    char path[4200];
+    const int priority = atoi(filmic_mask);
+    snprintf(path, sizeof(path), "%s/filmic-mask-%d.png", argv[3], priority);
+    if(!report("filmic-mask", dd_host_render_filmic_mask(image, priority, path, (uint32_t)dimension, &error), &error))
+      goto close;
   }
   if(!report("write", dd_host_write_sidecar(image, sidecar, &error), &error)) goto close;
   if(!report("render", dd_host_render(image, png, (uint32_t)dimension, &error), &error)) goto close;

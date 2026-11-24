@@ -71,6 +71,9 @@ static struct
 static dd_status create_preview(int levels, dd_error *error);
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
                                  dt_iop_module_t *mask_module, dd_error *error);
+/* Set by dd_host_render_filmic_mask around its render: the mask module (filmicrgb) shows its highlight
+ * reconstruction mask computed from its input instead of a blend mask. Engine lock held. */
+static gboolean filmic_mask_mode = FALSE;
 static dd_status expect_mask_rows(const uint8_t *forms_tlv, uint32_t forms_size, int num, dd_error *error);
 
 static xmlNode *expected_description(void)
@@ -525,7 +528,7 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "colorharmonizer") || !strcmp(operation, "borders")
                        || !strcmp(operation, "retouch") || !strcmp(operation, "denoiseprofile")
                        || !strcmp(operation, "rasterfile") || !strcmp(operation, "graduatednd")
-                       || !strcmp(operation, "agx"));
+                       || !strcmp(operation, "agx") || !strcmp(operation, "filmicrgb"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -668,6 +671,8 @@ report_done:
       report->editable_modules |= DD_EDIT_CAPABILITY_GRADUATEDND;
     else if(!strcmp(module->op, "agx"))
       report->editable_modules |= DD_EDIT_CAPABILITY_AGX;
+    else if(!strcmp(module->op, "filmicrgb"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_FILMICRGB;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
@@ -1676,6 +1681,109 @@ dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_out, dd_e
       ev = exposure;
     }    *ev_out = ev;
     status = result(error, DD_OK, "Effective exposure computed");
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, uint8_t *out, uint32_t out_size,
+                                  uint32_t *size_out, uint32_t *modversion_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for module defaults");
+  else if(!operation || !*operation || !out || !size_out || !modversion_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Operation and outputs are required for module defaults");
+  else if(!supported_edit_operation(operation))
+    status = result(error, DD_UNSUPPORTED_EDIT, "Defaults are only reported for editable modules");
+  else
+  {
+    dd_history_report report;
+    status = fill_history_report(&report, error);
+    if(status == DD_OK) status = initialize_edit_develop(&report, error);
+    if(status == DD_OK)
+    {
+      /* the full image record, EXIF included, like _dt_dev_load_raw and dd_host_lens_defaults */
+      const dt_image_t *native_image = dt_image_cache_get(active_id, 'r');
+      if(native_image)
+      {
+        active_develop.image_storage = *native_image;
+        dt_image_cache_read_release(native_image);
+      }
+      dt_iop_module_t *module = NULL;
+      for(GList *entry = active_develop.iop; entry && !module; entry = entry->next)
+        if(!strcmp(((dt_iop_module_t *)entry->data)->op, operation)) module = entry->data;
+      if(!module)
+        status = result(error, DD_MISSING_MODULE, "The %s module is not loaded", operation);
+      else if((uint32_t)module->params_size > out_size)
+        status = result(error, DD_INVALID_ARGUMENT, "The defaults output buffer is too small");
+      else
+      {
+        dt_iop_reload_defaults(module);
+        memcpy(out, module->default_params, module->params_size);
+        *size_out = (uint32_t)module->params_size;
+        *modversion_out = (uint32_t)module->so->version();
+        status = result(error, DD_OK, "Module defaults computed");
+      }
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_pick_stats(dd_image_handle image, const char *operation, int32_t priority, const double box[4],
+                             float out[DD_PICK_STATS_COUNT], dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the pick statistics");
+  else if(!operation || !*operation || !box || !out || priority < 0)
+    status = result(error, DD_INVALID_ARGUMENT, "Operation, priority, pick box and output are required");
+  else if(!supported_edit_operation(operation))
+    status = result(error, DD_UNSUPPORTED_EDIT, "Pick statistics are only measured for editable modules");
+  else if(!(box[0] >= 0.0 && box[1] >= 0.0 && box[2] > box[0] && box[3] > box[1] && box[2] <= 1.0 && box[3] <= 1.0))
+    status = result(error, DD_INVALID_ARGUMENT, "The pick box must be normalized (0..1) and non-empty");
+  else
+  {
+    dt_iop_module_t *target = NULL;
+    if(!preview.ready) status = create_preview(0, error);
+    if(status == DD_OK)
+    {
+      for(GList *entry = preview.dev.iop; entry && !target; entry = entry->next)
+      {
+        dt_iop_module_t *candidate = entry->data;
+        if(!strcmp(candidate->op, operation) && candidate->multi_priority == priority) target = candidate;
+      }
+      if(!target) status = result(error, DD_MISSING_MODULE, "No such module instance in the preview pipe");
+    }
+    if(status == DD_OK)
+    {
+      dt_iop_module_t *module = NULL;
+      dt_aligned_pixel_t mean;
+      lib_colorpicker_stats stats;
+      status = pick_box_sample(operation, target->params_size, priority, box, &stats, &module, mean, error);
+      if(status == DD_OK)
+      {
+        for(int c = 0; c < 3; c++)
+        {
+          out[c] = stats[DT_PICK_MEAN][c];
+          out[3 + c] = stats[DT_PICK_MIN][c];
+          out[6 + c] = stats[DT_PICK_MAX][c];
+        }
+        const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&preview.pipe);
+        if(!profile)
+          status = result(error, DD_MISSING_RESOURCE, "No pipe work profile for the pick statistics");
+        else
+        {
+          out[9] = dt_ioppr_get_rgb_matrix_luminance(stats[DT_PICK_MEAN], profile->matrix_in, profile->lut_in,
+                                                     profile->unbounded_coeffs_in, profile->lutsize,
+                                                     profile->nonlinearlut);
+          status = result(error, DD_OK, "Pick statistics computed");
+        }
+      }
+    }
   }
   G_UNLOCK(engine);
   return status;
@@ -2990,12 +3098,22 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     /* mask_display is not part of the piece hash, so a warm cache could serve the target's output from the
        previous normal render and skip the blend; flush it like the GUI does on a mask-display toggle */
     pipe->cache_obsolete = TRUE;
-    mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK;
+    if(!filmic_mask_mode) mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK;
     gboolean past_target = FALSE;
     for(GList *node = pipe->nodes; node; node = node->next)
     {
       dt_dev_pixelpipe_iop_t *piece = node->data;
-      if(piece->module == mask_module) { past_target = TRUE; continue; }
+      if(piece->module == mask_module)
+      {
+        past_target = TRUE;
+        /* filmic's highlight mask is computed from its input: the module itself does not run */
+        if(filmic_mask_mode && piece->enabled)
+        {
+          piece->enabled = FALSE;
+          disabled_after = g_list_append(disabled_after, piece);
+        }
+        continue;
+      }
       /* like the GUI's mask-display bypass: distorting modules (crop, lens, ...) must still run so the
          mask render has the same geometry as the preview; only pixel-content modules after the target
          are disabled, so the mask alpha survives to the pipe output */
@@ -3061,9 +3179,33 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
      the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask), and
      out = srgb(mix*(m-lum)+lum)*(1-m) + yellow*m with mix = darkroom/ui/develop_mask_mix. */
   const float mix = mask_module ? CLAMP(dt_conf_get_float("darkroom/ui/develop_mask_mix"), 0.0f, 1.0f) : 0.0f;
+  /* filmic's highlight mask: commit_params' normalize and feathering from the instance's v6 params */
+  float filmic_normalize = 0.0f, filmic_feather = 0.0f;
+  if(mask_module && filmic_mask_mode)
+  {
+    float p[29];
+    memcpy(p, mask_module->params, sizeof(p));
+    int custom_grey;
+    memcpy(&custom_grey, (const uint8_t *)mask_module->params + 21 * 4, 4);
+    const float grey_source = custom_grey ? p[0] / 100.0f : 0.1845f;
+    const float threshold = powf(2.0f, p[2] + p[3]) * grey_source;
+    filmic_feather = exp2f(12.f / p[4]);
+    filmic_normalize = filmic_feather / threshold;
+  }
   for(size_t k = 0; k < count; k++)
   {
-    if(mask_module)
+    if(mask_module && filmic_mask_mode)
+    {
+      /* filmicrgb.c mask_clipped_pixels, shown like display_mask (gray) through the sRGB output */
+      const float *in = output + 4 * k;
+      const float pix_max = sqrtf(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
+      const float argument = -pix_max * filmic_normalize + filmic_feather;
+      const float m = CLAMP(1.0f / (1.0f + exp2f(argument)), 0.0f, 1.0f);
+      const float s = m <= 0.0031308f ? 12.92f * m : 1.055f * powf(m, 1.0f / 2.4f) - 0.055f;
+      for(int i = 0; i < 3; i++) converted[4 * k + i] = roundf(CLAMP(s, 0.0f, 1.0f) * 0xffff);
+      converted[4 * k + 3] = 0;
+    }
+    else if(mask_module)
     {
       const float m = CLAMP(output[4 * k + 3], 0.0f, 1.0f);
       const float lum = 0.3f * output[4 * k] + 0.59f * output[4 * k + 1] + 0.11f * output[4 * k + 2];
@@ -3171,6 +3313,41 @@ dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int3
       status = result(error, DD_UNSUPPORTED_EDIT, "The module cannot carry a mask");
   }
   if(status == DD_OK) status = render_preview_png(image, output, max_dimension, module, error);
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* filmicrgb.c v6 params size (116 bytes), as ModuleLayouts.FILMIC mirrors it. */
+#define DD_FILMIC_PARAMS_SIZE 116
+
+dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, const char *output,
+                                     uint32_t max_dimension, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = check_render_request(image, output, max_dimension, error);
+  dt_iop_module_t *module = NULL;
+  if(status == DD_OK && priority < 0)
+    status = result(error, DD_INVALID_ARGUMENT, "The highlight mask needs a priority >= 0");
+  else if(status == DD_OK && !preview.ready)
+    status = create_preview(0, error);
+  if(status == DD_OK)
+  {
+    for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
+    {
+      dt_iop_module_t *candidate = entry->data;
+      if(!strcmp(candidate->op, "filmicrgb") && candidate->multi_priority == priority) module = candidate;
+    }
+    if(!module)
+      status = result(error, DD_UNSUPPORTED_EDIT, "No such filmic rgb instance in the preview pipe");
+    else if(module->params_size != DD_FILMIC_PARAMS_SIZE)
+      status = result(error, DD_UNSUPPORTED_MODULE_VERSION, "Unsupported filmic rgb params size");
+  }
+  if(status == DD_OK)
+  {
+    filmic_mask_mode = TRUE;
+    status = render_preview_png(image, output, max_dimension, module, error);
+    filmic_mask_mode = FALSE;
+  }
   G_UNLOCK(engine);
   return status;
 }

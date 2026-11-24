@@ -545,6 +545,103 @@ static jobject native_module_geometry(JNIEnv *env, jclass type, jlong handle, js
   return result;
 }
 
+/* dd_host_module_defaults as a lens-style result: found = success, params = the module's default params. */
+static jobject native_module_defaults(JNIEnv *env, jclass type, jlong handle, jstring operation)
+{
+  (void)type;
+  char *op = copy_string(env, operation);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!op) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      uint8_t buffer[16384];
+      uint32_t size = 0, modversion = 0;
+      dd_status status = dd_host_module_defaults((dd_image_handle)handle, op, buffer, sizeof(buffer), &size,
+                                                 &modversion, &error);
+      if(status != DD_OK) size = 0;
+      jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+      jbyteArray params = (*env)->NewByteArray(env, (jsize)size);
+      if(message && params)
+      {
+        if(size > 0) (*env)->SetByteArrayRegion(env, params, 0, (jsize)size, (const jbyte *)buffer);
+        result = (*env)->NewObject(env, lens_result_class, lens_result_constructor, (jint)status,
+                                   (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                   (jint)(status == DD_OK ? 0 : error.native_code), message,
+                                   (jboolean)(status == DD_OK), params);
+      }
+      if(message) (*env)->DeleteLocalRef(env, message);
+      if(params) (*env)->DeleteLocalRef(env, params);
+      if(!result) result = invalid_argument(env);
+    }
+  }
+  free(op);
+  return result;
+}
+
+/* dd_host_pick_stats as a floats result (DD_PICK_STATS_COUNT values on success, none on failure). */
+static jobject native_pick_stats(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
+                                 jdoubleArray box)
+{
+  (void)type;
+  char *op = copy_string(env, operation);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    jdouble *elements = box ? (*env)->GetDoubleArrayElements(env, box, NULL) : NULL;
+    if(!op || !elements || (*env)->GetArrayLength(env, box) != 4)
+    {
+      if(elements) (*env)->ReleaseDoubleArrayElements(env, box, elements, JNI_ABORT);
+      result = invalid_argument(env);
+    }
+    else
+    {
+      dd_error error = { 0 };
+      float values[DD_PICK_STATS_COUNT] = { 0 };
+      dd_status status = dd_host_pick_stats((dd_image_handle)handle, op, (int32_t)priority, elements, values, &error);
+      (*env)->ReleaseDoubleArrayElements(env, box, elements, JNI_ABORT);
+      const jsize length = status == DD_OK ? DD_PICK_STATS_COUNT : 0;
+      jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+      jfloatArray array = (*env)->NewFloatArray(env, length);
+      if(message && array)
+      {
+        if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, values);
+        result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                                   (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                   (jint)(status == DD_OK ? 0 : error.native_code), message, array);
+      }
+      if(message) (*env)->DeleteLocalRef(env, message);
+      if(array) (*env)->DeleteLocalRef(env, array);
+      if(!result) result = invalid_argument(env);
+    }
+  }
+  free(op);
+  return result;
+}
+
+static jobject native_render_filmic_mask(JNIEnv *env, jclass type, jlong handle, jint priority, jstring output,
+                                         jint max_dimension)
+{
+  (void)type;
+  char *path = copy_string(env, output);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!path || max_dimension < 0) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      dd_status status = dd_host_render_filmic_mask((dd_image_handle)handle, (int32_t)priority, path,
+                                                    (uint32_t)max_dimension, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(path);
+  return result;
+}
+
 static jobject native_write_sidecar(JNIEnv *env, jclass type, jlong handle, jstring staging_path)
 {
   (void)type;
@@ -715,7 +812,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       export_signature[200], workflow_signature[160], lens_defaults_signature[160], exposure_auto_signature[160],
       color_balance_auto_signature[160], hue_auto_signature[160], mask_geometry_signature[160],
       module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160],
-      agx_pick_signature[160], effective_exposure_signature[160];
+      agx_pick_signature[160], effective_exposure_signature[160], module_defaults_signature[160],
+      pick_stats_signature[160], render_filmic_mask_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -740,6 +838,11 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            "(J[DII)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
   snprintf(effective_exposure_signature, sizeof(effective_exposure_signature),
            "(J)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(module_defaults_signature, sizeof(module_defaults_signature),
+           "(JLjava/lang/String;)L%s;", DROIDTABLE_NATIVE_LENS_RESULT_CLASS);
+  snprintf(pick_stats_signature, sizeof(pick_stats_signature),
+           "(JLjava/lang/String;I[D)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(render_filmic_mask_signature, sizeof(render_filmic_mask_signature), "(JILjava/lang/String;I)%s", result);
   snprintf(mask_geometry_signature, sizeof(mask_geometry_signature),
            "(JI)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(module_geometry_signature, sizeof(module_geometry_signature),
@@ -764,6 +867,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "hueAuto", hue_auto_signature, (void *)native_hue_auto },
     { "agxPick", agx_pick_signature, (void *)native_agx_pick },
     { "effectiveExposure", effective_exposure_signature, (void *)native_effective_exposure },
+    { "moduleDefaults", module_defaults_signature, (void *)native_module_defaults },
+    { "pickStats", pick_stats_signature, (void *)native_pick_stats },
+    { "renderFilmicMask", render_filmic_mask_signature, (void *)native_render_filmic_mask },
     { "maskGeometry", mask_geometry_signature, (void *)native_mask_geometry },
     { "moduleGeometry", module_geometry_signature, (void *)native_module_geometry },
     { "close", close_signature, (void *)native_close },
