@@ -476,8 +476,11 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    for the chosen mode (`_set_ctrl_scale`/`_set_ctrl_angle`/
    `_set_ctrl_symmetric`, sets `USER`); feather dot → that corner's border;
    segment → moves its two corners; inside → moves the form. Long-press on a
-   segment inserts a corner there (desktop ctrl+click), the inserted corner is
-   selected. Hit priority: selected corner's handles > corners > feather dots >
+   corner removes it from the path (desktop right-click on a corner, decided by
+   the owner 2026-11-25); when fewer than 3 corners would remain, a confirm
+   offers to delete the whole form, as desktop removes the form then
+   (`path.c` 2275-2310). Long-press on a segment inserts a corner there
+   (desktop ctrl+click), the inserted corner is selected. Hit priority: selected corner's handles > corners > feather dots >
    segment > inside > other forms, with 48 dp touch targets and nearest-wins on
    overlap. The existing whole-form feather/opacity sliders stay.
 4. **Precision aids** (both tools): a loupe (magnified inset in the corner
@@ -496,9 +499,14 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    Stylus pressure (`PointerInputChange.pressure`, only for
    `PointerType.Stylus`) maps through darktable's pressure modes; the mode and
    brush smoothing become settings with desktop's defaults (off, medium).
-6. **Brush editing** (stroke selected): move, delete, duplicate, and the three
-   sliders apply to all its points; per-node brush editing (desktop allows it)
-   is deferred to after the owner's check.
+6. **Brush editing** (stroke selected): the stroke's nodes are drawn as
+   handles; long-press on a node removes it from the stroke (same gesture as
+   for path corners, owner 2026-11-25; desktop right-click, `brush.c` 1694),
+   controls re-initialised by the `_brush_init_ctrl_points` port; when fewer
+   than 2 nodes would remain, a confirm offers to delete the whole stroke, as
+   desktop does. Move, delete, duplicate, and the three sliders apply to all
+   its points. Dragging single nodes or their handles (desktop allows it) is
+   deferred to after the owner's check.
 7. **Editor undo**: an undo/redo stack of form snapshots inside the editor
    (corner adds, drags, strokes), independent of the history panel; X still
    discards everything, ✓ still produces one `setMask` edit.
@@ -520,9 +528,11 @@ Sub-steps (each shippable, committed separately):
   tests: tap sequence, sharp corner, undo corner, close on first corner, cancel,
   two-finger interruption).
 - [ ] M3b.3 Path editing: corner/handle/feather-dot/segment hits, point bar,
-  insert/delete corner (`MaskEditorTest`).
+  insert corner, long-press delete corner incl. the < 3 corners confirm
+  (`MaskEditorTest`).
 - [ ] M3b.4 Brush painting + brush bar + settings (sample recording, dot,
-  simplification, continuous strokes, pressure modes).
+  simplification, continuous strokes, pressure modes) and node display with
+  long-press delete node incl. the < 2 nodes confirm.
 - [ ] M3b.5 Loupe and editor undo/redo.
 - [ ] M3b.6 Verification: host proof (new `tools\Test-HostMaskPath.ps1` or an
   extension of `Test-HostMaskPreview.ps1`) that a 6-corner path with mixed
