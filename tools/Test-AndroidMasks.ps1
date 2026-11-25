@@ -5,13 +5,17 @@ param(
     [int]$MaxDimension = 1024,
     [int]$TimeoutMinutes = 15,
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
-    [switch]$Install
+    [switch]$Install,
+    # the drawn shape: a circle, or (Roadmap_mask.md M3b) the app's 6-corner path / L-shaped brush stroke, the
+    # MaskCurves output also used by Test-HostMaskGeometry.ps1 (see MaskCurvesTest)
+    [ValidateSet('circle', 'path', 'brush')]
+    [string]$Shape = 'circle'
 )
 
 # Mask device check (Roadmap_mask.md M3): through the real Binder path (EngineDebugActivity ->
 # EngineClient -> :engine process -> JNI -> dd_host_set_module_mask / dd_host_write_sidecar), on a
 # private copy of a mask fixture's XMP, in one engine process:
-#   1 plain render | 2 render with a drawn circle mask on exposure prio 1 | 3 a refused mask edit on
+#   1 plain render | 2 render with a drawn circle (-Shape: or the app's path / brush stroke) mask on exposure prio 1 | 3 a refused mask edit on
 #     flip (not blending-capable) saved as a no-op | 4 save the mask edit | 5 render the saved XMP |
 #   6 the drawn-mask geometry of the original XMP (dd_host_mask_geometry through Binder + JNI) |
 #   7 graduatednd's module-frame geometry of the same XMP (dd_host_module_geometry, protocol 12)
@@ -59,7 +63,13 @@ Invoke-Adb @('push', $xmpLocal, "$remote/$work") | Out-Null
 $prefix = Join-Path $run 'edit1'
 [void](New-Item -ItemType Directory -Path $prefix)
 $specPath = Join-Path $prefix 'spec.json'
-[IO.File]::WriteAllText($specPath, '{"action":"draw","shape":{"kind":"circle","formid":1792600001,"name":"circle 9","points":[[0.5,0.5,0.2,0.01]],"union":true}}', (New-Object Text.UTF8Encoding($false)))
+# later group children combine like the app's MaskEditor.defaultChildState: UNION, a brush stroke SUM (3 | 128)
+$spec = switch ($Shape) {
+    'path' { '{"action":"draw","shape":{"kind":"path","formid":1792600001,"name":"path 9","points":[[0.25,0.300000012,0.211666659,0.346666694,0.288333327,0.25333336,0.003,0.003,1],[0.449999988,0.219999999,0.388333321,0.211666644,0.511666596,0.228333339,0.006,0.006,1],[0.620000005,0.349999994,0.595000029,0.286666662,0.644999981,0.413333327,0.003,0.003,1],[0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.006,0.006,2],[0.400000006,0.680000007,0.463333338,0.696666658,0.336666673,0.663333356,0.003,0.003,1],[0.219999999,0.5,0.24499999,0.563333333,0.194999993,0.436666638,0.006,0.006,1]],"union":true}}' }
+    'brush' { '{"action":"draw","shape":{"kind":"brush","formid":1792600001,"name":"brush 9","points":[[0.300000001,0.35,0.2333333462,0.35,0.366666672,0.35,0.05,0.05,1.0,0.66,1],[0.499999982,0.35,0.466666651,0.316666669,0.533333343,0.383333361,0.052,0.052,1.0,0.66,1],[0.500000012,0.549999988,0.500000012,0.483333266,0.500000042,0.616666651,0.051,0.051,1.0,0.66,1]],"state":131}}' }
+    default { '{"action":"draw","shape":{"kind":"circle","formid":1792600001,"name":"circle 9","points":[[0.5,0.5,0.2,0.01]],"union":true}}' }
+}
+[IO.File]::WriteAllText($specPath, $spec, (New-Object Text.UTF8Encoding($false)))
 $editJson = & $python -B (Join-Path $PSScriptRoot 'prepare_mask_edit.py') $xmpLocal exposure 1 $prefix --spec $specPath
 if ($LASTEXITCODE -ne 0) { throw "prepare_mask_edit failed: $editJson" }
 $edit = $editJson | ConvertFrom-Json
@@ -174,7 +184,7 @@ if ($checks.moduleGeometryAnswered) {
 } else { $checks.moduleGeometryMatchesDarktable = $false }
 
 [ordered]@{
-    fixture = $FixtureId; checks = $checks
+    fixture = $FixtureId; shape = $Shape; checks = $checks
     maskVsPlain = $maskVsPlain; reloadVsEditPreview = $reloadVsPreview; desktopReloadVsPhonePreview = $desktopMetrics; desktopReload = $desktop
     jobLines = @(1..7 | ForEach-Object { Get-Lines $_ })
 } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'result.json') -Encoding UTF8

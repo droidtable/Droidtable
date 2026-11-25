@@ -568,8 +568,14 @@ Sub-steps (each shippable, committed separately):
   (one sharp corner, borders 0.003/0.006) and one L-shaped brush stroke (the
   `MaskCurves` output) and checks their rendered pixels against the predicted
   outlines — all PASS (`compatibility\local\host-mask-geometry\20261125T113515437Z`,
-  see `docs/test-coverage.md`). Open: the desktop reload comparison of a saved
-  path/brush XMP, the phone run, the owner's hands-on check.
+  see `docs/test-coverage.md`). Phone (2026-11-25, Fairphone 6):
+  `tools\Test-AndroidMasks.ps1 -Install -Shape path` and `-Shape brush` (the same
+  path and stroke, unioned / summed into exposure prio 1's group on IMG_7894)
+  ALL 18 checks PASS each — preview changes, verified save the oracle accepts,
+  reload equals the edit preview, and desktop darktable reloading the
+  phone-saved XMP matches the phone preview within the Android tolerance
+  (`compatibility\local\android-masks\20261125T115602664Z`,
+  `...\20261125T120043900Z`). Open: the owner's hands-on check.
 
 Untestable on the JVM: the Compose canvas gesture plumbing and drawing (loupe,
 ribbon, bars); all decisions they make live in `MaskEditor`/geometry classes

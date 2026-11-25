@@ -823,7 +823,10 @@ outline (the path's outer feather outline for precision, the curve for coverage;
 100.0 % within / 86.1 % covered, brush 100.0 % / 91.1 %, IMG_8136 (lens + crop) path 97.7 % / 84.4 % (local
 modules downstream of the masked exposure spill a little across the edge), the circles unchanged; all PASS
 (`compatibility\local\host-mask-geometry\20261125T113515437Z`). The canvas gestures, bars and loupe are Compose UI;
-their decisions live in `MaskEditor`/`MaskCurves`; the owner's hands-on check on the phone is open.
+their decisions live in `MaskEditor`/`MaskCurves`. On the Fairphone 6, `tools\Test-AndroidMasks.ps1 -Shape path` and
+`-Shape brush` (new parameter; the same path/stroke through Binder + JNI, saved, reloaded, and reloaded by desktop
+darktable) pass all 18 checks each (`compatibility\local\android-masks\20261125T115602664Z`, `...\20261125T120043900Z`).
+The owner's hands-on check of the touch UI is open.
 
 ## Mask preview overlay (dd.37, 2026-11-15)
 
