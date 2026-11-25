@@ -237,10 +237,10 @@ class MaskEditorTest {
             PathPoint(0.5f, 0.8f, 0.6f, 0.9f, 0.4f, 0.9f, 0.02f, 0.02f, 1),
         ))
         e.select(id)
-        // the first segment bulges up to y = 0.05 at its middle
+        // the first segment bulges up to y = 0.05 at its middle; the feather lies outside (path.c: clockwise side)
         assertEquals(MaskEditor.Hit.MOVE, e.hitAt(0.5f, 0.05f, 0.005f))
-        assertEquals(MaskEditor.Hit.FEATHER, e.hitAt(0.5f, 0.07f, 0.005f)) // 0.02 above the curve = the border
-        e.featherSelectedTo(0.5f, 0.09f)
+        assertEquals(MaskEditor.Hit.FEATHER, e.hitAt(0.5f, 0.03f, 0.005f)) // 0.02 above the curve = the border
+        e.featherSelectedTo(0.5f, 0.01f)
         val p = e.forms().single { it.formid == id }.points.first() as PathPoint
         assertEquals(0.04f, p.borderX, 2e-3f)
         assertEquals(0.04f, p.borderY, 2e-3f)
@@ -255,9 +255,12 @@ class MaskEditorTest {
             PathPoint(0.5f, 0.8f, 0.6f, 0.9f, 0.4f, 0.9f, 0.02f, 0.02f, 1),
         ))
         e.select(id)
-        // the first segment bulges up to y = 0.05 at its middle, far from the straight chord at y = 0.2
+        // the first segment bulges up to y = 0.05 at its middle, far from the straight chord at y = 0.2; inside the
+        // path a touch moves the form (path.c form_dragging), outside it hits nothing
         assertEquals(MaskEditor.Hit.MOVE, e.hitAt(0.5f, 0.05f, 0.01f))
-        assertEquals(MaskEditor.Hit.NONE, e.hitAt(0.5f, 0.2f, 0.01f))
+        assertEquals(MaskEditor.Hit.MOVE, e.hitAt(0.5f, 0.2f, 0.01f))
+        assertEquals(MaskEditor.Hit.NONE, e.hitAt(0.95f, 0.9f, 0.01f))
+        assertEquals(MaskEditor.Hit.NONE, e.hitAt(0.5f, -0.1f, 0.01f))
     }
 
     @Test

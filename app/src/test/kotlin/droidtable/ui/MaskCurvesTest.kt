@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.storage.BrushPoint
 import droidtable.storage.MaskPointState
 import droidtable.storage.PathPoint
@@ -111,7 +113,7 @@ class MaskCurvesTest {
 
     @Test
     fun brushStrokesAreSimplifiedLikeDesktop() {
-        val medium = MaskCurves.simplify(samples, MaskCurves.epsilon2(MaskCurves.Smoothing.MEDIUM, 0.05f))
+        val medium = MaskCurves.simplify(samples, MaskCurves.epsilon2(BrushSmoothing.MEDIUM, 0.05f))
         assertBrush(floatArrayOf(
             0.100000001f, 0.5f, -1f, -1f, -1f, -1f, 0.0500000007f, 0.660000026f, 1f,
             0.299999982f, 0.5f, -1f, -1f, -1f, -1f, 0.0520000011f, 0.660000026f, 1f,
@@ -122,8 +124,8 @@ class MaskCurvesTest {
             0.299999982f, 0.5f, 0.266666651f, 0.466666669f, 0.333333343f, 0.533333361f, 0.0520000011f, 0.660000026f, 1f,
             0.300000012f, 0.699999988f, 0.300000012f, 0.633333266f, 0.300000042f, 0.766666651f, 0.050999999f, 0.660000026f, 1f,
         ), MaskCurves.initBrushControls(medium))
-        assertEquals(3, MaskCurves.simplify(samples, MaskCurves.epsilon2(MaskCurves.Smoothing.HIGH, 0.05f)).size)
-        val low = MaskCurves.simplify(samples, MaskCurves.epsilon2(MaskCurves.Smoothing.LOW, 0.05f))
+        assertEquals(3, MaskCurves.simplify(samples, MaskCurves.epsilon2(BrushSmoothing.HIGH, 0.05f)).size)
+        val low = MaskCurves.simplify(samples, MaskCurves.epsilon2(BrushSmoothing.LOW, 0.05f))
         assertEquals(23, low.size)
         assertEquals(0.120000005f, low[1].cornerX, tol)
         assertEquals(0.500999987f, low[1].cornerY, tol)
@@ -149,25 +151,25 @@ class MaskCurvesTest {
     @Test
     fun pressureFoldsIntoThePayloadLikeDesktop() {
         val s = MaskCurves.Sample(0.1f, 0.1f, 0.05f, 0.66f, 1f, 0.5f)
-        assertEquals(0.025f, MaskCurves.applyPressure(s, MaskCurves.Pressure.BRUSHSIZE_REL).border, 1e-7f)
-        assertEquals(0.5f, MaskCurves.applyPressure(s, MaskCurves.Pressure.HARDNESS_ABS).hardness, 0f)
-        assertEquals(0.33f, MaskCurves.applyPressure(s, MaskCurves.Pressure.HARDNESS_REL).hardness, 1e-7f)
-        assertEquals(0.5f, MaskCurves.applyPressure(s, MaskCurves.Pressure.OPACITY_ABS).density, 0f)
-        assertEquals(0.5f, MaskCurves.applyPressure(s, MaskCurves.Pressure.OPACITY_REL).density, 0f)
-        val off = MaskCurves.applyPressure(s, MaskCurves.Pressure.OFF)
+        assertEquals(0.025f, MaskCurves.applyPressure(s, BrushPressure.BRUSHSIZE_REL).border, 1e-7f)
+        assertEquals(0.5f, MaskCurves.applyPressure(s, BrushPressure.HARDNESS_ABS).hardness, 0f)
+        assertEquals(0.33f, MaskCurves.applyPressure(s, BrushPressure.HARDNESS_REL).hardness, 1e-7f)
+        assertEquals(0.5f, MaskCurves.applyPressure(s, BrushPressure.OPACITY_ABS).density, 0f)
+        assertEquals(0.5f, MaskCurves.applyPressure(s, BrushPressure.OPACITY_REL).density, 0f)
+        val off = MaskCurves.applyPressure(s, BrushPressure.OFF)
         assertEquals(s.copy(pressure = 1f), off)
         // the floors: desktop never lets pressure drop hardness/opacity/size to zero
         val zero = s.copy(pressure = 0f)
-        assertEquals(MaskCurves.HARDNESS_MIN, MaskCurves.applyPressure(zero, MaskCurves.Pressure.HARDNESS_ABS).hardness, 0f)
-        assertEquals(0.05f, MaskCurves.applyPressure(zero, MaskCurves.Pressure.OPACITY_ABS).density, 0f)
-        assertEquals(MaskCurves.BORDER_MIN, MaskCurves.applyPressure(zero, MaskCurves.Pressure.BRUSHSIZE_REL).border, 0f)
+        assertEquals(MaskCurves.HARDNESS_MIN, MaskCurves.applyPressure(zero, BrushPressure.HARDNESS_ABS).hardness, 0f)
+        assertEquals(0.05f, MaskCurves.applyPressure(zero, BrushPressure.OPACITY_ABS).density, 0f)
+        assertEquals(MaskCurves.BORDER_MIN, MaskCurves.applyPressure(zero, BrushPressure.BRUSHSIZE_REL).border, 0f)
     }
 
     @Test
     fun aTapPaintsADot() {
         val dot = MaskCurves.strokeFromSamples(
             listOf(MaskCurves.Sample(0.4f, 0.4f, 0.05f, 0.66f, 1f, 1f)),
-            MaskCurves.Pressure.OFF, MaskCurves.Smoothing.MEDIUM, 0.05f, 1e-3f,
+            BrushPressure.OFF, BrushSmoothing.MEDIUM, 0.05f, 1e-3f,
         )
         assertEquals(2, dot.size)
         assertEquals(0.4f, dot[0].cornerX, 0f)

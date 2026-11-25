@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.storage.BrushPoint
 import droidtable.storage.MaskPointState
 import droidtable.storage.PathPoint
@@ -28,12 +30,6 @@ object MaskCurves {
     const val DEFAULT_BRUSH_BORDER = 0.05f
     const val DEFAULT_BRUSH_HARDNESS = 0.66f
     const val DEFAULT_BRUSH_DENSITY = 1.0f
-
-    /** darktable's `dt_masks_pressure_sensitivity_mode_t` (the `pressure_sensitivity` preference). */
-    enum class Pressure { OFF, HARDNESS_ABS, HARDNESS_REL, OPACITY_ABS, OPACITY_REL, BRUSHSIZE_REL }
-
-    /** The `brush_smoothing` preference and its RDP factor (brush.c 1890-1897). */
-    enum class Smoothing(val factor: Float) { LOW(0.0025f), MEDIUM(0.01f), HIGH(0.04f) }
 
     /** path.c `dt_masks_path_edit_mode_t`: how dragging one Bézier handle moves the other one. */
     enum class HandleMode { LINKED, SINGLE, SYMMETRIC }
@@ -209,20 +205,20 @@ object MaskCurves {
     data class Sample(val x: Float, val y: Float, val border: Float, val hardness: Float, val density: Float, val pressure: Float)
 
     /** brush.c 1859-1888: folds the pen pressure into the payload per [mode]; the pressure becomes 1. */
-    fun applyPressure(s: Sample, mode: Pressure): Sample {
+    fun applyPressure(s: Sample, mode: BrushPressure): Sample {
         val p = s.pressure
         return when (mode) {
-            Pressure.BRUSHSIZE_REL -> s.copy(border = maxOf(BORDER_MIN, s.border * p), pressure = 1f)
-            Pressure.HARDNESS_ABS -> s.copy(hardness = maxOf(HARDNESS_MIN, p), pressure = 1f)
-            Pressure.HARDNESS_REL -> s.copy(hardness = maxOf(HARDNESS_MIN, s.hardness * p), pressure = 1f)
-            Pressure.OPACITY_ABS -> s.copy(density = maxOf(0.05f, p), pressure = 1f)
-            Pressure.OPACITY_REL -> s.copy(density = maxOf(0.05f, s.density * p), pressure = 1f)
-            Pressure.OFF -> s.copy(pressure = 1f)
+            BrushPressure.BRUSHSIZE_REL -> s.copy(border = maxOf(BORDER_MIN, s.border * p), pressure = 1f)
+            BrushPressure.HARDNESS_ABS -> s.copy(hardness = maxOf(HARDNESS_MIN, p), pressure = 1f)
+            BrushPressure.HARDNESS_REL -> s.copy(hardness = maxOf(HARDNESS_MIN, s.hardness * p), pressure = 1f)
+            BrushPressure.OPACITY_ABS -> s.copy(density = maxOf(0.05f, p), pressure = 1f)
+            BrushPressure.OPACITY_REL -> s.copy(density = maxOf(0.05f, s.density * p), pressure = 1f)
+            BrushPressure.OFF -> s.copy(pressure = 1f)
         }
     }
 
     /** brush.c 1899-1903: the squared RDP tolerance for the brush [border]. */
-    fun epsilon2(smoothing: Smoothing, border: Float): Float =
+    fun epsilon2(smoothing: BrushSmoothing, border: Float): Float =
         smoothing.factor * maxOf(BORDER_MIN, border) * maxOf(BORDER_MIN, border)
 
     /** brush.c `_brush_point_line_distance2` on the slice [from] until [from] + [count]. */
@@ -278,7 +274,7 @@ object MaskCurves {
      * brush.c's stroke creation on release (1828-1905): a single sample becomes a dot (a second sample 0.01 input
      * pixels away, like desktop's 0.01 screen units), then pressure, simplification and control initialisation.
      */
-    fun strokeFromSamples(samples: List<Sample>, pressure: Pressure, smoothing: Smoothing, border: Float, pixel: Float): List<BrushPoint> {
+    fun strokeFromSamples(samples: List<Sample>, pressure: BrushPressure, smoothing: BrushSmoothing, border: Float, pixel: Float): List<BrushPoint> {
         if (samples.isEmpty()) return emptyList()
         val raw = if (samples.size == 1) {
             val s = samples[0]

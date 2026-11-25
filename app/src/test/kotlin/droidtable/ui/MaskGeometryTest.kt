@@ -231,13 +231,14 @@ class MaskGeometryTest {
         // the fixture ellipse: border 7.0 proportional stays on the image instead of 7 radii away
         val big = MaskOutlines.border(form(MaskType.ELLIPSE, listOf(EllipsePoint(0.5f, 0.5f, 0.035f, 0.028f, 0f, 7.0364f, 1))), s).single()
         assertEquals(0.035f * 8.0364f, big.points.maxOf { s.distance(0.5f, 0.5f, it.first, it.second) }, 1e-3f)
-        // a straight brush stroke gets two open outlines offset perpendicular by borderX / borderY
+        // a straight brush stroke: one closed ribbon, its width (borderX) on both sides plus round caps
         val stroke = MaskShapes.strokePoints(0.1f, 0.5f, 0.7f, 0.5f, brush = true)
-        val sides = MaskOutlines.border(form(MaskType.BRUSH, stroke), MaskSpace.SQUARE)
-        assertEquals(2, sides.size)
-        assertTrue(sides.none { it.closed })
-        for ((_, y) in sides[0].points) assertEquals(0.52f, y, 1e-5f)
-        for ((_, y) in sides[1].points) assertEquals(0.48f, y, 1e-5f)
+        val ribbon = MaskOutlines.border(form(MaskType.BRUSH, stroke), MaskSpace.SQUARE).single()
+        assertTrue(ribbon.closed)
+        assertEquals(0.52f, ribbon.points.maxOf { it.second }, 1e-5f)
+        assertEquals(0.48f, ribbon.points.minOf { it.second }, 1e-5f)
+        assertEquals(0.72f, ribbon.points.maxOf { it.first }, 1e-3f)
+        assertEquals(0.08f, ribbon.points.minOf { it.first }, 1e-3f)
         // a gradient's ramp edges are its dashed border lines (gradient.c _gradient_get_pts_border), one per side
         val g = GradientPoint(0.5f, 0.5f, 0f, 0.1f, 0f, 0f, 1)
         val edges = MaskOutlines.border(form(MaskType.GRADIENT, listOf(g)), MaskSpace.SQUARE)
@@ -245,6 +246,32 @@ class MaskGeometryTest {
         val shift = (0.1 * kotlin.math.hypot(1.0, 1.0)).toFloat()
         for ((_, y) in edges[0].points) assertEquals(0.5f + shift, y, 1e-5f)
         for ((_, y) in edges[1].points) assertEquals(0.5f - shift, y, 1e-5f)
+    }
+
+    @Test
+    fun pathFeatherLiesOutsideWithEachCornersBorder() {
+        // a clockwise square (y down): the border goes outside whichever way the corners are listed
+        val corners = listOf(0.3f to 0.3f, 0.7f to 0.3f, 0.7f to 0.7f, 0.3f to 0.7f)
+        fun square(list: List<Pair<Float, Float>>, borders: List<Float>) = MaskCurves.initPathControls(
+            list.mapIndexed { i, (x, y) -> PathPoint(x, y, x, y, x, y, borders[i], borders[i], droidtable.storage.MaskPointState.USER) },
+        )
+        for (order in listOf(corners, corners.reversed())) {
+            val pts = square(order, listOf(0.05f, 0.05f, 0.05f, 0.05f))
+            val outline = MaskOutlines.border(form(MaskType.PATH, pts), MaskSpace.SQUARE).single()
+            assertTrue(outline.closed)
+            // sharp corners: straight edges, offset 0.05 outward
+            assertEquals(0.25f, outline.points.minOf { it.second }, 1e-5f)
+            assertEquals(0.75f, outline.points.maxOf { it.first }, 1e-5f)
+            for ((x, y) in outline.points) assertTrue("($x, $y) inside", x <= 0.3f + 1e-5f || x >= 0.7f - 1e-5f || y <= 0.3f + 1e-5f || y >= 0.7f - 1e-5f)
+        }
+        // per-corner borders: the top edge eases from corner 0's 0.02 to corner 1's 0.1 (path.c _smoothstep); a sharp
+        // corner has no tangent at t = 0, so the segment's first border point is at t = 1/24 (desktop skips it too)
+        val pts = square(corners, listOf(0.02f, 0.1f, 0.05f, 0.05f))
+        val top = MaskOutlines.border(form(MaskType.PATH, pts), MaskSpace.SQUARE).single().points.take(23)
+        assertEquals(0.3f - MaskCurves.smoothstep(0.02f, 0.1f, 1f / 24f), top.first().second, 1e-5f)
+        assertEquals(0.3f - MaskCurves.smoothstep(0.02f, 0.1f, 0.5f), top[11].second, 1e-5f)
+        // below 3 corners desktop draws no border
+        assertTrue(MaskOutlines.border(form(MaskType.PATH, pts.take(2)), MaskSpace.SQUARE).isEmpty())
     }
 
     // ---- MaskShapes ---------------------------------------------------------------

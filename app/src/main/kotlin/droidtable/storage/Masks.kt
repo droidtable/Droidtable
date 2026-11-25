@@ -366,6 +366,12 @@ class BlendParams private constructor(private val bytes: ByteArray) {
     fun copy(): BlendParams = BlendParams(bytes.copyOf())
     fun toByteArray(): ByteArray = bytes.copyOf()
 
+    /** Overwrites these params with [other]'s bytes (an editor undo); the sizes must match. */
+    fun restoreFrom(other: ByteArray) {
+        require(other.size == bytes.size) { "blend params size mismatch" }
+        other.copyInto(bytes)
+    }
+
     companion object {
         const val SIZE = 420
         const val VERSION = 14

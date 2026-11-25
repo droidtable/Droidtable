@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.storage.BlendColorspace
 import droidtable.storage.BlendParams
 import droidtable.storage.BrushPoint
@@ -11,6 +13,7 @@ import droidtable.storage.GroupPoint
 import droidtable.storage.MaskForm
 import droidtable.storage.MaskMode
 import droidtable.storage.MaskPoint
+import droidtable.storage.MaskPointState
 import droidtable.storage.MaskPoints
 import droidtable.storage.MaskStateBits
 import droidtable.storage.MaskType
@@ -127,11 +130,23 @@ class MaskEditor(
             MaskType.BRUSH -> MaskShapes.strokePoints(x0, y0, x1, y1, brush = true)
             else -> return -1
         }
-        return addShape(shape, points, state = MaskStateBits.USE or MaskStateBits.SHOW or if (union) MaskStateBits.UNION else 0)
+        return addShape(shape, points, state = if (union) MaskStateBits.USE or MaskStateBits.SHOW or MaskStateBits.UNION else null)
     }
 
-    /** Adds [points] as a new form of [shape] and registers it in the instance's group. */
-    fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int = MaskStateBits.USE or MaskStateBits.SHOW, opacity: Float = 1f, source: FloatArray = floatArrayOf(0f, 0f)): Int {
+    /**
+     * darktable's group state for a new child (masks.c `dt_masks_group_add_form`): shown and used, and — unless it is
+     * the group's first child — combined by union, or by sum for a brush stroke. Without a combine bit darktable's
+     * group copies the child over the shapes before it (group.c 438).
+     */
+    fun defaultChildState(shape: Int): Int {
+        val base = MaskStateBits.USE or MaskStateBits.SHOW
+        if (children.isEmpty()) return base
+        return base or if (shape == MaskType.BRUSH) MaskStateBits.SUM else MaskStateBits.UNION
+    }
+
+    /** Adds [points] as a new form of [shape] and registers it in the instance's group ([state] null: [defaultChildState]). */
+    fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int? = null, opacity: Float = 1f, source: FloatArray = floatArrayOf(0f, 0f)): Int {
+        val childState = state ?: defaultChildState(shape)
         if (singleLine && shape == MaskType.GRADIENT) {
             // single-line mode keeps exactly one line: a new gradient replaces the previous one
             for (f in forms.filter { it.shape == MaskType.GRADIENT }.toList()) deleteForm(f.formid)
@@ -151,8 +166,9 @@ class MaskEditor(
             }
             forms += MaskForm(0, gid, MaskType.GROUP, "group `$operation'", MaskForm.VERSION, floatArrayOf(0f, 0f), ByteArray(0), 0)
         }
-        touchGroup(id, state, opacity)
+        touchGroup(id, childState, opacity)
         selectedId = id
+        selectedPoint = null
         return id
     }
 
@@ -256,7 +272,10 @@ class MaskEditor(
     fun selectedRasterSource(sources: List<RasterSource>): RasterSource? =
         sources.firstOrNull { it.operation == blend.rasterMaskSource && it.priority == blend.rasterMaskInstance }
 
-    fun select(id: Int?) { selectedId = id }
+    fun select(id: Int?) {
+        if (id != selectedId) selectedPoint = null
+        selectedId = id
+    }
 
     // ---- shape editing (drag handles) -------------------------------------------------
 
@@ -429,8 +448,8 @@ class MaskEditor(
      * shape, on a gradient's anchor or near a path/brush curve, else [Hit.NONE]. Distances are measured in
      * darktable's mask units ([space]); [tol] is in those units ([MaskMapping.unitTolerance]).
      */
-    fun hitAt(x: Float, y: Float, tol: Float): Hit {
-        val f = forms.firstOrNull { it.formid == selectedId } ?: return Hit.NONE
+    fun hitAt(x: Float, y: Float, tol: Float, id: Int? = selectedId): Hit {
+        val f = forms.firstOrNull { it.formid == id } ?: return Hit.NONE
         return when (val p = f.points.firstOrNull()) {
             is CirclePoint -> {
                 val d = space.distance(p.centerX, p.centerY, x, y)
@@ -475,21 +494,66 @@ class MaskEditor(
                     else -> Hit.NONE
                 }
             }
-            is PathPoint, is BrushPoint -> {
+            is PathPoint -> {
+                // the dashed per-corner feather outline sets one border for all corners; inside or on the curve moves
                 val d = curveDistance(f, x, y)
-                val border = when (p) {
-                    is PathPoint -> maxOf(p.borderX, p.borderY)
-                    is BrushPoint -> maxOf(p.borderX, p.borderY)
-                    else -> 0f
-                }
+                val outline = MaskOutlines.pathBorder(f.points.filterIsInstance<PathPoint>(), space).firstOrNull()
                 when {
-                    abs(d - border) <= tol -> Hit.FEATHER
+                    d <= tol -> Hit.MOVE
+                    outline != null && polylineDistance(outline, x, y) <= tol -> Hit.FEATHER
+                    insidePath(f, x, y) -> Hit.MOVE
+                    else -> Hit.NONE
+                }
+            }
+            is BrushPoint -> {
+                val d = curveDistance(f, x, y)
+                when {
+                    abs(d - maxOf(p.borderX, p.borderY)) <= tol -> Hit.FEATHER
                     d <= tol -> Hit.MOVE
                     else -> Hit.NONE
                 }
             }
             else -> Hit.NONE
         }
+    }
+
+    /** Whether the stored point ([x], [y]) lies inside the selected path's closed Bézier outline (even-odd rule). */
+    private fun insidePath(f: MaskForm, x: Float, y: Float): Boolean {
+        val pts = MaskOutlines.bezier(f.points, closed = true).points
+        var inside = false
+        var j = pts.size - 1
+        for (i in pts.indices) {
+            val (xi, yi) = pts[i]
+            val (xj, yj) = pts[j]
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+            j = i
+        }
+        return inside
+    }
+
+    /** The distance of the stored point ([x], [y]) to a polyline, in mask units. */
+    private fun polylineDistance(line: MaskOutlines.Polyline, x: Float, y: Float): Float {
+        val pts = line.points
+        if (pts.isEmpty()) return Float.MAX_VALUE
+        if (pts.size == 1) return space.distance(pts[0].first, pts[0].second, x, y)
+        val segments = if (line.closed) pts.size else pts.size - 1
+        var best = Float.MAX_VALUE
+        for (i in 0 until segments) {
+            val (ax, ay) = pts[i]
+            val (bx, by) = pts[(i + 1) % pts.size]
+            best = minOf(best, segmentDistance(ax, ay, bx, by, x, y))
+        }
+        return best
+    }
+
+    private fun segmentDistance(ax: Float, ay: Float, bx: Float, by: Float, x: Float, y: Float): Float {
+        val ex = (bx - ax) * space.scaleX
+        val ey = (by - ay) * space.scaleY
+        val px = (x - ax) * space.scaleX
+        val py = (y - ay) * space.scaleY
+        val len2 = ex * ex + ey * ey
+        val t = if (len2 < 1e-12f) 0f else ((px * ex + py * ey) / len2).coerceIn(0f, 1f)
+        return hypot(px - t * ex, py - t * ey)
     }
 
     /** The distance of the stored point ([x], [y]) to the selected path/brush curve, in mask units. */
@@ -538,7 +602,392 @@ class MaskEditor(
         setBorder(id, border)
     }
 
+    // ---- editor undo/redo (Roadmap_mask.md M3b) -----------------------------------------
+
+    private class Snapshot(val forms: List<MaskForm>, val blend: ByteArray, val selectedId: Int?, val selectedPoint: Int?)
+
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
+    private var pendingChange: Snapshot? = null
+
+    private fun snapshot() = Snapshot(forms.map { it.copy() }, blend.toByteArray(), selectedId, selectedPoint)
+
+    private fun sameForm(a: MaskForm, b: MaskForm) = a.formid == b.formid && a.type == b.type && a.name == b.name &&
+        a.nb == b.nb && a.source.contentEquals(b.source) && a.pointsBlob.contentEquals(b.pointsBlob)
+
+    private fun sameState(s: Snapshot) = s.blend.contentEquals(blend.toByteArray()) && s.forms.size == forms.size &&
+        s.forms.zip(forms).all { (a, b) -> sameForm(a, b) }
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty() || (pendingChange?.let { !sameState(it) } ?: false)
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    /** Starts one undoable change (a gesture or a control action); nested calls join the open change. */
+    fun beginChange() {
+        if (pendingChange == null) pendingChange = snapshot()
+    }
+
+    /** Ends the open change: it becomes one undo step when it changed the forms or the blend params. */
+    fun commitChange() {
+        val s = pendingChange ?: return
+        pendingChange = null
+        if (sameState(s)) return
+        undoStack.addLast(s)
+        if (undoStack.size > UNDO_LIMIT) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    /** Runs [block] as one undoable change. */
+    fun <T> change(block: () -> T): T {
+        beginChange()
+        try {
+            return block()
+        } finally {
+            commitChange()
+        }
+    }
+
+    fun undo(): Boolean {
+        commitChange()
+        val s = undoStack.removeLastOrNull() ?: return false
+        redoStack.addLast(snapshot())
+        restore(s)
+        return true
+    }
+
+    fun redo(): Boolean {
+        commitChange()
+        val s = redoStack.removeLastOrNull() ?: return false
+        undoStack.addLast(snapshot())
+        restore(s)
+        return true
+    }
+
+    private fun restore(s: Snapshot) {
+        forms.clear()
+        forms += s.forms.map { it.copy() }
+        blend.restoreFrom(s.blend)
+        selectedId = s.selectedId
+        selectedPoint = s.selectedPoint
+        draft = null
+        strokeSamples.clear()
+        drawnTouched = true
+    }
+
+    // ---- path creation: corner by corner (path.c `_path_events_button_pressed`) ---------
+
+    /** The corners of the path being drawn with the path tool, or null when no path is being drawn. */
+    var draft: List<PathPoint>? = null
+        private set
+
+    fun startDraft() {
+        if (draft == null) draft = emptyList()
+    }
+
+    fun cancelDraft() {
+        draft = null
+    }
+
+    /** Whether a tap at ([x], [y]) hits the draft's first corner and closes the path (desktop: ≥ 3 corners). */
+    fun draftClosesAt(x: Float, y: Float, tol: Float): Boolean {
+        val d = draft ?: return false
+        return d.size >= 3 && space.distance(d[0].cornerX, d[0].cornerY, x, y) <= tol
+    }
+
+    /**
+     * Adds a corner at ([x], [y]): smooth (`NORMAL`, catmull-rom controls) or [sharp] (`USER`, controls on the corner,
+     * desktop's ctrl+click); border = desktop's default path border.
+     */
+    fun addDraftCorner(x: Float, y: Float, sharp: Boolean) {
+        val d = draft ?: emptyList()
+        val b = MaskCurves.DEFAULT_PATH_BORDER
+        val p = if (sharp) PathPoint(x, y, x, y, x, y, b, b, MaskPointState.USER)
+        else PathPoint(x, y, -1f, -1f, -1f, -1f, b, b, MaskPointState.NORMAL)
+        draft = MaskCurves.initPathControls(d + p)
+    }
+
+    /** Moves the last draft corner (the one under the finger) to ([x], [y]), its controls with it. */
+    fun moveDraftCorner(x: Float, y: Float) {
+        val d = draft ?: return
+        if (d.isEmpty()) return
+        draft = MaskCurves.initPathControls(d.dropLast(1) + moveCornerTo(d.last(), x, y))
+    }
+
+    fun removeLastDraftCorner() {
+        val d = draft ?: return
+        if (d.isNotEmpty()) draft = MaskCurves.initPathControls(d.dropLast(1))
+    }
+
+    /** Adds the draft as a path form (needs ≥ 3 corners, like desktop) and returns its id, else -1. */
+    fun finishDraft(): Int {
+        val d = draft ?: return -1
+        if (d.size < 3) return -1
+        draft = null
+        return addShape(MaskType.PATH, d)
+    }
+
+    /** The draft as a temporary path form for drawing, or null below 2 corners. */
+    fun draftForm(): MaskForm? {
+        val d = draft ?: return null
+        if (d.size < 2) return null
+        return MaskForm(0, -1, MaskType.PATH, "draft", MaskForm.VERSION, floatArrayOf(0f, 0f), MaskPoints.encode(d), d.size)
+    }
+
+    // ---- path / brush point editing ------------------------------------------------------
+
+    /** The selected corner (path) or node (brush) of the selected form, or null. */
+    var selectedPoint: Int? = null
+        private set
+
+    fun selectPoint(index: Int?) {
+        selectedPoint = index
+    }
+
+    /** What a touch grabs on the selected path/brush: a corner/node, a Bézier handle, the corner's feather dot, a segment. */
+    enum class PointPart { CORNER, CTRL1, CTRL2, FEATHER, SEGMENT }
+
+    data class PointHit(val part: PointPart, val index: Int)
+
+    private fun selectedForm(): MaskForm? = forms.firstOrNull { it.formid == selectedId }
+
+    private fun curvePoints(f: MaskForm?): List<MaskPoint> =
+        f?.points?.filter { it is PathPoint || it is BrushPoint }.orEmpty()
+
+    /** The selected form's path corners, or empty. */
+    fun selectedPathPoints(): List<PathPoint> = selectedForm()?.points?.filterIsInstance<PathPoint>().orEmpty()
+
+    /** The selected form's brush nodes, or empty. */
+    fun selectedBrushPoints(): List<BrushPoint> = selectedForm()?.points?.filterIsInstance<BrushPoint>().orEmpty()
+
+    private fun corner(p: MaskPoint): Pair<Float, Float> = when (p) {
+        is PathPoint -> p.cornerX to p.cornerY
+        is BrushPoint -> p.cornerX to p.cornerY
+        else -> 0f to 0f
+    }
+
+    /** A sharp corner: both controls on the corner (desktop's `USER` corner made by ctrl+click). */
+    fun isSharp(p: PathPoint): Boolean =
+        abs(p.ctrl1X - p.cornerX) < 1e-7f && abs(p.ctrl1Y - p.cornerY) < 1e-7f &&
+            abs(p.ctrl2X - p.cornerX) < 1e-7f && abs(p.ctrl2Y - p.cornerY) < 1e-7f
+
+    /** The feather dot of path corner [index]: its border point (path.c's `point_border` handle). */
+    fun cornerFeather(index: Int): Pair<Float, Float>? = MaskOutlines.cornerFeather(selectedPathPoints(), index, space)
+
+    /**
+     * What a touch at ([x], [y]) grabs on the selected path or brush, in desktop's priority: the selected corner's
+     * Bézier handles (not on a sharp corner, whose handles sit on it), a corner/node, the selected corner's feather
+     * dot, a path segment; null when nothing is near.
+     */
+    fun pointHitAt(x: Float, y: Float, tol: Float): PointHit? {
+        val pts = curvePoints(selectedForm())
+        if (pts.isEmpty()) return null
+        val path = pts.filterIsInstance<PathPoint>()
+        val sp = selectedPoint
+        if (path.isNotEmpty() && sp != null && sp in path.indices && !isSharp(path[sp])) {
+            val p = path[sp]
+            val d1 = space.distance(p.ctrl1X, p.ctrl1Y, x, y)
+            val d2 = space.distance(p.ctrl2X, p.ctrl2Y, x, y)
+            if (minOf(d1, d2) <= tol) return PointHit(if (d1 <= d2) PointPart.CTRL1 else PointPart.CTRL2, sp)
+        }
+        var best = -1
+        var bestD = Float.MAX_VALUE
+        pts.forEachIndexed { i, p ->
+            val (cx, cy) = corner(p)
+            val d = space.distance(cx, cy, x, y)
+            if (d <= tol && d < bestD) { best = i; bestD = d }
+        }
+        if (best >= 0) return PointHit(PointPart.CORNER, best)
+        if (path.isNotEmpty() && sp != null && sp in path.indices) {
+            cornerFeather(sp)?.let { (fx, fy) -> if (space.distance(fx, fy, x, y) <= tol) return PointHit(PointPart.FEATHER, sp) }
+        }
+        if (path.isNotEmpty()) segmentAt(x, y, tol)?.let { return PointHit(PointPart.SEGMENT, it) }
+        return null
+    }
+
+    /** The selected path's segment (corner k to k+1) within [tol] of ([x], [y]), the nearest one, or null. */
+    fun segmentAt(x: Float, y: Float, tol: Float): Int? {
+        val path = selectedPathPoints()
+        if (path.size < 2) return null
+        var best: Int? = null
+        var bestD = Float.MAX_VALUE
+        for (k in path.indices) {
+            val line = MaskOutlines.bezier(listOf(path[k], path[(k + 1) % path.size]), closed = false)
+            val d = polylineDistance(line, x, y)
+            if (d <= tol && d < bestD) { best = k; bestD = d }
+        }
+        return best
+    }
+
+    private fun editPoints(block: (List<MaskPoint>) -> List<MaskPoint>) {
+        val id = selectedId ?: return
+        withForm(id) { f ->
+            val pts = block(f.points)
+            MaskForm(f.num, f.formid, f.type, f.name, f.version, f.source, MaskPoints.encode(pts), pts.size)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun reinit(pts: List<MaskPoint>): List<MaskPoint> = when (pts.firstOrNull()) {
+        is PathPoint -> MaskCurves.initPathControls(pts as List<PathPoint>)
+        is BrushPoint -> MaskCurves.initBrushControls(pts as List<BrushPoint>)
+        else -> pts
+    }
+
+    private fun moveCornerTo(p: PathPoint, x: Float, y: Float): PathPoint {
+        val dx = x - p.cornerX
+        val dy = y - p.cornerY
+        return p.copy(cornerX = x, cornerY = y, ctrl1X = p.ctrl1X + dx, ctrl1Y = p.ctrl1Y + dy, ctrl2X = p.ctrl2X + dx, ctrl2Y = p.ctrl2Y + dy)
+    }
+
+    /** Drags corner/node [index] to ([x], [y]): its controls move with it, then the curve is re-initialised (path.c). */
+    fun moveCorner(index: Int, x: Float, y: Float) = editPoints { pts ->
+        reinit(pts.mapIndexed { i, p ->
+            if (i != index) p else when (p) {
+                is PathPoint -> moveCornerTo(p, x, y)
+                is BrushPoint -> p.copy(
+                    cornerX = x, cornerY = y, ctrl1X = p.ctrl1X + x - p.cornerX, ctrl1Y = p.ctrl1Y + y - p.cornerY,
+                    ctrl2X = p.ctrl2X + x - p.cornerX, ctrl2Y = p.ctrl2Y + y - p.cornerY,
+                )
+                else -> p
+            }
+        })
+    }
+
+    private var handleAngle = 0f
+    private var handleScale = 1f
+
+    /** Remembers corner [index]'s handle angle and length ratio at the start of a handle drag (path.c button press). */
+    fun beginHandleDrag(index: Int) {
+        val p = selectedPathPoints().getOrNull(index) ?: return
+        val aspect = space.width / space.height
+        handleAngle = MaskCurves.ctrlAngle(p, aspect)
+        handleScale = MaskCurves.ctrlScale(p, aspect)
+    }
+
+    /** Drags Bézier handle [ctrl] (1/2) of corner [index] to ([x], [y]) in [mode]; the corner becomes `USER`. */
+    fun moveHandle(index: Int, ctrl: Int, x: Float, y: Float, mode: MaskCurves.HandleMode) = editPoints { pts ->
+        val aspect = space.width / space.height
+        reinit(pts.mapIndexed { i, p ->
+            if (i == index && p is PathPoint) {
+                MaskCurves.moveHandle(p, ctrl, x, y, mode, handleAngle, handleScale, aspect).copy(state = MaskPointState.USER)
+            } else p
+        })
+    }
+
+    /** Drags corner [index]'s feather dot to ([x], [y]): its border is the distance from the corner (path.c). */
+    fun setCornerFeather(index: Int, x: Float, y: Float) = editPoints { pts ->
+        pts.mapIndexed { i, p ->
+            if (i == index && p is PathPoint) {
+                val b = space.distance(p.cornerX, p.cornerY, x, y).coerceIn(MaskCurves.PATH_BORDER_MIN, 1f)
+                p.copy(borderX = b, borderY = b)
+            } else p
+        }
+    }
+
+    /** Drags path segment [index] (corners k and k+1 with their controls) by ([dx], [dy]). */
+    fun moveSegment(index: Int, dx: Float, dy: Float) = editPoints { pts ->
+        val next = (index + 1) % pts.size
+        reinit(pts.mapIndexed { i, p ->
+            if ((i == index || i == next) && p is PathPoint) moveCornerTo(p, p.cornerX + dx, p.cornerY + dy) else p
+        })
+    }
+
+    /** Desktop's ctrl+click on a corner: smooth ↔ sharp. */
+    fun toggleSharp(index: Int) = editPoints { pts ->
+        reinit(pts.mapIndexed { i, p ->
+            if (i != index || p !is PathPoint) p
+            else if (p.state != MaskPointState.NORMAL) p.copy(state = MaskPointState.NORMAL)
+            else p.copy(ctrl1X = p.cornerX, ctrl1Y = p.cornerY, ctrl2X = p.cornerX, ctrl2Y = p.cornerY, state = MaskPointState.USER)
+        })
+    }
+
+    /** Desktop's right-click on a handle: the corner gets automatic (catmull-rom) controls again. */
+    fun resetCurve(index: Int) = editPoints { pts ->
+        reinit(pts.mapIndexed { i, p -> if (i == index && p is PathPoint) p.copy(state = MaskPointState.NORMAL) else p })
+    }
+
+    /** Whether corner/node [index] can go without removing the form (desktop: a path keeps 3 corners, a brush 2 nodes). */
+    fun canDeletePoint(index: Int): Boolean {
+        val pts = curvePoints(selectedForm())
+        if (index !in pts.indices) return false
+        return if (pts[0] is PathPoint) pts.size > 3 else pts.size > 2
+    }
+
+    /** Removes corner/node [index] (desktop's right-click); false — nothing removed — when [canDeletePoint] is false. */
+    fun deletePoint(index: Int): Boolean {
+        if (!canDeletePoint(index)) return false
+        editPoints { pts -> reinit(pts.filterIndexed { i, _ -> i != index }) }
+        selectedPoint = null
+        return true
+    }
+
+    /**
+     * Inserts a smooth corner at ([x], [y]) after corner [segment] (desktop's ctrl+click on a segment), its border
+     * the mean of the two neighbours'; the new corner is selected and its index returned.
+     */
+    fun insertCorner(segment: Int, x: Float, y: Float): Int {
+        val path = selectedPathPoints()
+        if (segment !in path.indices) return -1
+        val left = path[segment]
+        val right = path[(segment + 1) % path.size]
+        val p = PathPoint(
+            x, y, -1f, -1f, -1f, -1f,
+            maxOf(MaskCurves.PATH_BORDER_MIN, (left.borderX + right.borderX) * 0.5f),
+            maxOf(MaskCurves.PATH_BORDER_MIN, (left.borderY + right.borderY) * 0.5f),
+            MaskPointState.NORMAL,
+        )
+        editPoints { pts -> reinit(pts.toMutableList().apply { add(segment + 1, p) }) }
+        selectedPoint = segment + 1
+        return segment + 1
+    }
+
+    // ---- brush painting (brush.c) -------------------------------------------------------
+
+    /** The size (border), hardness and opacity of the next brush stroke (desktop's scroll / shift / ctrl+scroll). */
+    var brushSize = MaskCurves.DEFAULT_BRUSH_BORDER
+        set(value) { field = value.coerceIn(MaskCurves.BORDER_MIN, 0.5f) }
+    var brushHardness = MaskCurves.DEFAULT_BRUSH_HARDNESS
+        set(value) { field = value.coerceIn(MaskCurves.HARDNESS_MIN, 1f) }
+    var brushOpacity = 1f
+        set(value) { field = value.coerceIn(0f, 1f) }
+
+    private val strokeSamples = mutableListOf<MaskCurves.Sample>()
+
+    /** The samples of the stroke being painted. */
+    val stroke: List<MaskCurves.Sample> get() = strokeSamples
+
+    fun beginStroke(x: Float, y: Float, pressure: Float) {
+        strokeSamples.clear()
+        addStrokeSample(x, y, pressure)
+    }
+
+    fun addStrokeSample(x: Float, y: Float, pressure: Float) {
+        strokeSamples += MaskCurves.Sample(x, y, brushSize, brushHardness, MaskCurves.DEFAULT_BRUSH_DENSITY, pressure.coerceIn(0f, 1f))
+    }
+
+    fun cancelStroke() = strokeSamples.clear()
+
+    /** Ends the stroke: pressure, smoothing and control initialisation like desktop, added as a brush form; its id or -1. */
+    fun finishStroke(pressure: BrushPressure, smoothing: BrushSmoothing): Int {
+        if (strokeSamples.isEmpty()) return -1
+        val pixel = if (space.width > 1f) 1f / space.width else 1e-4f
+        val pts = MaskCurves.strokeFromSamples(strokeSamples.toList(), pressure, smoothing, brushSize, pixel)
+        strokeSamples.clear()
+        if (pts.size < 2) return -1
+        return addShape(MaskType.BRUSH, pts, opacity = brushOpacity)
+    }
+
+    /** Sets the hardness of every node of brush form [id]. */
+    fun setHardness(id: Int, hardness: Float) {
+        val h = hardness.coerceIn(MaskCurves.HARDNESS_MIN, 1f)
+        withForm(id) { f ->
+            val pts = f.points.map { p -> if (p is BrushPoint) p.copy(hardness = h) else p }
+            MaskForm(f.num, f.formid, f.type, f.name, f.version, f.source, MaskPoints.encode(pts), f.nb)
+        }
+    }
+
     companion object {
+        /** The editor's undo depth. */
+        const val UNDO_LIMIT = 100
         /** The gradient's rotation handle distance from its anchor, in mask units (gradient.c's pivots: 0.1). */
         const val GRADIENT_HANDLE = 0.1f
         /** darktable's BLEND_RASTER_ID (common/darktable.h:184): the raster mask id every source advertises. */

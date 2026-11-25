@@ -196,8 +196,8 @@ object MaskOutlines {
     /**
      * The feather (border) outline, drawn dashed: one outline [border] units outside the shape — a circle or
      * ellipse grown by the border (darktable's `_get_points_border`, the border in MIN(wd, ht) units), for a
-     * path/brush the stroke offset perpendicular to its tangent, [borderX] to one side and [borderY] to the
-     * other. Gradients have no border field.
+     * path the outline offset by each corner's border to its outer side ([pathBorder]), for a brush the stroke's
+     * width on both sides ([brushBorder]). Gradients have no border field.
      */
     fun border(form: MaskForm, space: MaskSpace): List<Polyline> {
         return when (val p = form.points.firstOrNull()) {
@@ -209,17 +209,127 @@ object MaskOutlines {
                 val fy = if (prop) p.radiusY * (1f + p.border) else p.radiusY + p.border
                 listOf(ellipse(p.copy(radiusX = fx, radiusY = fy), space))
             }
-            is PathPoint, is BrushPoint -> {
-                val (bx, by) = when (p) {
-                    is PathPoint -> p.borderX to p.borderY
-                    is BrushPoint -> p.borderX to p.borderY
-                    else -> 0f to 0f
-                }
-                offsetSides(bezier(form.points, closed = p is PathPoint), closed = p is PathPoint, bx, by, space)
-            }
+            is PathPoint -> pathBorder(form.points.filterIsInstance<PathPoint>(), space)
+            is BrushPoint -> brushBorder(form.points.filterIsInstance<BrushPoint>(), space)
             is GradientPoint -> gradientBorders(p, space)
             else -> emptyList()
         }
+    }
+
+    private const val BORDER_STEPS = 24
+
+    /**
+     * The corner ([k], [l]) segment's point and border offset at [t] in mask units: path.c / brush.c
+     * `_border_get_XY` — the Bézier point plus `rad * (dy, -dx) / |d|`, with the radius eased between the two
+     * corners' borders by `_smoothstep`.
+     */
+    private fun borderAt(
+        a: Pair<Float, Float>, a2: Pair<Float, Float>, b1: Pair<Float, Float>, b: Pair<Float, Float>,
+        t: Float, rad: Float, space: MaskSpace,
+    ): FloatArray? {
+        val sx = space.scaleX
+        val sy = space.scaleY
+        val ti = 1f - t
+        val (cx, cy) = cubic(a, a2, b1, b, t)
+        val da = 3f * ti * ti
+        val db = 3f * (ti * ti - 2f * t * ti)
+        val dc = 3f * (2f * t * ti - t * t)
+        val dd = 3f * t * t
+        val dx = (-a.first * da + a2.first * db + b1.first * dc + b.first * dd) * sx
+        val dy = (-a.second * da + a2.second * db + b1.second * dc + b.second * dd) * sy
+        val l = hypot(dx, dy)
+        if (l == 0f) return null
+        return floatArrayOf(cx * sx, cy * sy, dx / l, dy / l, rad)
+    }
+
+    /**
+     * path.c `_path_get_pts_border`: one closed outline, each segment's points offset by the corners' borders
+     * (corner k's `border[1]` easing into corner k+1's `border[0]`) to the outer side given by
+     * `_path_is_clockwise`; desktop draws no border below 3 corners.
+     */
+    fun pathBorder(points: List<PathPoint>, space: MaskSpace): List<Polyline> {
+        if (points.size < 3) return emptyList()
+        val cw = if (MaskCurves.isClockwise(points)) 1f else -1f
+        val out = ArrayList<Pair<Float, Float>>()
+        for (k in points.indices) {
+            val p = points[k]
+            val q = points[(k + 1) % points.size]
+            for (s in 0 until BORDER_STEPS) {
+                val t = s / BORDER_STEPS.toFloat()
+                val rad = cw * MaskCurves.smoothstep(p.borderY, q.borderX, t)
+                val v = borderAt(p.cornerX to p.cornerY, p.ctrl2X to p.ctrl2Y, q.ctrl1X to q.ctrl1Y, q.cornerX to q.cornerY, t, rad, space) ?: continue
+                out += (v[0] + v[4] * v[3]) / space.scaleX to (v[1] - v[4] * v[2]) / space.scaleY
+            }
+        }
+        return listOf(Polyline(out, closed = true))
+    }
+
+    /**
+     * The feather dot of path corner [k] (path.c's per-corner border handle): the corner moved by its border to the
+     * outer side, perpendicular to the curve leaving it (a sharp corner has no tangent there; the curve just after
+     * it is used). Null below 3 corners, like [pathBorder].
+     */
+    fun cornerFeather(points: List<PathPoint>, k: Int, space: MaskSpace): Pair<Float, Float>? {
+        if (points.size < 3 || k !in points.indices) return null
+        val cw = if (MaskCurves.isClockwise(points)) 1f else -1f
+        val p = points[k]
+        val q = points[(k + 1) % points.size]
+        val rad = cw * p.borderX
+        val a = p.cornerX to p.cornerY
+        val v = borderAt(a, p.ctrl2X to p.ctrl2Y, q.ctrl1X to q.ctrl1Y, q.cornerX to q.cornerY, 0f, rad, space)
+            ?: borderAt(a, p.ctrl2X to p.ctrl2Y, q.ctrl1X to q.ctrl1Y, q.cornerX to q.cornerY, 0.02f, rad, space)
+            ?: return null
+        val cx = p.cornerX * space.scaleX
+        val cy = p.cornerY * space.scaleY
+        return (cx + rad * v[3]) / space.scaleX to (cy - rad * v[2]) / space.scaleY
+    }
+
+    /**
+     * brush.c's stroke outline: the brush's width ([BrushPoint.borderX], eased along each segment) on both sides of
+     * the stroke, closed by half circles at both ends — one closed outline.
+     */
+    fun brushBorder(points: List<BrushPoint>, space: MaskSpace): List<Polyline> {
+        if (points.size < 2) return emptyList()
+        // per sample: center (units), unit tangent, radius
+        val rows = ArrayList<FloatArray>()
+        for (k in 0 until points.size - 1) {
+            val p = points[k]
+            val q = points[k + 1]
+            val last = k == points.size - 2
+            val steps = if (last) BORDER_STEPS + 1 else BORDER_STEPS
+            for (s in 0 until steps) {
+                val t = s / BORDER_STEPS.toFloat()
+                val rad = MaskCurves.smoothstep(p.borderX, q.borderX, t)
+                borderAt(p.cornerX to p.cornerY, p.ctrl2X to p.ctrl2Y, q.ctrl1X to q.ctrl1Y, q.cornerX to q.cornerY, t, rad, space)?.let { rows += it }
+            }
+        }
+        if (rows.isEmpty()) {
+            // a degenerate dot: a circle of the first node's width
+            val p = points[0]
+            return listOf(circle(CirclePoint(p.cornerX, p.cornerY, p.borderX, 0f), space))
+        }
+        fun back(x: Float, y: Float) = x / space.scaleX to y / space.scaleY
+        val out = ArrayList<Pair<Float, Float>>()
+        for (r in rows) out += back(r[0] + r[4] * r[3], r[1] - r[4] * r[2])
+        val capSteps = 12
+        rows.last().let { r ->
+            for (i in 1 until capSteps) {
+                val th = Math.PI * i / capSteps
+                val c = kotlin.math.cos(th).toFloat()
+                val s = kotlin.math.sin(th).toFloat()
+                out += back(r[0] + r[4] * (c * r[3] + s * r[2]), r[1] + r[4] * (-c * r[2] + s * r[3]))
+            }
+        }
+        for (r in rows.asReversed()) out += back(r[0] - r[4] * r[3], r[1] + r[4] * r[2])
+        rows.first().let { r ->
+            for (i in 1 until capSteps) {
+                val th = Math.PI * i / capSteps
+                val c = kotlin.math.cos(th).toFloat()
+                val s = kotlin.math.sin(th).toFloat()
+                out += back(r[0] - r[4] * (c * r[3] + s * r[2]), r[1] - r[4] * (-c * r[2] + s * r[3]))
+            }
+        }
+        return listOf(Polyline(out, closed = true))
     }
 
     /**
@@ -237,39 +347,6 @@ object MaskOutlines {
             val ay = ((p.anchorY * h + side * d * cos(r)) / h).toFloat()
             gradient(p.copy(anchorX = ax, anchorY = ay), space)
         }
-    }
-
-    /** The sampled stroke offset perpendicular to its tangent by [bx] to the left and [by] to the right, in mask units. */
-    private fun offsetSides(line: Polyline, closed: Boolean, bx: Float, by: Float, space: MaskSpace): List<Polyline> {
-        val pts = line.points
-        if (pts.size < 2) return emptyList()
-        val n = pts.size
-        fun unit(i: Int): Pair<Float, Float> {
-            val (x, y) = pts[i]
-            return x * space.scaleX to y * space.scaleY
-        }
-        val left = ArrayList<Pair<Float, Float>>(n)
-        val right = ArrayList<Pair<Float, Float>>(n)
-        for (i in 0 until n) {
-            val prev = if (closed || i > 0) (i - 1 + n) % n else i
-            val next = if (closed || i < n - 1) (i + 1) % n else i
-            val (ax, ay) = unit(prev)
-            val (cx, cy) = unit(next)
-            val tx = cx - ax
-            val ty = cy - ay
-            val len = hypot(tx, ty)
-            if (len < 1e-9f) {
-                left += pts[i]
-                right += pts[i]
-                continue
-            }
-            val nx = -ty / len
-            val ny = tx / len
-            val (px, py) = unit(i)
-            left += (px + nx * bx) / space.scaleX to (py + ny * bx) / space.scaleY
-            right += (px - nx * by) / space.scaleX to (py - ny * by) / space.scaleY
-        }
-        return listOf(Polyline(left, closed), Polyline(right, closed))
     }
 
     /** circle.c `_points_to_transform`: center + radius * MIN(wd, ht) in input pixels. */
