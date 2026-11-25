@@ -24,6 +24,8 @@ import droidtable.export.ExportSettingsStore
 import droidtable.export.PhotoExporter
 import droidtable.export.PreferencesExportSettingsStore
 import droidtable.settings.AppSettingsStore
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.settings.DisplayBacklight
 import droidtable.settings.DisplayFilter
 import droidtable.settings.PreferencesAppSettingsStore
@@ -432,6 +434,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The calibrated app-window backlight, or null for the system default; chosen in the backlight view. */
     var displayBacklight by mutableStateOf(settingsStore.displayBacklight)
         private set
+    /** darktable's brush mask preferences (pressure sensitivity, smoothing); chosen in the Lighttable's settings. */
+    var brushPressure by mutableStateOf(settingsStore.brushPressure)
+        private set
+    var brushSmoothing by mutableStateOf(settingsStore.brushSmoothing)
+        private set
     /**
      * The Lighttable's warning while a display-level color shift is active (blue light filter / Night Light,
      * accessibility color correction or inversion, OEM variants — see [DisplayFilter]), or null; re-read by
@@ -506,6 +513,16 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun chooseWorkflow(chosen: Workflow) {
         settingsStore.workflow = chosen
         workflow = chosen
+    }
+
+    fun chooseBrushPressure(chosen: BrushPressure) {
+        settingsStore.brushPressure = chosen
+        brushPressure = chosen
+    }
+
+    fun chooseBrushSmoothing(chosen: BrushSmoothing) {
+        settingsStore.brushSmoothing = chosen
+        brushSmoothing = chosen
     }
 
     /** Expanded module cards; every card starts collapsed, also for each newly opened photo. */

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -32,6 +33,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,19 +45,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -63,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import droidtable.R
 import droidtable.engine.EngineProtocol
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import kotlinx.coroutines.delay
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
@@ -91,8 +105,10 @@ internal val SHAPE_BUTTONS = listOf(
     Triple(MaskType.GRADIENT, R.drawable.ic_shape_gradient, "Gradient"),
 )
 
+// darktable's group needs a combine bit on every child after the first (group.c 438: none copies the shape over
+// the ones before it), so "Union" carries DT_MASKS_STATE_UNION like desktop's
 internal val COMBINE_MODES = listOf(
-    MaskStateBits.USE or MaskStateBits.SHOW to "Union",
+    MaskStateBits.USE or MaskStateBits.SHOW or MaskStateBits.UNION to "Union",
     MaskStateBits.USE or MaskStateBits.SHOW or MaskStateBits.INTERSECTION to "Intersection",
     MaskStateBits.USE or MaskStateBits.SHOW or MaskStateBits.DIFFERENCE to "Difference",
     MaskStateBits.USE or MaskStateBits.SHOW or MaskStateBits.EXCLUSION to "Exclusion",
@@ -107,6 +123,9 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
     var revision by remember(editor) { mutableIntStateOf(0) }
     // the shape tool is shared by the canvas (drag creates) and the controls (picker)
     var shapeTool by remember(editor) { mutableStateOf<Int?>(null) }
+    // the path/brush options (sharp corners, handle mode, brush size ring); pressure/smoothing are app settings
+    var tools by remember(editor) { mutableStateOf(MaskTools()) }
+    val canvasTools = tools.copy(pressure = model.brushPressure, smoothing = model.brushSmoothing)
     // zoom/pan of the canvas, the same ViewTransform as the darkroom preview; reset per editor session
     var transform by remember(editor) { mutableStateOf(ViewTransform()) }
     // the "show mask" overlay: the engine-rendered mask of the edited instance (protocol 10,
@@ -130,23 +149,24 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
         Box(modifier, contentAlignment = Alignment.Center) {
             MaskCanvas(
                 editing.editor, editing.mapping, editing.bitmap, transform, { transform = it }, model.maskOverlay,
-                shapeTool, { shapeTool = it }, revision, { revision++ },
+                shapeTool, { shapeTool = it }, revision, { revision++ }, tools = canvasTools,
             )
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier)
+        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier, tools) { tools = it }
     }
+    val undoRedo: @Composable () -> Unit = { UndoRedoButtons(editor, revision) { revision++ } }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
             canvas(Modifier.weight(1f).fillMaxHeight())
             controls(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight())
             VerticalDivider()
-            MaskSideMenuBar(model, showMask, { showMask = it }, transform, { transform = it })
+            MaskSideMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, undoRedo)
         }
     } else {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
-            MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it })
+            MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, undoRedo)
             canvas(Modifier.weight(1f).fillMaxWidth())
             controls(Modifier.fillMaxWidth())
         }
@@ -157,11 +177,12 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
 @Composable
 private fun MaskMenuBar(
     model: DarkroomViewModel, showMask: Boolean, onShowMask: (Boolean) -> Unit,
-    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit, undoRedo: @Composable () -> Unit = {},
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(model::cancelMaskEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
         Text("Masks", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        undoRedo()
         if (EngineProtocol.MASK_PREVIEW_SUPPORTED) IconButton(
             onClick = { onShowMask(!showMask) },
             colors = if (showMask) IconButtonDefaults.iconButtonColors(
@@ -184,7 +205,7 @@ private fun MaskMenuBar(
 @Composable
 private fun MaskSideMenuBar(
     model: DarkroomViewModel, showMask: Boolean, onShowMask: (Boolean) -> Unit,
-    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit, undoRedo: @Composable () -> Unit = {},
 ) {
     Column(
         // opaque dark background: a zoomed photo must not show through behind the icons
@@ -200,10 +221,136 @@ private fun MaskSideMenuBar(
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) else IconButtonDefaults.iconButtonColors(),
         ) { Icon(painterResource(R.drawable.ic_mask_show), if (showMask) "Hide the mask overlay" else "Show the mask overlay", Modifier.size(20.dp)) }
+        undoRedo()
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
             IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
         }
+    }
+}
+
+/** The mask editor's own undo/redo ([MaskEditor.undo]): every canvas gesture and control action is one step. */
+@Composable
+internal fun UndoRedoButtons(editor: MaskEditor, revision: Int, onChanged: () -> Unit) {
+    check(revision >= 0)
+    IconButton({ if (editor.undo()) onChanged() }, enabled = editor.canUndo) {
+        Text("\u21B6", color = if (editor.canUndo) Color.White else Color.Gray, fontSize = 22.sp)
+    }
+    IconButton({ if (editor.redo()) onChanged() }, enabled = editor.canRedo) {
+        Text("\u21B7", color = if (editor.canRedo) Color.White else Color.Gray, fontSize = 22.sp)
+    }
+}
+
+/**
+ * The path and brush tools' bars (Roadmap_mask.md M3b): while the path tool is on, the corner count, the sharp-corner
+ * toggle, undo corner, cancel and done; while the brush tool is on, the next stroke's size, hardness and opacity and
+ * done. Shared by the mask and retouch editors.
+ */
+@Composable
+internal fun PathBrushToolBar(
+    editor: MaskEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, tools: MaskTools, onTools: (MaskTools) -> Unit,
+    revision: Int, onChanged: () -> Unit,
+) {
+    check(revision >= 0)
+    val hint = MaterialTheme.typography.labelMedium
+    when (shapeTool) {
+        MaskType.PATH -> {
+            val corners = editor.draft?.size ?: 0
+            Text(
+                "Tap to add corners, drag to place them; tap the first corner to close. Corners: $corners",
+                color = Color.White, style = hint,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = tools.sharpCorners, onClick = { onTools(tools.copy(sharpCorners = !tools.sharpCorners)) },
+                    label = { Text("Sharp corners") },
+                )
+                OutlinedButton({ editor.removeLastDraftCorner(); onChanged() }, enabled = corners > 0) { Text("Undo corner") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton({ editor.cancelDraft(); onShapeTool(null); onChanged() }) { Text("Cancel") }
+                FilledTonalButton({
+                    if (editor.change { editor.finishDraft() } > 0) onShapeTool(null)
+                    onChanged()
+                }, enabled = corners >= 3) { Text("Done") }
+            }
+        }
+        MaskType.BRUSH -> {
+            Text("Paint with one finger; two fingers zoom and pan.", color = Color.White, style = hint)
+            var size by remember(editor) { mutableStateOf(editor.brushSize) }
+            Text("Size: %.3f".format(size), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = size,
+                onValueChange = { size = it; editor.brushSize = it; if (!tools.showBrushSize) onTools(tools.copy(showBrushSize = true)) },
+                onValueChangeFinished = { onTools(tools.copy(showBrushSize = false)) },
+                valueRange = 0.002f..0.5f,
+            )
+            var hardness by remember(editor) { mutableStateOf(editor.brushHardness) }
+            Text("Hardness: %.0f %%".format(hardness * 100), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Slider(value = hardness, onValueChange = { hardness = it; editor.brushHardness = it }, valueRange = 0f..1f)
+            var opacity by remember(editor) { mutableStateOf(editor.brushOpacity) }
+            Text("Opacity: %.0f %%".format(opacity * 100), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Slider(value = opacity, onValueChange = { opacity = it; editor.brushOpacity = it }, valueRange = 0f..1f)
+            FilledTonalButton({ onShapeTool(null) }) { Text("Done") }
+        }
+        else -> Unit
+    }
+}
+
+/**
+ * The selected path's corner bar (smooth/sharp, reset curve, delete corner, Bézier handle mode) and the selected
+ * brush stroke's hardness, plus the long-press hints. Shared by the mask and retouch editors.
+ */
+@Composable
+internal fun SelectedCurveControls(editor: MaskEditor, tools: MaskTools, onTools: (MaskTools) -> Unit, revision: Int, onChanged: () -> Unit) {
+    check(revision >= 0)
+    val hint = MaterialTheme.typography.labelMedium
+    val path = editor.selectedPathPoints()
+    val brush = editor.selectedBrushPoints()
+    val sel = editor.selectedPoint
+    if (path.isNotEmpty()) {
+        if (sel != null && sel in path.indices) {
+            val p = path[sel]
+            val sharp = editor.isSharp(p)
+            Text("Corner ${sel + 1} of ${path.size}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton({ editor.change { editor.toggleSharp(sel) }; onChanged() }) { Text(if (sharp) "Smooth" else "Sharp") }
+                OutlinedButton(
+                    { editor.change { editor.resetCurve(sel) }; onChanged() },
+                    enabled = !sharp && p.state != droidtable.storage.MaskPointState.NORMAL,
+                ) { Text("Reset curve") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton({ editor.change { editor.deletePoint(sel) }; onChanged() }, enabled = editor.canDeletePoint(sel)) {
+                    Text("Delete corner")
+                }
+            }
+            if (!sharp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Handles", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    listOf(
+                        MaskCurves.HandleMode.LINKED to "Linked",
+                        MaskCurves.HandleMode.SINGLE to "Single",
+                        MaskCurves.HandleMode.SYMMETRIC to "Symmetric",
+                    ).forEach { (m, label) ->
+                        FilterChip(selected = tools.handleMode == m, onClick = { onTools(tools.copy(handleMode = m)) }, label = { Text(label) })
+                    }
+                }
+            }
+        } else {
+            Text("Tap a corner to edit it.", color = Color.White, style = hint)
+        }
+        Text("Long-press a corner to remove it, the line to add a corner.", color = Color.White, style = hint)
+    } else if (brush.isNotEmpty()) {
+        val id = editor.selectedId ?: return
+        var hardness by remember(id) { mutableStateOf(brush.first().hardness) }
+        Text("Hardness: %.0f %%".format(hardness * 100), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = hardness, onValueChange = { hardness = it },
+            onValueChangeFinished = { editor.change { editor.setHardness(id, hardness) }; onChanged() },
+            valueRange = 0f..1f,
+        )
+        Text("Long-press a node to remove it.", color = Color.White, style = hint)
     }
 }
 
@@ -212,6 +359,7 @@ private fun MaskSideMenuBar(
 private fun MaskControls(
     editor: MaskEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
     rasterSources: List<RasterSource> = emptyList(), modifier: Modifier = Modifier,
+    tools: MaskTools = MaskTools(), onTools: (MaskTools) -> Unit = {},
 ) {
     val scroll = rememberScrollState()
     // slight dark background at 55% opacity, fixed behind the scrolling content: a zoomed photo must not
@@ -230,10 +378,11 @@ private fun MaskControls(
                 )
             }
         }
+        PathBrushToolBar(editor, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
         // the raster mask (blend_gui.c's raster box): mode switch, source combo, polarity — no drawn forms
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Raster mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Switch(checked = editor.blend.raster, onCheckedChange = { editor.setRaster(it); onChanged() })
+            Switch(checked = editor.blend.raster, onCheckedChange = { editor.change { editor.setRaster(it) }; onChanged() })
         }
         if (editor.blend.raster) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,13 +397,13 @@ private fun MaskControls(
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         DropdownMenuItem(text = { Text("no mask used") }, onClick = {
                             open = false
-                            editor.setRasterSource(null)
+                            editor.change { editor.setRasterSource(null) }
                             onChanged()
                         })
                         rasterSources.forEach { src ->
                             DropdownMenuItem(text = { Text(src.label) }, onClick = {
                                 open = false
-                                editor.setRasterSource(src.operation, src.priority)
+                                editor.change { editor.setRasterSource(src.operation, src.priority) }
                                 onChanged()
                             })
                         }
@@ -263,7 +412,7 @@ private fun MaskControls(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Invert polarity", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = editor.blend.rasterMaskInvert != 0, onCheckedChange = { editor.setRasterInvert(it); onChanged() })
+                Switch(checked = editor.blend.rasterMaskInvert != 0, onCheckedChange = { editor.change { editor.setRasterInvert(it) }; onChanged() })
             }
         }
         val children = editor.children
@@ -291,22 +440,24 @@ private fun MaskControls(
                     Text("Compression: %.3f".format(compression), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = compression, onValueChange = { compression = it },
-                        onValueChangeFinished = { editor.setCompression(form.formid, compression); onChanged() },
+                        onValueChangeFinished = { editor.change { editor.setCompression(form.formid, compression) }; onChanged() },
                         valueRange = 0.001f..1f,
                     )
                     var curvature by remember(form.formid, first.curvature) { mutableStateOf(first.curvature) }
                     Text("Curvature: %.3f".format(curvature), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = curvature, onValueChange = { curvature = it },
-                        onValueChangeFinished = { editor.setCurvature(form.formid, curvature); onChanged() },
+                        onValueChangeFinished = { editor.change { editor.setCurvature(form.formid, curvature) }; onChanged() },
                         valueRange = -2f..2f,
                     )
                 } else {
-                    var feather by remember(form.formid) { mutableStateOf(first?.let { borderOf(it) } ?: 0.02f) }
-                    Text("Feather: %.3f".format(feather), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    // a brush's border is its stroke width (desktop's brush size); a path sets every corner's border
+                    var feather by remember(form.formid, revision) { mutableStateOf(first?.let { borderOf(it) } ?: 0.02f) }
+                    val label = if (first is BrushPoint) "Size" else "Feather"
+                    Text("$label: %.3f".format(feather), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = feather, onValueChange = { feather = it },
-                        onValueChangeFinished = { editor.setBorder(form.formid, feather); onChanged() },
+                        onValueChangeFinished = { editor.change { editor.setBorder(form.formid, feather) }; onChanged() },
                         valueRange = 0f..0.5f,
                     )
                 }
@@ -315,7 +466,7 @@ private fun MaskControls(
             Text("Opacity: %.0f %%".format(opacity * 100), color = Color.White, style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = opacity, onValueChange = { opacity = it },
-                onValueChangeFinished = { editor.setChildOpacity(point.formId, opacity); onChanged() },
+                onValueChangeFinished = { editor.change { editor.setChildOpacity(point.formId, opacity) }; onChanged() },
                 valueRange = 0f..1f,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -330,7 +481,7 @@ private fun MaskControls(
                         COMBINE_MODES.forEach { (state, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = {
                                 open = false
-                                editor.setChildState(point.formId, state)
+                                editor.change { editor.setChildState(point.formId, state) }
                                 onChanged()
                             })
                         }
@@ -339,12 +490,13 @@ private fun MaskControls(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Invert mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = editor.blend.maskCombine and 0x01 != 0, onCheckedChange = { editor.setInvert(it); onChanged() })
+                Switch(checked = editor.blend.maskCombine and 0x01 != 0, onCheckedChange = { editor.change { editor.setInvert(it) }; onChanged() })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ editor.duplicateForm(point.formId); onChanged() }) { Text("Duplicate") }
-                FilledTonalButton({ editor.deleteForm(point.formId); onChanged() }) { Text("Delete") }
+                FilledTonalButton({ editor.change { editor.duplicateForm(point.formId) }; onChanged() }) { Text("Duplicate") }
+                FilledTonalButton({ editor.change { editor.deleteForm(point.formId) }; onChanged() }) { Text("Delete") }
             }
+            if (shapeTool == null) SelectedCurveControls(editor, tools, onTools, revision, onChanged)
         }
     }
 }
@@ -357,26 +509,54 @@ private fun borderOf(p: droidtable.storage.MaskPoint): Float = when (p) {
     else -> 0.02f
 }
 
+/** The path/brush tool options the controls set and the canvas uses (Roadmap_mask.md M3b). */
+internal data class MaskTools(
+    /** The next path corner is sharp (desktop's ctrl+click). */
+    val sharpCorners: Boolean = false,
+    /** How dragging one Bézier handle moves the other one. */
+    val handleMode: MaskCurves.HandleMode = MaskCurves.HandleMode.LINKED,
+    val pressure: BrushPressure = BrushPressure.DEFAULT,
+    val smoothing: BrushSmoothing = BrushSmoothing.DEFAULT,
+    /** Draw the next brush stroke's size as a ring in the canvas center (while its slider moves). */
+    val showBrushSize: Boolean = false,
+)
+
+/** What one canvas gesture does, decided when the finger goes down. */
+private enum class GestureKind { NONE, SOURCE, CREATE, PATH, BRUSH, POINT, SHAPE, PAN }
+
+/** A stylus' pressure; fingers (and mice) paint at full pressure, like desktop without a tablet. */
+private fun pressureOf(change: PointerInputChange): Float =
+    if (change.type == PointerType.Stylus || change.type == PointerType.Eraser) change.pressure else 1f
+
 /**
  * The preview bitmap with the mask forms drawn on it. One finger creates (with a shape tool), moves, resizes or
  * rotates a shape, or pans when zoomed and no shape is hit; two fingers pinch-zoom and pan; a double tap zooms in
- * at the tap or back to the fit (the same [ViewTransform] as the darkroom preview). When [sourceOfSelected]
- * returns a point (the retouch editor: the selected clone/heal form's source), a drag starting on that crosshair
- * moves it live through [onPlaceSource]; [extraDraw] draws on top (its yellow crosshair and connector).
+ * at the tap or back to the fit (the same [ViewTransform] as the darkroom preview). With the path tool each tap
+ * adds a corner that follows the finger until lifted, a tap on the first corner closes the path; with the brush
+ * tool one finger paints a stroke. On a selected path or brush a touch grabs a corner/node, the selected corner's
+ * Bézier handles or feather dot, or a path segment; a long press on a corner/node removes it (asking before the
+ * whole form goes) and a long press on a segment inserts a corner. A loupe magnifies the finger's surroundings
+ * while a corner, handle or feather dot moves. When [sourceOfSelected] returns a point (the retouch editor: the
+ * selected clone/heal form's source), a drag starting on that crosshair moves it live through [onPlaceSource];
+ * [extraDraw] draws on top (its yellow crosshair and connector). Every gesture is one [MaskEditor] undo step.
  */
 @Composable
 internal fun MaskCanvas(
     editor: MaskEditor, mapping: MaskMapping, bitmap: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
     overlay: Bitmap?, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
     sourceOfSelected: (() -> Pair<Float, Float>?)? = null, onPlaceSource: ((Float, Float) -> Unit)? = null,
-    extraDraw: (androidx.compose.ui.graphics.drawscope.DrawScope.(CropViewport) -> Unit)? = null,
+    extraDraw: (DrawScope.(CropViewport) -> Unit)? = null,
+    tools: MaskTools = MaskTools(),
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val insetPx = with(density) { 24.dp.toPx() }
     val touchPx = with(density) { 24.dp.toPx() }
     val linePx = with(density) { 2.dp.toPx() }
     val handlePx = with(density) { 6.dp.toPx() }
+    val loupePx = with(density) { 64.dp.toPx() }
+    val marginPx = with(density) { 12.dp.toPx() }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // the size the fit and zoom are computed against: the first layout's size. The controls panel only
     // shrinks the canvas height, and the image must stay exactly as it was, so the reference is kept.
@@ -386,17 +566,49 @@ internal fun MaskCanvas(
     var dragStart by remember(editor) { mutableStateOf<Pair<Float, Float>?>(null) }
     var last by remember(editor) { mutableStateOf<Pair<Float, Float>?>(null) }
     var rubber by remember(editor) { mutableStateOf<Pair<Pair<Float, Float>, Pair<Float, Float>>?>(null) }
+    var pointDrag by remember(editor) { mutableStateOf<MaskEditor.PointHit?>(null) }
+    // the loupe: the finger's canvas position while a corner, handle or feather dot moves
+    var loupe by remember(editor) { mutableStateOf<Offset?>(null) }
+    // a long press would remove a path's third-last corner / a stroke's second-last node: ask about the whole form
+    var confirmDelete by remember(editor) { mutableStateOf<Int?>(null) }
     // read live in the gesture handlers (the pointerInput keys do not include them)
     val currentTransform by rememberUpdatedState(transform)
     val currentTool by rememberUpdatedState(shapeTool)
     val currentSource by rememberUpdatedState(sourceOfSelected)
     val currentPlaceSource by rememberUpdatedState(onPlaceSource)
+    val currentTools by rememberUpdatedState(tools)
+
+    // leaving the path tool drops an unfinished path, like desktop leaving creation mode
+    LaunchedEffect(editor, shapeTool) {
+        if (shapeTool != MaskType.PATH && editor.draft != null) {
+            editor.cancelDraft()
+            onChanged()
+        }
+        if (shapeTool != MaskType.BRUSH) editor.cancelStroke()
+    }
 
     fun viewW() = (refSize ?: canvasSize).width.toFloat()
     fun viewH() = (refSize ?: canvasSize).height.toFloat()
     // the scale-1 fit keeps the inset margin; zoom/pan is clamped against the full canvas, like ViewTransform
     fun fit() = ViewTransform.fit((viewW() - 2 * insetPx).coerceAtLeast(0f), (viewH() - 2 * insetPx).coerceAtLeast(0f), bitmap.width, bitmap.height)
     fun viewport(t: ViewTransform) = CropViewport(viewW(), viewH(), bitmap.width, bitmap.height, insetPx, t.scale, t.offsetX, t.offsetY)
+
+    confirmDelete?.let { id ->
+        val brush = editor.forms().firstOrNull { it.formid == id }?.shape == MaskType.BRUSH
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(if (brush) "Delete this brush stroke?" else "Delete this path?") },
+            text = { Text(if (brush) "A brush stroke needs at least 2 nodes." else "A path needs at least 3 corners.") },
+            confirmButton = {
+                TextButton({
+                    editor.change { editor.deleteForm(id) }
+                    confirmDelete = null
+                    onChanged()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
 
     Canvas(
         Modifier.fillMaxSize().onSizeChanged { size ->
@@ -411,6 +623,8 @@ internal fun MaskCanvas(
                 onTransform(currentTransform.resizedTo(r.width.toFloat(), r.height.toFloat(), size.width.toFloat(), size.height.toFloat(), fit()))
             }
         }.pointerInput(editor, bitmap) {
+            val longPressMs = viewConfiguration.longPressTimeoutMillis
+            val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 var event = awaitPointerEvent()
                 val down = event.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
@@ -422,101 +636,218 @@ internal fun MaskCanvas(
                 val (mx, my) = mapping.toModule(fx, fy)
                 val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
                 val tool = currentTool
-                // the selected clone/heal form's source crosshair wins over the shape underneath it
-                val srcPt = if (tool == null) currentSource?.invoke() else null
-                val draggingSource = srcPt != null && currentPlaceSource != null &&
-                    editor.space.distance(srcPt.first, srcPt.second, mx, my) <= tol * 2f
-                // select / grab an existing shape: the selected one first, then any other child
-                val hitId = if (tool != null || draggingSource) null else editor.children.firstOrNull { it.first.formId == editor.selectedId }
-                    ?.let { if (editor.hitAt(mx, my, tol) != MaskEditor.Hit.NONE) it.first.formId else null }
-                    ?: editor.children.firstOrNull { (p, _) ->
-                        editor.select(p.formId)
-                        val h = editor.hitAt(mx, my, tol)
-                        editor.select(null)
-                        h != MaskEditor.Hit.NONE
-                    }?.first?.formId
-                if (draggingSource) {
-                    // move the clone/heal source: updated live on every move, drawn by extraDraw
-                    dragStart = mx to my
-                    last = mx to my
-                } else if (tool != null) {
-                    // a new shape: drag from here to the release point
-                    dragStart = mx to my
-                    rubber = (mx to my) to (mx to my)
-                } else if (hitId != null) {
-                    editor.select(hitId)
-                    dragHit = editor.hitAt(mx, my, tol)
-                    dragStart = mx to my
-                    last = mx to my
-                    onChanged()
-                }
-                down.consume()
-                var pinching = false
-                var lastCentroid = Offset(down.position.x, down.position.y)
-                var lastSpan = 0f
-                var lastPan = Offset(down.position.x, down.position.y)
-                while (true) {
-                    event = awaitPointerEvent()
-                    val downs = event.changes.filter { it.pressed }
-                    if (downs.size >= 2 && !pinching) {
-                        pinching = true
-                        rubber = null // a pinch cancels a shape creation in progress
-                    }
-                    if (downs.isEmpty()) break
-                    if (pinching) {
-                        // two fingers: pinch zooms about the centroid, the centroid move pans
-                        val c = centroid(downs)
-                        val span = span(downs)
-                        var t = currentTransform
-                        if (lastSpan > 0f && span > 0f) t = t.zoomedBy(span / lastSpan, c.x, c.y, viewW(), viewH(), fit())
-                        onTransform(t.pannedBy(c.x - lastCentroid.x, c.y - lastCentroid.y, viewW(), viewH(), fit()))
-                        lastCentroid = c
-                        if (span > 0f) lastSpan = span
-                        event.changes.forEach { it.consume() }
-                        onChanged()
-                        continue
-                    }
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: continue
-                    if (change.isConsumed) continue
-                    v = viewport(currentTransform)
-                    val (cx, cy) = mapping.toModule(v.fractionX(change.position.x), v.fractionY(change.position.y))
-                    if (draggingSource) {
-                        currentPlaceSource?.invoke(cx, cy)
-                    } else if (tool != null) {
-                        rubber = dragStart!! to (cx to cy)
-                    } else if (hitId != null) {
-                        val (px, py) = last!!
-                        when (dragHit) {
-                            MaskEditor.Hit.MOVE -> editor.moveSelected(cx - px, cy - py)
-                            MaskEditor.Hit.RESIZE -> editor.resizeSelectedBetween(px, py, cx, cy)
-                            MaskEditor.Hit.ROTATE -> editor.rotateSelectedToward(cx, cy)
-                            MaskEditor.Hit.FEATHER -> editor.featherSelectedTo(cx, cy)
-                            MaskEditor.Hit.COMPRESSION -> editor.compressionSelectedTo(cx, cy)
-                            MaskEditor.Hit.CURVATURE -> editor.curvatureSelectedTo(cx, cy)
-                            else -> Unit
+                var kind = GestureKind.NONE
+                // true when the finger already went up while a long press was being detected
+                var ended = false
+                editor.beginChange()
+                try {
+                    // the selected clone/heal form's source crosshair wins over the shape underneath it
+                    val srcPt = if (tool == null) currentSource?.invoke() else null
+                    val draggingSource = srcPt != null && currentPlaceSource != null &&
+                        editor.space.distance(srcPt.first, srcPt.second, mx, my) <= tol * 2f
+                    val point = if (tool == null && !draggingSource) editor.pointHitAt(mx, my, tol) else null
+                    when {
+                        draggingSource -> {
+                            // move the clone/heal source: updated live on every move, drawn by extraDraw
+                            kind = GestureKind.SOURCE
+                            dragStart = mx to my
+                            last = mx to my
                         }
-                        last = cx to cy
-                    } else {
-                        // no shape under the finger: pan, which only moves while zoomed (clamped at the fit)
-                        onTransform(currentTransform.pannedBy(change.position.x - lastPan.x, change.position.y - lastPan.y, viewW(), viewH(), fit()))
-                        lastPan = change.position
+                        tool == MaskType.PATH -> {
+                            editor.startDraft()
+                            if (editor.draftClosesAt(mx, my, tol * 1.5f)) {
+                                // a tap on the first corner closes the path (desktop's creation_closing_form)
+                                if (editor.finishDraft() > 0) onShapeTool(null)
+                            } else {
+                                // a new corner, following the finger until it is lifted
+                                editor.addDraftCorner(mx, my, currentTools.sharpCorners)
+                                kind = GestureKind.PATH
+                                loupe = down.position
+                            }
+                        }
+                        tool == MaskType.BRUSH -> {
+                            editor.beginStroke(mx, my, pressureOf(down))
+                            kind = GestureKind.BRUSH
+                        }
+                        tool != null -> {
+                            // a new shape: drag from here to the release point
+                            kind = GestureKind.CREATE
+                            dragStart = mx to my
+                            rubber = (mx to my) to (mx to my)
+                        }
+                        point != null -> {
+                            if (point.part == MaskEditor.PointPart.CORNER || point.part == MaskEditor.PointPart.SEGMENT) {
+                                // a corner or segment: wait for a tap, a drag or a long press
+                                val outcome = withTimeoutOrNull(longPressMs) {
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        if (ev.changes.count { it.pressed } >= 2) return@withTimeoutOrNull "drag"
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                                        if (!ch.pressed) return@withTimeoutOrNull "tap"
+                                        if ((ch.position - down.position).getDistance() > slop) return@withTimeoutOrNull "drag"
+                                    }
+                                    @Suppress("UNREACHABLE_CODE")
+                                    "drag"
+                                }
+                                when (outcome) {
+                                    null -> {
+                                        // long press: remove the corner/node, or insert a corner on the segment
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (point.part == MaskEditor.PointPart.CORNER) {
+                                            if (!editor.deletePoint(point.index)) confirmDelete = editor.selectedId
+                                        } else {
+                                            editor.insertCorner(point.index, mx, my)
+                                        }
+                                    }
+                                    "tap" -> {
+                                        editor.selectPoint(if (point.part == MaskEditor.PointPart.CORNER) point.index else null)
+                                        ended = true
+                                    }
+                                    else -> {
+                                        if (point.part == MaskEditor.PointPart.CORNER) editor.selectPoint(point.index)
+                                        kind = GestureKind.POINT
+                                    }
+                                }
+                            } else {
+                                if (point.part != MaskEditor.PointPart.FEATHER) editor.beginHandleDrag(point.index)
+                                kind = GestureKind.POINT
+                            }
+                            if (kind == GestureKind.POINT) {
+                                pointDrag = point
+                                last = mx to my
+                                if (point.part != MaskEditor.PointPart.SEGMENT) loupe = down.position
+                            }
+                        }
+                        else -> {
+                            // select / grab an existing shape: the selected one first, then any other child
+                            val hitId = editor.children.firstOrNull { it.first.formId == editor.selectedId }
+                                ?.let { if (editor.hitAt(mx, my, tol) != MaskEditor.Hit.NONE) it.first.formId else null }
+                                ?: editor.children.firstOrNull { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+                                    ?.first?.formId
+                            if (hitId != null) {
+                                editor.select(hitId)
+                                dragHit = editor.hitAt(mx, my, tol)
+                                dragStart = mx to my
+                                last = mx to my
+                                kind = GestureKind.SHAPE
+                            } else {
+                                kind = GestureKind.PAN
+                            }
+                        }
                     }
-                    change.consume()
+                    down.consume()
+                    onChanged()
+                    var pinching = false
+                    var lastCentroid = Offset(down.position.x, down.position.y)
+                    var lastSpan = 0f
+                    var lastPan = Offset(down.position.x, down.position.y)
+                    while (!ended) {
+                        event = awaitPointerEvent()
+                        val downs = event.changes.filter { it.pressed }
+                        if (downs.size >= 2 && !pinching) {
+                            pinching = true
+                            // a pinch cancels only the gesture in progress: the corner being placed, the stroke
+                            // being painted, a new shape's rubber band; placed corners stay
+                            when (kind) {
+                                GestureKind.PATH -> editor.removeLastDraftCorner()
+                                GestureKind.BRUSH -> editor.cancelStroke()
+                                else -> Unit
+                            }
+                            kind = GestureKind.NONE
+                            rubber = null
+                            loupe = null
+                        }
+                        if (downs.isEmpty()) break
+                        if (pinching) {
+                            // two fingers: pinch zooms about the centroid, the centroid move pans
+                            val c = centroid(downs)
+                            val span = span(downs)
+                            var t = currentTransform
+                            if (lastSpan > 0f && span > 0f) t = t.zoomedBy(span / lastSpan, c.x, c.y, viewW(), viewH(), fit())
+                            onTransform(t.pannedBy(c.x - lastCentroid.x, c.y - lastCentroid.y, viewW(), viewH(), fit()))
+                            lastCentroid = c
+                            if (span > 0f) lastSpan = span
+                            event.changes.forEach { it.consume() }
+                            onChanged()
+                            continue
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                        if (change.isConsumed) continue
+                        v = viewport(currentTransform)
+                        val (cx, cy) = mapping.toModule(v.fractionX(change.position.x), v.fractionY(change.position.y))
+                        when (kind) {
+                            GestureKind.SOURCE -> currentPlaceSource?.invoke(cx, cy)
+                            GestureKind.PATH -> {
+                                editor.moveDraftCorner(cx, cy)
+                                loupe = change.position
+                            }
+                            GestureKind.BRUSH -> {
+                                // every sample the touch screen delivered, not just one per frame
+                                for (h in change.historical) {
+                                    val (hx, hy) = mapping.toModule(v.fractionX(h.position.x), v.fractionY(h.position.y))
+                                    editor.addStrokeSample(hx, hy, pressureOf(change))
+                                }
+                                editor.addStrokeSample(cx, cy, pressureOf(change))
+                            }
+                            GestureKind.CREATE -> rubber = dragStart!! to (cx to cy)
+                            GestureKind.POINT -> {
+                                val h = pointDrag!!
+                                val (px, py) = last!!
+                                when (h.part) {
+                                    MaskEditor.PointPart.CORNER -> editor.moveCorner(h.index, cx, cy)
+                                    MaskEditor.PointPart.CTRL1 -> editor.moveHandle(h.index, 1, cx, cy, currentTools.handleMode)
+                                    MaskEditor.PointPart.CTRL2 -> editor.moveHandle(h.index, 2, cx, cy, currentTools.handleMode)
+                                    MaskEditor.PointPart.FEATHER -> editor.setCornerFeather(h.index, cx, cy)
+                                    MaskEditor.PointPart.SEGMENT -> editor.moveSegment(h.index, cx - px, cy - py)
+                                }
+                                last = cx to cy
+                                if (h.part != MaskEditor.PointPart.SEGMENT) loupe = change.position
+                            }
+                            GestureKind.SHAPE -> {
+                                val (px, py) = last!!
+                                when (dragHit) {
+                                    MaskEditor.Hit.MOVE -> editor.moveSelected(cx - px, cy - py)
+                                    MaskEditor.Hit.RESIZE -> editor.resizeSelectedBetween(px, py, cx, cy)
+                                    MaskEditor.Hit.ROTATE -> editor.rotateSelectedToward(cx, cy)
+                                    MaskEditor.Hit.FEATHER -> editor.featherSelectedTo(cx, cy)
+                                    MaskEditor.Hit.COMPRESSION -> editor.compressionSelectedTo(cx, cy)
+                                    MaskEditor.Hit.CURVATURE -> editor.curvatureSelectedTo(cx, cy)
+                                    else -> Unit
+                                }
+                                last = cx to cy
+                            }
+                            GestureKind.PAN -> {
+                                // no shape under the finger: pan, which only moves while zoomed (clamped at the fit)
+                                onTransform(currentTransform.pannedBy(change.position.x - lastPan.x, change.position.y - lastPan.y, viewW(), viewH(), fit()))
+                                lastPan = change.position
+                            }
+                            GestureKind.NONE -> Unit
+                        }
+                        change.consume()
+                        onChanged()
+                    }
+                    when (kind) {
+                        GestureKind.BRUSH -> editor.finishStroke(currentTools.pressure, currentTools.smoothing)
+                        GestureKind.CREATE -> {
+                            val (a, b) = rubber ?: ((mx to my) to (mx to my))
+                            // ignore a plain tap: a shape needs a real drag
+                            if (hypot(b.first - a.first, b.second - a.second) > 0.005f) {
+                                val id = editor.addShapeFromDrag(tool!!, a.first, a.second, b.first, b.second)
+                                if (id > 0) onShapeTool(null)
+                            }
+                        }
+                        else -> Unit
+                    }
+                } finally {
+                    editor.commitChange()
+                    dragHit = MaskEditor.Hit.NONE
+                    dragStart = null
+                    last = null
+                    rubber = null
+                    pointDrag = null
+                    loupe = null
                     onChanged()
                 }
-                if (tool != null) {
-                    val (a, b) = rubber ?: (mx to my) to (mx to my)
-                    // ignore a plain tap: a shape needs a real drag
-                    if (hypot(b.first - a.first, b.second - a.second) > 0.005f) {
-                        val id = editor.addShapeFromDrag(tool, a.first, a.second, b.first, b.second)
-                        if (id > 0) onShapeTool(null)
-                    }
-                }
-                dragHit = MaskEditor.Hit.NONE
-                dragStart = null
-                last = null
-                rubber = null
-                onChanged()
             }
         }
         .pointerInput(editor, bitmap) {
@@ -529,30 +860,87 @@ internal fun MaskCanvas(
         check(revision >= 0)
         val v = viewport(transform)
         if (!v.usable) return@Canvas
-        drawImage(image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
-        // the "show mask" overlay: yellow where the group's mask is 1, following the zoom
-        overlay?.let { ov ->
-            drawImage(ov.asImageBitmap(), dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
-        }
-        // draw every child form of the instance's group, in module coordinates mapped back to preview px
         val outline = Color.White
         val selected = Color(0xFF66CCFF)
-        for ((point, form) in editor.children) {
-            if (form == null) continue
-            val color = if (form.formid == editor.selectedId) selected else outline
-            drawForm(form, mapping, editor.space, v, color, linePx, handlePx, form.formid == editor.selectedId, !editor.singleLine)
+        // the photo, the mask overlay and every drawn form; [k] is the loupe's magnification (line widths stay)
+        fun DrawScope.scene(k: Float) {
+            drawImage(image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
+            // the "show mask" overlay: yellow where the group's mask is 1, following the zoom
+            overlay?.let { ov ->
+                drawImage(ov.asImageBitmap(), dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
+            }
+            // every child form of the instance's group, in module coordinates mapped back to preview px
+            for ((point, form) in editor.children) {
+                if (form == null) continue
+                val isSel = form.formid == editor.selectedId
+                drawForm(
+                    form, mapping, editor.space, v, if (isSel) selected else outline, linePx / k, handlePx / k, isSel,
+                    !editor.singleLine, if (isSel) editor.selectedPoint else null,
+                )
+            }
+            // the path being drawn: its corners, the curve closing back to the first corner (the closing target)
+            val draft = if (shapeTool == MaskType.PATH) editor.draft else null
+            if (draft != null) {
+                editor.draftForm()?.let { drawForm(it, mapping, editor.space, v, selected, linePx / k, handlePx / k, true) }
+                if (draft.size == 1) drawCircle(selected, handlePx / k, toPx(draft[0].cornerX to draft[0].cornerY, mapping, v))
+                if (draft.size >= 3) {
+                    drawCircle(Color(0xFFFFB300), handlePx * 1.8f / k, toPx(draft[0].cornerX to draft[0].cornerY, mapping, v), style = Stroke(linePx / k))
+                }
+            }
+            // the brush stroke being painted: a translucent ribbon of the brush's width
+            val stroke = editor.stroke
+            if (stroke.isNotEmpty()) {
+                val s0 = stroke[0]
+                val p0 = toPx(s0.x to s0.y, mapping, v)
+                val r = (toPx(editor.space.offset(s0.x, s0.y, s0.border, 0f), mapping, v) - p0).getDistance()
+                val color = selected.copy(alpha = 0.4f)
+                if (stroke.size == 1) {
+                    drawCircle(color, r, p0)
+                } else {
+                    val path = Path()
+                    stroke.forEachIndexed { i, s ->
+                        val o = toPx(s.x to s.y, mapping, v)
+                        if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                    }
+                    drawPath(path, color, style = Stroke(2 * r, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+            // the rubber band of a new shape
+            rubber?.let { (a, b) ->
+                drawLine(selected, toPx(a, mapping, v), toPx(b, mapping, v), strokeWidth = linePx / k)
+            }
+            // retouch: the selected form's source crosshair and its connector to the form center
+            extraDraw?.invoke(this, v)
         }
-        // the rubber band of a new shape
-        rubber?.let { (a, b) ->
-            val pa = toPx(a, mapping, v)
-            val pb = toPx(b, mapping, v)
-            drawLine(selected, pa, pb, strokeWidth = linePx)
+        scene(1f)
+        // the next stroke's brush size, while its slider moves
+        if (tools.showBrushSize) {
+            val c = Offset(v.left + v.width / 2f, v.top + v.height / 2f)
+            val (cx, cy) = mapping.toModule(0.5f, 0.5f)
+            val r = (toPx(editor.space.offset(cx, cy, editor.brushSize, 0f), mapping, v) - c).getDistance()
+            drawCircle(Color.White, r, c, style = Stroke(linePx))
+            drawCircle(Color.Black, r + linePx, c, style = Stroke(linePx / 2f))
         }
-        // retouch: the selected form's source crosshair and its connector to the form center
-        extraDraw?.invoke(this, v)
+        // the loupe: 3x around the finger, in the top corner away from it
+        loupe?.let { f ->
+            val k = 3f
+            val center = if (f.x < size.width / 2f) Offset(size.width - loupePx - marginPx, loupePx + marginPx)
+            else Offset(loupePx + marginPx, loupePx + marginPx)
+            val clip = Path().apply { addOval(Rect(center, loupePx)) }
+            clipPath(clip) {
+                drawRect(Color.Black, topLeft = center - Offset(loupePx, loupePx), size = Size(2 * loupePx, 2 * loupePx))
+                withTransform({
+                    translate(center.x - f.x * k, center.y - f.y * k)
+                    scale(k, k, pivot = Offset.Zero)
+                }) { scene(k) }
+            }
+            drawCircle(Color.White, loupePx, center, style = Stroke(linePx))
+            val arm = handlePx * 1.5f
+            drawLine(Color(0xFFFFB300), center - Offset(arm, 0f), center + Offset(arm, 0f), strokeWidth = linePx / 2f)
+            drawLine(Color(0xFFFFB300), center - Offset(0f, arm), center + Offset(0f, arm), strokeWidth = linePx / 2f)
+        }
     }
 }
-
 internal fun toPx(p: Pair<Float, Float>, mapping: MaskMapping, v: CropViewport): Offset {
     val (fx, fy) = mapping.fromModule(p.first, p.second)
     return Offset(v.pixelX(fx), v.pixelY(fy))
@@ -581,7 +969,7 @@ private fun span(downs: List<PointerInputChange>): Float {
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
     form: MaskForm, mapping: MaskMapping, space: MaskSpace, v: CropViewport, color: Color, linePx: Float, handlePx: Float,
-    withHandles: Boolean, curvatureHandle: Boolean = true,
+    withHandles: Boolean, curvatureHandle: Boolean = true, selectedPoint: Int? = null,
 ) {
     for (line in MaskOutlines.of(form, space)) {
         if (line.points.size < 2) continue
@@ -627,15 +1015,44 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
             }
         }
         is PathPoint, is BrushPoint -> if (withHandles) {
-            form.points.forEach { pt ->
-                val corner = when (pt) {
-                    is PathPoint -> pt.cornerX to pt.cornerY
-                    is BrushPoint -> pt.cornerX to pt.cornerY
-                    else -> null
+            form.points.forEachIndexed { i, pt ->
+                val o = when (pt) {
+                    is PathPoint -> toPx(pt.cornerX to pt.cornerY, mapping, v)
+                    is BrushPoint -> toPx(pt.cornerX to pt.cornerY, mapping, v)
+                    else -> return@forEachIndexed
                 }
-                corner?.let { drawCircle(color, handlePx, toPx(it, mapping, v)) }
+                val style = if (i == selectedPoint) Fill else Stroke(linePx)
+                if (pt is PathPoint && isSharpCorner(pt)) {
+                    // desktop draws sharp corners as squares, smooth ones as circles
+                    drawRect(color, Offset(o.x - handlePx, o.y - handlePx), androidx.compose.ui.geometry.Size(2 * handlePx, 2 * handlePx), style = style)
+                } else drawCircle(color, handlePx, o, style = style)
+            }
+            val sel = selectedPoint
+            val path = form.points.filterIsInstance<PathPoint>()
+            if (sel != null && sel in path.indices) {
+                val p = path[sel]
+                val c = toPx(p.cornerX to p.cornerY, mapping, v)
+                if (!isSharpCorner(p)) {
+                    // the Bézier handles of the selected corner
+                    for (h in listOf(p.ctrl1X to p.ctrl1Y, p.ctrl2X to p.ctrl2Y)) {
+                        val o = toPx(h, mapping, v)
+                        drawLine(color, c, o, strokeWidth = linePx * 0.75f)
+                        drawCircle(color, handlePx * 0.8f, o, style = Fill)
+                    }
+                }
+                // its feather dot on the dashed outline
+                MaskOutlines.cornerFeather(path, sel, space)?.let { f ->
+                    val o = toPx(f, mapping, v)
+                    drawLine(color, c, o, strokeWidth = linePx * 0.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(linePx * 2f, linePx * 2f)))
+                    drawCircle(Color(0xFFFFB300), handlePx * 0.8f, o, style = Fill)
+                }
             }
         }
         else -> Unit
     }
 }
+
+/** A sharp path corner: both controls on the corner ([MaskEditor.isSharp]). */
+internal fun isSharpCorner(p: PathPoint): Boolean =
+    kotlin.math.abs(p.ctrl1X - p.cornerX) < 1e-7f && kotlin.math.abs(p.ctrl1Y - p.cornerY) < 1e-7f &&
+        kotlin.math.abs(p.ctrl2X - p.cornerX) < 1e-7f && kotlin.math.abs(p.ctrl2Y - p.cornerY) < 1e-7f

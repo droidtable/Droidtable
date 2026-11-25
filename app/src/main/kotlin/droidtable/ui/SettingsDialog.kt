@@ -26,6 +26,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import droidtable.R
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.settings.Workflow
 
 /**
@@ -33,7 +35,8 @@ import droidtable.settings.Workflow
  * default module order and the modules applied to a photo that has no history yet. The choices and their texts are
  * [Workflow]'s, which is JVM-tested together with its store; this Compose layer only shows them. The "Check display
  * backlight" button opens the calibration view (droidtable.ui.BacklightScreens) that sets the app window's backlight
- * so editing can be judged accurately.
+ * so editing can be judged accurately. The brush mask section holds darktable's pressure sensitivity and brush
+ * smoothing preferences ([BrushPressure], [BrushSmoothing], JVM-tested with the store).
  */
 @Composable
 fun SettingsDialog(
@@ -41,6 +44,10 @@ fun SettingsDialog(
     onWorkflow: (Workflow) -> Unit,
     onCheckBacklight: () -> Unit,
     onDismiss: () -> Unit,
+    brushPressure: BrushPressure = BrushPressure.DEFAULT,
+    onBrushPressure: (BrushPressure) -> Unit = {},
+    brushSmoothing: BrushSmoothing = BrushSmoothing.DEFAULT,
+    onBrushSmoothing: (BrushSmoothing) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -81,7 +88,32 @@ fun SettingsDialog(
                     Icon(painterResource(R.drawable.ic_backlight), "Display backlight", Modifier.size(20.dp).padding(end = 8.dp))
                     Text("Check display backlight")
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Brush masks", style = MaterialTheme.typography.titleSmall)
+                Text("Pen pressure sensitivity: what a stylus' pressure changes while painting.", style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.selectableGroup()) {
+                    BrushPressure.entries.forEach { option ->
+                        SettingsRadio(option.value, option == brushPressure) { onBrushPressure(option) }
+                    }
+                }
+                Text("Smoothing of brush strokes: how strongly a painted stroke is simplified.", style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.selectableGroup()) {
+                    BrushSmoothing.entries.forEach { option ->
+                        SettingsRadio(option.value, option == brushSmoothing) { onBrushSmoothing(option) }
+                    }
+                }
             }
         },
     )
+}
+
+@Composable
+private fun SettingsRadio(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+    }
 }

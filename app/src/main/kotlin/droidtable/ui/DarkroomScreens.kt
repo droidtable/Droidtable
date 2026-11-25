@@ -191,6 +191,8 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
     if (model.settingsOpen) SettingsDialog(
         model.workflow, model::chooseWorkflow,
         onCheckBacklight = { model.dismissSettings(); model.openBacklightCheck() },
+        brushPressure = model.brushPressure, onBrushPressure = model::chooseBrushPressure,
+        brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
         onDismiss = model::dismissSettings,
     )
     if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model::updateLighttableFilter) { filterOpen = false }

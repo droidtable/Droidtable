@@ -40,6 +40,12 @@ interface AppSettingsStore {
      * `null`: the system default. Invalid values read back as `null`.
      */
     var displayBacklight: Float?
+
+    /** darktable's `pressure_sensitivity` for painted brush masks (a stylus' pressure); default off. */
+    var brushPressure: BrushPressure
+
+    /** darktable's `brush_smoothing` for painted brush masks; default medium. */
+    var brushSmoothing: BrushSmoothing
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -62,8 +68,22 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putFloat(BACKLIGHT, DisplayBacklight.sanitize(value) ?: Float.NaN).apply()
         }
 
+    override var brushPressure: BrushPressure
+        get() = BrushPressure.ofValue(runCatching { preferences.getString(BRUSH_PRESSURE, null) }.getOrNull()) ?: BrushPressure.DEFAULT
+        set(value) {
+            preferences.edit().putString(BRUSH_PRESSURE, value.value).apply()
+        }
+
+    override var brushSmoothing: BrushSmoothing
+        get() = BrushSmoothing.ofValue(runCatching { preferences.getString(BRUSH_SMOOTHING, null) }.getOrNull()) ?: BrushSmoothing.DEFAULT
+        set(value) {
+            preferences.edit().putString(BRUSH_SMOOTHING, value.value).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
+        const val BRUSH_PRESSURE = "brushPressure"
+        const val BRUSH_SMOOTHING = "brushSmoothing"
         const val MODULE_GROUP = "moduleGroup"
         const val BACKLIGHT = "displayBacklight"
     }

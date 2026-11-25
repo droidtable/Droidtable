@@ -82,6 +82,8 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     val editor = editing.editor
     var revision by remember(editor) { mutableIntStateOf(0) }
     var shapeTool by remember(editor) { mutableStateOf<Int?>(null) }
+    // the path/brush options shared with the mask editor (Roadmap_mask.md M3b)
+    var tools by remember(editor) { mutableStateOf(MaskTools()) }
     var transform by remember(editor) { mutableStateOf(ViewTransform()) }
     // the preview toggle: while on, the photo is re-rendered with the retouch effect as drawn now (debounced)
     var showPreview by remember(editor) { mutableStateOf(false) }
@@ -130,11 +132,12 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
                     editor.mask.selectedId?.let { editor.setSource(it, x, y) }
                 },
                 extraDraw = extraDraw,
+                tools = tools.copy(pressure = model.brushPressure, smoothing = model.brushSmoothing),
             )
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier)
+        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier, tools) { tools = it }
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
@@ -216,6 +219,7 @@ private fun RetouchControls(
     editor: RetouchEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit,
     revision: Int, onChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    tools: MaskTools = MaskTools(), onTools: (MaskTools) -> Unit = {},
 ) {
     val scroll = rememberScrollState()
     val mask = editor.mask
@@ -237,6 +241,7 @@ private fun RetouchControls(
             "Pick a shape tool and drag on the photo to draw a retouch target. Drag the yellow crosshair to move its source.",
             color = Color.White, style = MaterialTheme.typography.labelMedium,
         )
+        PathBrushToolBar(mask, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
         val children = mask.children
         if (children.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -353,6 +358,7 @@ private fun RetouchControls(
                 FilledTonalButton({ mask.duplicateForm(point.formId); onChanged() }) { Text("Duplicate") }
                 FilledTonalButton({ mask.deleteForm(point.formId); onChanged() }) { Text("Delete") }
             }
+            if (shapeTool == null) SelectedCurveControls(mask, tools, onTools, revision, onChanged)
         }
     }
 }
