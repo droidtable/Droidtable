@@ -159,7 +159,7 @@ old sidecars.
 | Drawn masks | circle | ✅ | IMG_8136.CR2 | exposure instances |
 | Drawn masks | ellipse | ✅ | IMG_8136.CR2 | exposure instances |
 | Drawn masks | gradient | ✅ | IMG_8136.CR2 | exposure instances |
-| Drawn masks | path | — | — | not exercised yet |
+| Drawn masks | path | ✅ | host proof (IMG_7894, IMG_8136) | app-drawn 6-corner path, `host-mask-geometry` run 20261125T113515437Z (M3b) |
 | Drawn masks | object (AI segmentation) | — | — | AI is disabled in the engine build (`USE_AI=OFF`) |
 | Drawn masks | groups of several shapes | ✅ | IMG_7894.CR2, IMG_8136.CR2 | shapes combined in one mask group |
 | Drawn masks | shape combination modes (union/intersection/difference/exclusion) | — | — | not decoded or verified per shape |
@@ -799,6 +799,31 @@ rawprepare/orientation/crop golden and the rendered position of a circle mask, I
 Fairphone 6, `tools\Test-AndroidMasks.ps1` (dd.35) adds job 6: the geometry through Binder + JNI passes the same round
 trip and golden checks (`compatibility\local\android-masks\20261115T073640612Z`, all 16 checks PASS). Drawing and touch
 wiring are Compose UI, checked on the phone.
+
+## Multi-point paths and painted brush strokes (Roadmap_mask.md M3b, 2026-11-25)
+
+`MaskCurvesTest` golden-tests the Kotlin ports against darktable 5.6.2's C, extracted verbatim from
+`droidtable-build\source` (`path.c` `_path_init_ctrl_points`, `_path_is_clockwise`, `_get_ctrl_angle`/`_scale`,
+`_update_bezier_ctrl_points` in its three modes; `brush.c` `_brush_ramer_douglas_peucker` at the three smoothing
+factors, `_brush_init_ctrl_points`) and compiled with the msys64 ucrt64 gcc + glib; plus the pressure modes and the
+tap-dot. `MaskEditorPathBrushTest` covers corner-by-corner drawing (follow-the-finger corner, sharp corners, closing on
+the first corner, 3-corner minimum, undo corner, cancel), desktop's combine defaults (first child plain, later ones
+UNION, brushes SUM), touch priority (selected corner's handles, corners, feather dot, segments; sharp corners have no
+handles), corner drag/handle drag (LINKED keeps angle and length ratio)/per-corner feather/segment drag, smooth↔sharp
+and reset curve, long-press delete (paths keep 3 corners, brushes 2 nodes; the caller asks about the whole form),
+long-press insert (border = neighbours' mean), brush strokes (simplification, size/hardness/opacity, pressure, dot,
+cancel) and the editor's undo/redo (one step per change, blend restored, redo cleared). `MaskGeometryTest` checks
+path.c's per-corner feather outline (outer side only, smoothstep between corners, none below 3 corners) and brush.c's
+stroke ribbon; `BrushSettingsTest` the pressure/smoothing preferences. Full JVM run: **1013 tests**, 0 failures besides
+the timing-flaky `DarkroomViewModelDeleteEditTest.deleteEditOfAnotherPhotoKeepsTheOpenOne` (passes alone).
+
+Native proof: `tools\Test-HostMaskGeometry.ps1` now also draws the app's 6-corner path (one sharp corner, borders
+0.003/0.006) and an L-shaped brush stroke (MaskCurves output) and checks the rendered pixels against the predicted
+outline (the path's outer feather outline for precision, the curve for coverage; the brush ribbon): IMG_7894 path
+100.0 % within / 86.1 % covered, brush 100.0 % / 91.1 %, IMG_8136 (lens + crop) path 97.7 % / 84.4 % (local
+modules downstream of the masked exposure spill a little across the edge), the circles unchanged; all PASS
+(`compatibility\local\host-mask-geometry\20261125T113515437Z`). The canvas gestures, bars and loupe are Compose UI;
+their decisions live in `MaskEditor`/`MaskCurves`; the owner's hands-on check on the phone is open.
 
 ## Mask preview overlay (dd.37, 2026-11-15)
 

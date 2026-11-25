@@ -420,7 +420,7 @@ disabled with a note (capability bit). App otherwise unchanged.
   local (unpushed) tag `droidtable-5.6.2-dd.34` created in the fork worktree for
   `New-EnginePackage.ps1 -AllowUnpublished`.
 
-### M3b — Usable path and brush tools (planned 2026-11-25)
+### M3b — Usable path and brush tools (implemented 2026-11-25, pending the owner's phone check)
 
 Before: path and brush are created by one drag as a straight two-point stroke
 (`MaskShapes.strokePoints`, controls at a third, border 0.02). A path cannot get
@@ -511,29 +511,52 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    (corner adds, drags, strokes), independent of the history panel; X still
    discards everything, ✓ still produces one `setMask` edit.
 
-Owner decisions needed before implementing (product/UI scope):
+Open owner decisions (product/UI scope), implemented conservatively meanwhile:
 - an **erase** toggle in the brush bar that paints the next strokes with
-  `DIFFERENCE` (valid darktable data, but desktop has no such button);
-- the loupe position and size;
+  `DIFFERENCE` (valid darktable data, but desktop has no such button) — not
+  built; the combine dropdown can set a stroke to difference;
+- the loupe position and size — built as planned: 64 dp radius, 3x, in the top
+  corner away from the finger, with a crosshair;
 - whether path creation should also accept press-drag-release to pull out the
-  new corner's handles (Illustrator-style; desktop does not do this).
+  new corner's handles (Illustrator-style; desktop does not do this) — not
+  built; the drag places the corner, like desktop.
+
+As implemented (differences from the design above): "Opacity" in the brush bar
+is the stroke's group opacity, like desktop's ctrl+scroll (brush density stays
+1.0 and only pressure modes change it, `brush.c` 1494); "Undo stroke" is the
+editor's undo button (top bar / side bar) rather than a bar button; brush nodes
+can also be dragged (the same corner drag as paths). The editor's undo/redo is
+in the mask editor only — the retouch editor gets the path/brush tools but no
+undo, because its per-form retouch settings live outside `MaskEditor`. Pressure
+sensitivity and brush smoothing are Lighttable settings ("Brush masks",
+`BrushPressure`/`BrushSmoothing`, darktable's option strings and defaults).
+Found on the way: new group children had no combine bit, and the combine
+dropdown's "Union" had none either; darktable's group then *copies* the later
+shape over the earlier ones (`group.c` 438), so only the last shape counted.
+New children now get desktop's defaults (`dt_masks_group_add_form`: none for
+the first child, UNION after it, SUM for brushes) and "Union" carries
+`DT_MASKS_STATE_UNION`.
 
 Sub-steps (each shippable, committed separately):
-- [ ] M3b.1 Geometry ports, golden-tested against C extracted from
+- [x] M3b.1 Geometry ports, golden-tested against C extracted from
   `droidtable-build\source` (as `AshiftFitTest`): `_path_init_ctrl_points`,
   path.c handle modes, `_brush_ramer_douglas_peucker`,
   `_brush_init_ctrl_points`, pressure mapping; check `MaskOutlines.border` for
   N-corner paths (clockwise handling of `_path_is_clockwise`) against path.c.
-- [ ] M3b.2 Path creation mode + creation bar (`MaskEditor` state machine
+  Done: `MaskCurves` + `MaskCurvesTest` (goldens from the verbatim C), the
+  path feather outline only on the outer side with per-corner smoothstep
+  borders, the brush outline as a ribbon with round caps.
+- [x] M3b.2 Path creation mode + creation bar (`MaskEditor` state machine
   tests: tap sequence, sharp corner, undo corner, close on first corner, cancel,
   two-finger interruption).
-- [ ] M3b.3 Path editing: corner/handle/feather-dot/segment hits, point bar,
+- [x] M3b.3 Path editing: corner/handle/feather-dot/segment hits, point bar,
   insert corner, long-press delete corner incl. the < 3 corners confirm
   (`MaskEditorTest`).
-- [ ] M3b.4 Brush painting + brush bar + settings (sample recording, dot,
+- [x] M3b.4 Brush painting + brush bar + settings (sample recording, dot,
   simplification, continuous strokes, pressure modes) and node display with
   long-press delete node incl. the < 2 nodes confirm.
-- [ ] M3b.5 Loupe and editor undo/redo.
+- [x] M3b.5 Loupe and editor undo/redo. Tests for M3b.2-5:
+  `MaskEditorPathBrushTest`, `BrushSettingsTest`.
 - [ ] M3b.6 Verification: host proof (new `tools\Test-HostMaskPath.ps1` or an
   extension of `Test-HostMaskPreview.ps1`) that a 6-corner path with mixed
   smooth/sharp corners and per-corner borders, and three brush strokes, render
@@ -541,6 +564,12 @@ Sub-steps (each shippable, committed separately):
   equal to the phone (Android tolerance); phone run of
   `tools\Test-AndroidMasks.ps1` with a multi-corner path; owner's hands-on check
   on the Fairphone 6. Update `docs/test-coverage.md` and `ROADMAP.md`.
+  Done so far: `tools\Test-HostMaskGeometry.ps1` draws the app's 6-corner path
+  (one sharp corner, borders 0.003/0.006) and one L-shaped brush stroke (the
+  `MaskCurves` output) and checks their rendered pixels against the predicted
+  outlines — all PASS (`compatibility\local\host-mask-geometry\20261125T113515437Z`,
+  see `docs/test-coverage.md`). Open: the desktop reload comparison of a saved
+  path/brush XMP, the phone run, the owner's hands-on check.
 
 Untestable on the JVM: the Compose canvas gesture plumbing and drawing (loupe,
 ribbon, bars); all decisions they make live in `MaskEditor`/geometry classes

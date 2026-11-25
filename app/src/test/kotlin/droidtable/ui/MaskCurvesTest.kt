@@ -87,6 +87,25 @@ class MaskCurvesTest {
     }
 
     @Test
+    fun theHostProofPathIsTheAppsPath() {
+        // tools/Test-HostMaskGeometry.ps1's 6-corner path (corner 3 sharp, borders 0.003/0.006) is this output
+        val corners = listOf(0.25f to 0.30f, 0.45f to 0.22f, 0.62f to 0.35f, 0.60f to 0.60f, 0.40f to 0.68f, 0.22f to 0.50f)
+        val pts = MaskCurves.initPathControls(corners.mapIndexed { i, (x, y) ->
+            val b = if (i % 2 == 1) 0.006f else 0.003f
+            if (i == 3) PathPoint(x, y, x, y, x, y, b, b, MaskPointState.USER)
+            else PathPoint(x, y, -1f, -1f, -1f, -1f, b, b, MaskPointState.NORMAL)
+        })
+        assertPath(floatArrayOf(
+            0.25f, 0.300000012f, 0.211666659f, 0.346666694f, 0.288333327f, 0.25333336f,
+            0.449999988f, 0.219999999f, 0.388333321f, 0.211666644f, 0.511666596f, 0.228333339f,
+            0.620000005f, 0.349999994f, 0.595000029f, 0.286666662f, 0.644999981f, 0.413333327f,
+            0.600000024f, 0.600000024f, 0.600000024f, 0.600000024f, 0.600000024f, 0.600000024f,
+            0.400000006f, 0.680000007f, 0.463333338f, 0.696666658f, 0.336666673f, 0.663333356f,
+            0.219999999f, 0.5f, 0.24499999f, 0.563333333f, 0.194999993f, 0.436666638f,
+        ), pts)
+    }
+
+    @Test
     fun handleModesFollowDesktop() {
         val aspect = 1.5f
         val p = PathPoint(0.5f, 0.5f, 0.4f, 0.45f, 0.62f, 0.56f, 0.05f, 0.05f, MaskPointState.USER)

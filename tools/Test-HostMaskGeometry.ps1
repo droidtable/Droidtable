@@ -10,9 +10,11 @@ param(
 # Mask coordinate geometry (Roadmap_mask.md M3, dd_host_mask_geometry). Per fixture and case:
 #   1. a probe run clears the masked exposure instance's drawn mask (a clean sidecar to draw on);
 #   2. a probe run on that sidecar applies the case's geometry edits (none, or a crop), then draws one circle
-#      on the instance (+2 EV, plain drawn mask), renders previews before/after and dumps the geometry;
+#      (or, Roadmap_mask.md M3b, a 6-corner path with a sharp corner and per-corner borders, or a brush stroke —
+#      the app's own MaskCurves output, see MaskCurvesTest) on the instance (+2 EV, plain drawn mask), renders
+#      previews before/after and dumps the geometry;
 #   3. tools/check_mask_geometry.py checks the grid's round trip, the analytic rawprepare/orientation/crop
-#      golden, and that the circle's rendered pixels sit where the grid predicts.
+#      golden, and that the shape's rendered pixels sit where the grid predicts.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $HostRoot 'msys64\ucrt64\bin\python.exe'
@@ -80,13 +82,26 @@ function Set-StrongCircleEdit($Edit, [string]$Ev) {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot patch the circle edit' }
 }
 
-# Each case: the masked instance, the circle (input fractions), an optional crop box (cx,cy,cw,ch).
+# The M3b shapes: MaskCurves.initPathControls of six corners (corner 3 sharp, borders 0.003/0.006) and the
+# brush stroke MaskCurves.simplify + initBrushControls makes of MaskCurvesTest's L-shaped samples (hardness 1).
+$path6 = '[[0.25,0.300000012,0.211666659,0.346666694,0.288333327,0.25333336,0.003,0.003,1],[0.449999988,0.219999999,0.388333321,0.211666644,0.511666596,0.228333339,0.006,0.006,1],[0.620000005,0.349999994,0.595000029,0.286666662,0.644999981,0.413333327,0.003,0.003,1],[0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.006,0.006,2],[0.400000006,0.680000007,0.463333338,0.696666658,0.336666673,0.663333356,0.003,0.003,1],[0.219999999,0.5,0.24499999,0.563333333,0.194999993,0.436666638,0.006,0.006,1]]'
+# (moved by (+0.2, -0.15) onto the circle's bright area: catmull-rom controls move with their corners; on the fixture's
+# near-black areas +2 EV stays below the oracle's change threshold)
+$brushL = '[[0.300000001,0.35,0.2333333462,0.35,0.366666672,0.35,0.05,0.05,1.0,1.0,1],[0.499999982,0.35,0.466666651,0.316666669,0.533333343,0.383333361,0.052,0.052,1.0,1.0,1],[0.500000012,0.549999988,0.500000012,0.483333266,0.500000042,0.616666651,0.051,0.051,1.0,1.0,1]]'
+
+# Each case: the masked instance, the shape (a circle in input fractions, or path/brush points), an optional crop
+# box (cx,cy,cw,ch).
 $cases = @{
     'canon-cr2-masks-7894' = @(
         @{ name = 'plain'; op = 'exposure'; priority = 1; circle = '0.35,0.4,0.15'; crop = $null },
-        @{ name = 'crop'; op = 'exposure'; priority = 1; circle = '0.35,0.4,0.15'; crop = '0.1,0.15,0.8,0.9' }
+        @{ name = 'crop'; op = 'exposure'; priority = 1; circle = '0.35,0.4,0.15'; crop = '0.1,0.15,0.8,0.9' },
+        @{ name = 'path'; op = 'exposure'; priority = 1; path = $path6; crop = $null },
+        @{ name = 'brush'; op = 'exposure'; priority = 1; brush = $brushL; crop = $null }
     )
-    'canon-cr2-masks-8136' = @(@{ name = 'plain'; op = 'exposure'; priority = 3; circle = '0.6,0.45,0.12'; crop = $null })
+    'canon-cr2-masks-8136' = @(
+        @{ name = 'plain'; op = 'exposure'; priority = 3; circle = '0.6,0.45,0.12'; crop = $null },
+        @{ name = 'path'; op = 'exposure'; priority = 3; path = $path6; crop = $null }
+    )
     'canon-cr2-sample1' = @(@{ name = 'plain'; op = 'exposure'; priority = 1; circle = '0.3,0.6,0.1'; crop = $null })
 }
 
@@ -127,7 +142,9 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw 'Cannot write the crop params' }
                 $probeArgs += @('crop', $cropParams, '0:on')
             }
-            $spec = '{"action":"draw","shape":{"kind":"circle","formid":1792700001,"name":"geometry circle","points":[[' + $case.circle + ',0.0]]}}'
+            $spec = if ($case.path) { '{"action":"draw","shape":{"kind":"path","formid":1792700001,"name":"geometry path","points":' + $case.path + '}}' }
+                elseif ($case.brush) { '{"action":"draw","shape":{"kind":"brush","formid":1792700001,"name":"geometry brush","points":' + $case.brush + '}}' }
+                else { '{"action":"draw","shape":{"kind":"circle","formid":1792700001,"name":"geometry circle","points":[[' + $case.circle + ',0.0]]}}' }
             $base = New-MaskEdit $clean $case.op $case.priority (Join-Path $dir 'draw-base') $spec
             Set-StrongCircleEdit $base '0'
             $draw = New-MaskEdit $clean $case.op $case.priority (Join-Path $dir 'draw-edit') $spec
@@ -139,7 +156,8 @@ try {
             $last = if ($case.crop) { 3 } else { 2 }
 
             # 3. oracles
-            $checkArgs = @((Join-Path $work 'mask-geometry.txt'), '--xmp', $clean, '--raw', $raw, '--circle', $case.circle,
+            $shapeArgs = if ($case.path) { @('--path', $case.path) } elseif ($case.brush) { @('--brush', $case.brush) } else { @('--circle', $case.circle) }
+            $checkArgs = @((Join-Path $work 'mask-geometry.txt'), '--xmp', $clean, '--raw', $raw) + $shapeArgs + @(
                 '--before', (Join-Path $work "preview-$($last - 1).png"), '--after', (Join-Path $work "preview-$last.png"))
             if ($case.crop) { $checkArgs += @('--crop', $case.crop) }
             $report = & $python -B (Join-Path $PSScriptRoot 'check_mask_geometry.py') @checkArgs

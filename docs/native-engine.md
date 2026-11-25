@@ -1855,6 +1855,11 @@ grids (`MaskMapping`), so the editor is exact for every geometric module darktab
 edit, IMG_8136 with lens + crop, sample1 with ashift + lens): round trip < 5e-6, the forward grid equals an
 independent rawprepare + EXIF orientation (+ crop) formula to 4e-8 (5.6e-4 with crop), and a hard +2 EV circle mask
 drawn through `dd_host_set_module_mask` changes only pixels inside the outline the grid predicts (>= 99.8 %).
+Since 2026-11-25 (Roadmap_mask.md M3b, no engine change) the same proof also draws the app's 6-corner path (one sharp
+corner, per-corner borders) and an L-shaped brush stroke — the Kotlin `MaskCurves` ports of path.c/brush.c — and
+checks them against path.c's outer feather outline and brush.c's stroke ribbon: IMG_7894 path 100 %, brush 100 %,
+IMG_8136 (lens + crop) path 97.7 % of the changed pixels within the predicted outline
+(`compatibility\local\host-mask-geometry\20261125T113515437Z`).
 
 ## Mask preview render (dd.37, 2026-11-15)
 

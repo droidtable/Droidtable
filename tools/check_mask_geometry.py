@@ -2,7 +2,7 @@
 """Checks one dd_host_mask_geometry dump (Roadmap_mask.md M3) against independent oracles.
 
   check_mask_geometry.py GEOMETRY_TXT --xmp SIDECAR --raw RAW [--crop cx,cy,cw,ch]
-                         [--circle cx,cy,r --before PNG --after PNG]
+                         [--circle cx,cy,r | --path JSON | --brush JSON] [--before PNG --after PNG]
 
 GEOMETRY_TXT is the probe's mask-geometry.txt: the grid size, then 4 + 4*grid*grid floats (input width,
 input height, preview width, preview height, the forward grid input->preview, the backward grid
@@ -20,9 +20,16 @@ Checks (each prints PASS/FAIL, the exit code is non-zero on any FAIL):
               predicts (or within 1.5 % of the preview size of it), and at least half of the outline's
               pixels changed (highlights may clip). Also prints the same numbers for the pre-fix Kotlin
               mapping (orientation only, radius per axis), for the record.
+  path        the same check for a drawn path (Roadmap_mask.md M3b): JSON is the path's points
+              [[cx, cy, c1x, c1y, c2x, c2y, bx, by, state], ...] in input fractions; the outline is the
+              closed cubic Bezier through them (path.c), mapped point by point through the grid.
+  brush       the same for one brush stroke: JSON [[cx, cy, c1x, c1y, c2x, c2y, bx, by, density, hardness,
+              state], ...]; the outline is the open Bezier widened by each node's border * MIN(iwidth,
+              iheight) on both sides (eased by path.c's smoothstep) with round caps (brush.c).
 """
 
 import argparse
+import json
 import math
 import re
 import struct
@@ -189,6 +196,8 @@ def main():
     parser.add_argument("--raw", required=True)
     parser.add_argument("--crop")
     parser.add_argument("--circle")
+    parser.add_argument("--path")
+    parser.add_argument("--brush")
     parser.add_argument("--before")
     parser.add_argument("--after")
     args = parser.parse_args()
@@ -274,7 +283,114 @@ def main():
             old_inside, old_near, old_area = shape_stats(old_polygon, xs, ys, width, height, tolerance)
             print(f"circle-old-mapping: {100 * old_near / len(xs):.1f} % within, "
                   f"{100 * (old_inside / old_area if old_area else 0):.1f} % covered (pre-fix Kotlin MaskMapping)")
+    for name, spec in (("path", args.path), ("brush", args.brush)):
+        if not spec:
+            continue
+        points = json.loads(spec)
+        outline = path_outline(points) if name == "path" else brush_outline(points, iw, ih)
+        width, height, before, scale = read_png(args.before)
+        _w, _h, after, _s = read_png(args.after)
+        threshold = 0.02 * 3 * scale
+        xs, ys = [], []
+        for k, (a, b) in enumerate(zip(before, after)):
+            if abs(b - a) > threshold:
+                xs.append(k % width)
+                ys.append(k // width)
+        if not xs:
+            verdict(name, False, "no changed pixels")
+            continue
+        mapped = [bilinear(grid, forward, u, v) for u, v in outline]
+        polygon = [(p[0] * width, p[1] * height) for p in mapped]
+        tolerance = 0.015 * max(width, height)
+        inside, near, area = shape_stats(polygon, xs, ys, width, height, tolerance)
+        if name == "path":
+            # the path's feather lies outside its curve (path.c: the clockwise side, each corner's border eased
+            # along the segments): changed pixels must lie within that outer outline
+            outer = [bilinear(grid, forward, u, v) for u, v in path_border(points, iw, ih)]
+            _i, near, _a = shape_stats([(p[0] * width, p[1] * height) for p in outer], xs, ys, width, height, tolerance)
+        precision = near / len(xs)
+        coverage = inside / area if area else 0.0
+        verdict(name, precision >= 0.97 and coverage >= 0.5,
+                f"{100 * precision:.1f} % of {len(xs)} changed pixels within the predicted outline +- "
+                f"{tolerance:.0f} px, {100 * coverage:.1f} % of the outline's pixels changed")
     return 1 if failed else 0
+
+
+def cubic(p0, p1, p2, p3, t):
+    u = 1 - t
+    a, b, c, d = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
+    return (a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1])
+
+
+def cubic_derivative(p0, p1, p2, p3, t):
+    u = 1 - t
+    a, b, c, d = 3 * u * u, 3 * (u * u - 2 * t * u), 3 * (2 * t * u - t * t), 3 * t * t
+    return (-a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], -a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1])
+
+
+def path_outline(points, steps=48):
+    """path.c: closed cubic segments corner(k), ctrl2(k), ctrl1(k+1), corner(k+1), in input fractions."""
+    out = []
+    n = len(points)
+    for s in range(n):
+        a, b = points[s], points[(s + 1) % n]
+        for k in range(steps):
+            out.append(cubic((a[0], a[1]), (a[4], a[5]), (b[2], b[3]), (b[0], b[1]), k / steps))
+    return out
+
+
+def path_border(points, iw, ih, steps=48):
+    """path.c `_path_get_pts_border`: the curve offset by each corner's border * MIN(iw, ih) (corner k's border[1]
+    eased into corner k+1's border[0] by `_smoothstep`) to the side `_path_is_clockwise` picks; input fractions."""
+    m = min(iw, ih)
+    n = len(points)
+    total = sum((points[(k + 1) % n][0] - points[k][0]) * (points[(k + 1) % n][1] + points[k][1]) for k in range(n))
+    cw = 1 if total < 0 else -1
+    out = []
+    for s in range(n):
+        a, b = points[s], points[(s + 1) % n]
+        pa = [(a[0] * iw, a[1] * ih), (a[4] * iw, a[5] * ih), (b[2] * iw, b[3] * ih), (b[0] * iw, b[1] * ih)]
+        for k in range(steps):
+            t = k / steps
+            x, y = cubic(*pa, t)
+            dx, dy = cubic_derivative(*pa, t)
+            length = math.hypot(dx, dy)
+            if length == 0:
+                continue
+            r = cw * (a[7] + (b[6] - a[7]) * t * t * (3 - 2 * t)) * m
+            out.append(((x + r * dy / length) / iw, (y - r * dx / length) / ih))
+    return out
+
+
+def brush_outline(points, iw, ih, steps=48):
+    """brush.c: the open stroke widened by border * MIN(iw, ih) to both sides, round caps; input fractions."""
+    m = min(iw, ih)
+    rows = []
+    for s in range(len(points) - 1):
+        a, b = points[s], points[s + 1]
+        pa = [(a[0] * iw, a[1] * ih), (a[4] * iw, a[5] * ih), (b[2] * iw, b[3] * ih), (b[0] * iw, b[1] * ih)]
+        for k in range(steps + (1 if s == len(points) - 2 else 0)):
+            t = k / steps
+            x, y = cubic(*pa, t)
+            dx, dy = cubic_derivative(*pa, t)
+            length = math.hypot(dx, dy)
+            if length == 0:
+                continue
+            r = (a[6] + (b[6] - a[6]) * t * t * (3 - 2 * t)) * m
+            rows.append((x, y, dx / length, dy / length, r))
+    left = [(x + r * ty, y - r * tx) for x, y, tx, ty, r in rows]
+    right = [(x - r * ty, y + r * tx) for x, y, tx, ty, r in reversed(rows)]
+
+    def cap(row, sign):
+        x, y, tx, ty, r = row
+        out = []
+        for i in range(1, 24):
+            th = math.pi * i / 24
+            c, s = math.cos(th), math.sin(th)
+            out.append((x + sign * r * (c * ty + s * tx), y + sign * r * (-c * tx + s * ty)))
+        return out
+    polygon = left + cap(rows[-1], 1) + right + cap(rows[0], -1)
+    return [(x / iw, y / ih) for x, y in polygon]
 
 
 def inside_polygon(polygon, x, y):
