@@ -2136,5 +2136,15 @@ per fixture the new-instance scene/look/display and reconstruction/options edits
 are pixel-identical to desktop reloads (preview and HQ), the repeat is unchanged, the capability bit is set, the picker
 statistics are ordered, the highlight mask is a gray non-uniform image, the module defaults equal desktop's, and a short
 blob is rejected; all PASS. JVM: `FilmicTest` (7), `FilmicMathTest` (6), `EngineWorkerTest` (protocol 15); full suite 973
-tests, 0 failures. The device check (debug harness option `filmic=`) and the owner's phone check are open: the phone was
-not connected.
+tests, 0 failures. On the phone (engine dd.45, debug harness option `filmic=`): the module defaults equal the host's, the picker statistics
+through Binder + JNI equal the x86 host's (after the pick-box fix below), the highlight mask renders gray. The owner's
+phone check of the card is open.
+## Fix: region pickers sampled one corner pixel (2026-11-24)
+
+Found by the filmic device check (picker statistics with min = mean = max): the shared pick-box path
+(`pick_box_sample`, used by exposure auto, the color balance rgb fulcrums, the color harmonizer hue, AgX and filmic
+rgb) mapped the box into the module input's full-resolution coordinates but sampled the scaled-down preview buffer
+(e.g. box 1607..2411 x 2409..3613 on a 683x1024 buffer), so every box was clamped to the buffer's bottom-right pixel.
+The box is now scaled by buffer / full size before sampling. The AgX and filmic proofs now require min < max per channel
+for a 20 % box (they accepted equality before), and `Test-HostColorHarmonizer.ps1` was re-run; on the phone (dd.45) the
+statistics equal the x86 host's to ~1e-6. Values measured before this fix (AgX 2026-11-23 runs) were corner pixels.

@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -193,6 +194,19 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         onDismiss = model::dismissSettings,
     )
     if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model::updateLighttableFilter) { filterOpen = false }
+    model.deleteEditTarget?.let { photo ->
+        AlertDialog(
+            onDismissRequest = model::dismissDeleteEdit,
+            title = { Text("Delete edit") },
+            text = { Text("Delete ${photo.sidecarName}? The edits cannot be restored.") },
+            confirmButton = {
+                TextButton(onClick = { model.deleteEdit(photo) }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = model::dismissDeleteEdit) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 /** Top bar of the Lighttable, like the Darkroom's: the title on the left, the settings on the right. */
@@ -276,6 +290,15 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
                 onClick = {
                     menu = false
                     model.showExport(photo)
+                },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Delete edit") },
+                enabled = photo.sidecar != null && !model.busy,
+                onClick = {
+                    menu = false
+                    model.confirmDeleteEdit(photo)
                 },
             )
         }

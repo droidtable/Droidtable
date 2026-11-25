@@ -54,6 +54,20 @@ class SafSidecarLocationTest {
     }
 
     @Test
+    fun statTreatsAMissingDocumentWrappedByTheBinderAsGone() {
+        // The real provider fails the query of a deleted document with a FileNotFoundException that arrives
+        // across the binder flattened into an IllegalArgumentException's message (no cause is set; phone logcat
+        // 2026-11-25, after Delete edit removed the sidecar and the verification queried it again); the fake
+        // mimics that. stat must report "gone" — returning null — not throw, or the caller's coroutine crashes.
+        val neverExisted = SafSidecarLocation(resolver, provider.uri("never.CR2.xmp"), "never.CR2.xmp")
+        assertNull(neverExisted.stat())
+        val deleted = location()
+        assertNotNull(deleted.stat())
+        File(provider.root, "IMG_1.CR2.xmp").delete()
+        assertNull(deleted.stat())
+    }
+
+    @Test
     fun overwriteTruncatesInsteadOfLeavingATail() {
         val shorter = original.copyOf(original.size / 2)
         location().overwrite(shorter)

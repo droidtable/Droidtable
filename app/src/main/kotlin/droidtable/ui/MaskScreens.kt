@@ -360,15 +360,15 @@ private fun borderOf(p: droidtable.storage.MaskPoint): Float = when (p) {
 /**
  * The preview bitmap with the mask forms drawn on it. One finger creates (with a shape tool), moves, resizes or
  * rotates a shape, or pans when zoomed and no shape is hit; two fingers pinch-zoom and pan; a double tap zooms in
- * at the tap or back to the fit (the same [ViewTransform] as the darkroom preview). With [sourceMode] a drag
- * instead places the clone/heal source point through [onPlaceSource] (the retouch editor); [extraDraw] draws on
- * top (its source crosshair).
+ * at the tap or back to the fit (the same [ViewTransform] as the darkroom preview). When [sourceOfSelected]
+ * returns a point (the retouch editor: the selected clone/heal form's source), a drag starting on that crosshair
+ * moves it live through [onPlaceSource]; [extraDraw] draws on top (its yellow crosshair and connector).
  */
 @Composable
 internal fun MaskCanvas(
     editor: MaskEditor, mapping: MaskMapping, bitmap: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
     overlay: Bitmap?, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
-    sourceMode: Boolean = false, onPlaceSource: ((Float, Float) -> Unit)? = null,
+    sourceOfSelected: (() -> Pair<Float, Float>?)? = null, onPlaceSource: ((Float, Float) -> Unit)? = null,
     extraDraw: (androidx.compose.ui.graphics.drawscope.DrawScope.(CropViewport) -> Unit)? = null,
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
@@ -389,7 +389,7 @@ internal fun MaskCanvas(
     // read live in the gesture handlers (the pointerInput keys do not include them)
     val currentTransform by rememberUpdatedState(transform)
     val currentTool by rememberUpdatedState(shapeTool)
-    val currentSourceMode by rememberUpdatedState(sourceMode)
+    val currentSource by rememberUpdatedState(sourceOfSelected)
     val currentPlaceSource by rememberUpdatedState(onPlaceSource)
 
     fun viewW() = (refSize ?: canvasSize).width.toFloat()
@@ -422,9 +422,12 @@ internal fun MaskCanvas(
                 val (mx, my) = mapping.toModule(fx, fy)
                 val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
                 val tool = currentTool
-                val src = currentSourceMode && currentPlaceSource != null
+                // the selected clone/heal form's source crosshair wins over the shape underneath it
+                val srcPt = if (tool == null) currentSource?.invoke() else null
+                val draggingSource = srcPt != null && currentPlaceSource != null &&
+                    editor.space.distance(srcPt.first, srcPt.second, mx, my) <= tol * 2f
                 // select / grab an existing shape: the selected one first, then any other child
-                val hitId = if (tool != null || src) null else editor.children.firstOrNull { it.first.formId == editor.selectedId }
+                val hitId = if (tool != null || draggingSource) null else editor.children.firstOrNull { it.first.formId == editor.selectedId }
                     ?.let { if (editor.hitAt(mx, my, tol) != MaskEditor.Hit.NONE) it.first.formId else null }
                     ?: editor.children.firstOrNull { (p, _) ->
                         editor.select(p.formId)
@@ -432,12 +435,10 @@ internal fun MaskCanvas(
                         editor.select(null)
                         h != MaskEditor.Hit.NONE
                     }?.first?.formId
-                var placingSource = false
-                if (src) {
-                    // place the clone/heal source: drag from here, placed at the release point
-                    placingSource = true
+                if (draggingSource) {
+                    // move the clone/heal source: updated live on every move, drawn by extraDraw
                     dragStart = mx to my
-                    rubber = (mx to my) to (mx to my)
+                    last = mx to my
                 } else if (tool != null) {
                     // a new shape: drag from here to the release point
                     dragStart = mx to my
@@ -479,8 +480,8 @@ internal fun MaskCanvas(
                     if (change.isConsumed) continue
                     v = viewport(currentTransform)
                     val (cx, cy) = mapping.toModule(v.fractionX(change.position.x), v.fractionY(change.position.y))
-                    if (placingSource) {
-                        rubber = dragStart!! to (cx to cy)
+                    if (draggingSource) {
+                        currentPlaceSource?.invoke(cx, cy)
                     } else if (tool != null) {
                         rubber = dragStart!! to (cx to cy)
                     } else if (hitId != null) {
@@ -503,10 +504,7 @@ internal fun MaskCanvas(
                     change.consume()
                     onChanged()
                 }
-                if (placingSource) {
-                    val (_, b) = rubber ?: (mx to my) to (mx to my)
-                    currentPlaceSource?.invoke(b.first, b.second)
-                } else if (tool != null) {
+                if (tool != null) {
                     val (a, b) = rubber ?: (mx to my) to (mx to my)
                     // ignore a plain tap: a shape needs a real drag
                     if (hypot(b.first - a.first, b.second - a.second) > 0.005f) {
@@ -544,16 +542,11 @@ internal fun MaskCanvas(
             val color = if (form.formid == editor.selectedId) selected else outline
             drawForm(form, mapping, editor.space, v, color, linePx, handlePx, form.formid == editor.selectedId, !editor.singleLine)
         }
-        // the rubber band of a new shape (or the source crosshair while placing it)
+        // the rubber band of a new shape
         rubber?.let { (a, b) ->
             val pa = toPx(a, mapping, v)
             val pb = toPx(b, mapping, v)
-            if (currentSourceMode && currentPlaceSource != null) {
-                drawCircle(selected, handlePx * 1.5f, pb)
-                drawLine(selected, pa, pb, strokeWidth = linePx)
-            } else {
-                drawLine(selected, pa, pb, strokeWidth = linePx)
-            }
+            drawLine(selected, pa, pb, strokeWidth = linePx)
         }
         // retouch: the selected form's source crosshair and its connector to the form center
         extraDraw?.invoke(this, v)

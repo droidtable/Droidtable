@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -24,6 +25,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -31,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import droidtable.R
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
@@ -57,11 +61,16 @@ import droidtable.storage.PathPoint
 
 /*
  * The full-screen retouch editor. It reuses the mask editor's canvas (MaskCanvas), coordinate mapping and shape
- * tools: a drawn shape is the retouch target, and the "Source" tool places the clone/heal source point
- * (MaskForm.source, drawn as a crosshair with a connector to the form's center, like the desktop). The per-form
- * algorithm/scale/blur/fill live in the module params' rt_forms array, edited through RetouchEditor. Compose UI
- * cannot run as a JVM test, so the logic sits in RetouchEditor/MaskEditor (JVM-tested); what remains here is
- * drawing and wiring, checked on the phone.
+ * tools: a drawn shape is the retouch target. A clone/heal form's source point (MaskForm.source) is placed
+ * automatically at desktop's initial_source_pos offset when the form is drawn or switched to clone/heal
+ * (RetouchEditor.ensureSource), shown as a yellow crosshair with a connector to the form's center, and moved by
+ * dragging the crosshair directly — there is no source-mode button. The menu bar's preview toggle (the mask
+ * preview's icon, like "Edit graduated density") shows the photo rendered with the retouch effect as drawn,
+ * re-rendered after each change (debounced); nothing is applied until the check button. The per-form
+ * algorithm/scale/blur/fill live
+ * in the module params' rt_forms array, edited through RetouchEditor. Compose UI cannot run as a JVM test, so
+ * the logic sits in RetouchEditor/MaskEditor (JVM-tested); what remains here is drawing and wiring, checked on
+ * the phone.
  */
 
 private val RT_ALGO_LABELS = listOf("clone", "heal", "blur", "fill") // values 1..4
@@ -73,26 +82,31 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     val editor = editing.editor
     var revision by remember(editor) { mutableIntStateOf(0) }
     var shapeTool by remember(editor) { mutableStateOf<Int?>(null) }
-    var sourceMode by remember(editor) { mutableStateOf(false) }
     var transform by remember(editor) { mutableStateOf(ViewTransform()) }
+    // the preview toggle: while on, the photo is re-rendered with the retouch effect as drawn now (debounced)
+    var showPreview by remember(editor) { mutableStateOf(false) }
+    LaunchedEffect(editor, showPreview, revision) {
+        if (showPreview) delay(400) // debounce drags: the effect restarts on every revision change
+        model.refreshRetouchPreview(showPreview)
+    }
     BackHandler { model.cancelRetouchEditor() }
     val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
     val landscape = mode != LayoutMode.COMPACT ||
         LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
-    // the source crosshair of the selected form: connector from the form's center to the source point
+    // every change also places the default source on clone/heal forms that have none yet (drawn or switched)
+    fun changed() {
+        editor.forms().forEach { editor.ensureSource(it.formid) }
+        revision++
+    }
+    // a clone/heal form loaded without a source (0, 0) gets one as soon as the editor opens
+    LaunchedEffect(editor) { changed() }
+    // the source crosshair of the selected clone/heal form: connector from the form's center to the source point
     val extraDraw: DrawScope.(CropViewport) -> Unit = { v ->
         val sel = editor.mask.selectedId
         val form = sel?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
-        val src = form?.source
-        val center = form?.points?.firstOrNull().let { p -> when (p) {
-            is CirclePoint -> p.centerX to p.centerY
-            is EllipsePoint -> p.centerX to p.centerY
-            is PathPoint -> p.cornerX to p.cornerY
-            is BrushPoint -> p.cornerX to p.cornerY
-            is GradientPoint -> p.anchorX to p.anchorY
-            else -> null
-        } }
-        if (form != null && src != null && center != null && (src[0] != 0f || src[1] != 0f)) {
+        val center = form?.let { editor.anchorOf(it.formid) }
+        if (form != null && center != null && usesSource(editor.formAlgorithm(form.formid))) {
+            val src = form.source
             val sp = toPx(src[0] to src[1], editing.mapping, v)
             val cp = toPx(center, editing.mapping, v)
             val color = Color(0xFFFFB300)
@@ -105,42 +119,64 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             MaskCanvas(
-                editor.mask, editing.mapping, editing.bitmap, transform, { transform = it }, null,
-                shapeTool, { shapeTool = it }, revision, { revision++ },
-                sourceMode = sourceMode,
+                editor.mask, editing.mapping, model.retouchPreview ?: editing.bitmap, transform, { transform = it }, null,
+                shapeTool, { shapeTool = it }, revision, { changed() },
+                sourceOfSelected = {
+                    val form = editor.mask.selectedId?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
+                    if (form != null && usesSource(editor.formAlgorithm(form.formid))) form.source[0] to form.source[1]
+                    else null
+                },
                 onPlaceSource = { x, y ->
                     editor.mask.selectedId?.let { editor.setSource(it, x, y) }
-                    revision++
                 },
                 extraDraw = extraDraw,
             )
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        RetouchControls(editor, shapeTool, { shapeTool = it }, sourceMode, { sourceMode = it }, revision, { revision++ }, modifier)
+        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier)
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
             canvas(Modifier.weight(1f).fillMaxHeight())
             controls(Modifier.width(LayoutMode.controlColumnWidthDp(mode).dp).fillMaxHeight())
             VerticalDivider()
-            RetouchSideMenuBar(model, transform) { transform = it }
+            RetouchSideMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
         }
     } else {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
-            RetouchMenuBar(model, transform) { transform = it }
+            RetouchMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
             canvas(Modifier.weight(1f).fillMaxWidth())
             controls(Modifier.fillMaxWidth())
         }
     }
 }
 
-/** Portrait menu bar: X cancels, the title, zoom reset and the check button accepts. */
+/** The preview toggle: the mask preview's icon, highlighted while on, a small spinner while it renders. */
 @Composable
-private fun RetouchMenuBar(model: DarkroomViewModel, transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit) {
+private fun PreviewToggle(model: DarkroomViewModel, on: Boolean, onToggle: (Boolean) -> Unit) {
+    IconButton(
+        onClick = { onToggle(!on) },
+        colors = if (on) IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) else IconButtonDefaults.iconButtonColors(),
+    ) {
+        if (on && model.retouchPreviewing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_mask_show), if (on) "Hide the preview" else "Show the preview", Modifier.size(20.dp))
+    }
+}
+
+/** Portrait menu bar: X cancels, the title, the preview toggle, zoom reset and the check button accepts. */
+@Composable
+private fun RetouchMenuBar(
+    model: DarkroomViewModel, showPreview: Boolean, onShowPreview: (Boolean) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(model::cancelRetouchEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
         Text("Retouch", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        PreviewToggle(model, showPreview, onShowPreview)
         if (transform.zoomed) {
             Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
             IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
@@ -151,13 +187,17 @@ private fun RetouchMenuBar(model: DarkroomViewModel, transform: ViewTransform, o
 
 /** Right-side bar of the retouch editor in landscape, like the darkroom's side menu bar. */
 @Composable
-private fun RetouchSideMenuBar(model: DarkroomViewModel, transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit) {
+private fun RetouchSideMenuBar(
+    model: DarkroomViewModel, showPreview: Boolean, onShowPreview: (Boolean) -> Unit,
+    transform: ViewTransform, onResetTransform: (ViewTransform) -> Unit,
+) {
     Column(
         Modifier.width(LayoutMode.MENU_BAR_DP.dp).fillMaxHeight().background(Color.Black).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconButton(model::acceptRetouchEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
         IconButton(model::cancelRetouchEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
+        PreviewToggle(model, showPreview, onShowPreview)
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
             IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
@@ -166,15 +206,15 @@ private fun RetouchSideMenuBar(model: DarkroomViewModel, transform: ViewTransfor
 }
 
 /**
- * The retouch editor's controls: the shape tools (the target) and the "Source" tool (places the clone/heal
- * source of the selected form on the canvas), the form list, and the selected form's mask controls (feather,
+ * The retouch editor's controls: the shape tools (the target — the clone/heal source is placed automatically and
+ * moved by dragging its yellow crosshair), the form list, and the selected form's mask controls (feather,
  * opacity, combine, invert, duplicate, delete — all on the wrapped [MaskEditor]) plus its retouch settings:
  * algorithm, wavelet scale, and the blur/fill parameters of its algorithm.
  */
 @Composable
 private fun RetouchControls(
     editor: RetouchEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit,
-    sourceMode: Boolean, onSourceMode: (Boolean) -> Unit, revision: Int, onChanged: () -> Unit,
+    revision: Int, onChanged: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
@@ -188,19 +228,13 @@ private fun RetouchControls(
             SHAPE_BUTTONS.forEach { (shape, icon, label) ->
                 FilterChip(
                     selected = shapeTool == shape,
-                    onClick = { onShapeTool(if (shapeTool == shape) null else shape); onSourceMode(false) },
+                    onClick = { onShapeTool(if (shapeTool == shape) null else shape) },
                     label = { Icon(painterResource(icon), label, Modifier.size(20.dp)) },
                 )
             }
-            FilterChip(
-                selected = sourceMode,
-                onClick = { onSourceMode(!sourceMode); onShapeTool(null) },
-                label = { Text("Source") },
-            )
         }
         Text(
-            if (sourceMode) "Drag on the photo to place the selected shape's source point."
-            else "Pick a shape tool and drag on the photo to draw a retouch target.",
+            "Pick a shape tool and drag on the photo to draw a retouch target. Drag the yellow crosshair to move its source.",
             color = Color.White, style = MaterialTheme.typography.labelMedium,
         )
         val children = mask.children
@@ -342,6 +376,10 @@ private fun RetouchDropdown(label: String, current: String, options: List<Pair<I
         }
     }
 }
+
+/** True when the algorithm uses the clone/heal source point (blur and fill ignore it). */
+private fun usesSource(algorithm: Int): Boolean =
+    algorithm == ModuleLayouts.RT_ALGORITHM_CLONE || algorithm == ModuleLayouts.RT_ALGORITHM_HEAL
 
 private fun borderOf(p: droidtable.storage.MaskPoint?): Float = when (p) {
     is CirclePoint -> p.border

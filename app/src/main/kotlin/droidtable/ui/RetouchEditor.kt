@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
+import droidtable.storage.BrushPoint
+import droidtable.storage.CirclePoint
+import droidtable.storage.EllipsePoint
+import droidtable.storage.GradientPoint
 import droidtable.storage.MaskForm
+import droidtable.storage.MaskType
 import droidtable.storage.ModuleLayouts
+import droidtable.storage.PathPoint
 import droidtable.storage.RetouchForm
 import droidtable.storage.RetouchForms
 
@@ -93,4 +99,56 @@ class RetouchEditor(
     /** The selected form's source point, or null. */
     fun sourceOf(formId: Int): FloatArray? =
         mask.forms().firstOrNull { it.formid == formId }?.source?.takeIf { it[0] != 0f || it[1] != 0f }
+
+    /** A form's effective algorithm: its rt_forms entry, or the module-level one while it has no entry. */
+    fun formAlgorithm(formId: Int): Int = retouchFormOf(formId)?.algorithm ?: algorithm()
+
+    /**
+     * darktable's `initial_source_pos` offsets (develop/masks brush.c:3190, path.c:4061, circle.c:1493,
+     * ellipse.c:1994, with darktableconfig.xml.in's defaults 0.02/0.02/0.01414), as normalized image fractions
+     * added to the form's anchor: brush and the fallback (0.01, 0.01), path (0.02, 0.02), circle (0.02, -0.02),
+     * ellipse (0.02, -0.01414).
+     */
+    fun defaultSourceOffset(shape: Int): Pair<Float, Float> = when (shape) {
+        MaskType.PATH -> 0.02f to 0.02f
+        MaskType.CIRCLE -> 0.02f to -0.02f
+        MaskType.ELLIPSE -> 0.02f to -0.01414f
+        else -> 0.01f to 0.01f // brush, gradient and anything else
+    }
+
+    /** The form's anchor (its first point's center) in stored coordinates, or null. */
+    fun anchorOf(formId: Int): Pair<Float, Float>? {
+        val p = mask.forms().firstOrNull { it.formid == formId }?.points?.firstOrNull() ?: return null
+        return when (p) {
+            is CirclePoint -> p.centerX to p.centerY
+            is EllipsePoint -> p.centerX to p.centerY
+            is PathPoint -> p.cornerX to p.cornerY
+            is BrushPoint -> p.cornerX to p.cornerY
+            is GradientPoint -> p.anchorX to p.anchorY
+            else -> null
+        }
+    }
+
+    /** True when the form runs clone/heal and has no source yet (darktable's unset source is (0, 0)). */
+    fun needsSource(formId: Int): Boolean {
+        val algo = formAlgorithm(formId)
+        if (algo != ModuleLayouts.RT_ALGORITHM_CLONE && algo != ModuleLayouts.RT_ALGORITHM_HEAL) return false
+        val src = mask.forms().firstOrNull { it.formid == formId }?.source ?: return false
+        return src[0] == 0f && src[1] == 0f
+    }
+
+    /** The default source point for a form (anchor + [defaultSourceOffset]), in stored coordinates. */
+    fun defaultSource(formId: Int): Pair<Float, Float>? {
+        val a = anchorOf(formId) ?: return null
+        val (ox, oy) = defaultSourceOffset(mask.forms().firstOrNull { it.formid == formId }?.shape ?: MaskType.CIRCLE)
+        return (a.first + ox) to (a.second + oy)
+    }
+
+    /** Places [defaultSource] on a clone/heal form that has none yet; true when a source was placed. */
+    fun ensureSource(formId: Int): Boolean {
+        if (!needsSource(formId)) return false
+        val s = defaultSource(formId) ?: return false
+        setSource(formId, s.first, s.second)
+        return true
+    }
 }

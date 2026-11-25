@@ -598,6 +598,25 @@ class DarkroomModelTest {
     }
 
     @Test
+    fun theRetouchEditorOpensOnceTheModuleIsOnTheEditButtonSwitchesItOnFirst() {
+        // the sidecar has no retouch item and the module is off: the editor refuses (the old error path)
+        val m = model()
+        assertEquals(false, m.session.enabled(DarkroomModel.RETOUCH, 0))
+        assertNull(m.openRetouchEditor(DarkroomModel.RETOUCH))
+        // what "Edit retouch" now does when the module is off: switch it on, then the editor opens
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.RETOUCH, true))
+        assertEquals(true, m.session.enabled(DarkroomModel.RETOUCH, 0))
+        val editor = m.openRetouchEditor(DarkroomModel.RETOUCH)
+        assertNotNull(editor)
+        assertEquals(DarkroomModel.RETOUCH, editor!!.operation)
+        assertEquals(0, editor.priority)
+        assertTrue(editor.forms().isEmpty())
+        // accepting applies params + mask in one edit and keeps the module on
+        assertEquals(EditOutcome.APPLIED, m.acceptRetouchEditor(editor))
+        assertEquals(true, m.session.enabled(DarkroomModel.RETOUCH, 0))
+    }
+
+    @Test
     fun maskGatesFollowTheEngineReportedBlendingOps() {
         val m = maskedModel()
         val exposure = m.panels().first { it.operation == "exposure" }

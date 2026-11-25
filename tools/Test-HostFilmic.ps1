@@ -143,6 +143,8 @@ try {
             $v = @($Matches[1].Trim() -split ' ' | ForEach-Object { [double]$_ })
             $ordered = $true
             for ($c = 0; $c -lt 3; $c++) { if (-not ($v[3 + $c] -le $v[$c] -and $v[$c] -le $v[6 + $c])) { $ordered = $false } }
+            # a 20 % box is never a single value: min < max in every channel (the box is really sampled)
+            for ($c = 0; $c -lt 3; $c++) { if (-not ($v[3 + $c] -lt $v[6 + $c])) { $ordered = $false } }
             $entry.pickStatsOrdered = $ordered -and $v[9] -gt 0
         } else { $entry.pickStatsOrdered = $false }
         $maskPng = Join-Path $work 'filmic-mask-0.png'

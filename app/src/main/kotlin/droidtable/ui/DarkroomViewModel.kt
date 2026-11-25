@@ -181,7 +181,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         lighttableFilter = filter
     }
     var current by mutableStateOf<PhotoItem?>(null)
-        private set
+        internal set // the unit tests open a photo without the engine to check the delete-edit close behavior
     var model by mutableStateOf<DarkroomModel?>(null)
         private set
 
@@ -225,6 +225,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open full-screen retouch editor, drawn on the current preview bitmap, or null. */
     var retouchEditing by mutableStateOf<RetouchEditing?>(null)
+    /** The retouch editor's preview button result: the photo rendered with the forms as drawn then (not applied), or null. */
+    var retouchPreview by mutableStateOf<Bitmap?>(null)
+        private set
+    /** True while the retouch editor's preview renders. */
+    var retouchPreviewing by mutableStateOf(false)
+        private set
     /** The open full-screen "Edit denoise" wavelet curve editor, or null. */
     var denoiseEditing by mutableStateOf<DenoiseEditing?>(null)
         private set
@@ -813,6 +819,64 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private fun defaultSidecarBytes(photo: PhotoItem): ByteArray? {
         val reply = engineFor(photo, workflow).create()
         return if (reply.outcome == EngineOutcome.SUCCESS) reply.staged else null
+    }
+
+    /**
+     * The Lighttable's "Delete edit" action: the photo whose sidecar the confirmation dialog asks about, or null.
+     * Only photos with a sidecar get the menu entry; the dialog is the last step before the file is deleted.
+     */
+    var deleteEditTarget by mutableStateOf<PhotoItem?>(null)
+
+    fun confirmDeleteEdit(photo: PhotoItem) {
+        if (busy || photo.sidecar == null) return
+        deleteEditTarget = photo
+    }
+
+    fun dismissDeleteEdit() {
+        deleteEditTarget = null
+    }
+
+    /**
+     * Deletes [photo]'s sidecar file (the "Delete edit" confirmation's yes): the edits are gone for good — no
+     * backup is made. When the deleted photo is open in the Darkroom it is closed, because its pending edits belong
+     * to the deleted sidecar. The stored thumbnail is dropped so the tile shows the unedited image again, and the
+     * folder is listed again (the tile loses its XMP marker).
+     */
+    fun deleteEdit(photo: PhotoItem) {
+        val chosen = folder ?: return
+        if (busy || photo.sidecar == null) return
+        busy = true
+        message = null
+        deleteEditTarget = null
+        viewModelScope.launch {
+            // a provider quirk must never crash the app (an uncaught coroutine exception would): report it instead
+            val outcome = try {
+                withContext(Dispatchers.IO) { deleteEditBlocking(chosen, photo) }
+            } catch (e: Exception) {
+                Pair(false, "Delete failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+            busy = false
+            message = outcome.second
+            if (outcome.first) {
+                if (current?.key == photo.key) closePhoto()
+                thumbnails.invalidate(photo.raw.uri)
+                thumbnailRevision++
+                reloadListing()
+            }
+        }
+    }
+
+    private fun deleteEditBlocking(chosen: SafPhotoFolder, photo: PhotoItem): Pair<Boolean, String> {
+        val location = chosen.sidecarLocation(photo)
+        return try {
+            if (location.stat() == null) Pair(false, "There is no sidecar to delete.")
+            else if (!location.delete()) Pair(false, "The provider refused to delete ${location.name}.")
+            // a fresh location still holds the document id, so this stat really queries the provider for the file
+            else if (chosen.sidecarLocation(photo).stat() != null) Pair(false, "${location.name} is still there.")
+            else Pair(true, "Deleted ${location.name}")
+        } catch (e: Exception) {
+            Pair(false, "Delete failed: ${e.message ?: e.javaClass.simpleName}")
+        }
     }
 
     fun closePhoto() {
@@ -1518,6 +1582,17 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val photo = current ?: return
         if (retouchOpening) return
+        // a switched-off retouch instance is turned on first, like desktop's: the editor needs an active
+        // instance, and an absent one starts from the module's default params and default blend
+        if (m.session.enabled(DarkroomModel.RETOUCH, m.instanceOf(panelId)) != true) {
+            val outcome = m.setModuleOn(panelId, true)
+            if (outcome != EditOutcome.APPLIED) {
+                message = "The retouch module cannot be switched on for this photo ($outcome)."
+                return
+            }
+            showPanels(m)
+            scheduler.request()
+        }
         val editor = m.openRetouchEditor(panelId)
             ?: run { message = "Retouch cannot be edited for this photo."; return }
         val ready = preview as? DarkroomPreview.Ready
@@ -1525,6 +1600,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val edits = m.session.edits.toList()
         val app = getApplication<Application>()
         retouchOpening = true
+        retouchPreview = null
         viewModelScope.launch {
             val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
             try {
@@ -1565,6 +1641,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val editing = retouchEditing ?: return
         retouchEditing = null
+        retouchPreview = null
         val outcome = m.acceptRetouchEditor(editing.editor)
         message = when (outcome) {
             EditOutcome.APPLIED -> m.takeNotice()
@@ -1579,6 +1656,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The retouch editor's X button and the back gesture: nothing changes. */
     fun cancelRetouchEditor() {
         retouchEditing = null
+        retouchPreview = null
     }
 
     /**
@@ -1700,6 +1778,56 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             baselineFile.delete()
             pngFile.delete()
             graduatedndPreviewing = false
+        }
+    }
+
+    /**
+     * The retouch editor's preview toggle (menu bar, the mask preview's icon): while on, the screen calls this
+     * after each change (debounced, like the graduated density view); it renders the photo with the pending edits
+     * plus the retouch instance's forms and params as drawn now (DarkroomModel.retouchPreviewEdits) into
+     * [retouchPreview], shown under the drawn shapes. Nothing is applied; the check button still applies the
+     * retouch. Off clears the preview.
+     */
+    suspend fun refreshRetouchPreview(on: Boolean) {
+        if (!on) {
+            retouchPreview = null
+            return
+        }
+        val m = model ?: return
+        val photo = current ?: return
+        val editing = retouchEditing ?: return
+        val edits = m.retouchPreviewEdits(editing.editor)
+        val app = getApplication<Application>()
+        retouchPreviewing = true
+        val pngFile = File.createTempFile("retouch", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.create(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
+                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
+                )
+            } catch (e: Exception) {
+                message = "The preview cannot be requested: ${e.message}"
+                return
+            }
+            try {
+                val result = await(client.render(request))
+                currentCoroutineContext().ensureActive() // toggled off or the forms changed meanwhile
+                if (retouchEditing !== editing) return
+                if (result.outcome != EngineOutcome.SUCCESS) {
+                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    return
+                }
+                retouchPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+            } finally {
+                SafRequests.close(request)
+            }
+        } finally {
+            baselineFile.delete()
+            pngFile.delete()
+            retouchPreviewing = false
         }
     }
 

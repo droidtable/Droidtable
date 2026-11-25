@@ -52,13 +52,16 @@ class SafExportWriter(private val resolver: ContentResolver, private val tree: U
         }
     }
 
-    /** The document's last-modified time (ms), or null if the provider does not report it. */
+    /** The document's last-modified time (ms), or null if the provider does not report it or the document is gone. */
     fun lastModified(document: Uri): Long? = try {
         resolver.query(document, arrayOf(Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0).takeIf { it > 0 } else null
         }
     } catch (e: SecurityException) {
         null
+    } catch (e: RuntimeException) {
+        // a deleted document fails the query wrapped across the binder; that means "no time reported"
+        if (e.hasFileNotFoundCause()) null else throw e
     }
 
     private class Child(val id: String, val uri: Uri, val isDirectory: Boolean, val lastModified: Long?)

@@ -22,6 +22,7 @@ import droidtable.storage.EditSession
 import droidtable.storage.EngineSidecarStager
 import droidtable.storage.FilePrivateBackups
 import droidtable.storage.OpenResult
+import droidtable.storage.hasFileNotFoundCause
 import droidtable.storage.SafSidecarLocation
 import droidtable.storage.SidecarSaveFlow
 import droidtable.storage.SidecarStore
@@ -217,8 +218,13 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: SecurityException) {
             // The provider offers no persistable grant; the file stays usable until the app is closed.
         }
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
+        val name = try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (e: RuntimeException) {
+            // a document that vanished between pick and query fails the query wrapped across the binder
+            if (e.hasFileNotFoundCause()) null else throw e
         }
         return PickedFile(uri, name ?: uri.lastPathSegment ?: "file")
     }

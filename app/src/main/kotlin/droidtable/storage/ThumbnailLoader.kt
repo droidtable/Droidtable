@@ -61,6 +61,16 @@ class ThumbnailLoader(
         return true
     }
 
+    /**
+     * Drops [uri]'s thumbnail from the memory cache and the store, so the next [load] decodes the source again —
+     * used when the sidecar holding the saved edit is deleted. True when a stored file was actually removed.
+     */
+    fun invalidate(uri: String): Boolean {
+        cache.remove(uri)
+        synchronized(withoutPreview) { withoutPreview -= uri }
+        return store?.delete(uri) ?: false
+    }
+
     internal fun decode(uri: Uri, isRaw: Boolean = true): Bitmap? = try {
         if (!isRaw) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->

@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -148,6 +149,22 @@ class ThumbnailLoaderTest {
         val pixel = loaded.getPixel(60, 40)
         assertTrue(Color.blue(pixel) > 200)
         assertTrue(Color.red(pixel) < 60)
+    }
+
+    @Test
+    fun invalidateDropsTheStoredThumbnailSoTheSourceIsDecodedAgain() {
+        provider.add("IMG_8.CR2", raw(jpeg(400, 200), orientation = 1)) // embedded preview is red
+        val uri = uri("IMG_8.CR2")
+        val edited = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        assertTrue(storeLoader.save(uri, edited))
+        assertEquals(120, runBlocking { storeLoader.load(uri) }!!.width) // the stored (edited) thumbnail wins
+        assertTrue(storeLoader.invalidate(uri))
+        assertFalse(store.has(uri))
+        val loaded = runBlocking { storeLoader.load(uri) }!!
+        assertEquals(400, loaded.width) // back to the embedded preview
+        assertEquals(200, loaded.height)
+        assertTrue(Color.red(loaded.getPixel(200, 100)) > 200)
+        assertFalse(storeLoader.invalidate(uri)) // nothing stored anymore
     }
 
     @Test

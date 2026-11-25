@@ -131,14 +131,14 @@ class MaskEditor(
     }
 
     /** Adds [points] as a new form of [shape] and registers it in the instance's group. */
-    fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int = MaskStateBits.USE or MaskStateBits.SHOW, opacity: Float = 1f): Int {
+    fun addShape(shape: Int, points: List<MaskPoint>, name: String? = null, state: Int = MaskStateBits.USE or MaskStateBits.SHOW, opacity: Float = 1f, source: FloatArray = floatArrayOf(0f, 0f)): Int {
         if (singleLine && shape == MaskType.GRADIENT) {
             // single-line mode keeps exactly one line: a new gradient replaces the previous one
             for (f in forms.filter { it.shape == MaskType.GRADIENT }.toList()) deleteForm(f.formid)
         }
         val shapePoints = if (singleLine) points.map { if (it is GradientPoint) it.copy(curvature = 0f) else it } else points
         val id = newFormId()
-        val form = MaskForm(0, id, shape, name ?: defaultName(shape), MaskForm.VERSION, floatArrayOf(0f, 0f),
+        val form = MaskForm(0, id, shape, name ?: defaultName(shape), MaskForm.VERSION, source.copyOf(),
             MaskPoints.encode(shapePoints), shapePoints.size)
         forms += form
         if (group == null) {
@@ -183,10 +183,10 @@ class MaskEditor(
         if (selectedId == id) selectedId = null
     }
 
-    /** Duplicates a form (new id, same points) and adds it to the group. */
+    /** Duplicates a form (new id, same points and clone/heal source) and adds it to the group. */
     fun duplicateForm(id: Int): Int {
         val f = forms.firstOrNull { it.formid == id } ?: return -1
-        return addShape(f.shape, f.points, name = f.name + " copy")
+        return addShape(f.shape, f.points, name = f.name + " copy", source = f.source)
     }
 
     fun renameForm(id: Int, name: String) =

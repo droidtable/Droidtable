@@ -609,6 +609,35 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
+     * The wire edit of (operation, priority) with [params], [blend] and [masks] swapped in and the module switched
+     * on, without applying it — for rendering a full effect preview of an in-progress editor state (the retouch
+     * editor's preview button: the drawn forms and `rt_forms` as they are now). The pending state is untouched.
+     * `null` when the instance cannot be resolved or the result is no edit.
+     */
+    fun retouchPreviewEdit(operation: String, priority: Int, params: ByteArray, blend: ByteArray, masks: List<MaskForm>?): SidecarEdit? {
+        if (operation in ModuleLayouts.DEPRECATED_OPERATIONS) return null
+        if (operation !in maskableOperations) return null
+        val field = representative(operation)
+        val key = operation to priority
+        val target = targets[key] ?: (resolve(field, priority) as? Resolved.Found)?.target ?: return null
+        if (!maskable(target, operation, priority)) return null
+        val savedParams = target.params
+        val savedBlend = target.blend
+        val savedMasks = target.masks
+        val savedExplicit = target.explicit
+        target.params = params.copyOf()
+        target.blend = blend.copyOf()
+        target.masks = masks?.map { it.copy() }
+        target.explicit = true // the preview renders the module on, like the retouch editor's accept does
+        val edit = target.toEdit()
+        target.params = savedParams
+        target.blend = savedBlend
+        target.masks = savedMasks
+        target.explicit = savedExplicit
+        return edit
+    }
+
+    /**
      * The distinct operations of the opened history's active items, in history order — used to list the
      * deprecated modules a photo already uses (rendered/exported, shown as headers, never editable).
      */

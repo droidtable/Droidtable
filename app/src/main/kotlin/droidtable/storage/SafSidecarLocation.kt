@@ -44,6 +44,12 @@ class SafSidecarLocation(
         null
     } catch (e: SecurityException) {
         throw IOException("No access to the sidecar: ${e.message}", e)
+    } catch (e: RuntimeException) {
+        // Across the binder a missing document does not arrive as FileNotFoundException: the provider's
+        // FileNotFoundException is flattened into an IllegalArgumentException's message by
+        // ContentProviderProxy/DatabaseUtils.readExceptionFromParcel — seen in the logcat when a sidecar deleted
+        // through Delete edit was queried again (2026-11-25). Any such wrapped missing file means "gone".
+        if (e.hasFileNotFoundCause()) null else throw e
     }
 
     override fun read(): ByteArray =
@@ -123,4 +129,21 @@ class SafSidecarLocation(
             false
         }
     }
+
+}
+
+/**
+ * True when this throwable is or reports a [FileNotFoundException]. Across the binder exceptions are flattened
+ * to the message only — DatabaseUtils.readExceptionFromParcel throws IllegalArgumentException(message) with no
+ * cause — so the provider's FileNotFoundException for a missing document appears in the message text, not the
+ * cause chain (seen in the phone logcat 2026-11-25 after Delete edit removed the sidecar).
+ */
+internal fun Throwable.hasFileNotFoundCause(): Boolean {
+    var current: Throwable? = this
+    while (current != null) {
+        if (current is FileNotFoundException) return true
+        if (current.message?.contains("FileNotFoundException") == true) return true
+        current = current.cause
+    }
+    return false
 }

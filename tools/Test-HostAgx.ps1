@@ -142,7 +142,7 @@ try {
         elseif ($probeLog -match 'agx-pick min=(\S+) max=(\S+) luminance=(\S+)') {
             $min = [double]$Matches[1]; $max = [double]$Matches[2]; $lum = [double]$Matches[3]
             $entry.agxPickMin = $min; $entry.agxPickMax = $max; $entry.agxPickLuminance = $lum
-            $entry.agxPickOrdered = ($min -le $max) -and ($lum -gt 0) -and ($lum -le $max * 1.5)
+            $entry.agxPickOrdered = ($min -lt $max) -and ($lum -gt 0) -and ($lum -le $max * 1.5)
         } else { $entry.agxPickOrdered = $false }
         if ($hasAgx) {
             # both AgX fixtures: the unmasked base exposure instance is the scene-referred default +0.7 EV with bias

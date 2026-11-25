@@ -18,8 +18,10 @@ import java.io.FileNotFoundException
  */
 class FakeDocumentProvider : ContentProvider() {
     lateinit var root: File
-    var refuseCreate = false
-    var failOpenForWrite = false
+    // the app under test calls the provider on Dispatchers.IO, so the flags must be visible across threads
+    @Volatile var refuseCreate = false
+    @Volatile var refuseDelete = false
+    @Volatile var failOpenForWrite = false
     private var counter = 0
 
     override fun onCreate() = true
@@ -57,6 +59,15 @@ class FakeDocumentProvider : ContentProvider() {
         }
         val id = DocumentsContract.getDocumentId(uri)
         val file = File(root, id)
+        if (!file.exists()) {
+            // Like the real ExternalStorageProvider, a missing document fails the query; across the binder that
+            // arrives as an IllegalArgumentException whose message embeds the FileNotFoundException (the cause
+            // is NOT set — DatabaseUtils.readExceptionFromParcel flattens to the message only).
+            throw IllegalArgumentException(
+                "Failed to determine if $id is child of tree: " +
+                    "java.io.FileNotFoundException: Missing file for $id at ${file.absolutePath}",
+            )
+        }
         val columns = projection ?: arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val cursor = MatrixCursor(columns)
         if (file.isFile) {
@@ -96,6 +107,8 @@ class FakeDocumentProvider : ContentProvider() {
                 Bundle().apply { putParcelable(EXTRA_URI, uri(id)) }
             }
             "android:deleteDocument" -> {
+                // deleteDocument returns true unless the call throws, so refusal must be an exception
+                if (refuseDelete) throw SecurityException("delete refused")
                 File(root, DocumentsContract.getDocumentId(target)).delete()
                 Bundle()
             }

@@ -225,4 +225,101 @@ class RetouchTest {
         editor.mask.deleteForm(id)
         assertTrue(RetouchForms.all(editor.params()).isEmpty())
     }
+
+    @Test
+    fun cloneHealFormsGetAnAutomaticSourceAtDesktopOffsets() {
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        assertEquals(ModuleLayouts.RT_ALGORITHM_HEAL, editor.algorithm()) // the module default: heal
+
+        // per-shape offsets are darktable's initial_source_pos defaults in normalized units (brush.c, path.c,
+        // circle.c, ellipse.c + darktableconfig.xml.in): path (0.02, 0.02), circle (0.02, -0.02),
+        // ellipse (0.02, -0.01414), brush/gradient fallback (0.01, 0.01)
+        assertEquals(0.02f, editor.defaultSourceOffset(MaskType.PATH).first, 0f)
+        assertEquals(0.02f, editor.defaultSourceOffset(MaskType.PATH).second, 0f)
+        assertEquals(0.02f, editor.defaultSourceOffset(MaskType.CIRCLE).first, 0f)
+        assertEquals(-0.02f, editor.defaultSourceOffset(MaskType.CIRCLE).second, 0f)
+        assertEquals(0.02f, editor.defaultSourceOffset(MaskType.ELLIPSE).first, 0f)
+        assertEquals(-0.01414f, editor.defaultSourceOffset(MaskType.ELLIPSE).second, 0f)
+        assertEquals(0.01f, editor.defaultSourceOffset(MaskType.BRUSH).first, 0f)
+        assertEquals(0.01f, editor.defaultSourceOffset(MaskType.BRUSH).second, 0f)
+        assertEquals(0.01f, editor.defaultSourceOffset(MaskType.GRADIENT).first, 0f)
+
+        // a drawn circle (module algorithm heal) needs a source and gets anchor + (0.02, -0.02)
+        val circle = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.2f, 0.2f, 0.5f, 0.5f)
+        val anchor = editor.anchorOf(circle)!!
+        assertEquals(0.2f, anchor.first, 1e-6f)
+        assertEquals(0.2f, anchor.second, 1e-6f)
+        assertTrue(editor.needsSource(circle))
+        val def = editor.defaultSource(circle)!!
+        assertEquals(0.22f, def.first, 1e-6f)
+        assertEquals(0.18f, def.second, 1e-6f)
+        assertTrue(editor.ensureSource(circle))
+        assertArrayEquals(floatArrayOf(0.22f, 0.18f), editor.sourceOf(circle), 1e-6f)
+        assertFalse(editor.ensureSource(circle)) // already placed: no-op
+
+        // a drawn path gets anchor + (0.02, 0.02); the per-form algorithm falls back to the module's while
+        // the form has no rt_forms entry yet
+        val path = editor.mask.addShapeFromDrag(MaskType.PATH, 0.6f, 0.6f, 0.8f, 0.8f)
+        assertEquals(ModuleLayouts.RT_ALGORITHM_HEAL, editor.formAlgorithm(path))
+        assertTrue(editor.ensureSource(path))
+        assertArrayEquals(floatArrayOf(0.62f, 0.62f), editor.sourceOf(path), 1e-6f)
+
+        // blur/fill forms never get a source
+        val blur = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.1f, 0.1f, 0.15f, 0.15f)
+        editor.setFormAlgorithm(blur, ModuleLayouts.RT_ALGORITHM_BLUR)
+        assertFalse(editor.needsSource(blur))
+        assertFalse(editor.ensureSource(blur))
+        assertNull(editor.sourceOf(blur))
+
+        // switching a source-less form to clone places the default; switching away keeps the source
+        editor.setFormAlgorithm(blur, ModuleLayouts.RT_ALGORITHM_CLONE)
+        assertTrue(editor.needsSource(blur))
+        assertTrue(editor.ensureSource(blur))
+        assertArrayEquals(floatArrayOf(0.12f, 0.08f), editor.sourceOf(blur), 1e-6f)
+        editor.setFormAlgorithm(blur, ModuleLayouts.RT_ALGORITHM_FILL)
+        assertFalse(editor.needsSource(blur))
+        assertArrayEquals(floatArrayOf(0.12f, 0.08f), editor.sourceOf(blur), 1e-6f)
+
+        // an explicit (0, 0) source counts as unset again and is re-placed
+        editor.setSource(circle, 0f, 0f)
+        assertTrue(editor.needsSource(circle))
+        assertTrue(editor.ensureSource(circle))
+        assertArrayEquals(floatArrayOf(0.22f, 0.18f), editor.sourceOf(circle), 1e-6f)
+
+        // duplicating a form keeps its source, like desktop's mask duplicate
+        val dup = editor.mask.duplicateForm(circle)
+        assertArrayEquals(floatArrayOf(0.22f, 0.18f), editor.sourceOf(dup), 1e-6f)
+    }
+
+    @Test
+    fun retouchPreviewEditCarriesParamsBlendAndFormsWithoutApplyingThem() {
+        // the retouch editor's preview toggle renders through session.retouchPreviewEdit: the wire edit must
+        // carry the in-progress params (rt_forms synced), blend and forms — source point included — switched
+        // on, without touching the pending edits
+        val session = EditSession(openedOf(TestXmp.build()))
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        val id = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.2f, 0.2f, 0.5f, 0.5f)
+        editor.ensureSource(id)
+        // a switched-off absent instance is turned on first, like openRetouchEditor does
+        assertEquals(EditOutcome.APPLIED, session.setEnabled("retouch", true, 0))
+        val before = session.edits.map { it.operation to it.priority }
+        val params = editor.params()
+        val preview = session.retouchPreviewEdit("retouch", 0, params, editor.blendBytes(), editor.forms())
+        assertNotNull(preview)
+        assertEquals("retouch", preview!!.operation)
+        assertEquals(0, preview.priority)
+        assertTrue(preview.enabled) // the preview renders the module on, like the accept does
+        assertArrayEquals(params, preview.params) // rt_forms synced into the previewed params
+        assertNotNull(RetouchForms.get(preview.params, id))
+        assertArrayEquals(editor.blendBytes(), preview.blend)
+        assertNotNull(preview.masks)
+        val form = preview.masks!!.first { it.formid == id }
+        assertArrayEquals(floatArrayOf(0.22f, 0.18f), form.source, 1e-6f) // the auto-placed source is previewed too
+        // nothing was applied: the pending edit list is unchanged
+        assertEquals(before, session.edits.map { it.operation to it.priority })
+        // an unresolvable instance yields no preview edit
+        assertNull(session.retouchPreviewEdit("retouch", 7, params, editor.blendBytes(), editor.forms()))
+    }
 }

@@ -1403,6 +1403,14 @@ static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t pr
           status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "No pixels at the module input");
         if(status == DD_OK)
         {
+          /* the box is in the module input's full-resolution coordinates; the buffer is that input scaled down to
+             the preview size (the pipe ran with the module and everything after it disabled) */
+          const float sx = preview.pipe.processed_width > 0 ? (float)width / preview.pipe.processed_width : 1.0f;
+          const float sy = preview.pipe.processed_height > 0 ? (float)height / preview.pipe.processed_height : 1.0f;
+          box_px[0] = (int)floorf(box_px[0] * sx);
+          box_px[1] = (int)floorf(box_px[1] * sy);
+          box_px[2] = (int)ceilf(box_px[2] * sx);
+          box_px[3] = (int)ceilf(box_px[3] * sy);
           int x0 = CLAMP(box_px[0], 0, width - 1), y0 = CLAMP(box_px[1], 0, height - 1);
           int x1 = CLAMP(box_px[2], x0 + 1, width), y1 = CLAMP(box_px[3], y0 + 1, height);
           double sum[3] = { 0.0, 0.0, 0.0 };

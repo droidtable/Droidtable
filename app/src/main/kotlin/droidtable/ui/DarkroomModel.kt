@@ -1094,6 +1094,16 @@ ull for any other card. */
         return session.setEnabled(editor.operation, true, editor.priority)
     }
 
+    /**
+     * The edits the retouch editor's preview button renders: the pending edits with the instance's current
+     * params (`rt_forms` synced), blend and forms in place of its pending edit — nothing is applied to the
+     * session, the check button still applies them.
+     */
+    fun retouchPreviewEdits(editor: RetouchEditor): List<SidecarEdit> {
+        val preview = session.retouchPreviewEdit(editor.operation, editor.priority, editor.params(), editor.blendBytes(), editor.forms())
+        return session.edits.filter { it.operation != editor.operation || it.priority != editor.priority } + listOfNotNull(preview)
+    }
+
     // ---- denoise (profiled) (its own full-screen wavelet curve editor) -------------
 
     /**
