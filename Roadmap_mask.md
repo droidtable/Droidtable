@@ -420,6 +420,122 @@ disabled with a note (capability bit). App otherwise unchanged.
   local (unpushed) tag `droidtable-5.6.2-dd.34` created in the fork worktree for
   `New-EnginePackage.ps1 -AllowUnpublished`.
 
+### M3b — Usable path and brush tools (planned 2026-11-25)
+
+Before: path and brush are created by one drag as a straight two-point stroke
+(`MaskShapes.strokePoints`, controls at a third, border 0.02). A path cannot get
+more corners, its corners and Bézier handles cannot be edited, and a brush cannot
+be painted freehand. The data model, TLV, `setMask`, validator, engine apply and
+outline drawing already handle any number of points (`MAX_TLV_BYTES` 1 MiB ≈
+23k brush points), so this step is **UI + pure-Kotlin geometry only, no engine
+or protocol change**.
+
+Desktop reference (5.6.2): `path.c` `_path_events_button_pressed` (1933-2385):
+click adds a corner (the last one follows the mouse), ctrl+click adds a sharp
+corner, right-click or clicking the first point closes (≥ 3 corners);
+editing: drag a corner, ctrl+click a corner toggles smooth/sharp
+(`DT_MASKS_POINT_STATE_NORMAL`/`USER`), drag a Bézier handle (sets `USER`,
+`DT_MASKS_BEZIER_NONE` keeps the opposite handle's angle and scale, shift =
+single, ctrl = symmetric), right-click a handle resets it, ctrl+click a segment
+inserts a corner, drag a segment moves its two corners, drag a per-corner
+border handle changes that corner's feather, right-click a corner deletes it
+(the form when < 3 remain). Smooth corners get catmull-rom controls from
+`_path_init_ctrl_points` (469). `brush.c`: a stroke records the raw samples
+(+ pen pressure), on release maps them through the pipe, applies
+`pressure_sensitivity` (off / hardness abs|rel / opacity abs|rel / size rel),
+simplifies with `_brush_ramer_douglas_peucker` (epsilon² = smoothing factor
+0.0025|0.01|0.04 × border², 1858-1905) and `_brush_init_ctrl_points` (328); a
+tap makes a dot (second sample +0.01/-0.01). Defaults (`darktableconfig.xml`):
+path border 0.05; brush border 0.05, hardness 0.66, density 1.0; smoothing
+medium; pressure off.
+
+Design (touch adaptation; desktop modifiers become explicit toggles):
+
+1. **Editor modes** in the pure-JVM `MaskEditor`: `Idle`, `Selected(form,
+   point?)`, `PathCreating(corners)`, `BrushPainting(samples, settings)`. The
+   canvas only translates touches into mode calls, so the whole state machine is
+   JVM-testable. Two fingers always mean zoom/pan in every mode and cancel only
+   the gesture in progress (never the placed corners).
+2. **Path creation** (path chip selected): each tap adds a corner; while the
+   finger is down the new corner follows it and is placed on lift (desktop's
+   "last point follows the mouse"), so it can be positioned precisely. A bottom
+   creation bar shows: corner count, **Sharp** toggle for the next corner
+   (desktop ctrl+click), **Undo corner**, **Cancel**, **Done** (enabled at ≥ 3
+   corners). Tapping within the touch tolerance of the first corner closes the
+   path like desktop's `creation_closing_form`. The live preview draws the
+   Bézier through the placed corners plus the dashed closing segment and the
+   feather outline. New corners get border 0.05 and `NORMAL` state; controls
+   come from a Kotlin port of `_path_init_ctrl_points`.
+3. **Path editing** (path selected): corners drawn as handles (smooth = circle,
+   sharp = square, as desktop distinguishes them); tapping a corner selects it
+   and shows its two Bézier handles and a per-corner feather dot on the dashed
+   outline. A point bar for the selected corner: **Smooth/Sharp**, **Reset
+   curve** (back to `NORMAL`), **Delete corner** (deletes the form after a
+   confirm when < 3 would remain), **Handle mode** (linked = desktop default /
+   single / symmetric). Drags: corner → move it; handle → path.c's handle math
+   for the chosen mode (`_set_ctrl_scale`/`_set_ctrl_angle`/
+   `_set_ctrl_symmetric`, sets `USER`); feather dot → that corner's border;
+   segment → moves its two corners; inside → moves the form. Long-press on a
+   segment inserts a corner there (desktop ctrl+click), the inserted corner is
+   selected. Hit priority: selected corner's handles > corners > feather dots >
+   segment > inside > other forms, with 48 dp touch targets and nearest-wins on
+   overlap. The existing whole-form feather/opacity sliders stay.
+4. **Precision aids** (both tools): a loupe (magnified inset in the corner
+   opposite the finger, ~3x, with a crosshair) while a corner, handle or
+   feather dot is dragged or a corner is being placed; handles are drawn small
+   but hit with the touch tolerance.
+5. **Brush painting** (brush chip selected): one finger paints; the live stroke
+   is drawn as a translucent ribbon of the current size; on lift the samples
+   are mapped to module coordinates (`MaskMapping.toModule` per sample),
+   pressure is applied per the setting, then RDP + `_brush_init_ctrl_points`
+   ports produce the form, added to the group like desktop's brush (`SUM`). The
+   tool stays active for the next stroke (desktop's continuous creation); each
+   stroke is its own form. A brush bar: **Size**, **Hardness**, **Opacity**
+   (density) sliders for the next stroke with a size ring drawn at the canvas
+   center while a slider moves, **Undo stroke**, **Done**. A tap paints a dot.
+   Stylus pressure (`PointerInputChange.pressure`, only for
+   `PointerType.Stylus`) maps through darktable's pressure modes; the mode and
+   brush smoothing become settings with desktop's defaults (off, medium).
+6. **Brush editing** (stroke selected): move, delete, duplicate, and the three
+   sliders apply to all its points; per-node brush editing (desktop allows it)
+   is deferred to after the owner's check.
+7. **Editor undo**: an undo/redo stack of form snapshots inside the editor
+   (corner adds, drags, strokes), independent of the history panel; X still
+   discards everything, ✓ still produces one `setMask` edit.
+
+Owner decisions needed before implementing (product/UI scope):
+- an **erase** toggle in the brush bar that paints the next strokes with
+  `DIFFERENCE` (valid darktable data, but desktop has no such button);
+- the loupe position and size;
+- whether path creation should also accept press-drag-release to pull out the
+  new corner's handles (Illustrator-style; desktop does not do this).
+
+Sub-steps (each shippable, committed separately):
+- [ ] M3b.1 Geometry ports, golden-tested against C extracted from
+  `droidtable-build\source` (as `AshiftFitTest`): `_path_init_ctrl_points`,
+  path.c handle modes, `_brush_ramer_douglas_peucker`,
+  `_brush_init_ctrl_points`, pressure mapping; check `MaskOutlines.border` for
+  N-corner paths (clockwise handling of `_path_is_clockwise`) against path.c.
+- [ ] M3b.2 Path creation mode + creation bar (`MaskEditor` state machine
+  tests: tap sequence, sharp corner, undo corner, close on first corner, cancel,
+  two-finger interruption).
+- [ ] M3b.3 Path editing: corner/handle/feather-dot/segment hits, point bar,
+  insert/delete corner (`MaskEditorTest`).
+- [ ] M3b.4 Brush painting + brush bar + settings (sample recording, dot,
+  simplification, continuous strokes, pressure modes).
+- [ ] M3b.5 Loupe and editor undo/redo.
+- [ ] M3b.6 Verification: host proof (new `tools\Test-HostMaskPath.ps1` or an
+  extension of `Test-HostMaskPreview.ps1`) that a 6-corner path with mixed
+  smooth/sharp corners and per-corner borders, and three brush strokes, render
+  inside the predicted outlines and that desktop darktable renders the saved XMP
+  equal to the phone (Android tolerance); phone run of
+  `tools\Test-AndroidMasks.ps1` with a multi-corner path; owner's hands-on check
+  on the Fairphone 6. Update `docs/test-coverage.md` and `ROADMAP.md`.
+
+Untestable on the JVM: the Compose canvas gesture plumbing and drawing (loupe,
+ribbon, bars); all decisions they make live in `MaskEditor`/geometry classes
+that are unit-tested.
+
 ### M4 — Parametric mask (blendif) on the same panel
 
 Before: drawn masks only; parametric section hidden.
