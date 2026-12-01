@@ -11,10 +11,106 @@
             android:process=":engine" />
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with" for every editable format (Step 5, design 2026-11-14, extended 2026-11-25 to all
+                 image extensions): RAW extensions are not in Android's MimeTypeMap, so file managers send them
+                 as application/octet-stream; the path patterns (per PhotoFolder.RAW_EXTENSIONS +
+                 NON_RAW_EXTENSIONS extension, lower- and uppercase — pathPattern is a simple glob, matching is
+                 case-sensitive and camera files are usually uppercase) keep non-images (e.g. .txt) out of the
+                 chooser, because a filter with both mimeType and pathPattern requires both to match. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" />
+                <data android:scheme="file" android:host="*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.cr2" />
+                <data android:pathPattern=".*\\.CR2" />
+                <data android:pathPattern=".*\\.cr3" />
+                <data android:pathPattern=".*\\.CR3" />
+                <data android:pathPattern=".*\\.crw" />
+                <data android:pathPattern=".*\\.CRW" />
+                <data android:pathPattern=".*\\.nef" />
+                <data android:pathPattern=".*\\.NEF" />
+                <data android:pathPattern=".*\\.nrw" />
+                <data android:pathPattern=".*\\.NRW" />
+                <data android:pathPattern=".*\\.arw" />
+                <data android:pathPattern=".*\\.ARW" />
+                <data android:pathPattern=".*\\.srf" />
+                <data android:pathPattern=".*\\.SRF" />
+                <data android:pathPattern=".*\\.sr2" />
+                <data android:pathPattern=".*\\.SR2" />
+                <data android:pathPattern=".*\\.dng" />
+                <data android:pathPattern=".*\\.DNG" />
+                <data android:pathPattern=".*\\.raf" />
+                <data android:pathPattern=".*\\.RAF" />
+                <data android:pathPattern=".*\\.orf" />
+                <data android:pathPattern=".*\\.ORF" />
+                <data android:pathPattern=".*\\.rw2" />
+                <data android:pathPattern=".*\\.RW2" />
+                <data android:pathPattern=".*\\.pef" />
+                <data android:pathPattern=".*\\.PEF" />
+                <data android:pathPattern=".*\\.srw" />
+                <data android:pathPattern=".*\\.SRW" />
+                <data android:pathPattern=".*\\.rwl" />
+                <data android:pathPattern=".*\\.RWL" />
+                <data android:pathPattern=".*\\.iiq" />
+                <data android:pathPattern=".*\\.IIQ" />
+                <data android:pathPattern=".*\\.3fr" />
+                <data android:pathPattern=".*\\.3FR" />
+                <data android:pathPattern=".*\\.erf" />
+                <data android:pathPattern=".*\\.ERF" />
+                <data android:pathPattern=".*\\.mef" />
+                <data android:pathPattern=".*\\.MEF" />
+                <data android:pathPattern=".*\\.mos" />
+                <data android:pathPattern=".*\\.MOS" />
+                <data android:pathPattern=".*\\.kdc" />
+                <data android:pathPattern=".*\\.KDC" />
+                <data android:pathPattern=".*\\.dcr" />
+                <data android:pathPattern=".*\\.DCR" />
+                <data android:pathPattern=".*\\.x3f" />
+                <data android:pathPattern=".*\\.X3F" />
+                <data android:pathPattern=".*\\.gpr" />
+                <data android:pathPattern=".*\\.GPR" />
+                <data android:pathPattern=".*\\.jpg" />
+                <data android:pathPattern=".*\\.JPG" />
+                <data android:pathPattern=".*\\.jpeg" />
+                <data android:pathPattern=".*\\.JPEG" />
+                <data android:pathPattern=".*\\.jpe" />
+                <data android:pathPattern=".*\\.JPE" />
+                <data android:pathPattern=".*\\.png" />
+                <data android:pathPattern=".*\\.PNG" />
+                <data android:pathPattern=".*\\.tif" />
+                <data android:pathPattern=".*\\.TIF" />
+                <data android:pathPattern=".*\\.tiff" />
+                <data android:pathPattern=".*\\.TIFF" />
+                <data android:pathPattern=".*\\.ppm" />
+                <data android:pathPattern=".*\\.PPM" />
+                <data android:pathPattern=".*\\.pfm" />
+                <data android:pathPattern=".*\\.PFM" />
+                <data android:pathPattern=".*\\.exr" />
+                <data android:pathPattern=".*\\.EXR" />
+                <data android:pathPattern=".*\\.hdr" />
+                <data android:pathPattern=".*\\.HDR" />
+                <data android:pathPattern=".*\\.rgbe" />
+                <data android:pathPattern=".*\\.RGBE" />
+                <data android:pathPattern=".*\\.avif" />
+                <data android:pathPattern=".*\\.AVIF" />
+                <data android:pathPattern=".*\\.heic" />
+                <data android:pathPattern=".*\\.HEIC" />
+                <data android:pathPattern=".*\\.heif" />
+                <data android:pathPattern=".*\\.HEIF" />
+                <data android:pathPattern=".*\\.jp2" />
+                <data android:pathPattern=".*\\.JP2" />
+                <data android:pathPattern=".*\\.j2k" />
+                <data android:pathPattern=".*\\.J2K" />
             </intent-filter>
         </activity>
     </application>

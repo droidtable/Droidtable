@@ -2,7 +2,10 @@
 package droidtable.ui
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Intent
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -34,7 +37,9 @@ import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.Duplicates
 import droidtable.storage.EditOutcome
 import droidtable.storage.EngineSidecarStager
+import droidtable.storage.ExternalOpen
 import droidtable.storage.FilePrivateBackups
+import droidtable.storage.FolderEntry
 import droidtable.storage.FolderMemory
 import droidtable.storage.FolderStore
 import droidtable.storage.ImageOrientation
@@ -42,6 +47,7 @@ import droidtable.storage.OrientationAction
 import droidtable.storage.PhotoFolder
 import droidtable.storage.PhotoItem
 import droidtable.storage.PrefsFolderStore
+import droidtable.storage.ReadOnlySidecarLocation
 import droidtable.storage.SafExportWriter
 import droidtable.storage.SafPhotoFolder
 import droidtable.storage.InstanceState
@@ -50,6 +56,7 @@ import droidtable.storage.ModuleLayouts
 import droidtable.storage.SessionOpenResult
 import droidtable.storage.SessionOpener
 import droidtable.storage.SidecarEdit
+import droidtable.storage.SidecarLocation
 import droidtable.storage.SidecarModules
 import droidtable.storage.SidecarSaveFlow
 import droidtable.storage.SidecarStore
@@ -927,6 +934,230 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     fun open(photo: PhotoItem) {
         val chosen = folder ?: return
+        openWith(photo, chosen.sidecarLocation(photo))
+    }
+
+    /**
+     * A pending "Open with" file whose parent tree is not granted yet: the UI launches the folder picker
+     * pre-seeded at [tree] (DocumentsContract.EXTRA_INITIAL_URI), so one confirmation makes the sidecar next
+     * to [file] (and saving) work. [storageAuthority] is the ExternalStorageProvider authority (tests).
+     */
+    data class ExternalGrantRequest(
+        val file: Uri,
+        val tree: Uri,
+        val name: String,
+        val storageAuthority: String,
+        val treeAuthority: String,
+    )
+
+    /** Set when an "Open with" file's parent tree cannot be listed: the UI shows the pre-seeded folder picker. */
+    var pendingTreeGrant by mutableStateOf<ExternalGrantRequest?>(null)
+        private set
+
+    /**
+     * The pre-seeded folder picker's result for [pendingTreeGrant]: granted → the tree is chosen and the file is
+     * re-opened through it (the sidecar next to it is paired); cancelled → the read-only single-file fallback.
+     */
+    fun onTreeGrantResult(tree: Uri?) {
+        val pending = pendingTreeGrant ?: return
+        pendingTreeGrant = null
+        if (tree != null) {
+            chooseFolder(tree)
+            openExternal(pending.file, pending.storageAuthority, pending.treeAuthority)
+        } else {
+            val resolver = getApplication<Application>().contentResolver
+            viewModelScope.launch { openStandalone(resolver, pending.file, pending.name) }
+        }
+    }
+
+    /**
+     * "Open with" (Step 5, design 2026-11-14): an ACTION_VIEW [uri] handed over by MainActivity. An
+     * ExternalStorage document uri (`primary:DCIM/IMG_1234.CR2`) is opened through its parent tree
+     * (`primary:DCIM`) via the normal folder path — the VIEW grant is temporary, so takePersistableUriPermission
+     * throws SecurityException (caught in [chooseFolder]) and access lasts for the session. File managers that
+     * hand over a MediaStore uri (`content://media/external/images/media/<id>`) are resolved to their real
+     * storage path by querying the granted row ([mediaStoreStoragePath]), so they reach the same parent-tree
+     * flow. When an ancestor folder is already granted (a grant covers only its own tree uri, not deeper
+     * tree uris), the file opens directly through that granted tree ([openThroughGrantedTree]). When the
+     * parent tree is not granted at all, the pre-seeded folder picker is offered once
+     * ([pendingTreeGrant]); anything else, or a cancelled picker, opens as a single read-only file
+     * ([openStandalone]). [storageAuthority] is the ExternalStorageProvider authority and [treeAuthority] the
+     * authority trees of foreign uris are addressed through — both parameterized for tests.
+     */
+    fun openExternal(
+        uri: Uri,
+        storageAuthority: String = ExternalOpen.EXTERNAL_STORAGE_AUTHORITY,
+        treeAuthority: String = ExternalOpen.EXTERNAL_STORAGE_AUTHORITY,
+    ) {
+        val resolver = getApplication<Application>().contentResolver
+        // without a grant (e.g. an adb am start) the query throws SecurityException: fall back to the uri's name
+        val name = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "image"
+        if (!PhotoFolder.isImage(name)) {
+            message = "Droidtable cannot open \"$name\": not a supported image file."
+            return
+        }
+        // the document id of a document-style uri (ExternalStorageProvider, DownloadsProvider, a file manager's
+        // FileProvider), or the real storage path embedded in the uri (FileProvider paths, DownloadsProvider
+        // `raw:` ids, file://) or in its MediaStore row, mapped to a primary: id
+        val docId = ExternalOpen.documentId(uri.pathSegments)
+        val storagePath = resolveStoragePath(resolver, uri)
+        val primaryId = when {
+            uri.authority == storageAuthority && docId != null -> docId
+            storagePath != null -> ExternalOpen.primaryId(storagePath)
+            else -> null // e.g. `msf:` ids: no tree can be derived
+        }
+        val treeId = primaryId?.let { ExternalOpen.parentTreeId(it) }
+        if (treeId != null) {
+            // the tree is always addressed through ExternalStorageProvider, which serves the real files
+            val treeAuth = if (uri.authority == storageAuthority) storageAuthority else treeAuthority
+            // a persisted grant covers only its own tree uri, not deeper tree uris — when an ancestor folder
+            // is already granted (primary:Documents for primary:Documents/test/IMG.CR2), open the file through
+            // that granted tree directly instead of asking for the subfolder
+            val covering = FolderMemory.grantedTrees(resolver)
+                .mapNotNull { s -> runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(s))?.let { s to it } }.getOrNull() }
+                .filter { (_, treeDocId) -> ExternalOpen.isCoveredBy(primaryId!!, treeDocId) }
+                .maxByOrNull { it.second.length }
+                ?.first
+            val coveringTree = covering?.let { Uri.parse(it) }
+            val tree = coveringTree ?: Uri.parse(ExternalOpen.treeUriString(treeAuth, treeId))
+            viewModelScope.launch {
+                if (coveringTree != null) {
+                    // the file lives below an already-granted tree: address its document under that tree
+                    // directly (a grant on tree X covers tree X's document uris, not the deeper tree uri)
+                    openThroughGrantedTree(resolver, coveringTree, primaryId!!, name)
+                    return@launch
+                }
+                if (openViaParentTree(resolver, tree, primaryId!!)) return@launch
+                // a file-only VIEW grant denies the tree: offer the pre-seeded folder picker once, unless the
+                // tree is already granted (then listing failed for another reason — go read-only, no prompt loop)
+                if (tree.toString() in FolderMemory.grantedTrees(resolver)) {
+                    openStandalone(resolver, uri, name)
+                } else {
+                    pendingTreeGrant = ExternalGrantRequest(uri, tree, name, storageAuthority, treeAuth)
+                }
+            }
+        } else {
+            viewModelScope.launch { openStandalone(resolver, uri, name) }
+        }
+    }
+
+    /**
+     * The storage-relative path a VIEW [uri] points to: embedded in the uri path (FileProvider paths,
+     * DownloadsProvider `raw:` ids, file://), or in its MediaStore row for `content://media/...` uris
+     * ([mediaStoreStoragePath] — the VIEW grant makes the row queryable without storage permissions).
+     */
+    private fun resolveStoragePath(resolver: ContentResolver, uri: Uri): String? =
+        ExternalOpen.storageRelativePath(uri.path) ?: mediaStoreStoragePath(resolver, uri)
+
+    /**
+     * Resolves a MediaStore uri to its storage-relative path by querying the granted row for `_data` /
+     * `volume_name` / `relative_path` / `_display_name` ([ExternalOpen.mediaStoreStorageRelativePath]).
+     * Null for non-MediaStore uris or when the row carries no usable path.
+     */
+    @Suppress("DEPRECATION") // MediaStore.MediaColumns.DATA
+    private fun mediaStoreStoragePath(resolver: ContentResolver, uri: Uri): String? {
+        if (uri.authority != ExternalOpen.MEDIA_STORE_AUTHORITY) return null
+        val collectionExternal = uri.pathSegments.firstOrNull()?.contains("external", ignoreCase = true) == true
+        val cursor = runCatching {
+            resolver.query(
+                uri,
+                arrayOf(
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.VOLUME_NAME,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    OpenableColumns.DISPLAY_NAME,
+                ),
+                null, null, null,
+            )
+        }.getOrNull() ?: return null
+        return cursor.use { c ->
+            if (!c.moveToFirst()) {
+                null
+            } else {
+                fun col(i: Int) = if (c.isNull(i)) null else c.getString(i)
+                ExternalOpen.mediaStoreStorageRelativePath(col(0), col(1), col(2), col(3), collectionExternal)
+            }
+        }
+    }
+
+    /**
+     * The sidecar document next to [uri] and whether it exists and is readable — a file-only VIEW grant denies
+     * the sibling document, so the sidecar then counts as absent (the engine default is the baseline and the
+     * first save reports read-only). The sibling is probed on the uri's own provider for document-style uris,
+     * or through ExternalStorageProvider when the uri only encodes a storage path (FileProvider, file://,
+     * MediaStore).
+     */
+    private fun hasReadableSidecar(resolver: ContentResolver, uri: Uri, name: String): Pair<Uri?, Boolean> {
+        val docId = ExternalOpen.documentId(uri.pathSegments)
+        val storagePath = resolveStoragePath(resolver, uri)
+        val (authority, sidecarDoc) = when {
+            storagePath != null -> ExternalOpen.EXTERNAL_STORAGE_AUTHORITY to
+                ExternalOpen.sidecarDocumentId(ExternalOpen.primaryId(storagePath))
+            docId != null -> uri.authority!! to ExternalOpen.sidecarDocumentId(docId)
+            else -> return null to false
+        }
+        val sidecarUri = Uri.parse(ExternalOpen.documentUriString(authority, sidecarDoc))
+        val present = runCatching { ReadOnlySidecarLocation(resolver, sidecarUri, "$name.xmp").stat() != null }.getOrDefault(false)
+        return sidecarUri to present
+    }
+
+    /**
+     * Opens [primaryId]'s photo through its parent tree [tree]: the folder is chosen (best-effort persistable
+     * grant) and the listing's matching item is opened, so the sidecar next to the image is paired as usual.
+     * False when the tree cannot be listed or holds no match — the caller falls back to the read-only single
+     * file or the grant prompt.
+     */
+    private suspend fun openViaParentTree(resolver: ContentResolver, tree: Uri, primaryId: String): Boolean {
+        val chosen = SafPhotoFolder(resolver, tree)
+        val items = withContext(Dispatchers.IO) {
+            runCatching { PhotoFolder.items(chosen.list(), includeNonRaw = true) }.getOrNull()
+        } ?: return false
+        val item = items.firstOrNull { ExternalOpen.documentId(Uri.parse(it.raw.uri).pathSegments) == primaryId } ?: return false
+        chooseFolder(tree)
+        open(item)
+        return true
+    }
+
+    /**
+     * Opens the file [primaryId] (e.g. `primary:Documents/test/IMG.CR2`) directly through the granted ancestor
+     * tree [tree]: its document uri `tree/<tree>/document/<primaryId>` is covered by the grant, so no listing or
+     * picker is needed. The sidecar document next to it is paired when it exists.
+     */
+    private suspend fun openThroughGrantedTree(resolver: ContentResolver, tree: Uri, primaryId: String, name: String) {
+        val raw = DocumentsContract.buildDocumentUriUsingTree(tree, primaryId)
+        val sidecarUri = DocumentsContract.buildDocumentUriUsingTree(tree, ExternalOpen.sidecarDocumentId(primaryId))
+        val sidecarPresent = withContext(Dispatchers.IO) {
+            runCatching {
+                resolver.query(sidecarUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                    ?.use { it.moveToFirst() } ?: false
+            }.getOrDefault(false)
+        }
+        val photo = PhotoItem(
+            FolderEntry(name, raw.toString(), null, false),
+            if (sidecarPresent) FolderEntry("$name.xmp", sidecarUri.toString()) else null,
+        )
+        chooseFolder(tree)
+        openWith(photo, SafPhotoFolder(resolver, tree).sidecarLocation(photo))
+    }
+
+    /**
+     * Read-only fallback: opens the single VIEW [uri] without a folder. The sidecar next to it is used when the
+     * provider lets us see it ([hasReadableSidecar]); otherwise the photo opens with the engine's default
+     * sidecar. Writes always fail: the first save reports that no sidecar can be written.
+     */
+    private fun openStandalone(resolver: ContentResolver, uri: Uri, name: String) {
+        val (sidecarUri, sidecarPresent) = hasReadableSidecar(resolver, uri, name)
+        val photo = PhotoItem(
+            FolderEntry(name, uri.toString(), null, false),
+            if (sidecarPresent) sidecarUri?.let { FolderEntry("$name.xmp", it.toString()) } else null,
+        )
+        openWith(photo, ReadOnlySidecarLocation(resolver, sidecarUri, photo.sidecarName))
+    }
+
+    private fun openWith(photo: PhotoItem, location: SidecarLocation) {
         closePhoto()
         current = photo
         photoWorkflow = workflow
@@ -934,7 +1165,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         message = null
         val raw = PhotoFolder.isRaw(photo.raw.name)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { SessionOpener(store, raw, engineFor(photo)).open(chosen.sidecarLocation(photo)) }
+            val result = withContext(Dispatchers.IO) { SessionOpener(store, raw, engineFor(photo)).open(location) }
             busy = false
             when (result) {
                 is SessionOpenResult.Ready -> {

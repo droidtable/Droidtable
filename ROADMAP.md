@@ -1154,7 +1154,7 @@ Consequences to plan (not decided yet):
   JVM-tested (`DuplicatesTest`, `PhotoFolderTest`, `SafPhotoFolderTest`); phone check
   `tools\Test-AndroidDuplicate.ps1`. TODO: per-duplicate thumbnails — duplicates currently share the RAW's
   thumbnail (the thumbnail store is keyed by the RAW URI).
-- [ ] "Open with" for RAW files (design, 2026-11-14): add an `ACTION_VIEW` intent-filter to `MainActivity` in
+- [x] "Open with" for RAW files (design, 2026-11-14; done 2026-11-25): add an `ACTION_VIEW` intent-filter to `MainActivity` in
   `app/src/main/AndroidManifest.xml` — `android:exported="true"` (already), `launchMode="singleTask"`, categories
   `DEFAULT` + `BROWSABLE`, schemes `content` and `file`, `host="*"`, `mimeType` `image/*` and
   `application/octet-stream`, and one `pathPattern` per extension of `PhotoFolder.RAW_EXTENSIONS` in both letter
@@ -1172,6 +1172,69 @@ Consequences to plan (not decided yet):
   for the session; when no tree can be derived, fall back to opening the single file read-only (the save flow then
   reports that no sidecar can be written). Verify the registration with
   `adb shell cmd package query-activities -a android.intent.action.VIEW -t application/octet-stream`.
+  Implemented 2026-11-25 with one deviation from the design: `pathPattern` is a simple glob
+  (`PatternMatcher.PATTERN_SIMPLE_GLOB`), so character classes like `[cC][rR]2` never match — the filter carries
+  two patterns per extension instead (lower- and uppercase, e.g. `.*\\.nef` / `.*\\.NEF`). Owner decision
+  2026-11-25: the filter covers every editable format, RAW **and** non-RAW image extensions (JPEG/PNG/…), so
+  Droidtable now also appears in "Open with" for ordinary photos; non-images (`.txt`) still do not match.
+  Handling: `MainActivity.onCreate`/`onNewIntent` forward `ACTION_VIEW` data to
+  `DarkroomViewModel.openExternal(uri)` (helpers in `storage/ExternalOpen.kt`, read-only fallback location
+  `storage/ReadOnlySidecarLocation.kt`). The sidecar next to an "Open with" image is used whenever the parent is
+  accessible: the ExternalStorage parent tree is listed and `<image>.xmp` paired like in the Lighttable; in the
+  read-only fallback the sibling XMP document is probed directly (`hasReadableSidecar`) and read when the
+  provider allows. Platform limit: a file-only VIEW grant on ExternalStorageProvider denies the sibling document
+  (exact-match URI grants), so there the sidecar cannot be seen — the phone then opens with the engine default and
+  the first save reports read-only. Evidence: 1027 JVM tests green (`ExternalOpenTest`,
+  `DarkroomViewModelOpenExternalTest`: tree derivation, listing, sidecar pairing, missing-sidecar not fabricated,
+  read-only fallback, non-image rejection; `OpenWithManifestTest` queries the merged manifest through the real
+  PackageManager: every `PhotoFolder.RAW_EXTENSIONS`/`NON_RAW_EXTENSIONS` extension matches in both letter cases,
+  `.txt` and non-image mime types do not); on the Fairphone 6, after `adb install` of the debug APK,
+  `cmd package query-activities -a VIEW` lists `droidtable.MainActivity` (singleTask) for `.NEF`/octet-stream,
+  `.jpg`/image/jpeg and `.PNG`/image/png, and no Droidtable activity for `notes.txt`; `am start
+  --grant-read-uri-permission` with a MediaStore image uri opens the Darkroom through the read-only fallback
+  (preview rendered, "Create XMP" offered); with an ungranted ExternalStorage document uri the logcat shows the
+  sibling `…NEF.xmp` probe (SecurityException without a grant) before the read-only fallback. When the parent tree
+  is not granted at all, "Open with" now offers the system folder picker once, pre-seeded at the photo's parent
+  tree (`EXTRA_INITIAL_URI`, `DarkroomViewModel.pendingTreeGrant`/`onTreeGrantResult` + a second
+  `OpenDocumentTree` launcher in `DroidtableApp`): granting reopens the file through the tree with the sidecar
+  paired, cancelling falls back to the read-only single file. Phone check 2026-11-25: with `Documents/Droidtable`
+  already granted, `am start` VIEW of `primary:Documents/Droidtable/Z52_6429.NEF` opens the Darkroom with the
+  sidecar used ("Save XMP", preview rendered); with an ungranted tree (app-private dir; DocumentsUI hides
+  `Android/data`, so the picker opens at the default root) the picker appears. 2026-11-25: `am start` VIEW with a
+  cxinventor-style FileProvider uri (`content://com.cxinventor.file.explorer.fileprovider/storage/emulated/0/
+  Documents/Droidtable/Z52_6429.NEF`) opens the Darkroom with the sidecar read ("Save XMP", preview rendered) —
+  the embedded storage path maps to the `primary:Documents/Droidtable` tree. 1031 JVM tests green.
+  Phone check 2026-11-25 (evening), grant flow end-to-end: `am start` VIEW with a DownloadsProvider `raw:` uri
+  (`content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDroidtableTest%2FTEST_1.CR2`)
+  → logcat shows the tree derivation `tree/primary%3ADroidtableTest/.../children` (SecurityException, ungranted)
+  and the sibling XMP probe denied → the pre-seeded `OpenDocumentTree` picker opens → "DIESEN ORDNER VERWENDEN"
+  + system "ZULASSEN" → `onTreeGrantResult` reopens through the tree: logcat `[xmp_import] creating tag:
+  darktable|changed` + `DroidtableEngine … success`, Darkroom shows "Save XMP" and the rendered preview — the
+  sidecar next to an "Open with" file is applied after one folder confirmation. Cancelling the picker falls
+  back to the read-only single file. Device limit found 2026-11-25: on the Fairphone 6 (Android 15)
+  DocumentsUI refuses to grant the **Download** folder and the storage root ("Dieser Ordner kann nicht verwendet
+  werden", button disabled — also without `EXTRA_INITIAL_URI`), while ordinary folders (Documents, a custom
+  root folder) are grantable; a file-only VIEW grant never covers the sibling XMP. So for photos sitting in
+  Downloads the sidecar stays unreachable on this OS — open them from (or move them to) a grantable folder.
+  `adb start` caveat: without `--grant-read-uri-permission` the shell itself is denied the downloads uri, so the
+  read-only fallback cannot read the image in that synthetic test; a real file-manager "Open with" grants the
+  file and renders it (observed 2026-11-25 18:50: preview rendered, edits missing — the sidecar was the only gap,
+  now closed for grantable folders). 1032 JVM tests green.
+  2026-11-25 (19:20 report, fixed same evening): cxinventor's "Open with" hands over a **MediaStore** uri
+  (`content://media/... typ=image/x-canon-cr2`), which carried no derivable tree → read-only fallback, sidecar
+  ignored. Fix: `openExternal` now resolves MediaStore uris by querying the VIEW-granted row itself for
+  `_data` / `volume_name` / `relative_path` / `_display_name` (`ExternalOpen.mediaStoreStorageRelativePath`,
+  `DarkroomViewModel.mediaStoreStoragePath`) and maps them to the `primary:` id like FileProvider/`raw:` paths.
+  Second finding from the same test: a persisted grant on tree X covers only tree X's own document uris, NOT the
+  deeper tree uri `tree/X/sub` (SecurityException on `tree/primary%3ADocuments%2Ftest/.../children` despite a
+  `primary:Documents` grant) — so when an ancestor folder is already granted, the file is now opened directly as
+  a document under that granted tree (`openThroughGrantedTree`, `ExternalOpen.isCoveredBy` picks the deepest
+  covering grant). Phone check 2026-11-25 19:45 with `primary:Documents` granted: cxinventor "Öffnen mit" on
+  `Documents/test/IMG_7894.CR2` (content://media uri) opens the Darkroom straight away — no picker — logcat
+  `[xmp_import] creating tag: darktable|changed` + `DroidtableEngine … success`, UI shows "Save XMP" and the
+  rendered preview: the sidecar is applied. 1039 JVM tests green (`mediaStoreStorageRelativePath`,
+  `isCoveredBy`, `FakeMediaProvider`-backed ViewModel tests: media uri → `primary%3ADocuments%2Ftest` tree
+  prompt, `_data` variant, internal volume → read-only, granted ancestor → direct open with sidecar paired).
 - [ ] Then add crop/rotate, filmic/sigmoid, tone/color controls, and masking.
 
 Limit the control surface before limiting rendering support. A module without

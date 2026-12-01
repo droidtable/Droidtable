@@ -32,8 +32,15 @@ class FakeDocumentProvider : ContentProvider() {
 
     fun bytes(id: String): ByteArray? = File(root, id).takeIf { it.isFile }?.readBytes()
 
-    /** Document ids are paths relative to [root]; [TREE_ROOT] is [root] itself. */
-    private fun fileOf(id: String): File = if (id == TREE_ROOT) root else File(root, id)
+    /**
+     * Document ids are paths relative to [root]; [TREE_ROOT] is [root] itself. A leading `primary:` (the
+     * ExternalStorageProvider storage prefix, which "Open with" derives from MediaStore/FileProvider uris)
+     * is stripped, so `primary:DCIM` addresses the same file as `DCIM` — like the real provider's storage root.
+     */
+    private fun fileOf(id: String): File {
+        val rel = id.removePrefix("primary:")
+        return if (rel == TREE_ROOT || rel.isEmpty()) root else File(root, rel)
+    }
 
     private fun childId(parent: String, name: String) = if (parent == TREE_ROOT) name else "$parent/$name"
 
@@ -58,7 +65,7 @@ class FakeDocumentProvider : ContentProvider() {
             return listing
         }
         val id = DocumentsContract.getDocumentId(uri)
-        val file = File(root, id)
+        val file = fileOf(id)
         if (!file.exists()) {
             // Like the real ExternalStorageProvider, a missing document fails the query; across the binder that
             // arrives as an IllegalArgumentException whose message embeds the FileNotFoundException (the cause
@@ -83,7 +90,7 @@ class FakeDocumentProvider : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val file = File(root, DocumentsContract.getDocumentId(uri))
+        val file = fileOf(DocumentsContract.getDocumentId(uri))
         if (!file.isFile) throw FileNotFoundException(uri.toString())
         if (failOpenForWrite && mode.contains('w')) throw FileNotFoundException("read-only provider")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
@@ -100,16 +107,16 @@ class FakeDocumentProvider : ContentProvider() {
                 val taken = File(fileOf(parent), name).exists()
                 val id = childId(parent, if (taken) "$name (${++counter})" else name)
                 if (extras.getString(DocumentsContract.Document.COLUMN_MIME_TYPE) == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    File(root, id).mkdir()
+                    fileOf(id).mkdir()
                 } else {
-                    File(root, id).writeBytes(ByteArray(0))
+                    fileOf(id).writeBytes(ByteArray(0))
                 }
                 Bundle().apply { putParcelable(EXTRA_URI, uri(id)) }
             }
             "android:deleteDocument" -> {
                 // deleteDocument returns true unless the call throws, so refusal must be an exception
                 if (refuseDelete) throw SecurityException("delete refused")
-                File(root, DocumentsContract.getDocumentId(target)).delete()
+                fileOf(DocumentsContract.getDocumentId(target)).delete()
                 Bundle()
             }
             else -> null

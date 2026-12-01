@@ -66,6 +66,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -119,6 +120,11 @@ import droidtable.storage.PhotoFolder
 fun DroidtableApp(model: DarkroomViewModel) {
     val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::chooseFolder) }
+    // the "Open with" folder grant: the picker opens pre-seeded at the photo's parent tree (EXTRA_INITIAL_URI)
+    val grantTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { model.onTreeGrantResult(it) }
+    LaunchedEffect(model.pendingTreeGrant) {
+        model.pendingTreeGrant?.let { grantTree.launch(it.tree) }
+    }
     // the calibrated display backlight: the check view's draft while it is open, otherwise the persisted level
     ApplyWindowBacklight(if (model.backlightCheck) model.backlightDraft else model.displayBacklight)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -377,7 +383,7 @@ fun Darkroom(model: DarkroomViewModel, mode: LayoutMode) {
     }
 }
 
-/** Top bar of the Darkroom: the histogram switch on the left; save, history and the module panel on the right. */
+/** Top bar of the Darkroom: the history switch on the left; save, the histogram and the module panel on the right. */
 @Composable
 private fun DarkroomMenuBar(model: DarkroomViewModel) {
     val panels = model.darkroomPanels
@@ -386,22 +392,22 @@ private fun DarkroomMenuBar(model: DarkroomViewModel) {
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
+            MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
             SnapshotMenuButton(model)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(model::save, enabled = !model.busy && model.canSave) {
                 Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
             }
-            MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
+            MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
             MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
         }
     }
 }
 
 /**
- * Right-side bar of the Darkroom in landscape: save, history and the module panel on top, the histogram switch at
- * the bottom.
+ * Right-side bar of the Darkroom in landscape: save, the histogram and the module panel on top, the history switch
+ * at the bottom.
  */
 @Composable
 private fun DarkroomSideMenuBar(model: DarkroomViewModel) {
@@ -413,11 +419,11 @@ private fun DarkroomSideMenuBar(model: DarkroomViewModel) {
         IconButton(model::save, enabled = !model.busy && model.canSave) {
             Icon(painterResource(R.drawable.ic_save), if (model.createsSidecar) "Create XMP" else "Save XMP")
         }
-        MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
+        MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
         MenuToggle(R.drawable.ic_modules, "Modules", panels.modules, model::toggleModules)
         Spacer(Modifier.weight(1f))
         SnapshotMenuButton(model)
-        MenuToggle(R.drawable.ic_histogram, "Histogram", panels.histogram, model::toggleHistogram)
+        MenuToggle(R.drawable.ic_history, "History", panels.history, model::toggleHistory)
     }
 }
 
