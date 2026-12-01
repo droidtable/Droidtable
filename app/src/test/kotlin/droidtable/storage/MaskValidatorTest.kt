@@ -321,6 +321,29 @@ class MaskValidatorTest {
     }
 
     @Test
+    fun drawnPlusParametricEditAppendsAnItemAndRows() {
+        // M4: mask_mode ENABLED|MASK|CONDITIONAL with a blendif bitmask, forms changed -> the appended
+        // item carries the new blend blob and one masks_history row per form at its num
+        val blend = blendHex {
+            maskMode = MaskMode.ENABLED or MaskMode.MASK or MaskMode.CONDITIONAL
+            maskId = 100
+            blendif = 0x600
+        }
+        val forms = listOf(circleForm(50, 0.6f, 0.6f, 0.2f, 0.02f), group100)
+        val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(blend), masks = forms)
+        val staged = TestXmp.build(
+            items = listOf(
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100 }, modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
+            ),
+            maskEntries = openedMasks + forms.map { entryOf(it.at(2)) },
+            currentHash = TestXmp.HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened(), staged, edit))
+    }
+
+    @Test
     fun maskEditOnAnAbsentModuleAppendsANewHistoryItemWithTheMaskRows() {
         // the turn-on case: grain is not in the opened history; the save appends it as a new history item
         // carrying the edit's blend blob and one masks_history row per form at the new item's num

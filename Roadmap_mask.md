@@ -586,17 +586,32 @@ that are unit-tested.
 
 Before: drawn masks only; parametric section hidden.
 
-- [ ] The mask panel's "parametric" section: channel dropdown per
-  `blend_cst` (Lab L/a/b, RGB R/G/B/gray, HSL, JzCzHz — the
-  `DEVELOP_BLENDIF_*` tables in `blend.h:126-171`), in/out range sliders,
-  boost-factor sliders, plus opacity/feather/blur/contrast/brightness/details
-  sliders (blend.h fields) and the combine/invert toggles.
-- [ ] Same edit path as M3 (blend blob only, mask_mode |= CONDITIONAL);
-  native apply is the same M2 function. Desktop parity: compare against
-  `blend_gui.c` widget ranges.
-- [ ] Tests: `BlendParamsTest` extensions, validator parametric cases (M1),
-  host proof parametric-only + drawn+parametric on the two mask fixtures,
-  phone check.
+- [x] The mask panel's "parametric" section (2026-12-01): channel dropdown per
+  `blend_cst` (Lab L/a/b/C/h, RGB g/R/G/B + H/S/L, scene Jz/Cz/hz — the
+  `DEVELOP_BLENDIF_*` tables in `blend.h:126-171` and blend_gui.c's
+  `Lab_channels`/`rgb_channels`/`rgbj_channels`, in `Blendif.channelsFor`),
+  in/out ramp sliders (4 points 0..1), boost-factor sliders (0..18 EV hard,
+  Jz/Cz offset -6.64385619), active/invert toggles per in/out channel
+  (blendif bits ch and ch+16), plus opacity/feather/blur/contrast/brightness/details
+  sliders (blend_gui.c widget ranges) and the combine combo
+  (`dt_develop_combine_masks_names`). Model: `BlendParams.blendifParam`/
+  `setBlendifParam`/`boostFactor`/`setBoostFactor`; editor: `MaskEditor.setParametric`
+  (mask_mode |= CONDITIONAL, default channel mask when none active),
+  `setBlendCst`, `setChannelActive/Inverted`, `setBlendifParam`, `setBoostFactor`,
+  the blend sliders and `setMaskCombine` (all undoable via the blend snapshot).
+- [x] Same edit path as M3 (blend blob only, mask_mode |= CONDITIONAL);
+  native apply is the same M2 function — the host validator already accepts
+  CONDITIONAL (`droidtable_host.c:467-468`), no engine change needed.
+  Desktop parity: ranges and channel tables ported from `blend_gui.c`.
+- [x] Tests (2026-12-01): `BlendParamsTest` blendif/boost accessors + channel
+  tables (4 new), `MaskEditorTest` parametric API incl. undo and the
+  parametric-only session edit (6 new), `MaskValidatorTest`
+  drawn+parametric accepted (1 new); 1052 JVM tests green, 0 failures.
+- [ ] Host proof parametric-only + drawn+parametric on the two mask fixtures
+  (the native side needs none, but prove it: `tools\Test-HostMasks.ps1`-style
+  run with a CONDITIONAL blend blob), then the phone check
+  (`tools\Test-AndroidMasks.ps1` with a parametric edit). Update
+  `docs/test-coverage.md` and `ROADMAP.md`.
 
 ### M5 — Mask display overlay and manager polish (optional, after M3)
 

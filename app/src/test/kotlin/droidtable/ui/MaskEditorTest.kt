@@ -3,11 +3,13 @@ package droidtable.ui
 
 import droidtable.storage.BlendColorspace
 import droidtable.storage.BlendParams
+import droidtable.storage.Blendif
 import droidtable.storage.CirclePoint
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditSession
 import droidtable.storage.EllipsePoint
 import droidtable.storage.GradientPoint
+import droidtable.storage.MaskCombine
 import droidtable.storage.MaskForm
 import droidtable.storage.MaskMode
 import droidtable.storage.MaskPoints
@@ -21,6 +23,7 @@ import droidtable.storage.XmpCanonical
 import droidtable.storage.openedOf
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -333,5 +336,103 @@ class MaskEditorTest {
         assertNotNull(edit!!.masks)
         assertNotNull(edit.blend)
         assertTrue(Masks.formsEqual(edit.masks, e.forms()))
+    }
+
+    // ---- M4 (Roadmap_mask.md): parametric mask (blendif) -------------------------
+
+    @Test
+    fun parametricModeSetsAndClearsTheConditionalBit() {
+        val e = editor()
+        assertFalse(e.blend.parametric)
+        e.change { e.setParametric(true) }
+        assertTrue(e.blend.parametric)
+        assertTrue(e.blend.maskMode and MaskMode.ENABLED != 0)
+        // no channel was active: the colorspace's default mask is set (the default blob is LAB)
+        assertEquals(Blendif.LAB_MASK, e.blend.blendif)
+        e.change { e.setParametric(false) }
+        assertFalse(e.blend.parametric)
+        assertEquals(0, e.blend.maskMode and MaskMode.CONDITIONAL)
+    }
+
+    @Test
+    fun parametricKeepsTheDrawnMaskBit() {
+        val e = editor()
+        e.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f) // sets ENABLED|MASK and creates the group
+        e.change { e.setParametric(true) }
+        assertEquals(MaskMode.ENABLED or MaskMode.MASK or MaskMode.CONDITIONAL, e.blend.maskMode)
+        assertNotNull(e.group)
+        e.change { e.setParametric(false) }
+        assertEquals(MaskMode.ENABLED or MaskMode.MASK, e.blend.maskMode)
+        assertNotNull(e.group)
+    }
+
+    @Test
+    fun channelRampAndBoostEditsLandInTheBlendBlob() {
+        val e = editor(blendBytes { blendCst = BlendColorspace.RGB_SCENE })
+        e.change { e.setParametric(true) }
+        assertEquals(Blendif.RGB_MASK, e.blend.blendif)
+        val jz = e.channels().first { it.label == "Jz" }
+        e.change { e.setChannelActive(jz.inChannel, false) }
+        assertFalse(e.channelActive(jz.inChannel))
+        assertTrue(e.channelActive(jz.outChannel))
+        e.change { e.setBlendifParam(jz.inChannel, 2, 0.7f) }
+        assertEquals(0.7f, e.blend.blendifParam(jz.inChannel, 2), 1e-6f)
+        assertEquals(0.7f, e.blendifParam(jz.inChannel, 2), 1e-6f)
+        // boost: the GUI's EV value 0..18 plus the channel's offset is stored (blend_gui.c:1244/1305)
+        e.change { e.setBoostFactor(jz, 0, 2f) }
+        assertEquals(2f + Blendif.JZ_CZ_BOOST_OFFSET, e.blend.boostFactor(jz.inChannel), 1e-5f)
+        assertEquals(2f, e.boostFactorOf(jz, 0), 1e-5f)
+        e.change { e.setBoostFactor(jz, 0, 99f) } // coerced to the hard max 18
+        assertEquals(18f, e.boostFactorOf(jz, 0), 1e-5f)
+    }
+
+    @Test
+    fun blendSlidersCoerceToDesktopRangesAndCombineKeepsMasksPos() {
+        val e = editor()
+        e.change {
+            e.setOpacity(140f); e.setFeatheringRadius(-5f); e.setBlurRadius(1000f)
+            e.setContrast(2f); e.setBrightness(-3f); e.setDetails(0.5f)
+        }
+        assertEquals(100f, e.blend.opacity, 0f)
+        assertEquals(0f, e.blend.featheringRadius, 0f)
+        assertEquals(100f, e.blend.blurRadius, 0f)
+        assertEquals(1f, e.blend.contrast, 0f)
+        assertEquals(-1f, e.blend.brightness, 0f)
+        assertEquals(0.5f, e.blend.details, 0f)
+        e.change { e.setMaskCombine(MaskCombine.INV_INCL) }
+        assertEquals(MaskCombine.INV_INCL, e.blend.maskCombine and 0x03)
+        e.blend.maskCombine = MaskCombine.MASKS_POS or MaskCombine.NORM_EXCL
+        e.change { e.setMaskCombine(MaskCombine.NORM_INCL) }
+        assertEquals(MaskCombine.MASKS_POS or MaskCombine.NORM_INCL, e.blend.maskCombine)
+    }
+
+    @Test
+    fun parametricEditsAreUndoableWithTheBlend() {
+        val e = editor()
+        e.change { e.setParametric(true) }
+        assertTrue(e.canUndo)
+        e.undo()
+        assertFalse(e.blend.parametric)
+        assertEquals(0, e.blend.blendif)
+        e.redo()
+        assertTrue(e.blend.parametric)
+        assertEquals(Blendif.LAB_MASK, e.blend.blendif)
+    }
+
+    @Test
+    fun parametricOnlyEditPassesTheSessionAsABlendOnlyEdit() {
+        val opened = TestXmp.build(items = listOf(
+            TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
+        ))
+        val session = EditSession(openedOf(opened))
+        val e = editor()
+        e.change { e.setParametric(true); e.setBlendifParam(0, 2, 0.5f) }
+        assertEquals(EditOutcome.APPLIED, session.setMask("exposure", 0, e.blendBytes(), null))
+        val edit = session.edit
+        assertNotNull(edit)
+        assertNull(edit!!.masks) // no drawn forms: a parametric-only edit
+        assertNotNull(edit.blend)
+        assertTrue(BlendParams.parse(edit.blend!!).parametric)
+        assertEquals(0.5f, BlendParams.parse(edit.blend!!).blendifParam(0, 2), 1e-6f)
     }
 }

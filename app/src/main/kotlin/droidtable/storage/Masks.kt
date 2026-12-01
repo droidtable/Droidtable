@@ -82,15 +82,105 @@ object BlendColorspace {
     const val LAB = 2
     const val RGB_DISPLAY = 3
     const val RGB_SCENE = 4
+
+    /** The combo labels (`dt_develop_blend_colorspace_names` in blend_gui.c), without RAW (blendif unsupported there). */
+    val BLENDIF_COLORSPACES = listOf(
+        LAB to "Lab", RGB_DISPLAY to "RGB (display)", RGB_SCENE to "RGB (scene)",
+    )
 }
 
-/** darktable's `DEVELOP_BLENDIF_SIZE` and masks (`src/develop/blend.h:126-175`). */
+/** darktable's `dt_develop_mask_combine_mode_t` (`src/develop/blend.h:104-116`): the `mask_combine` bits of blend params. */
+object MaskCombine {
+    const val NORM = 0x00
+    const val INV = 0x01
+    const val EXCL = 0x00
+    const val INCL = 0x02
+    const val MASKS_POS = 0x04
+    const val NORM_EXCL = NORM or EXCL
+    const val NORM_INCL = NORM or INCL
+    const val INV_EXCL = INV or EXCL
+    const val INV_INCL = INV or INCL
+
+    /** The combo entries (`dt_develop_combine_masks_names` in blend_gui.c). */
+    val MODES = listOf(
+        NORM_EXCL to "exclusive", NORM_INCL to "inclusive",
+        INV_EXCL to "exclusive & inverted", INV_INCL to "inclusive & inverted",
+    )
+}
+
+/**
+ * darktable's `DEVELOP_BLENDIF_SIZE` and masks (`src/develop/blend.h:126-175`), plus the GUI channel
+ * tables (`blend_gui.c`'s `Lab_channels`/`rgb_channels`/`rgbj_channels`, Roadmap_mask.md M4).
+ */
 object Blendif {
     const val SIZE = 16
     const val ACTIVE = 31
     const val LAB_MASK = 0x3377
     const val RGB_MASK = 0x77FF
     const val OUTPUT_MASK = 0xF0F0
+
+    /** darktable's default boost-factor offset of the Jz/Cz channels (`_blend_init_blendif_boost_parameters`). */
+    const val JZ_CZ_BOOST_OFFSET = -6.64385619f
+
+    /** One blendif channel tab (`dt_iop_gui_blendif_channel_t`): the in/out param channel indices and boost-factor handling. */
+    class Channel(
+        val label: String, val name: String,
+        val inChannel: Int, val outChannel: Int,
+        val boostEnabled: Boolean, val boostOffset: Float,
+    ) {
+        /** The `blendif_parameters`/`blendif_boost_factors` index of this tab's [inOut] (0 = in, 1 = out). */
+        fun paramChannel(inOut: Int): Int = if (inOut == 0) inChannel else outChannel
+    }
+
+    private val LAB = listOf(
+        Channel("L", "lightness", 0, 4, boostEnabled = true, boostOffset = 0f),
+        Channel("a", "green/red", 1, 5, boostEnabled = true, boostOffset = 0f),
+        Channel("b", "blue/yellow", 2, 6, boostEnabled = true, boostOffset = 0f),
+        Channel("C", "saturation", 8, 12, boostEnabled = true, boostOffset = 0f),
+        Channel("h", "hue", 9, 13, boostEnabled = false, boostOffset = 0f),
+    )
+    private val RGB = listOf(
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f),
+        Channel("H", "hue", 8, 12, boostEnabled = false, boostOffset = 0f),
+        Channel("S", "chroma", 9, 13, boostEnabled = false, boostOffset = 0f),
+        Channel("L", "luminance", 10, 14, boostEnabled = false, boostOffset = 0f),
+    )
+    private val RGB_SCENE = listOf(
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f),
+        Channel("Jz", "luminance", 8, 12, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET),
+        Channel("Cz", "chroma", 9, 13, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET),
+        Channel("hz", "hue", 10, 14, boostEnabled = false, boostOffset = 0f),
+    )
+
+    /** The channel tabs of a [blendCst] (blend_gui.c's `dt_iop_gui_update_blendif`); empty for RAW/NONE, where blendif is unsupported. */
+    fun channelsFor(blendCst: Int): List<Channel> = when (blendCst) {
+        BlendColorspace.LAB -> LAB
+        BlendColorspace.RGB_DISPLAY -> RGB
+        BlendColorspace.RGB_SCENE -> RGB_SCENE
+        else -> emptyList()
+    }
+
+    /** The default `blendif` bitmask of a colorspace (its `*_MASK`); 0 when blendif is unsupported. */
+    fun defaultMask(blendCst: Int): Int = when (blendCst) {
+        BlendColorspace.LAB -> LAB_MASK
+        BlendColorspace.RGB_DISPLAY, BlendColorspace.RGB_SCENE -> RGB_MASK
+        else -> 0
+    }
+
+    /** darktable's default ramp of one channel (`_default_blendop_params.blendif_parameters`: 0, 0, 1, 1 = blend fully). */
+    val DEFAULT_RAMP = floatArrayOf(0f, 0f, 1f, 1f)
+
+    // desktop's widget ranges (blend_gui.c): ramp points 0..1, boost factor 0..18 EV hard (soft 0..3)
+    const val PARAM_MIN = 0f
+    const val PARAM_MAX = 1f
+    const val BOOST_MIN = 0f
+    const val BOOST_MAX = 18f
 }
 
 /** One point of a drawn form; each subclass encodes to darktable's point struct (little-endian). */
@@ -332,9 +422,32 @@ class BlendParams private constructor(private val bytes: ByteArray) {
     val blendifParameters: FloatArray
         get() = FloatArray(4 * Blendif.SIZE) { buf().getFloat(68 + it * 4) }
 
+    /** The ramp point [slot] (0..3) of [channel] (0..14): a ramp x-position in 0..1 (blend.c `_blendif_compute_factor`). */
+    fun blendifParam(channel: Int, slot: Int): Float {
+        require(channel in 0 until Blendif.SIZE && slot in 0..3)
+        return buf().getFloat(68 + (channel * 4 + slot) * 4)
+    }
+
+    /** Sets the ramp point [slot] of [channel], coerced into 0..1 like the GUI's gradient slider. */
+    fun setBlendifParam(channel: Int, slot: Int, value: Float) {
+        require(channel in 0 until Blendif.SIZE && slot in 0..3)
+        buf().putFloat(68 + (channel * 4 + slot) * 4, value.coerceIn(Blendif.PARAM_MIN, Blendif.PARAM_MAX))
+    }
+
     /** `blendif_boost_factors[DEVELOP_BLENDIF_SIZE]`, 16 floats at offset 324. */
     val blendifBoostFactors: FloatArray
         get() = FloatArray(Blendif.SIZE) { buf().getFloat(324 + it * 4) }
+
+    /** The stored boost factor of [channel] (EV; the kernel applies `exp2f`, blend.c:184-190). */
+    fun boostFactor(channel: Int): Float {
+        require(channel in 0 until Blendif.SIZE)
+        return buf().getFloat(324 + channel * 4)
+    }
+
+    fun setBoostFactor(channel: Int, ev: Float) {
+        require(channel in 0 until Blendif.SIZE)
+        buf().putFloat(324 + channel * 4, ev)
+    }
 
     /** `raster_mask_source`, `char[20]` at offset 388, zero-terminated UTF-8. */
     val rasterMaskSource: String

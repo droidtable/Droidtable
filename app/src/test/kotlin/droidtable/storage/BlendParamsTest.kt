@@ -157,4 +157,69 @@ class BlendParamsTest {
         assertEquals(MaskMode.ENABLED or MaskMode.MASK, blendOf(img8136, "exposure", 2).maskMode)
         assertEquals(1792589820, blendOf(img8136, "exposure", 3).maskId)
     }
+
+    // ---- M4 (Roadmap_mask.md): parametric (blendif) accessors and channel tables ----
+
+    @Test
+    fun blendifRampPointsAreMutablePerChannelAndSlot() {
+        val b = parse(ModuleLayouts.DEFAULT_BLEND_HEX)
+        // darktable's default ramp of every channel is 0,0,1,1 (blend fully, _default_blendop_params)
+        for (c in 0 until Blendif.SIZE) {
+            assertEquals(0f, b.blendifParam(c, 0), 0f)
+            assertEquals(0f, b.blendifParam(c, 1), 0f)
+            assertEquals(1f, b.blendifParam(c, 2), 0f)
+            assertEquals(1f, b.blendifParam(c, 3), 0f)
+        }
+        b.setBlendifParam(1, 2, 0.4f)
+        b.setBlendifParam(1, 3, 7f) // coerced into 0..1 like the GUI slider
+        assertEquals(0.4f, b.blendifParam(1, 2), 0f)
+        assertEquals(1f, b.blendifParam(1, 3), 0f)
+        // the array view agrees, and a parse round-trip keeps the values
+        assertEquals(0.4f, b.blendifParameters[1 * 4 + 2], 0f)
+        val again = BlendParams.parse(b.toByteArray())
+        assertEquals(0.4f, again.blendifParam(1, 2), 0f)
+        assertEquals(1f, again.blendifParam(1, 3), 0f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun blendifParamRejectsAnOutOfRangeChannel() {
+        parse(ModuleLayouts.DEFAULT_BLEND_HEX).blendifParam(Blendif.SIZE, 0)
+    }
+
+    @Test
+    fun boostFactorsAreMutablePerChannel() {
+        val b = parse(ModuleLayouts.DEFAULT_BLEND_HEX)
+        assertEquals(0f, b.boostFactor(0), 0f)
+        b.setBoostFactor(8, -6.64385619f) // the Jz/Cz scene-referred default (blend.c)
+        assertEquals(-6.64385619f, b.boostFactor(8), 1e-6f)
+        assertEquals(-6.64385619f, b.blendifBoostFactors[8], 1e-6f)
+        assertEquals(-6.64385619f, BlendParams.parse(b.toByteArray()).boostFactor(8), 1e-6f)
+    }
+
+    @Test
+    fun channelTablesFollowBlendGui() {
+        // blend_gui.c's Lab_channels / rgb_channels / rgbj_channels
+        val lab = Blendif.channelsFor(BlendColorspace.LAB)
+        assertEquals(listOf("L", "a", "b", "C", "h"), lab.map { it.label })
+        assertEquals(0 to 4, lab[0].inChannel to lab[0].outChannel)
+        assertEquals(9 to 13, lab[4].inChannel to lab[4].outChannel)
+        assertTrue(lab[0].boostEnabled)
+        assertTrue(!lab[4].boostEnabled) // hue has no boost factor
+        val rgb = Blendif.channelsFor(BlendColorspace.RGB_DISPLAY)
+        assertEquals(listOf("g", "R", "G", "B", "H", "S", "L"), rgb.map { it.label })
+        val scene = Blendif.channelsFor(BlendColorspace.RGB_SCENE)
+        assertEquals(listOf("g", "R", "G", "B", "Jz", "Cz", "hz"), scene.map { it.label })
+        assertEquals(Blendif.JZ_CZ_BOOST_OFFSET, scene[4].boostOffset, 0f)
+        assertEquals(8 to 12, scene[4].inChannel to scene[4].outChannel)
+        assertEquals(10 to 14, scene[6].paramChannel(0) to scene[6].paramChannel(1))
+        // RAW and NONE have no blendif channels (blend_gui.c asserts there)
+        assertTrue(Blendif.channelsFor(BlendColorspace.RAW).isEmpty())
+        assertTrue(Blendif.channelsFor(BlendColorspace.NONE).isEmpty())
+        // the default masks are the colorspace masks
+        assertEquals(Blendif.LAB_MASK, Blendif.defaultMask(BlendColorspace.LAB))
+        assertEquals(Blendif.RGB_MASK, Blendif.defaultMask(BlendColorspace.RGB_SCENE))
+        assertEquals(0, Blendif.defaultMask(BlendColorspace.RAW))
+        assertEquals(0f, Blendif.DEFAULT_RAMP[0], 0f)
+        assertEquals(1f, Blendif.DEFAULT_RAMP[3], 0f)
+    }
 }

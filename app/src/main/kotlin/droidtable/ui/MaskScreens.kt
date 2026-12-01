@@ -79,10 +79,13 @@ import droidtable.engine.EngineProtocol
 import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
 import kotlinx.coroutines.delay
+import droidtable.storage.BlendColorspace
+import droidtable.storage.Blendif
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
 import droidtable.storage.EllipsePoint
 import droidtable.storage.GradientPoint
+import droidtable.storage.MaskCombine
 import droidtable.storage.MaskForm
 import droidtable.storage.MaskStateBits
 import droidtable.storage.MaskType
@@ -424,6 +427,15 @@ private fun MaskControls(
                 Switch(checked = editor.blend.rasterMaskInvert != 0, onCheckedChange = { editor.change { editor.setRasterInvert(it) }; onChanged() })
             }
         }
+        // the parametric mask (blend_gui.c's blendif box, Roadmap_mask.md M4): mode switch, then the
+        // colorspace/channel/blend controls — no drawn forms involved
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Parametric mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = editor.blend.parametric, onCheckedChange = { editor.change { editor.setParametric(it) }; onChanged() })
+        }
+        if (editor.blend.parametric) {
+            ParametricControls(editor, revision, onChanged)
+        }
         val children = editor.children
         if (children.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -509,6 +521,122 @@ private fun MaskControls(
             if (shapeTool == null) SelectedCurveControls(editor, tools, onTools, revision, onChanged)
         }
     }
+}
+
+/**
+ * The parametric (blendif) section of the mask controls (Roadmap_mask.md M4; blend_gui.c's blendif box):
+ * the colorspace combo, the channel's in/out ramp + boost sliders and active/invert toggles, then the
+ * blend sliders and the combine combo. All edits go through [MaskEditor]'s undoable [MaskEditor.change].
+ */
+@Composable
+private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit) {
+    // the colorspace combo (blend_gui.c); RAW/NONE have no blendif channels
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Colorspace", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        var open by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton({ open = true }) {
+                Text(BlendColorspace.BLENDIF_COLORSPACES.firstOrNull { it.first == editor.blend.blendCst }?.second ?: "?")
+                Text(" ▾")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                BlendColorspace.BLENDIF_COLORSPACES.forEach { (cst, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        open = false
+                        editor.change { editor.setBlendCst(cst) }
+                        onChanged()
+                    })
+                }
+            }
+        }
+    }
+    val channels = editor.channels()
+    if (channels.isNotEmpty()) {
+        var tab by remember(editor.blend.blendCst, revision) { mutableStateOf(0) }
+        val ch = channels[tab.coerceIn(channels.indices)]
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Channel", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            var open by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton({ open = true }) {
+                    Text("${ch.label} (${ch.name})")
+                    Text(" ▾")
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    channels.forEachIndexed { i, c ->
+                        DropdownMenuItem(text = { Text("${c.label} (${c.name})") }, onClick = {
+                            open = false
+                            tab = i
+                        })
+                    }
+                }
+            }
+        }
+        for (inOut in 0..1) {
+            val p = ch.paramChannel(inOut)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (inOut == 0) "In" else "Out", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("active", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Switch(checked = editor.channelActive(p), onCheckedChange = { editor.change { editor.setChannelActive(p, it) }; onChanged() })
+                Text("invert", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Switch(checked = editor.channelInverted(p), onCheckedChange = { editor.change { editor.setChannelInverted(p, it) }; onChanged() })
+            }
+            if (ch.boostEnabled) {
+                ParametricSlider(editor, "boost-${editor.blend.blendCst}-${ch.label}-$inOut", revision,
+                    "Boost", editor.boostFactorOf(ch, inOut), Blendif.BOOST_MIN..Blendif.BOOST_MAX,
+                    { "%.1f EV".format(it) }, { setBoostFactor(ch, inOut, it) }, onChanged)
+            }
+            for (slot in 0..3) {
+                ParametricSlider(editor, "ramp-${editor.blend.blendCst}-${ch.label}-$inOut-$slot", revision,
+                    "${if (inOut == 0) "In" else "Out"} ramp ${slot + 1}", editor.blendifParam(p, slot),
+                    Blendif.PARAM_MIN..Blendif.PARAM_MAX, { "%.3f".format(it) }, { setBlendifParam(p, slot, it) }, onChanged)
+            }
+        }
+    }
+    // blend_gui.c's blend sliders
+    ParametricSlider(editor, "opacity", revision, "Opacity", editor.blend.opacity, 0f..100f, { "%.0f %%".format(it) }, { setOpacity(it) }, onChanged)
+    ParametricSlider(editor, "feather", revision, "Feather", editor.blend.featheringRadius, 0f..250f, { "%.0f px".format(it) }, { setFeatheringRadius(it) }, onChanged)
+    ParametricSlider(editor, "blur", revision, "Blur", editor.blend.blurRadius, 0f..100f, { "%.0f px".format(it) }, { setBlurRadius(it) }, onChanged)
+    ParametricSlider(editor, "contrast", revision, "Contrast", editor.blend.contrast, -1f..1f, { "%.0f %%".format(it * 100) }, { setContrast(it) }, onChanged)
+    ParametricSlider(editor, "brightness", revision, "Brightness", editor.blend.brightness, -1f..1f, { "%.0f %%".format(it * 100) }, { setBrightness(it) }, onChanged)
+    ParametricSlider(editor, "details", revision, "Details", editor.blend.details, -1f..1f, { "%.0f %%".format(it * 100) }, { setDetails(it) }, onChanged)
+    // the combine-masks combo (blend_gui.c shows it in parametric mode)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Combine", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        var open by remember { mutableStateOf(false) }
+        val current = editor.blend.maskCombine and (MaskCombine.INV or MaskCombine.INCL)
+        Box {
+            OutlinedButton({ open = true }) {
+                Text(MaskCombine.MODES.firstOrNull { it.first == current }?.second ?: "exclusive")
+                Text(" ▾")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                MaskCombine.MODES.forEach { (mode, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        open = false
+                        editor.change { editor.setMaskCombine(mode) }
+                        onChanged()
+                    })
+                }
+            }
+        }
+    }
+}
+
+/** One parametric slider: local state while dragging, committed as one undoable change on release. */
+@Composable
+private fun ParametricSlider(
+    editor: MaskEditor, key: String, revision: Int, label: String, value: Float,
+    range: ClosedFloatingPointRange<Float>, format: (Float) -> String,
+    onCommit: MaskEditor.(Float) -> Unit, onChanged: () -> Unit,
+) {
+    var v by remember(key, revision) { mutableStateOf(value) }
+    Text("$label: ${format(v)}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    Slider(
+        value = v, onValueChange = { v = it },
+        onValueChangeFinished = { editor.change { editor.onCommit(v) }; onChanged() },
+        valueRange = range,
+    )
 }
 
 private fun borderOf(p: droidtable.storage.MaskPoint): Float = when (p) {

@@ -5,6 +5,8 @@ import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
 import droidtable.storage.BlendColorspace
 import droidtable.storage.BlendParams
+import droidtable.storage.Blendif
+import droidtable.storage.MaskCombine
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
 import droidtable.storage.EllipsePoint
@@ -271,6 +273,77 @@ class MaskEditor(
     /** The currently selected source of [sources], or null ("no mask used"). */
     fun selectedRasterSource(sources: List<RasterSource>): RasterSource? =
         sources.firstOrNull { it.operation == blend.rasterMaskSource && it.priority == blend.rasterMaskInstance }
+
+    // ---- parametric mask (blend_gui.c's blendif box; no drawn forms involved, Roadmap_mask.md M4) ----
+
+    /**
+     * The parametric mask mode (blend_gui.c's mask-mode toggle "parametric mask"): on sets
+     * `mask_mode = ENABLED | CONDITIONAL` — keeping a drawn-mask bit, which gives MASK_CONDITIONAL —
+     * and, when no channel is active yet, the colorspace's default channel mask so the mask starts
+     * as darktable's default full ramp on every channel; off clears CONDITIONAL (and RASTER).
+     */
+    fun setParametric(on: Boolean) {
+        if (on) {
+            blend.maskMode = (blend.maskMode and MaskMode.RASTER.inv()) or MaskMode.ENABLED or MaskMode.CONDITIONAL
+            if (blend.blendif and 0xFFFF == 0) blend.blendif = Blendif.defaultMask(blend.blendCst)
+        } else {
+            blend.maskMode = blend.maskMode and (MaskMode.CONDITIONAL or MaskMode.RASTER).inv()
+        }
+    }
+
+    /** The blend colorspace (blend_gui.c's colorspace combo); only LAB/RGB display/RGB scene have blendif channels. */
+    fun setBlendCst(cst: Int) {
+        blend.blendCst = cst
+    }
+
+    /** The channel tabs of the current colorspace ([Blendif.channelsFor]); empty when blendif is unsupported. */
+    fun channels(): List<Blendif.Channel> = Blendif.channelsFor(blend.blendCst)
+
+    /** Toggles one blendif channel (index 0..14) in the `blendif` bitmask. */
+    fun setChannelActive(channel: Int, on: Boolean) {
+        val bit = 1 shl channel
+        blend.blendif = if (on) blend.blendif or bit else blend.blendif and bit.inv()
+    }
+
+    fun channelActive(channel: Int): Boolean = blend.blendif and (1 shl channel) != 0
+
+    /**
+     * The polarity (invert) bit of one blendif channel (blend_gui.c's polarity toggle sets bit
+     * `ch + 16`; `_blendif_compute_factor` then returns `1 - factor`).
+     */
+    fun setChannelInverted(channel: Int, on: Boolean) {
+        val bit = 1 shl (channel + 16)
+        blend.blendif = if (on) blend.blendif or bit else blend.blendif and bit.inv()
+    }
+
+    fun channelInverted(channel: Int): Boolean = blend.blendif and (1 shl (channel + 16)) != 0
+
+    /** One ramp point of [channel] (slot 0..3), coerced to 0..1 like the GUI's gradient slider. */
+    fun setBlendifParam(channel: Int, slot: Int, value: Float) = blend.setBlendifParam(channel, slot, value)
+
+    fun blendifParam(channel: Int, slot: Int): Float = blend.blendifParam(channel, slot)
+
+    /**
+     * The boost factor of the tab [ch]'s in (inOut 0) or out (inOut 1) param channel, as the GUI's EV
+     * slider shows it (0..18 EV; the channel's boost offset is added back for storage, blend_gui.c:1244/1305).
+     */
+    fun setBoostFactor(ch: Blendif.Channel, inOut: Int, ev: Float) =
+        blend.setBoostFactor(ch.paramChannel(inOut), ev.coerceIn(Blendif.BOOST_MIN, Blendif.BOOST_MAX) + ch.boostOffset)
+
+    fun boostFactorOf(ch: Blendif.Channel, inOut: Int): Float = blend.boostFactor(ch.paramChannel(inOut)) - ch.boostOffset
+
+    // blend_gui.c's blend sliders: opacity 0..100 %, feathering 0..250 px, blur 0..100 px, contrast/brightness/details -1..1
+    fun setOpacity(v: Float) { blend.opacity = v.coerceIn(0f, 100f) }
+    fun setFeatheringRadius(v: Float) { blend.featheringRadius = v.coerceIn(0f, 250f) }
+    fun setBlurRadius(v: Float) { blend.blurRadius = v.coerceIn(0f, 100f) }
+    fun setContrast(v: Float) { blend.contrast = v.coerceIn(-1f, 1f) }
+    fun setBrightness(v: Float) { blend.brightness = v.coerceIn(-1f, 1f) }
+    fun setDetails(v: Float) { blend.details = v.coerceIn(-1f, 1f) }
+
+    /** The blend-level combine mode (the INV/INCL bits of `mask_combine`; MASKS_POS is kept, blend_gui.c's masks_combine combo). */
+    fun setMaskCombine(mode: Int) {
+        blend.maskCombine = (blend.maskCombine and MaskCombine.MASKS_POS) or (mode and (MaskCombine.INV or MaskCombine.INCL))
+    }
 
     fun select(id: Int?) {
         if (id != selectedId) selectedPoint = null
