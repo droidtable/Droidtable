@@ -38,10 +38,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -65,7 +72,9 @@ import droidtable.R
 /**
  * The level image (ashift's rotation 0, no crop) with a fixed grid. In view A the user draws a line along something
  * that should be horizontal or vertical and drags its end dots; view B shows the image turned by the resulting
- * rotation, and the line can be drawn and dragged there too. X and the back gesture cancel, the check button applies
+ * rotation, and the line can be drawn and dragged there too. While the line is drawn or an end dot is dragged, a loupe
+ * magnifies the finger's surroundings (3x, in the top corner away from it) so the endpoints can be placed precisely,
+ * like the mask editor's loupe. X and the back gesture cancel, the check button applies
  * the rotation. The magnifier button switches to zoom mode: pinch, drag and double-tap then only zoom and move the
  * image ([ViewTransform]) and the line is not touched. Like the other editors, landscape puts the menu bar as a
  * vertical strip on the right screen edge; the angle and the hint then overlay the canvas.
@@ -239,7 +248,11 @@ private fun RotateCanvas(
     val dotPx = with(density) { 6.dp.toPx() }
     val linePx = with(density) { 2.dp.toPx() }
     val gridPx = with(density) { 40.dp.toPx() }
+    val loupePx = with(density) { 64.dp.toPx() }
+    val marginPx = with(density) { 12.dp.toPx() }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    // the loupe: the finger's canvas position while the line is drawn or an end dot is dragged
+    var loupe by remember(editor) { mutableStateOf<Offset?>(null) }
     // read live in the gesture handlers (the pointerInput keys do not include the transform)
     val currentTransform by rememberUpdatedState(transform)
     // the scale-1 fit keeps the inset margin; zoom/pan is clamped against the full canvas, like the mask editor
@@ -279,14 +292,17 @@ private fun RotateCanvas(
                     if (!v.usable) return@awaitEachGesture
                     fun point(o: Offset) = RotateEditor.Point(v.fractionX(o.x), v.fractionY(o.y))
                     editor.press(point(down.position), v.width, v.height, touchPx)
+                    loupe = down.position
                     down.consume()
                     onChanged()
                     drag(down.id) { change ->
                         editor.drag(point(change.position))
+                        loupe = change.position
                         change.consume()
                         onChanged()
                     }
                     editor.release()
+                    loupe = null
                     onChanged()
                 }
             }
@@ -302,37 +318,59 @@ private fun RotateCanvas(
         val v = viewport(transform)
         if (!v.usable) return@Canvas
         val centre = Offset(v.left + v.width / 2, v.top + v.height / 2)
-        clipRect(v.left, v.top, v.left + v.width, v.top + v.height) {
-            val turn = editor.displayTurn(v.width, v.height)
-            rotate(turn, pivot = centre) {
-                drawImage(
-                    image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()),
-                    dstSize = IntSize(v.width.toInt(), v.height.toInt()),
-                )
+        // the photo, grid and line; [k] is the loupe's magnification (line widths stay)
+        fun DrawScope.scene(k: Float) {
+            clipRect(v.left, v.top, v.left + v.width, v.top + v.height) {
+                val turn = editor.displayTurn(v.width, v.height)
+                rotate(turn, pivot = centre) {
+                    drawImage(
+                        image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()),
+                        dstSize = IntSize(v.width.toInt(), v.height.toInt()),
+                    )
+                }
+            }
+            val grid = Color.White.copy(alpha = 0.35f)
+            var x = centre.x % gridPx
+            while (x < size.width) {
+                if (x >= v.left && x <= v.left + v.width) drawLine(grid, Offset(x, v.top), Offset(x, v.top + v.height), linePx / 2 / k)
+                x += gridPx
+            }
+            var y = centre.y % gridPx
+            while (y < size.height) {
+                if (y >= v.top && y <= v.top + v.height) drawLine(grid, Offset(v.left, y), Offset(v.left + v.width, y), linePx / 2 / k)
+                y += gridPx
+            }
+            val a = editor.start
+            val b = editor.end
+            if (a != null && b != null) {
+                val sa = editor.shown(a, v.width, v.height)
+                val sb = editor.shown(b, v.width, v.height)
+                val pa = Offset(v.pixelX(sa.x), v.pixelY(sa.y))
+                val pb = Offset(v.pixelX(sb.x), v.pixelY(sb.y))
+                val colour = if (editor.lengthPx(v.width, v.height) < RotateEditor.MIN_LINE_PX) Color.Gray else Color.Yellow
+                drawLine(colour, pa, pb, linePx / k)
+                drawCircle(colour, dotPx / k, pa)
+                drawCircle(colour, dotPx / k, pb)
             }
         }
-        val grid = Color.White.copy(alpha = 0.35f)
-        var x = centre.x % gridPx
-        while (x < size.width) {
-            if (x >= v.left && x <= v.left + v.width) drawLine(grid, Offset(x, v.top), Offset(x, v.top + v.height), linePx / 2)
-            x += gridPx
-        }
-        var y = centre.y % gridPx
-        while (y < size.height) {
-            if (y >= v.top && y <= v.top + v.height) drawLine(grid, Offset(v.left, y), Offset(v.left + v.width, y), linePx / 2)
-            y += gridPx
-        }
-        val a = editor.start
-        val b = editor.end
-        if (a != null && b != null) {
-            val sa = editor.shown(a, v.width, v.height)
-            val sb = editor.shown(b, v.width, v.height)
-            val pa = Offset(v.pixelX(sa.x), v.pixelY(sa.y))
-            val pb = Offset(v.pixelX(sb.x), v.pixelY(sb.y))
-            val colour = if (editor.lengthPx(v.width, v.height) < RotateEditor.MIN_LINE_PX) Color.Gray else Color.Yellow
-            drawLine(colour, pa, pb, linePx)
-            drawCircle(colour, dotPx, pa)
-            drawCircle(colour, dotPx, pb)
+        scene(1f)
+        // the loupe: 3x around the finger, in the top corner away from it (like the mask editor's)
+        loupe?.let { f ->
+            val k = 3f
+            val center = if (f.x < size.width / 2f) Offset(size.width - loupePx - marginPx, loupePx + marginPx)
+            else Offset(loupePx + marginPx, loupePx + marginPx)
+            val clip = Path().apply { addOval(Rect(center, loupePx)) }
+            clipPath(clip) {
+                drawRect(Color.Black, topLeft = center - Offset(loupePx, loupePx), size = Size(2 * loupePx, 2 * loupePx))
+                withTransform({
+                    translate(center.x - f.x * k, center.y - f.y * k)
+                    scale(k, k, pivot = Offset.Zero)
+                }) { scene(k) }
+            }
+            drawCircle(Color.White, loupePx, center, style = Stroke(linePx))
+            val arm = dotPx * 1.5f
+            drawLine(Color(0xFFFFB300), center - Offset(arm, 0f), center + Offset(arm, 0f), strokeWidth = linePx / 2f)
+            drawLine(Color(0xFFFFB300), center - Offset(0f, arm), center + Offset(0f, arm), strokeWidth = linePx / 2f)
         }
     }
 }
