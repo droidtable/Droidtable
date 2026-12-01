@@ -284,14 +284,16 @@ class MaskEditsTest(unittest.TestCase):
         with self.assertRaises(XmpError):
             decode_mask_forms(encode_mask_forms([dict(forms[0], formid=0)]))
 
-    def test_mask_edit_folded_into_last_item_appends_form_rows_at_its_num(self):
+    def test_drawn_mask_edit_on_last_item_appends_item_and_rows_at_new_num(self):
+        # include_masks never merges: even with params equal to the last item, the native writer appends
+        # a new history item (num 2) and snapshots one masks_history row per form at num 2
         drawn = self.blend(3, 100)  # ENABLED | MASK, group 100
         base = [self.item("exposure", "0000803f", 0), self.item("exposure", "22", 1, blend=drawn.hex())]
         old_masks = self.circle_form(50, 1) + self.group_form(100, 1, [(50, 3)])
         before = self.write("before.xmp", self.document(base, 2, f"<dt:masks_history><rdf:Seq>{old_masks}</rdf:Seq></dt:masks_history>"))
 
         new_blend = self.blend(7, 100, blendif=0x400)  # drawn + parametric
-        params = self.write("params.bin", bytes.fromhex("22"))  # unchanged params -> folded in place
+        params = self.write("params.bin", bytes.fromhex("22"))  # unchanged params -> still appended
         blend_file = self.write("blend.bin", new_blend)
         forms = [
             {"formid": 50, "type": 1, "name": "circle #50", "version": 6, "source": (0.0, 0.0), "nb": 1,
@@ -301,33 +303,81 @@ class MaskEditsTest(unittest.TestCase):
         ]
         masks_tlv = self.write("masks.tlv", encode_mask_forms(forms))
 
-        new_rows = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 1, [(50, 3)])
+        new_rows = self.circle_form(50, 2, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 2, [(50, 3)])
         after = self.write("after.xmp", self.document(
-            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            base + [self.item("exposure", "22", 2, blend=new_blend.hex())], 3,
             f"<dt:masks_history><rdf:Seq>{old_masks}{new_rows}</rdf:Seq></dt:masks_history>"))
         edits = [{"operation": "exposure", "params": str(params), "priority": 0,
                   "blend": str(blend_file), "masks_tlv": str(masks_tlv)}]
         self.assertTrue(compare_edits(before, after, edits)["equal"])
+
+        # the folded variant (rows at the old num 1, no appended item) is not accepted
+        folded_rows = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 1, [(50, 3)])
+        folded = self.write("folded.xmp", self.document(
+            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{folded_rows}</rdf:Seq></dt:masks_history>"))
+        self.assertFalse(compare_edits(before, folded, edits)["equal"])
 
         # wrong blend bytes in the staged item
         wrong = after.read_bytes().replace(new_blend.hex().encode(), self.blend(3, 100).hex().encode())
         after.write_bytes(wrong)
         self.assertFalse(compare_edits(before, after, edits)["equal"])
         after.write_bytes(self.document(
-            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            base + [self.item("exposure", "22", 2, blend=new_blend.hex())], 3,
             f"<dt:masks_history><rdf:Seq>{old_masks}{new_rows}</rdf:Seq></dt:masks_history>"))
         # a missing form row
-        short = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02)
+        short = self.circle_form(50, 2, 0.6, 0.6, 0.2, 0.02)
         after.write_bytes(self.document(
-            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            base + [self.item("exposure", "22", 2, blend=new_blend.hex())], 3,
             f"<dt:masks_history><rdf:Seq>{old_masks}{short}</rdf:Seq></dt:masks_history>"))
         self.assertFalse(compare_edits(before, after, edits)["equal"])
         # rows at the wrong num
-        wrong_num = self.circle_form(50, 0, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 0, [(50, 3)])
+        wrong_num = self.circle_form(50, 1, 0.6, 0.6, 0.2, 0.02) + self.group_form(100, 1, [(50, 3)])
         after.write_bytes(self.document(
-            [base[0], self.item("exposure", "22", 1, blend=new_blend.hex())], 2,
+            base + [self.item("exposure", "22", 2, blend=new_blend.hex())], 3,
             f"<dt:masks_history><rdf:Seq>{old_masks}{wrong_num}</rdf:Seq></dt:masks_history>"))
         self.assertFalse(compare_edits(before, after, edits)["equal"])
+
+    def test_heal_source_change_with_equal_params_appends_item_and_moves_src_row(self):
+        # retouch stores the clone/heal source only in mask_src: moving it is a drawn-mask edit whose
+        # params equal the last history item — the writer still appends a new item and snapshots the
+        # forms (with the new source) at the new num
+        drawn = self.blend(3, 100)
+        base = [self.item("exposure", "0000803f", 0), self.item("exposure", "22", 1, blend=drawn.hex())]
+        old_masks = self.circle_form(50, 1) + self.group_form(100, 1, [(50, 3)])
+        before = self.write("before.xmp", self.document(base, 2, f"<dt:masks_history><rdf:Seq>{old_masks}</rdf:Seq></dt:masks_history>"))
+
+        params = self.write("params.bin", bytes.fromhex("22"))
+        blend_file = self.write("blend.bin", drawn)
+        new_src = struct.pack("<ff", 0.7, 0.7).hex()
+        circle_points = struct.pack("<ffff", 0.5, 0.5, 0.1, 0.02)
+        forms = [
+            {"formid": 50, "type": 1, "name": "circle #50", "version": 6, "source": (0.7, 0.7), "nb": 1,
+             "points": circle_points},
+            {"formid": 100, "type": 12, "name": "group `100'", "version": 6, "source": (0.0, 0.0), "nb": 1,
+             "points": struct.pack("<iiif", 50, 100, 3, 1.0)},
+        ]
+        masks_tlv = self.write("masks.tlv", encode_mask_forms(forms))
+
+        new_rows = self.mask_li(50, 1, "circle #50", circle_points, 1, 2, src=new_src) \
+            + self.group_form(100, 2, [(50, 3)])
+        after = self.write("after.xmp", self.document(
+            base + [self.item("exposure", "22", 2, blend=drawn.hex())], 3,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{new_rows}</rdf:Seq></dt:masks_history>"))
+        edits = [{"operation": "exposure", "params": str(params), "priority": 0,
+                  "blend": str(blend_file), "masks_tlv": str(masks_tlv)}]
+        self.assertTrue(compare_edits(before, after, edits)["equal"])
+
+        # folded into the last item (src row at the old num, no appended item): not accepted, and the
+        # difference count is the 4 the app reported (history_end, history length, two mask_num rows)
+        folded_rows = self.mask_li(50, 1, "circle #50", circle_points, 1, 1, src=new_src) \
+            + self.group_form(100, 1, [(50, 3)])
+        folded = self.write("folded.xmp", self.document(
+            [base[0], self.item("exposure", "22", 1, blend=drawn.hex())], 2,
+            f"<dt:masks_history><rdf:Seq>{old_masks}{folded_rows}</rdf:Seq></dt:masks_history>"))
+        report = compare_edits(before, folded, edits)
+        self.assertFalse(report["equal"])
+        self.assertEqual(4, report["differenceCount"])
 
     def test_mask_edit_with_new_params_appends_item_and_rows_at_new_num(self):
         drawn = self.blend(3, 100)

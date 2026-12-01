@@ -380,8 +380,10 @@ def compare_edits(before, after, edits):
 
     A mask edit (Roadmap_mask.md M1-M3) additionally carries "blend" (path to the new 420-byte
     blendop_params) and optionally "masks_tlv" (path to the complete resulting form list in the TLV
-    format of encode_mask_forms/decode_mask_forms): the appended (or in-place folded) history item
-    gets the new blendop blob, and masks_history gains one row per form with that item's num."""
+    format of encode_mask_forms/decode_mask_forms): the appended history item gets the new blendop
+    blob, and masks_history gains one row per form with that item's num. A drawn-mask edit never
+    folds into the last item (include_masks forces a new item); only a parametric-only edit without
+    forms merges when the params are equal."""
     canonical_xmp(before)
     canonical_xmp(after)
     source = ET.parse(before).getroot()
@@ -465,9 +467,11 @@ def compare_edits(before, after, edits):
             enabled = "1" if edit.get("enabled", True) else "0"
             name = edit.get("name")
             last = list(history)[-1]
-            if matches[-1] is last and _decode_payload(last.get(dt + "params")) == bytes.fromhex(params):
+            if mask_forms is None and matches[-1] is last and _decode_payload(last.get(dt + "params")) == bytes.fromhex(params):
                 # darktable folds an edit with equal params into the last history item of the instance: it changes
-                # in place (switching a module on or off right after its last change); nothing is appended
+                # in place (switching a module on or off right after its last change); nothing is appended.
+                # A drawn-mask edit never merges (include_masks forces a new item that snapshots the form
+                # set), so it appends below even with equal params.
                 last.set(dt + "enabled", enabled)
                 if name is not None:
                     last.set(dt + "multi_name", name)
@@ -475,8 +479,6 @@ def compare_edits(before, after, edits):
                 if blend is not None:
                     last.set(dt + "blendop_version", DEFAULT_BLEND_VERSION)
                     last.set(dt + "blendop_params", blend.hex())
-                    if mask_forms is not None:
-                        _append_mask_rows(description, mask_forms, int(last.get(dt + "num", str(len(history) - 1))))
                 continue
             appended = copy.deepcopy(matches[-1])
             # "enabled" (default true) is the instance's state after the edit; switching a module off or on is an edit

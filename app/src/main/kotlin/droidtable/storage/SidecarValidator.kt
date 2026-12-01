@@ -212,11 +212,13 @@ object SidecarValidator {
             }
             val appended: Element
             if (template != null) {
-                if (template === items.last() &&
+                if (edit.masks == null && template === items.last() &&
                     XmpCanonical.decodeBlob(template.getAttributeNS(dt, "params")).contentEquals(edit.params)
                 ) {
                     // darktable folds an edit with equal params into the last item of the instance: it changes in
                     // place (switching a module on or off right after its last change) and nothing is appended.
+                    // A drawn-mask edit never merges (include_masks forces a new item that snapshots the form
+                    // set), so it falls through to the append below even with equal params.
                     template.setAttributeNS(dt, "darktable:enabled", if (edit.enabled) "1" else "0")
                     if (edit.name != null) {
                         template.setAttributeNS(dt, "darktable:multi_name", edit.name)
@@ -225,10 +227,6 @@ object SidecarValidator {
                     if (edit.blend != null) {
                         template.setAttributeNS(dt, "darktable:blendop_version", BlendParams.VERSION.toString())
                         template.setAttributeNS(dt, "darktable:blendop_params", XmpCanonical.hex(edit.blend))
-                        if (edit.masks != null) {
-                            val num = template.getAttributeNS(dt, "num").toIntOrNull() ?: items.size - 1
-                            appendMaskRows(description, edit.masks, num)
-                        }
                     }
                     continue
                 }

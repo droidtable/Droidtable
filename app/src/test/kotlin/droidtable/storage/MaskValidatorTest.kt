@@ -11,9 +11,10 @@ import org.junit.Test
 
 /**
  * M1 (Roadmap_mask.md): [SidecarEdit] mask payloads and the [SidecarValidator] rules that accept
- * exactly what the native mask writer produces — one history item (appended, or folded into the
- * last one when the params are unchanged) carrying the new blendop blob, plus one `masks_history`
- * row per form of the edit's complete form list, all with that item's num.
+ * exactly what the native mask writer produces — one appended history item carrying the new blendop
+ * blob, plus one `masks_history` row per form of the edit's complete form list, all with that item's
+ * num. A drawn-mask edit never folds into the last item (include_masks forces a new item, even with
+ * unchanged params); only a parametric-only edit (no drawn forms) merges when the params are equal.
  */
 class MaskValidatorTest {
     private val dt = XmpCanonical.DT_NS
@@ -48,6 +49,10 @@ class MaskValidatorTest {
 
     /** The same form registered at another history num (MaskForm is immutable, so rebuild it). */
     private fun MaskForm.at(num: Int) = MaskForm(num, formid, type, name, version, source, pointsBlob, nb)
+
+    /** The same form with another clone/heal source point (mask_src), rebuilt like [at]. */
+    private fun MaskForm.withSource(x: Float, y: Float) =
+        MaskForm(num, formid, type, name, version, floatArrayOf(x, y), pointsBlob, nb)
 
     private fun entryOf(form: MaskForm) = TestXmp.MaskEntry(
         form.num, form.formid, form.type, form.name, form.version,
@@ -104,10 +109,11 @@ class MaskValidatorTest {
         assertEquals(2, edit.masks!!.size)
     }
 
-    // ---- validator: merged (in-place) mask edit ------------------------------
+    // ---- validator: drawn-mask edit on the last instance appends (never merges) --
 
     @Test
-    fun maskEditOnTheLastInstanceIsFoldedInPlaceWithMaskRowsAtItsNum() {
+    fun drawnMaskEditOnTheLastInstanceAppendsAnItemAndRowsAtTheNewNumEvenWithEqualParams() {
+        val openedBlend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100 }
         val blend = blendHex {
             maskMode = MaskMode.ENABLED or MaskMode.MASK or MaskMode.CONDITIONAL
             maskId = 100
@@ -119,9 +125,22 @@ class MaskValidatorTest {
         val forms = listOf(movedCircle, ellipse, newGroup)
         val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(blend), masks = forms)
 
-        // the native writer folds the edit into the last item (params unchanged): blend replaced in
-        // place, history_end unchanged, and one masks_history row per form with num 1
+        // include_masks never merges: the native writer appends a copy of the last item (num 2) with the
+        // new blend and snapshots one masks_history row per form at num 2, even though the params equal
+        // the last item's
         val staged = TestXmp.build(
+            items = listOf(
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = openedBlend, modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
+            ),
+            maskEntries = openedMasks + forms.map { entryOf(it.at(2)) },
+            currentHash = TestXmp.HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened(openedBlend), staged, edit))
+
+        // a staged file that folded the edit into the last item (rows at num 1, no appended item) is rejected
+        val folded = TestXmp.build(
             items = listOf(
                 TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
                 TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
@@ -129,7 +148,47 @@ class MaskValidatorTest {
             maskEntries = openedMasks + forms.map { entryOf(it.at(1)) },
             currentHash = TestXmp.HASH_B,
         )
-        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened(), staged, edit))
+        val r = SidecarValidator.validate(opened(openedBlend), folded, edit) as SidecarValidation.Rejected
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, r.reason)
+    }
+
+    // ---- validator: heal-source change (params equal, only mask_src moves) ----
+
+    @Test
+    fun healSourceChangeWithEqualParamsAppendsAnItemAndAcceptsRowsAtTheNewNum() {
+        // retouch stores the clone/heal source only in the form's mask_src: moving it is a drawn-mask
+        // edit whose params equal the last history item, and the native writer still appends a new item
+        // that snapshots the forms at the new num
+        val openedBlend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100 }
+        val movedSource = circle50.withSource(0.7f, 0.7f)
+        val forms = listOf(movedSource, group100)
+        val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(openedBlend), masks = forms)
+
+        val staged = TestXmp.build(
+            items = listOf(
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = openedBlend, modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = openedBlend, modversion = 7),
+            ),
+            maskEntries = openedMasks + forms.map { entryOf(it.at(2)) },
+            currentHash = TestXmp.HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened(openedBlend), staged, edit))
+
+        // the folded staged file (rows at the old num, no appended item) is rejected with exactly the
+        // four differences the app reported: history_end, history length, and the two mask_num rows
+        val folded = TestXmp.build(
+            items = listOf(
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = openedBlend, modversion = 7),
+            ),
+            maskEntries = openedMasks + forms.map { entryOf(it.at(1)) },
+            currentHash = TestXmp.HASH_B,
+        )
+        val r = SidecarValidator.validate(opened(openedBlend), folded, edit) as SidecarValidation.Rejected
+        assertEquals(RejectReason.UNAPPROVED_CHANGE, r.reason)
+        assertEquals("4 unapproved semantic difference(s)", r.detail)
+        assertEquals(4, r.paths.size)
     }
 
     @Test
@@ -191,24 +250,24 @@ class MaskValidatorTest {
         val blend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100 }
         val forms = listOf(circleForm(50, 0.6f, 0.6f, 0.2f, 0.02f), group100)
         val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(blend), masks = forms)
-        val baseItems = listOf(
-            TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
-            TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
-        )
-
+        // the correct staged shape: the edit appends a third item (num 2) carrying the blend blob
         fun staged(maskEntries: List<TestXmp.MaskEntry>, itemBlend: String = blend) = TestXmp.build(
-            items = baseItems.map { if (it.operation == "exposure") TestXmp.Item(it.operation, it.priority, it.params, it.name, itemBlend, it.modversion, it.enabled, it.handEdited) else it },
+            items = listOf(
+                TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "01", modversion = 3),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = itemBlend, modversion = 7),
+            ),
             maskEntries = maskEntries, currentHash = TestXmp.HASH_B,
         )
 
         // correct rows but different blend bytes in the staged item
-        val wrongBlend = staged(openedMasks + forms.map { entryOf(it.at(1)) },
+        val wrongBlend = staged(openedMasks + forms.map { entryOf(it.at(2)) },
             itemBlend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100; opacity = 80f })
         assertEquals(RejectReason.UNAPPROVED_CHANGE,
             (SidecarValidator.validate(opened(), wrongBlend, edit) as SidecarValidation.Rejected).reason)
 
         // a missing form row
-        val missingRow = staged(openedMasks + listOf(entryOf(forms[0].at(1))))
+        val missingRow = staged(openedMasks + listOf(entryOf(forms[0].at(2))))
         assertEquals(RejectReason.UNAPPROVED_CHANGE,
             (SidecarValidator.validate(opened(), missingRow, edit) as SidecarValidation.Rejected).reason)
 
@@ -218,13 +277,13 @@ class MaskValidatorTest {
             (SidecarValidator.validate(opened(), wrongNum, edit) as SidecarValidation.Rejected).reason)
 
         // an extra row
-        val extraRow = staged(openedMasks + forms.map { entryOf(it.at(1)) } + entryOf(ellipseForm(60, num = 1)))
+        val extraRow = staged(openedMasks + forms.map { entryOf(it.at(2)) } + entryOf(ellipseForm(60, num = 2)))
         assertEquals(RejectReason.UNAPPROVED_CHANGE,
             (SidecarValidator.validate(opened(), extraRow, edit) as SidecarValidation.Rejected).reason)
 
         // changed point bytes in a row
         val changedPoints = staged(openedMasks + listOf(
-            entryOf(circleForm(50, 0.61f, 0.6f, 0.2f, 0.02f, num = 1)), entryOf(group100.at(1))))
+            entryOf(circleForm(50, 0.61f, 0.6f, 0.2f, 0.02f, num = 2)), entryOf(group100.at(2))))
         assertEquals(RejectReason.UNAPPROVED_CHANGE,
             (SidecarValidator.validate(opened(), changedPoints, edit) as SidecarValidation.Rejected).reason)
     }
@@ -242,7 +301,8 @@ class MaskValidatorTest {
 
     @Test
     fun maskEditOnASidecarWithoutMasksHistoryCreatesTheElement() {
-        // opened has no masks_history at all; the edit adds circle+group, the staged file gains the element
+        // opened has no masks_history at all; the edit appends a history item and the staged file gains
+        // the masks_history element with one row per form at the appended item's num
         val plainOpened = TestXmp.build(items = listOf(
             TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
         ))
@@ -250,8 +310,11 @@ class MaskValidatorTest {
         val forms = listOf(circle50, group100)
         val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(blend), masks = forms)
         val staged = TestXmp.build(
-            items = listOf(TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7)),
-            maskEntries = forms.map { entryOf(it.at(0)) },
+            items = listOf(
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
+            ),
+            maskEntries = forms.map { entryOf(it.at(1)) },
             currentHash = TestXmp.HASH_B,
         )
         assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(plainOpened, staged, edit))
