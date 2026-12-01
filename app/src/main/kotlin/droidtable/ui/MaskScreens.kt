@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -165,10 +166,14 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
             MaskSideMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, undoRedo)
         }
     } else {
+        // portrait: the controls (shape buttons, sliders, raster box) may take at most HALF of the
+        // screen height — the panel scrolls internally — so the other half always stays free for the
+        // image; the canvas takes the rest via weight(1f)
+        val maxControls = LocalConfiguration.current.screenHeightDp.dp * 0.5f
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, undoRedo)
             canvas(Modifier.weight(1f).fillMaxWidth())
-            controls(Modifier.fillMaxWidth())
+            controls(Modifier.fillMaxWidth().heightIn(max = maxControls))
         }
     }
 }
@@ -369,13 +374,17 @@ private fun MaskControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         check(revision >= 0)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SHAPE_BUTTONS.forEach { (shape, icon, label) ->
-                FilterChip(
-                    selected = shapeTool == shape,
-                    onClick = { onShapeTool(if (shapeTool == shape) null else shape) },
-                    label = { Icon(painterResource(icon), label, Modifier.size(20.dp)) },
-                )
+        // while a form is selected, the add-shape buttons stay hidden: the canvas tap outside any form
+        // (or the selected child chip) deselects first
+        if (editor.selectedId == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SHAPE_BUTTONS.forEach { (shape, icon, label) ->
+                    FilterChip(
+                        selected = shapeTool == shape,
+                        onClick = { onShapeTool(if (shapeTool == shape) null else shape) },
+                        label = { Icon(painterResource(icon), label, Modifier.size(20.dp)) },
+                    )
+                }
             }
         }
         PathBrushToolBar(editor, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
@@ -421,7 +430,8 @@ private fun MaskControls(
                 children.forEach { (point, form) ->
                     FilterChip(
                         selected = editor.selectedId == point.formId,
-                        onClick = { editor.select(point.formId); onChanged() },
+                        // tapping the selected chip deselects it, like a canvas tap outside any form
+                        onClick = { editor.select(if (editor.selectedId == point.formId) null else point.formId); onChanged() },
                         label = { Text(form?.name ?: "#${point.formId}") },
                     )
                 }
@@ -857,10 +867,30 @@ internal fun MaskCanvas(
             }
         }
         .pointerInput(editor, bitmap) {
-            // double tap: zoom in at the tap, or back to the fit when already zoomed
-            detectTapGestures(onDoubleTap = { at ->
-                onTransform(currentTransform.doubleTapped(at.x, at.y, viewW(), viewH(), fit()))
-            })
+            detectTapGestures(
+                onTap = { at ->
+                    // a tap outside every form deselects the selected mask (with no shape tool armed,
+                    // where taps place corners/strokes instead); taps on a form are consumed by the
+                    // drag handler above and never reach here
+                    if (currentTool != null) return@detectTapGestures
+                    val v = viewport(currentTransform)
+                    if (!v.usable) return@detectTapGestures
+                    val fx = v.fractionX(at.x)
+                    val fy = v.fractionY(at.y)
+                    val (mx, my) = mapping.toModule(fx, fy)
+                    val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
+                    val hit = editor.pointHitAt(mx, my, tol) != null ||
+                        editor.children.any { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+                    if (!hit && editor.selectedId != null) {
+                        editor.select(null)
+                        onChanged()
+                    }
+                },
+                // double tap: zoom in at the tap, or back to the fit when already zoomed
+                onDoubleTap = { at ->
+                    onTransform(currentTransform.doubleTapped(at.x, at.y, viewW(), viewH(), fit()))
+                },
+            )
         },
     ) {
         check(revision >= 0)
