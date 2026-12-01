@@ -255,7 +255,7 @@ private fun RotateCanvas(
     var loupe by remember(editor) { mutableStateOf<Offset?>(null) }
     // read live in the gesture handlers (the pointerInput keys do not include the transform)
     val currentTransform by rememberUpdatedState(transform)
-    // the scale-1 fit keeps the inset margin; zoom/pan is clamped against the full canvas, like the mask editor
+    // the scale-1 fit keeps the inset margin; pan is free against the full canvas, like the mask editor
     fun fit() = ViewTransform.fit(
         (canvasSize.width - 2 * insetPx).toFloat().coerceAtLeast(0f),
         (canvasSize.height - 2 * insetPx).toFloat().coerceAtLeast(0f),

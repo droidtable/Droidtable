@@ -50,35 +50,42 @@ class ViewTransformTest {
     }
 
     @Test
-    fun panningStopsWhereTheImageEdgeMeetsTheViewport() {
+    fun panningCanPushTheImageFullyOffScreen() {
         val t = ViewTransform(2f)
-        // at 2x the image is 2000 wide in a 1000 wide viewport: 500 either way
-        assertEquals(500f, t.pannedBy(10_000f, 0f, w, h, fit).offsetX, 0.01f)
-        assertEquals(-500f, t.pannedBy(-10_000f, 0f, w, h, fit).offsetX, 0.01f)
-        // vertically the fitted height (667) doubles to 1334 in 800: half the surplus either way
-        assertEquals((2f * fit.height - h) / 2, t.pannedBy(0f, 10_000f, w, h, fit).offsetY, 0.01f)
+        // at 2x the image is 2000 wide in a 1000 wide viewport: it can move until it lies fully outside:
+        // (1000 + 2000) / 2 = 1500 either way
+        assertEquals(1500f, t.pannedBy(10_000f, 0f, w, h, fit).offsetX, 0.01f)
+        assertEquals(-1500f, t.pannedBy(-10_000f, 0f, w, h, fit).offsetX, 0.01f)
+        // vertically the fitted height (667) doubles to 1334 in 800: (800 + 1334) / 2
+        assertEquals((h + 2f * fit.height) / 2, t.pannedBy(0f, 10_000f, w, h, fit).offsetY, 0.01f)
         assertEquals(30f, t.pannedBy(30f, 0f, w, h, fit).offsetX, 0.01f)
     }
 
     @Test
-    fun anImageSmallerThanTheViewportCannotBePanned() {
-        // 1.0x: the fitted image is 666.67 high in 800, so no vertical pan; 1000 wide, so no horizontal pan either
+    fun anImageThatFitsTheViewportCanBePannedFreely() {
+        // 1.0x: the fitted image is 1000 x 666.67 in 1000 x 800 — smaller than the viewport, but still draggable
         val t = ViewTransform().pannedBy(120f, -80f, w, h, fit)
-        assertEquals(0f, t.offsetX, 0f)
-        assertEquals(0f, t.offsetY, 0f)
-        // at 1.1x it is 734 high in 800: still none vertically, but 50 horizontally
-        val s = ViewTransform(1.1f).pannedBy(500f, 500f, w, h, fit)
-        assertEquals(50f, s.offsetX, 0.01f)
-        assertEquals(0f, s.offsetY, 0.01f)
+        assertEquals(120f, t.offsetX, 0.01f)
+        assertEquals(-80f, t.offsetY, 0.01f)
+        assertTrue(t.panned)
+        assertFalse(t.zoomed)
+        // a huge drag moves it until it lies fully outside: (1000 + 1000)/2 and (800 + 666.67)/2
+        val far = ViewTransform().pannedBy(10_000f, 10_000f, w, h, fit)
+        assertEquals((w + fit.width) / 2, far.offsetX, 0.01f)
+        assertEquals((h + fit.height) / 2, far.offsetY, 0.01f)
     }
 
     @Test
-    fun zoomingOutRecentersTheImage() {
+    fun zoomingOutKeepsTheFocusedPointAndClampsToTheFreeLimits() {
         val panned = ViewTransform(4f).pannedBy(-1500f, 0f, w, h, fit)
         assertEquals(-1500f, panned.offsetX, 0.01f)
         val out = panned.zoomedBy(0.25f, 500f, 400f, w, h, fit)
         assertEquals(1f, out.scale, 0f)
-        assertEquals(0f, out.offsetX, 0f)
+        // the offset scales with k = 0.25 about the focus at the viewport center: -1500 * 0.25 = -375,
+        // within the free limit (1000 + 1000)/2 = 1000 at scale 1, so it is not recentered
+        assertEquals(-375f, out.offsetX, 0.01f)
+        assertEquals(0f, out.offsetY, 0f)
+        assertTrue(out.panned)
     }
 
     @Test
@@ -91,6 +98,23 @@ class ViewTransformTest {
         val back = zoomed.doubleTapped(900f, 300f, w, h, fit)
         assertFalse(back.zoomed)
         assertEquals(0f, back.offsetX, 0f)
+    }
+
+    @Test
+    fun doubleTapCentersAPannedImageBack() {
+        // panned at the fit scale: double-tap centers it instead of zooming
+        val panned = ViewTransform().pannedBy(300f, -200f, w, h, fit)
+        val centered = panned.doubleTapped(500f, 400f, w, h, fit)
+        assertEquals(1f, centered.scale, 0f)
+        assertEquals(0f, centered.offsetX, 0f)
+        assertEquals(0f, centered.offsetY, 0f)
+        assertFalse(centered.zoomed)
+        assertFalse(centered.panned)
+        // zoomed AND panned: double-tap resets to the plain fitted view as well
+        val both = ViewTransform(3f, 400f, 100f).doubleTapped(500f, 400f, w, h, fit)
+        assertEquals(1f, both.scale, 0f)
+        assertEquals(0f, both.offsetX, 0f)
+        assertEquals(0f, both.offsetY, 0f)
     }
 
     @Test
@@ -108,22 +132,24 @@ class ViewTransformTest {
 
     @Test
     fun resizingReclampsWhenTheNewViewIsTighter() {
-        val t = ViewTransform(2f, 500f, 0f) // at the right edge in the 1000-wide view
+        val t = ViewTransform(2f, 1500f, 0f) // fully off-screen right in the 1000-wide view (limit 1500)
         val newW = 600f
         val newFit = ViewTransform.fit(newW, h, 1024, 683) // 600 x 400
         val r = t.resizedTo(w, h, newW, h, newFit)
-        // the compensated offset would be 500 + 200 = 700, but the new limit is (2*600 - 600)/2 = 300
-        assertEquals(300f, r.offsetX, 0.01f)
+        // the compensated offset would be 1500 + 200 = 1700, but the new free limit is (600 + 2*600)/2 = 900
+        assertEquals(900f, r.offsetX, 0.01f)
         assertEquals(0f, r.offsetY, 0.01f)
     }
 
     @Test
-    fun resizingAtTheFitStaysCentred() {
-        val newFit = ViewTransform.fit(700f, 400f, 1024, 683)
+    fun resizingAtTheFitKeepsTheImageWhereItWas() {
+        val newFit = ViewTransform.fit(700f, 400f, 1024, 683) // 700 x 466.67
         val r = ViewTransform().resizedTo(w, h, 700f, 400f, newFit)
         assertEquals(1f, r.scale, 0f)
-        assertEquals(0f, r.offsetX, 0f)
-        assertEquals(0f, r.offsetY, 0f)
+        // the compensated offset (150, 200) is within the free limits (700+700)/2 and (400+466.67)/2, so the
+        // image does not jump back to the center on a resize — it keeps its screen position
+        assertEquals(150f, r.offsetX, 0.01f)
+        assertEquals(200f, r.offsetY, 0.01f)
     }
 
     @Test

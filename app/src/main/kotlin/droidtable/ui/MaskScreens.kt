@@ -600,7 +600,7 @@ internal fun MaskCanvas(
 
     fun viewW() = (refSize ?: canvasSize).width.toFloat()
     fun viewH() = (refSize ?: canvasSize).height.toFloat()
-    // the scale-1 fit keeps the inset margin; zoom/pan is clamped against the full canvas, like ViewTransform
+    // the scale-1 fit keeps the inset margin; pan is free against the full canvas, like ViewTransform (the image can be moved off-screen)
     fun fit() = ViewTransform.fit((viewW() - 2 * insetPx).coerceAtLeast(0f), (viewH() - 2 * insetPx).coerceAtLeast(0f), bitmap.width, bitmap.height)
     fun viewport(t: ViewTransform) = CropViewport(viewW(), viewH(), bitmap.width, bitmap.height, insetPx, t.scale, t.offsetX, t.offsetY)
 
@@ -833,7 +833,7 @@ internal fun MaskCanvas(
                                 last = cx to cy
                             }
                             GestureKind.PAN -> {
-                                // no shape under the finger: pan, which only moves while zoomed (clamped at the fit)
+                                // no shape under the finger: pan — free at any scale, the image can be moved off-screen; double-tap centers it back
                                 onTransform(currentTransform.pannedBy(change.position.x - lastPan.x, change.position.y - lastPan.y, viewW(), viewH(), fit()))
                                 lastPan = change.position
                             }

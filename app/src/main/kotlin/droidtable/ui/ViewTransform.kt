@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
-import kotlin.math.max
+import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Zoom and pan of the Darkroom preview. The image is fitted into the viewport at scale 1; [scale] magnifies it about the
- * viewport center and [offsetX]/[offsetY] move it, in viewport pixels. Every operation keeps the image covering the
- * viewport (no empty border while zoomed in) and the scale within [MIN_SCALE] and [MAX_SCALE]. Pure JVM logic; the
- * Compose layer only feeds it gestures.
+ * Zoom and pan of the Darkroom preview (and the full-screen editors, which share it). The image is fitted into the
+ * viewport at scale 1; [scale] magnifies it about the viewport center and [offsetX]/[offsetY] move it, in viewport
+ * pixels. Panning is free and independent of the image's size: even a fully visible image can be dragged, until it
+ * lies completely outside the viewport (a huge portion off-screen); double-tap brings it back to the fitted,
+ * centered view. The scale stays within [MIN_SCALE] and [MAX_SCALE]. Pure JVM logic; the Compose layer only feeds it
+ * gestures.
  */
 class ViewTransform(val scale: Float = MIN_SCALE, val offsetX: Float = 0f, val offsetY: Float = 0f) {
     /** The size the image occupies at scale 1: fitted into the viewport, aspect ratio kept. */
     class Fit(val width: Float, val height: Float)
 
     val zoomed: Boolean get() = scale > MIN_SCALE + EPSILON
+
+    /** The image is moved away from its fitted, centered position. */
+    val panned: Boolean get() = abs(offsetX) > EPSILON || abs(offsetY) > EPSILON
 
     /** Zooms by [factor] keeping the image point under ([focusX], [focusY]) (viewport pixels from its top left) fixed. */
     fun zoomedBy(factor: Float, focusX: Float, focusY: Float, viewW: Float, viewH: Float, fit: Fit): ViewTransform {
@@ -28,9 +33,9 @@ class ViewTransform(val scale: Float = MIN_SCALE, val offsetX: Float = 0f, val o
     fun pannedBy(dx: Float, dy: Float, viewW: Float, viewH: Float, fit: Fit): ViewTransform =
         ViewTransform(scale, offsetX + dx, offsetY + dy).clamped(viewW, viewH, fit)
 
-    /** Double tap: back to the fitted view when zoomed, otherwise [DOUBLE_TAP_SCALE] at the tapped point. */
+    /** Double tap: back to the fitted, centered view when zoomed or panned, otherwise [DOUBLE_TAP_SCALE] at the tapped point. */
     fun doubleTapped(focusX: Float, focusY: Float, viewW: Float, viewH: Float, fit: Fit): ViewTransform =
-        if (zoomed) ViewTransform() else ViewTransform().zoomedBy(DOUBLE_TAP_SCALE, focusX, focusY, viewW, viewH, fit)
+        if (zoomed || panned) ViewTransform() else ViewTransform().zoomedBy(DOUBLE_TAP_SCALE, focusX, focusY, viewW, viewH, fit)
 
     /**
      * The view was resized (a panel appeared or disappeared, the device rotated). The image centre sits at
@@ -40,9 +45,14 @@ class ViewTransform(val scale: Float = MIN_SCALE, val offsetX: Float = 0f, val o
     fun resizedTo(oldW: Float, oldH: Float, newW: Float, newH: Float, fit: Fit): ViewTransform =
         ViewTransform(scale, offsetX + (oldW - newW) / 2, offsetY + (oldH - newH) / 2).clamped(newW, newH, fit)
 
+    /**
+     * Clamps the offset so the image can be panned freely: the limit is half the viewport plus half the scaled
+     * image, i.e. the image may be moved until it lies just fully outside the viewport (a huge portion — or all —
+     * of it off-screen). Double-tap [doubleTapped] brings it back to the center.
+     */
     fun clamped(viewW: Float, viewH: Float, fit: Fit): ViewTransform {
-        val limitX = max(0f, (scale * fit.width - viewW) / 2)
-        val limitY = max(0f, (scale * fit.height - viewH) / 2)
+        val limitX = (viewW + scale * fit.width) / 2
+        val limitY = (viewH + scale * fit.height) / 2
         return ViewTransform(scale, offsetX.coerceIn(-limitX, limitX), offsetY.coerceIn(-limitY, limitY))
     }
 

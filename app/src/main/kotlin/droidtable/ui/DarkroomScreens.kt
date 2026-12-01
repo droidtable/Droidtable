@@ -696,7 +696,9 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                     Text(
                         (if (model.rendering) "Updating... " else "") +
                             "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
-                            (if (transform.zoomed) ", %.1fx (double-tap to fit)".format(transform.scale) else ", pinch or double-tap to zoom"),
+                            (if (transform.zoomed) ", %.1fx (double-tap to fit)".format(transform.scale)
+                            else if (transform.panned) ", moved (double-tap to center)"
+                            else ", pinch or double-tap to zoom"),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
