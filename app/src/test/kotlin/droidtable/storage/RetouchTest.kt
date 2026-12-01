@@ -322,4 +322,77 @@ class RetouchTest {
         // an unresolvable instance yields no preview edit
         assertNull(session.retouchPreviewEdit("retouch", 7, params, editor.blendBytes(), editor.forms()))
     }
+
+    @Test
+    fun formsCarryDesktopCloneFlagsSoDesktopSeesSourcesNotMasks() {
+        // desktop's retouch flags its forms in mask_type at creation (retouch.c:1068-1071): the group is
+        // GROUP|CLONE (mask_type 12, cf. the fixtures) and clone/heal children get CLONE (type 72 for a brush),
+        // blur/fill children NON_CLONE. Without the bits desktop lists the shapes as ordinary masks
+        // (libs/masks.c:1325, masks.c:1658) and ignores their mask_src (masks.c:490, masks.c:203).
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        // another module's forms in the same image list must pass through unchanged
+        val foreignGroup = MaskForm(0, 50, MaskType.GROUP, "group `exposure'", MaskForm.VERSION, floatArrayOf(0f, 0f), ByteArray(0), 0)
+        val foreignBrush = MaskForm(
+            0, 51, MaskType.BRUSH, "brush #1", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(BrushPoint(0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.01f, 0.01f, 1f, 1f, 1))), 1,
+        )
+        val editor = RetouchEditor(
+            "retouch", 0, blend, listOf(foreignGroup, foreignBrush), ModuleLayouts.defaultParams("retouch")!!,
+        )
+        // the module default algorithm is heal: the drawn brush and the new group get the CLONE flag
+        val id = editor.mask.addShapeFromDrag(MaskType.BRUSH, 0.2f, 0.2f, 0.5f, 0.5f)
+        val gid = editor.mask.group!!.formid
+        var out = editor.forms()
+        assertEquals(MaskType.GROUP or MaskType.CLONE, out.first { it.formid == gid }.type)
+        assertEquals(MaskType.BRUSH or MaskType.CLONE, out.first { it.formid == id }.type)
+        // foreign forms are not reclassified
+        assertEquals(MaskType.GROUP, out.first { it.formid == 50 }.type)
+        assertEquals(MaskType.BRUSH, out.first { it.formid == 51 }.type)
+        // switching the form's algorithm flips the flag on the next forms() (desktop sets it from the
+        // algorithm at creation; a switched form must still be flagged consistently)
+        editor.setFormAlgorithm(id, ModuleLayouts.RT_ALGORITHM_BLUR)
+        assertEquals(MaskType.BRUSH or MaskType.NON_CLONE, editor.forms().first { it.formid == id }.type)
+        editor.setFormAlgorithm(id, ModuleLayouts.RT_ALGORITHM_FILL)
+        assertEquals(MaskType.BRUSH or MaskType.NON_CLONE, editor.forms().first { it.formid == id }.type)
+        editor.setFormAlgorithm(id, ModuleLayouts.RT_ALGORITHM_CLONE)
+        assertEquals(MaskType.BRUSH or MaskType.CLONE, editor.forms().first { it.formid == id }.type)
+        // the editor's internal state keeps the drawn types; only the output list is flagged
+        assertEquals(MaskType.BRUSH, editor.mask.forms().first { it.formid == id }.type)
+        assertEquals(MaskType.GROUP, editor.mask.forms().first { it.formid == gid }.type)
+        // the flags survive the TLV wire format the engine receives on save/preview
+        val decoded = Masks.decodeForms(Masks.encodeForms(editor.forms()))
+        assertTrue(Masks.formsEqual(decoded, editor.forms()))
+        assertEquals(MaskType.GROUP or MaskType.CLONE, decoded.first { it.formid == gid }.type)
+        assertEquals(MaskType.BRUSH or MaskType.CLONE, decoded.first { it.formid == id }.type)
+        // the accepted edit carries the flagged forms into the session (what the engine snapshots on save)
+        val session = EditSession(openedOf(TestXmp.build()))
+        assertEquals(EditOutcome.APPLIED, session.setEnabled("retouch", true, 0))
+        assertEquals(EditOutcome.APPLIED, session.setMask("retouch", 0, editor.blendBytes(), editor.forms()))
+        val pending = session.pendingEdit("retouch", 0)!!
+        assertEquals(MaskType.GROUP or MaskType.CLONE, pending.masks!!.first { it.formid == gid }.type)
+        assertEquals(MaskType.BRUSH or MaskType.CLONE, pending.masks!!.first { it.formid == id }.type)
+    }
+
+    @Test
+    fun formsAreIdempotentOnDesktopWrittenFlaggedForms() {
+        // a desktop-written sidecar (fixtures: retouch group mask_type 12, brushes 72) re-saved through the
+        // editor keeps exactly its flags; a heal form stays CLONE, a blur form NON_CLONE
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        blend.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(24, 90) } // blend.maskId = 90
+        val group = MaskForm(0, 90, MaskType.GROUP or MaskType.CLONE, "group `retouch'", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(GroupPoint(91, 90, MaskStateBits.USE or MaskStateBits.SHOW, 1f), GroupPoint(92, 90, MaskStateBits.USE or MaskStateBits.SHOW, 1f))), 2)
+        val cloneBrush = MaskForm(0, 91, MaskType.BRUSH or MaskType.CLONE, "brush #1", MaskForm.VERSION, floatArrayOf(0.3f, 0.3f),
+            MaskPoints.encode(listOf(BrushPoint(0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.01f, 0.01f, 1f, 1f, 1))), 1)
+        val blurBrush = MaskForm(0, 92, MaskType.BRUSH or MaskType.NON_CLONE, "brush #2", MaskForm.VERSION, floatArrayOf(0f, 0f),
+            MaskPoints.encode(listOf(BrushPoint(0.6f, 0.6f, 0.6f, 0.6f, 0.6f, 0.6f, 0.01f, 0.01f, 1f, 1f, 1))), 1)
+        var params = ModuleLayouts.defaultParams("retouch")!!
+        params = RetouchForms.put(params, RetouchForm(91, 0, ModuleLayouts.RT_ALGORITHM_HEAL, 0, 10f, 0, floatArrayOf(), 0f, 2))
+        params = RetouchForms.put(params, RetouchForm(92, 0, ModuleLayouts.RT_ALGORITHM_BLUR, 1, 25f, 0, floatArrayOf(), 0f, 2))
+        val editor = RetouchEditor("retouch", 0, blend, listOf(group, cloneBrush, blurBrush), params)
+        val out = editor.forms()
+        assertEquals(MaskType.GROUP or MaskType.CLONE, out.first { it.formid == 90 }.type)
+        assertEquals(MaskType.BRUSH or MaskType.CLONE, out.first { it.formid == 91 }.type) // heal -> CLONE
+        assertEquals(MaskType.BRUSH or MaskType.NON_CLONE, out.first { it.formid == 92 }.type) // blur -> NON_CLONE
+        assertTrue(Masks.formsEqual(out, listOf(group, cloneBrush, blurBrush)))
+    }
 }

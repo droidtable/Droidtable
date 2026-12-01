@@ -37,8 +37,36 @@ class RetouchEditor(
     /** The working blend blob. */
     fun blendBytes(): ByteArray = mask.blendBytes()
 
-    /** The complete resulting form list. */
-    fun forms(): List<MaskForm> = mask.forms()
+    /**
+     * The complete resulting form list, with darktable's clone flags set the way desktop's retouch sets them at
+     * creation (retouch.c:1068-1071, masks.c:391-392): the instance's group is `GROUP | CLONE` and each of its
+     * children carries `CLONE` when its effective algorithm is clone/heal, `NON_CLONE` otherwise. Without these
+     * bits desktop files the shapes as ordinary masks (mask manager: libs/masks.c:1325, "add existing shape":
+     * masks.c:1658) and ignores their `mask_src` source (dt_masks_get_source_area: masks.c:490, GUI source
+     * overlay: masks.c:203). Forms of other modules in the list pass through unchanged.
+     */
+    fun forms(): List<MaskForm> {
+        val g = mask.group ?: return mask.forms()
+        val childIds = mask.children.map { it.first.formId }.toSet()
+        return mask.forms().map { f ->
+            when {
+                f.formid == g.formid -> f.withType(MaskType.GROUP or MaskType.CLONE)
+                f.formid in childIds -> {
+                    val algo = formAlgorithm(f.formid)
+                    val flag = if (algo == ModuleLayouts.RT_ALGORITHM_CLONE || algo == ModuleLayouts.RT_ALGORITHM_HEAL) {
+                        MaskType.CLONE
+                    } else {
+                        MaskType.NON_CLONE
+                    }
+                    f.withType(MaskType.shapeOf(f.type) or flag)
+                }
+                else -> f
+            }
+        }
+    }
+
+    private fun MaskForm.withType(type: Int) =
+        MaskForm(num, formid, type, name, version, source, pointsBlob, nb)
 
     /**
      * The params blob with `rt_forms` synced to the group's children: entries for deleted forms are freed, and

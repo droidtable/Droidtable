@@ -536,8 +536,9 @@ private fun pressureOf(change: PointerInputChange): Float =
  * tool one finger paints a stroke. On a selected path or brush a touch grabs a corner/node, the selected corner's
  * Bézier handles or feather dot, or a path segment; a long press on a corner/node removes it (asking before the
  * whole form goes) and a long press on a segment inserts a corner. A loupe magnifies the finger's surroundings
- * while a corner, handle or feather dot moves. When [sourceOfSelected] returns a point (the retouch editor: the
- * selected clone/heal form's source), a drag starting on that crosshair moves it live through [onPlaceSource];
+ * while a corner, handle, feather dot or the retouch source crosshair moves. When [sourceOfSelected] returns a
+ * point (the retouch editor: the selected clone/heal form's source), a drag starting on that crosshair moves it
+ * live through [onPlaceSource];
  * [extraDraw] draws on top (its yellow crosshair and connector). Every gesture is one [MaskEditor] undo step.
  */
 @Composable
@@ -567,7 +568,7 @@ internal fun MaskCanvas(
     var last by remember(editor) { mutableStateOf<Pair<Float, Float>?>(null) }
     var rubber by remember(editor) { mutableStateOf<Pair<Pair<Float, Float>, Pair<Float, Float>>?>(null) }
     var pointDrag by remember(editor) { mutableStateOf<MaskEditor.PointHit?>(null) }
-    // the loupe: the finger's canvas position while a corner, handle or feather dot moves
+    // the loupe: the finger's canvas position while a corner, handle, feather dot or the retouch source moves
     var loupe by remember(editor) { mutableStateOf<Offset?>(null) }
     // a long press would remove a path's third-last corner / a stroke's second-last node: ask about the whole form
     var confirmDelete by remember(editor) { mutableStateOf<Int?>(null) }
@@ -648,10 +649,12 @@ internal fun MaskCanvas(
                     val point = if (tool == null && !draggingSource) editor.pointHitAt(mx, my, tol) else null
                     when {
                         draggingSource -> {
-                            // move the clone/heal source: updated live on every move, drawn by extraDraw
+                            // move the clone/heal source: updated live on every move, drawn by extraDraw,
+                            // with the loupe like a corner or handle drag
                             kind = GestureKind.SOURCE
                             dragStart = mx to my
                             last = mx to my
+                            loupe = down.position
                         }
                         tool == MaskType.PATH -> {
                             editor.startDraft()
@@ -776,7 +779,10 @@ internal fun MaskCanvas(
                         v = viewport(currentTransform)
                         val (cx, cy) = mapping.toModule(v.fractionX(change.position.x), v.fractionY(change.position.y))
                         when (kind) {
-                            GestureKind.SOURCE -> currentPlaceSource?.invoke(cx, cy)
+                            GestureKind.SOURCE -> {
+                                currentPlaceSource?.invoke(cx, cy)
+                                loupe = change.position
+                            }
                             GestureKind.PATH -> {
                                 editor.moveDraftCorner(cx, cy)
                                 loupe = change.position

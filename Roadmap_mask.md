@@ -486,7 +486,8 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
 4. **Precision aids** (both tools): a loupe (magnified inset in the corner
    opposite the finger, ~3x, with a crosshair) while a corner, handle or
    feather dot is dragged or a corner is being placed; handles are drawn small
-   but hit with the touch tolerance.
+   but hit with the touch tolerance. The retouch editor's source selection gets
+   the same loupe while its yellow crosshair is dragged (same shared canvas).
 5. **Brush painting** (brush chip selected): one finger paints; the live stroke
    is drawn as a translucent ribbon of the current size; on lift the samples
    are mapped to module coordinates (`MaskMapping.toModule` per sample),

@@ -64,7 +64,8 @@ import droidtable.storage.PathPoint
  * tools: a drawn shape is the retouch target. A clone/heal form's source point (MaskForm.source) is placed
  * automatically at desktop's initial_source_pos offset when the form is drawn or switched to clone/heal
  * (RetouchEditor.ensureSource), shown as a yellow crosshair with a connector to the form's center, and moved by
- * dragging the crosshair directly — there is no source-mode button. The menu bar's preview toggle (the mask
+ * dragging the crosshair directly (with the loupe, like the mask editor's point drags) — there is no source-mode
+ * button. The menu bar's preview toggle (the mask
  * preview's icon, like "Edit graduated density") shows the photo rendered with the retouch effect as drawn,
  * re-rendered after each change (debounced); nothing is applied until the check button. The per-form
  * algorithm/scale/blur/fill live
