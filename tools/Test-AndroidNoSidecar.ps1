@@ -57,7 +57,9 @@ Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
 $sizes = (Invoke-Adb @('shell', "stat -c '%n %s' $remote/$raw 2>/dev/null; true")) -join ' '
 if ($sizes -notmatch [regex]::Escape("$raw $((Get-Item $rawLocal).Length)")) { Invoke-Adb @('push', $rawLocal, "$remote/$raw") | Out-Null }
 # the RAW alone in its own folder, under its real name
-Invoke-Adb @('shell', "rm -rf $remote/nosc; mkdir -p $remote/nosc; rm -f $remote/render-*.png") | Out-Null
+# the nosc dir is made by the adb shell user; 2777 (setgid like the files root) lets the app traverse it and
+# makes app-created files (the new sidecar) group ext_data_rw, so the adb shell can pull them back
+Invoke-Adb @('shell', "rm -rf $remote/nosc; mkdir -p $remote/nosc; chmod 2777 $remote/nosc; rm -f $remote/render-*.png") | Out-Null
 # pushed, not copied on the device: files made by the adb shell user are not readable by the app
 Invoke-Adb @('push', $rawLocal, "$remote/nosc/$raw") | Out-Null
 
