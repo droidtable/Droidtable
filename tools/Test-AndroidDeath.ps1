@@ -12,6 +12,7 @@ param(
 # ends itself at a named stage), plus one real darktable exit(1) during native initialization.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'PhoneE2E.ps1')  # Test-AppCrash: fail fast on a crashed app process
 $package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
@@ -45,11 +46,15 @@ function Start-Jobs([string]$Jobs, [string]$Name) {
     $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes); $log = ''
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 3
-        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DROIDTABLE_E2E:I', 'DroidtableEngine:I')) -join "`n"
+        $log = (Invoke-Adb @('logcat', '-d', '-T', $since, '-s', 'DROIDTABLE_E2E:I', 'DroidtableEngine:I', '-s', 'AndroidRuntime:E')) -join "`n"
         if ($log -match 'still alive, done') { break }
+    if (Test-AppCrash $log) { break } # crashed app process: do not wait out the timeout
     }
     Set-Content -LiteralPath (Join-Path $run "$Name.logcat.txt") -Value $log -Encoding UTF8
-    if ($log -notmatch 'still alive, done') { Fail "$Name did not finish within $TimeoutMinutes minutes" }
+    if ($log -notmatch 'still alive, done') {
+    $crash = Test-AppCrash $log
+    if ($crash) { Fail "$Name crashed: $crash (see $Name.logcat.txt)" } else { Fail "$Name did not finish within $TimeoutMinutes minutes" }
+}
     $log
 }
 

@@ -17,6 +17,7 @@ param(
 # are unchanged.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'PhoneE2E.ps1')  # Test-AppCrash: fail fast on a crashed app process
 $package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
@@ -70,8 +71,9 @@ foreach ($id in $FixtureIds) {
         while ([DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Seconds 3
             $peak = [Math]::Max($peak, (Get-EnginePeakKiB))
-            $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
+            $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I', '-s', 'AndroidRuntime:E')) -join "`n"
             if ($log -match 'still alive, done') { break }
+            if (Test-AppCrash $log) { break } # crashed app process: do not wait out the timeout
         }
         $peak = [Math]::Max($peak, (Get-EnginePeakKiB))
         Set-Content -LiteralPath (Join-Path $dir 'logcat.txt') -Value $log -Encoding UTF8
@@ -79,7 +81,8 @@ foreach ($id in $FixtureIds) {
         if ($log -match '#1 case=\S+ outcome=(\S+) status=(\d+) stage=(\d+) native=(\d+) ms=(\d+) outputBytes=(\d+) rawUnchanged=(\S+) message=(.*)') {
             $entry.outcome = $Matches[1]; $entry.status = [int]$Matches[2]; $entry.milliseconds = [int]$Matches[5]
             $entry.outputBytes = [long]$Matches[6]; $entry.rawUnchanged = ($Matches[7] -eq 'true'); $entry.message = $Matches[8]
-        } else { $entry.outcome = 'no-result' }
+        } elseif (Test-AppCrash $log) { $entry.outcome = 'crash'; $entry.message = (Test-AppCrash $log) }
+        else { $entry.outcome = 'no-result' }
         $entry.peakEngineRssMiB = [math]::Round($peak / 1024, 1)
         $remoteHashes = (Invoke-Adb @('shell', "sha256sum $remote/$raw $remote/$xmp")) -join ' '
         $entry.originalsUnchanged = ($remoteHashes -match $case.rawSha256) -and ($remoteHashes -match $case.xmpSha256)

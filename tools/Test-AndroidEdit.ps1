@@ -18,6 +18,7 @@ param(
 # fixture files are unchanged; reloading the saved XMP renders like the edit preview.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'PhoneE2E.ps1')  # Test-AppCrash: fail fast on a crashed app process
 $package = 'droidtable.app'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
@@ -76,11 +77,16 @@ Invoke-Adb @('shell', "am start -n $package/droidtable.engine.EngineDebugActivit
 $log = ''; $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
 while ([DateTime]::UtcNow -lt $deadline) {
     Start-Sleep -Seconds 3
-    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I')) -join "`n"
+    $log = (Invoke-Adb @('logcat', '-d', '-s', 'DROIDTABLE_E2E:I', '-s', 'AndroidRuntime:E')) -join "`n"
     if ($log -match 'still alive, done') { break }
+    if (Test-AppCrash $log) { break } # crashed app process: do not wait out the timeout
 }
 Set-Content -LiteralPath (Join-Path $run 'logcat.txt') -Value $log -Encoding UTF8
-if ($log -notmatch 'still alive, done') { throw 'The device jobs did not finish in time' }
+if ($log -notmatch 'still alive, done') {
+    $crash = Test-AppCrash $log
+    if ($crash) { throw "The device job crashed: $crash (see logcat.txt)" }
+    throw 'The device jobs did not finish in time'
+}
 
 function Get-Line([int]$N) { @($log -split "`n" | Where-Object { $_ -match "#$N case=" })[0] }
 $checks = [ordered]@{}
