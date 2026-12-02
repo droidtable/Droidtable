@@ -51,6 +51,9 @@ class BlendifRampTest {
         assertEquals(-1, BlendifRamp.markerAt(p, 0.95f, up = true, tol = 0.06f))
         // two markers at the same x: the first of the side wins
         assertEquals(1, BlendifRamp.markerAt(ramp(0.3f, 0.5f, 0.5f, 0.7f), 0.5f, up = true, tol = 0.06f))
+        // the UI grabs with tol 0.08 of the track width (MaskScreens.kt)
+        assertEquals(2, BlendifRamp.markerAt(p, 0.53f, up = true, tol = 0.08f))
+        assertEquals(-1, BlendifRamp.markerAt(p, 0.53f, up = true, tol = 0.06f))
     }
 
     @Test

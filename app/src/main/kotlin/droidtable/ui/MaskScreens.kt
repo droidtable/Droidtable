@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -627,7 +628,10 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
  * gradient tables): a gradient track with 4 draggable triangle markers — 1 and 2 above the track (filled),
  * 0 and 3 below it (open), swapped when the channel is inverted (blend_gui.c's marker styles). Dragging a
  * marker is one undoable change ([MaskEditor.beginChange]/[MaskEditor.commitChange]); the ramp math (marker
- * order clamp, hit test, factor curve) lives in the tested [BlendifRamp].
+ * order clamp, hit test, factor curve) lives in the tested [BlendifRamp]. The slider is excluded from the
+ * system back gesture (`systemGestureExclusion`), so on gesture-navigation phones an edge swipe starting
+ * on it drags a marker instead of going back; only this row is excluded because Android 15 caps the
+ * total excluded area per edge.
  */
 @Composable
 private fun BlendifRampSlider(editor: MaskEditor, ch: Blendif.Channel, inOut: Int, revision: Int, onChanged: () -> Unit) {
@@ -639,13 +643,14 @@ private fun BlendifRampSlider(editor: MaskEditor, ch: Blendif.Channel, inOut: In
     Text("${if (inOut == 0) "In" else "Out"} ramp", color = Color.White, style = MaterialTheme.typography.bodyMedium)
     Canvas(
         modifier = Modifier
+            .systemGestureExclusion()
             .fillMaxWidth()
             .height(48.dp)
             .pointerInput(key, revision) {
                 detectDragGestures(
                     onDragStart = { offset ->
                         val x = (offset.x / size.width).coerceIn(0f, 1f)
-                        val m = BlendifRamp.markerAt(positions.value, x, offset.y < size.height * 0.5f, 0.06f)
+                        val m = BlendifRamp.markerAt(positions.value, x, offset.y < size.height * 0.5f, 0.08f)
                         if (m >= 0) {
                             active = m
                             editor.beginChange()
@@ -677,7 +682,7 @@ private fun BlendifRampSlider(editor: MaskEditor, ch: Blendif.Channel, inOut: In
         val w = size.width
         val trackTop = 16.dp.toPx()
         val trackH = 14.dp.toPx()
-        val triH = 11.dp.toPx()
+        val triH = 13.dp.toPx()
         val triHalf = triH * 0.62f
         // the channel's gradient track (blend_gui.c's _gradient_* colorstop tables)
         drawRect(

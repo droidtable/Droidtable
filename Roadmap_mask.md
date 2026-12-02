@@ -622,6 +622,15 @@ Before: drawn masks only; parametric section hidden.
   `set_blend_float`/`set_blend_int` spec overrides in `prepare_mask_edit.py`
   landed in commit c8dd490. Update `docs/test-coverage.md` and `ROADMAP.md`.
 
+- [x] Gesture-nav fix for the ramp slider (2026-12-02): the slider canvas is marked
+  `systemGestureExclusion()` (androidx.compose.foundation), so on phones with
+  swipe-from-edge back navigation a swipe starting on the slider drags a marker
+  instead of going back; markers enlarged to 13 dp, hit tolerance 0.08 of the track
+  width. Verified on the Fairphone 6: `adb shell input swipe 40 <slider-y> 400
+  <slider-y>` stays in the mask editor while `input swipe 2 <slider-y> 400 <slider-y>`
+  still goes back; 1057 JVM tests green, `Test-AndroidMasks.ps1 -Shape parametric`
+  18/18 PASS (evidence compatibility/local/android-masks/20261202T135242021Z).
+
 ### M5 — Mask display overlay and manager polish (optional, after M3)
 
 Before: the full-screen editor (M3) draws the outlines of the instance's forms;
