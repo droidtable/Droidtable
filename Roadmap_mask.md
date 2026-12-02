@@ -607,11 +607,20 @@ Before: drawn masks only; parametric section hidden.
   tables (4 new), `MaskEditorTest` parametric API incl. undo and the
   parametric-only session edit (6 new), `MaskValidatorTest`
   drawn+parametric accepted (1 new); 1052 JVM tests green, 0 failures.
-- [ ] Host proof parametric-only + drawn+parametric on the two mask fixtures
-  (the native side needs none, but prove it: `tools\Test-HostMasks.ps1`-style
-  run with a CONDITIONAL blend blob), then the phone check
-  (`tools\Test-AndroidMasks.ps1` with a parametric edit). Update
-  `docs/test-coverage.md` and `ROADMAP.md`.
+- [x] Host proof parametric-only + drawn+parametric on the mask fixtures
+  (2026-12-02, `tools\Test-HostMasks.ps1` ALL PASS, evidence
+  `compatibility\local\host-masks\20261202T075930374Z`): the parametric
+  steps (blend blob with CONDITIONAL + blendif bit + opacity) change pixels,
+  the XMP oracle accepts the saved sidecar, repeats are unchanged and
+  desktop darktable reloading it matches bit-for-bit. Phone check
+  (2026-12-02, `tools\Test-AndroidMasks.ps1 -Shape parametric` ALL 20 PASS,
+  evidence `compatibility\local\android-masks\20261202T083017211Z`): the
+  parametric edit (CONDITIONAL + GRAY_in ramp sculpted, drawn forms
+  unchanged, blend-only edit) changes the preview, saves a verified XMP the
+  oracle accepts, reload equals the edit preview, desktop reload matches
+  within tolerance. The `-Shape parametric` probe and the
+  `set_blend_float`/`set_blend_int` spec overrides in `prepare_mask_edit.py`
+  landed in commit c8dd490. Update `docs/test-coverage.md` and `ROADMAP.md`.
 
 ### M5 — Mask display overlay and manager polish (optional, after M3)
 
