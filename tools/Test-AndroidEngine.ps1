@@ -2,7 +2,7 @@ param(
     [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
-    [ValidateRange(0, 32768)][int]$MaxDimension = 2048,
+    [ValidateRange(0, 32768)][int]$MaxDimension = 512,
     [int]$Threads = 0,
     [string[]]$FixtureIds = @('canon-cr2-sample1', 'canon-cr2-masks-7894', 'canon-cr2-masks-8136'),
     [string]$BuildDirectory,

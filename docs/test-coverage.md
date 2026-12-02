@@ -944,3 +944,44 @@ failures are rejected. Native proof: `tools\Test-HostGraduatedndGeometry.ps1` â€
 crop and with a crop plus a 90 degree orientation (see native-engine.md); on the phone `tools\Test-AndroidMasks.ps1`
 job 7 checks the module geometry through Binder + JNI (`compatibility\local\android-masks\20261120T095944867Z`, all
 PASS). The view's Compose drawing and gestures are UI glue (no JVM test); they are checked on the phone.
+
+## Device test runtime, findings and limitations (2026-12-02)
+
+Measured on the Fairphone 6 with the 2026-12-01/02 build (free pan + M4 parametric UI
+included), all 16 `tools/Test-Android*.ps1` suites sequentially, plus the host suites:
+
+| Part | Time |
+| --- | --- |
+| build + install + `testDebugUnitTest` (1052 tests) | ~5 min |
+| 16 phone suites, healthy full pass | ~50-55 min (app 14.8, engine 6.3, masks 4 x ~4-5, compress-history 5.7, duplicate/resilience/death 2.4-3.4 each, edit/edit-failures/backlight/display-filter/toolchain <= 1.4 each, no-sidecar ~5-6) |
+| host suites when native code changes (`Test-HostMasks` ~25 min, `Test-HostNoSidecar` ~5 min) | ~30 min |
+
+Findings:
+
+- The cost is structural, not one slow test: every suite pays a fresh engine process
+  (JNI load, 93 modules, RAW decode) and every job renders real RAWs on the phone CPU;
+  several suites additionally render the same file with desktop darktable-cli for the
+  pixel cross-check. Suites share one phone and one engine process, so they cannot run
+  in parallel on a single device.
+- Failures used to cost the whole `-TimeoutMinutes` because the polling loops only
+  watched the E2E done marker. Since commit a1b740f the loops also dump `AndroidRuntime:E`
+  and break on a droidtable FATAL via `tools/PhoneE2E.ps1` `Test-AppCrash`; a deliberately
+  crashing job is detected in ~3 s (verified 2026-12-02). `Test-AndroidDeath` is
+  unaffected (kill -9 logs no FATAL).
+- All suite render dimensions now default to 512 px (smoke); full-size verification
+  remains available (`-MaxDimension 0`, `Test-AndroidApp -Modes full`).
+- The phone occasionally drops to `unauthorized` after long runs (re-accept the USB
+  debugging prompt); battery/thermal were not a factor (84 %, 35.6 C during a timeout).
+
+Limitations:
+
+- `Test-AndroidNoSidecar`: all device checks pass, but the host-oracle check
+  (`createdSidecarIsDesktopDefaultPlusOneEdit`) fails on a byte-strict comparison because
+  the engine's default channelmixerrgb params differ from the desktop reference by 1 ulp
+  (0x3ec4498e vs 0x3ec44990) - the known ARM/x86 libm class; the pixel-level
+  desktop-vs-phone check passes within tolerance. The suite also crashed on its first
+  real run because its shell-made `nosc/` dir was not app-traversable (fixed in f0c968e,
+  chmod 2777 so app-created sidecars are pullable too).
+- No Compose UI tests; the UI suites (backlight, display-filter, duplicate) drive the
+  real app via `am`/`input` and take ~1-3 min each.
+- One device only (Fairphone 6); no emulator coverage in the suites.

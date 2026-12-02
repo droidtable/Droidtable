@@ -2,7 +2,7 @@ param(
     [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string]$FixtureId = 'canon-cr2-sample1',
-    [int]$MaxDimension = 1024,
+    [int]$MaxDimension = 512,
     [double]$ExposureDelta = 0.5,
     [int]$TimeoutMinutes = 15,
     [switch]$Install

@@ -51,11 +51,11 @@ Invoke-Adb @('push', $futureLocal, "$remote/edit-unsupported.xmp") | Out-Null
 Invoke-Adb @('shell', "run-as $package sh -c 'mkdir -p no_backup/droidtable && echo write:kill > no_backup/droidtable/fault.txt'") | Out-Null
 
 $jobs = @(
-    "kill|$raw|edit-kill.xmp|1024|exposure=0.5,save",
-    "retry|$raw|edit-kill.xmp|1024|exposure=0.5,save",
-    "conflict|$raw|edit-conflict.xmp|1024|exposure=0.5,save,conflict",
-    "failwrite|$raw|edit-failwrite.xmp|1024|exposure=0.5,save,failwrite",
-    "unsupported|$raw|edit-unsupported.xmp|1024|exposure=0.5,save"
+    "kill|$raw|edit-kill.xmp|512|exposure=0.5,save",
+    "retry|$raw|edit-kill.xmp|512|exposure=0.5,save",
+    "conflict|$raw|edit-conflict.xmp|512|exposure=0.5,save,conflict",
+    "failwrite|$raw|edit-failwrite.xmp|512|exposure=0.5,save,failwrite",
+    "unsupported|$raw|edit-unsupported.xmp|512|exposure=0.5,save"
 ) -join ';'
 Invoke-Adb @('shell', "am force-stop $package") | Out-Null
 Invoke-Adb @('logcat', '-G', '16M') | Out-Null

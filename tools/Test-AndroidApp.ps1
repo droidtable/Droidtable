@@ -3,7 +3,7 @@ param(
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string[]]$FixtureIds = @('canon-cr2-sample1', 'canon-cr2-masks-7894', 'canon-cr2-masks-8136'),
     [ValidateSet('preview', 'full')][string[]]$Modes = @('preview', 'full'),
-    [int]$PreviewDimension = 2048,
+    [int]$PreviewDimension = 512,
     [int]$TimeoutMinutes = 20,
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
     [switch]$Install

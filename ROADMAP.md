@@ -1288,6 +1288,7 @@ saved XMP -> correct desktop reload, followed by the broader compatibility suite
   whether darktable's `data/kernels` compile on the Adreno compiler, the CPU/GPU pixel
   tolerance, and speed against CPU+OpenMP.
 - [ ] Automate reference comparisons and desktop/Android round-trip tests.
+- [ ] **Rework the automated device test suites (started 2026-12-02).** Done so far: fail-fast crash detection in all `Test-Android*` polling loops (`tools/PhoneE2E.ps1` `Test-AppCrash` breaks on a droidtable FATAL in seconds instead of waiting out `-TimeoutMinutes`, commit a1b740f) and every suite's default render dimension lowered to 512 px (smoke level; full size stays available via `-MaxDimension 0` / `Test-AndroidApp -Modes full`). Measured: a healthy full pass of the 16 phone suites is ~50-55 min on the Fairphone 6 (build+install+JVM add ~5 min; host suites ~30 min when native code changes) - details in `docs/test-coverage.md`, "Device test runtime". Open: split smoke (512 px) from full-size runs so quick checks take minutes; run suites in parallel across two devices or an emulator; per-suite time budgets with warnings; make the `Test-AndroidNoSidecar` oracle check tolerate the known 1-ulp engine-vs-desktop default difference (channelmixerrgb) instead of a byte-strict comparison.
 - [ ] Require the compatibility suite for every pinned darktable upgrade.
 - [ ] Establish GPL-compatible distribution, notices, corresponding source, and
   dependency license compliance before shipping a linked native application.

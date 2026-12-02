@@ -2,7 +2,7 @@ param(
     [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [string]$FixtureId = 'canon-cr2-masks-7894',
-    [int]$MaxDimension = 1024,
+    [int]$MaxDimension = 512,
     [int]$TimeoutMinutes = 15,
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
     [switch]$Install,

@@ -2,7 +2,7 @@ param(
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [ValidateSet('Failures', 'Cycles', 'Mixed', 'All')][string]$Part = 'All',
     [int]$Cycles = 10,
-    [int]$MaxDimension = 1024,
+    [int]$MaxDimension = 512,
     [int]$TimeoutMinutes = 30,
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
     [switch]$Install

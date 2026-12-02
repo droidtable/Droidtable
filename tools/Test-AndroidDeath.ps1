@@ -1,6 +1,6 @@
 param(
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
-    [int]$MaxDimension = 1024,
+    [int]$MaxDimension = 512,
     [int]$TimeoutMinutes = 10,
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
     [switch]$Install
