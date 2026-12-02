@@ -122,40 +122,105 @@ object Blendif {
     /** darktable's default boost-factor offset of the Jz/Cz channels (`_blend_init_blendif_boost_parameters`). */
     const val JZ_CZ_BOOST_OFFSET = -6.64385619f
 
-    /** One blendif channel tab (`dt_iop_gui_blendif_channel_t`): the in/out param channel indices and boost-factor handling. */
+    /** One blendif channel tab (`dt_iop_gui_blendif_channel_t`): the in/out param channel indices, boost-factor handling and the track gradient. */
     class Channel(
         val label: String, val name: String,
         val inChannel: Int, val outChannel: Int,
         val boostEnabled: Boolean, val boostOffset: Float,
+        /** The track gradient of the channel (`_gradient_*` in blend_gui.c): (stop 0..1, packed ARGB) pairs. */
+        val gradient: List<Pair<Float, Long>>,
     ) {
         /** The `blendif_parameters`/`blendif_boost_factors` index of this tab's [inOut] (0 = in, 1 = out). */
         fun paramChannel(inOut: Int): Int = if (inOut == 0) inChannel else outChannel
     }
 
+    /** Packs 0..1 floats into an ARGB long (the track gradient colors). */
+    private fun argb(r: Float, g: Float, b: Float): Long {
+        fun c(v: Float) = (v.coerceIn(0f, 1f) * 255).toInt().toLong()
+        return (0xFFL shl 24) or (c(r) shl 16) or (c(g) shl 8) or c(b)
+    }
+
+    private fun stops(vararg stops: Pair<Float, Triple<Float, Float, Float>>) =
+        stops.map { (p, rgb) -> p to argb(rgb.first, rgb.second, rgb.third) }
+
+    // blend_gui.c's _gradient_* tables (NEUTRAL_GRAY = 0.5)
+    private val GRADIENT_GRAY = stops(
+        0.0f to Triple(0f, 0f, 0f), 0.125f to Triple(0.0625f, 0.0625f, 0.0625f),
+        0.25f to Triple(0.125f, 0.125f, 0.125f), 0.5f to Triple(0.25f, 0.25f, 0.25f),
+        1.0f to Triple(0.5f, 0.5f, 0.5f),
+    )
+    private val GRADIENT_A = stops(
+        0.000f to Triple(0.0112790f, 0.7500000f, 0.5609999f), 0.250f to Triple(0.2888855f, 0.7500000f, 0.6318934f),
+        0.375f to Triple(0.4872486f, 0.7500000f, 0.6825501f), 0.500f to Triple(0.7500000f, 0.7499399f, 0.7496052f),
+        0.625f to Triple(0.7500000f, 0.5054633f, 0.5676756f), 0.750f to Triple(0.7500000f, 0.3423850f, 0.4463195f),
+        1.000f to Triple(0.7500000f, 0.1399815f, 0.2956989f),
+    )
+    private val GRADIENT_B = stops(
+        0.000f to Triple(0.0162050f, 0.1968228f, 0.7500000f), 0.250f to Triple(0.2027354f, 0.3168822f, 0.7500000f),
+        0.375f to Triple(0.3645722f, 0.4210476f, 0.7500000f), 0.500f to Triple(0.6167146f, 0.5833379f, 0.7500000f),
+        0.625f to Triple(0.7500000f, 0.6172369f, 0.5412091f), 0.750f to Triple(0.7500000f, 0.5590797f, 0.3071980f),
+        1.000f to Triple(0.7500000f, 0.4963975f, 0.0549797f),
+    )
+    private val GRADIENT_RED = stops(
+        0.000f to Triple(0f, 0f, 0f), 0.125f to Triple(0.09375f, 0f, 0f), 0.250f to Triple(0.1875f, 0f, 0f),
+        0.500f to Triple(0.375f, 0f, 0f), 1.000f to Triple(0.75f, 0f, 0f),
+    )
+    private val GRADIENT_GREEN = stops(
+        0.000f to Triple(0f, 0f, 0f), 0.125f to Triple(0f, 0.09375f, 0f), 0.250f to Triple(0f, 0.1875f, 0f),
+        0.500f to Triple(0f, 0.375f, 0f), 1.000f to Triple(0f, 0.75f, 0f),
+    )
+    private val GRADIENT_BLUE = stops(
+        0.000f to Triple(0f, 0f, 0f), 0.125f to Triple(0f, 0f, 0.09375f), 0.250f to Triple(0f, 0f, 0.1875f),
+        0.500f to Triple(0f, 0f, 0.375f), 1.000f to Triple(0f, 0f, 0.75f),
+    )
+    private val GRADIENT_CHROMA = stops(
+        0.000f to Triple(0.5f, 0.5f, 0.5f), 0.125f to Triple(0.5f, 0.4375f, 0.5f), 0.250f to Triple(0.5f, 0.375f, 0.5f),
+        0.500f to Triple(0.5f, 0.25f, 0.5f), 1.000f to Triple(0.5f, 0f, 0.5f),
+    )
+    private val GRADIENT_LCH_HUE = stops(
+        0.000f to Triple(0.75f, 0.2200405f, 0.4480174f), 0.104f to Triple(0.75f, 0.2475123f, 0.2488547f),
+        0.200f to Triple(0.75f, 0.3921083f, 0.2017670f), 0.295f to Triple(0.75f, 0.7440329f, 0.3011876f),
+        0.377f to Triple(0.3813996f, 0.75f, 0.3799668f), 0.503f to Triple(0.0747526f, 0.75f, 0.7489037f),
+        0.650f to Triple(0.0282981f, 0.3736209f, 0.75f), 0.803f to Triple(0.2583821f, 0.2591069f, 0.75f),
+        0.928f to Triple(0.75f, 0.2788102f, 0.7492077f), 1.000f to Triple(0.75f, 0.2200405f, 0.4480174f),
+    )
+    private val GRADIENT_HSL_HUE = stops(
+        0.000f to Triple(0.75f, 0.25f, 0.25f), 0.167f to Triple(0.75f, 0.75f, 0.25f), 0.333f to Triple(0.25f, 0.75f, 0.25f),
+        0.500f to Triple(0.25f, 0.75f, 0.75f), 0.667f to Triple(0.25f, 0.25f, 0.75f), 0.833f to Triple(0.75f, 0.25f, 0.75f),
+        1.000f to Triple(0.75f, 0.25f, 0.25f),
+    )
+    private val GRADIENT_JZCZHZ_HUE = stops(
+        0.000f to Triple(0.75f, 0.1946971f, 0.3697612f), 0.082f to Triple(0.75f, 0.2278141f, 0.2291548f),
+        0.150f to Triple(0.75f, 0.3132381f, 0.1653960f), 0.275f to Triple(0.7483232f, 0.75f, 0.1939316f),
+        0.378f to Triple(0.2642865f, 0.75f, 0.2642768f), 0.570f to Triple(0.0233180f, 0.7493543f, 0.75f),
+        0.650f to Triple(0.1119025f, 0.5116763f, 0.75f), 0.762f to Triple(0.3331225f, 0.3337235f, 0.75f),
+        0.883f to Triple(0.7464700f, 0.2754816f, 0.75f), 1.000f to Triple(0.75f, 0.1946971f, 0.3697612f),
+    )
+
     private val LAB = listOf(
-        Channel("L", "lightness", 0, 4, boostEnabled = true, boostOffset = 0f),
-        Channel("a", "green/red", 1, 5, boostEnabled = true, boostOffset = 0f),
-        Channel("b", "blue/yellow", 2, 6, boostEnabled = true, boostOffset = 0f),
-        Channel("C", "saturation", 8, 12, boostEnabled = true, boostOffset = 0f),
-        Channel("h", "hue", 9, 13, boostEnabled = false, boostOffset = 0f),
+        Channel("L", "lightness", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
+        Channel("a", "green/red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_A),
+        Channel("b", "blue/yellow", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_B),
+        Channel("C", "saturation", 8, 12, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_CHROMA),
+        Channel("h", "hue", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_LCH_HUE),
     )
     private val RGB = listOf(
-        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f),
-        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f),
-        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f),
-        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f),
-        Channel("H", "hue", 8, 12, boostEnabled = false, boostOffset = 0f),
-        Channel("S", "chroma", 9, 13, boostEnabled = false, boostOffset = 0f),
-        Channel("L", "luminance", 10, 14, boostEnabled = false, boostOffset = 0f),
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE),
+        Channel("H", "hue", 8, 12, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_HSL_HUE),
+        Channel("S", "chroma", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_CHROMA),
+        Channel("L", "luminance", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_GRAY),
     )
     private val RGB_SCENE = listOf(
-        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f),
-        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f),
-        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f),
-        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f),
-        Channel("Jz", "luminance", 8, 12, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET),
-        Channel("Cz", "chroma", 9, 13, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET),
-        Channel("hz", "hue", 10, 14, boostEnabled = false, boostOffset = 0f),
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE),
+        Channel("Jz", "luminance", 8, 12, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_GRAY),
+        Channel("Cz", "chroma", 9, 13, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_CHROMA),
+        Channel("hz", "hue", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_JZCZHZ_HUE),
     )
 
     /** The channel tabs of a [blendCst] (blend_gui.c's `dt_iop_gui_update_blendif`); empty for RAW/NONE, where blendif is unsupported. */

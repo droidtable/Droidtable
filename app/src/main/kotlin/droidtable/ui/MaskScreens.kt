@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -64,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -586,11 +589,7 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
                     "Boost", editor.boostFactorOf(ch, inOut), Blendif.BOOST_MIN..Blendif.BOOST_MAX,
                     { "%.1f EV".format(it) }, { setBoostFactor(ch, inOut, it) }, onChanged)
             }
-            for (slot in 0..3) {
-                ParametricSlider(editor, "ramp-${editor.blend.blendCst}-${ch.label}-$inOut-$slot", revision,
-                    "${if (inOut == 0) "In" else "Out"} ramp ${slot + 1}", editor.blendifParam(p, slot),
-                    Blendif.PARAM_MIN..Blendif.PARAM_MAX, { "%.3f".format(it) }, { setBlendifParam(p, slot, it) }, onChanged)
-            }
+            BlendifRampSlider(editor, ch, inOut, revision, onChanged)
         }
     }
     // blend_gui.c's blend sliders
@@ -618,6 +617,96 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
                         onChanged()
                     })
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One blendif in/out ramp as darktable's gradient slider (dtgtk/gradientslider.c + blend_gui.c's channel
+ * gradient tables): a gradient track with 4 draggable triangle markers — 1 and 2 above the track (filled),
+ * 0 and 3 below it (open), swapped when the channel is inverted (blend_gui.c's marker styles). Dragging a
+ * marker is one undoable change ([MaskEditor.beginChange]/[MaskEditor.commitChange]); the ramp math (marker
+ * order clamp, hit test, factor curve) lives in the tested [BlendifRamp].
+ */
+@Composable
+private fun BlendifRampSlider(editor: MaskEditor, ch: Blendif.Channel, inOut: Int, revision: Int, onChanged: () -> Unit) {
+    val p = ch.paramChannel(inOut)
+    val key = "${editor.blend.blendCst}-${ch.label}-$inOut"
+    val positions = remember(key, revision) { mutableStateOf(BlendifRamp.positions(editor.blend, p)) }
+    var active by remember(key, revision) { mutableIntStateOf(-1) }
+    val inverted = editor.channelInverted(p)
+    Text("${if (inOut == 0) "In" else "Out"} ramp", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .pointerInput(key, revision) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        val x = (offset.x / size.width).coerceIn(0f, 1f)
+                        val m = BlendifRamp.markerAt(positions.value, x, offset.y < size.height * 0.5f, 0.06f)
+                        if (m >= 0) {
+                            active = m
+                            editor.beginChange()
+                            val np = BlendifRamp.moveMarker(positions.value, m, x)
+                            editor.setBlendifParam(p, m, np[m])
+                            positions.value = np
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        val m = active
+                        if (m >= 0) {
+                            change.consume()
+                            val x = (change.position.x / size.width).coerceIn(0f, 1f)
+                            val np = BlendifRamp.moveMarker(positions.value, m, x)
+                            editor.setBlendifParam(p, m, np[m])
+                            positions.value = np
+                        }
+                    },
+                    onDragEnd = {
+                        if (active >= 0) {
+                            active = -1
+                            editor.commitChange()
+                            onChanged()
+                        }
+                    },
+                )
+            },
+    ) {
+        val w = size.width
+        val trackTop = 16.dp.toPx()
+        val trackH = 14.dp.toPx()
+        val triH = 11.dp.toPx()
+        val triHalf = triH * 0.62f
+        // the channel's gradient track (blend_gui.c's _gradient_* colorstop tables)
+        drawRect(
+            brush = Brush.horizontalGradient(*ch.gradient.map { (stop, argb) -> stop to Color(argb) }.toTypedArray()),
+            topLeft = Offset(0f, trackTop), size = Size(w, trackH),
+        )
+        drawRect(Color.White.copy(alpha = 0.35f), topLeft = Offset(0f, trackTop), size = Size(w, trackH), style = Stroke(1.dp.toPx()))
+        // the 4 triangle markers: upper filled (1,2), lower open (0,3), swapped when inverted
+        val upper = if (inverted) setOf(0, 3) else setOf(1, 2)
+        for (i in 0 until BlendifRamp.MARKERS) {
+            val cx = positions.value[i] * w
+            val path = Path().apply {
+                if (i in upper) {
+                    moveTo(cx, trackTop)
+                    lineTo(cx - triHalf, trackTop - triH)
+                    lineTo(cx + triHalf, trackTop - triH)
+                } else {
+                    moveTo(cx, trackTop + trackH)
+                    lineTo(cx - triHalf, trackTop + trackH + triH)
+                    lineTo(cx + triHalf, trackTop + trackH + triH)
+                }
+                close()
+            }
+            if (i in upper) {
+                drawPath(path, color = if (i == active) Color.Yellow else Color.White)
+                drawPath(path, color = Color.Black, style = Stroke(1.dp.toPx()))
+            } else {
+                drawPath(path, color = Color.Black.copy(alpha = 0.55f))
+                drawPath(path, color = if (i == active) Color.Yellow else Color.White, style = Stroke(1.5.dp.toPx()))
             }
         }
     }

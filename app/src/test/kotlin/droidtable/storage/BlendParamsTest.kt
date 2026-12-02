@@ -222,4 +222,35 @@ class BlendParamsTest {
         assertEquals(0f, Blendif.DEFAULT_RAMP[0], 0f)
         assertEquals(1f, Blendif.DEFAULT_RAMP[3], 0f)
     }
+
+    @Test
+    fun channelGradientsFollowBlendGui() {
+        // every channel's track gradient: opaque stops, sorted in 0..1, from 0 to 1
+        for (cst in listOf(BlendColorspace.LAB, BlendColorspace.RGB_DISPLAY, BlendColorspace.RGB_SCENE)) {
+            for (ch in Blendif.channelsFor(cst)) {
+                val g = ch.gradient
+                assertTrue(g.isNotEmpty())
+                assertEquals(0f, g.first().first, 0f)
+                assertEquals(1f, g.last().first, 0f)
+                for (i in g.indices) {
+                    assertTrue(g[i].first in 0f..1f)
+                    if (i > 0) assertTrue(g[i].first > g[i - 1].first)
+                    assertEquals(0xFF000000L, g[i].second and 0xFF000000L)
+                }
+            }
+        }
+        val lab = Blendif.channelsFor(BlendColorspace.LAB)
+        // L -> _gradient_gray: black at 0, NEUTRAL_GRAY (0.5) at 1
+        assertEquals(0xFF000000L, lab[0].gradient.first().second)
+        assertEquals(0xFF7F7F7FL, lab[0].gradient.last().second)
+        assertEquals(0xFF3F3F3FL, lab[0].gradient.first { it.first == 0.5f }.second)
+        // C -> _gradient_chroma: NEUTRAL_GRAY at 0, half-magenta at 1
+        assertEquals(0xFF7F7F7FL, lab[3].gradient.first().second)
+        assertEquals(0xFF7F007FL, lab[3].gradient.last().second)
+        // a -> _gradient_a's first colorstop (blend_gui.c)
+        assertEquals(0xFF02BF8FL, lab[1].gradient.first().second)
+        // H (HSL hue) -> _gradient_hsl_hue: yellow-green at 0.167
+        val rgb = Blendif.channelsFor(BlendColorspace.RGB_DISPLAY)
+        assertEquals(0xFFBFBF3FL, rgb[4].gradient.first { it.first == 0.167f }.second)
+    }
 }
