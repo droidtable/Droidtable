@@ -36,9 +36,12 @@ object EngineProtocol {
      * EngineResult.moduleDefaults), picker statistics at any module's input (pick target [PICK_STATS] with
      * InfoRequest.pickOperation/pickPriority, dd_host_pick_stats, EngineResult.pickStats) and the highlight
      * reconstruction mask preview (RenderRequest.highlightMask, dd_host_render_filmic_mask).
+     * 16 adds the blendif channel view to mask previews (RenderRequest.maskDisplay, dd_host_render_mask's new
+     * maskdisplay parameter): DISPLAY_CHANNEL|channel bits render the channel in false color through gamma.c,
+     * like desktop's 'c' over a blendif slider.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 15
+    const val VERSION = 16
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -53,6 +56,12 @@ object EngineProtocol {
      * dd_host_render_mask), for the mask editor's "show mask" overlay.
      */
     const val MASK_PREVIEW_SUPPORTED = VERSION >= 10
+
+    /**
+     * Whether the engine of this APK takes a display-mode parameter in mask previews (protocol 16,
+     * RenderRequest.maskDisplay, dd_host_render_mask's maskdisplay): the blendif channel view.
+     */
+    const val MASK_DISPLAY_SUPPORTED = VERSION >= 16
 
     /**
      * Whether the engine of this APK reports the blending-capable operations (protocol 11,

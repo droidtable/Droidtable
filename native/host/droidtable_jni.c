@@ -222,7 +222,7 @@ static jobject native_render_preview(JNIEnv *env, jclass type, jlong handle, jst
 }
 
 static jobject native_render_mask(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority,
-                                  jstring output, jint max_dimension)
+                                  jstring output, jint max_dimension, jint maskdisplay)
 {
   (void)type;
   char *op = copy_string(env, operation);
@@ -235,7 +235,7 @@ static jobject native_render_mask(JNIEnv *env, jclass type, jlong handle, jstrin
     {
       dd_error error = { 0 };
       dd_status status = dd_host_render_mask((dd_image_handle)handle, op, (int32_t)priority,
-                                             path, (uint32_t)max_dimension, &error);
+                                             path, (uint32_t)max_dimension, (uint32_t)maskdisplay, &error);
       result = make_result(env, status, &error, 0);
     }
   }
@@ -848,7 +848,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(module_geometry_signature, sizeof(module_geometry_signature),
            "(JLjava/lang/String;II)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(render_mask_signature, sizeof(render_mask_signature),
-           "(JLjava/lang/String;ILjava/lang/String;I)%s", result);
+           "(JLjava/lang/String;ILjava/lang/String;II)%s", result);
   snprintf(blending_ops_signature, sizeof(blending_ops_signature), "(J)Ljava/lang/String;");
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },

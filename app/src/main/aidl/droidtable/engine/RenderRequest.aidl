@@ -49,6 +49,13 @@ parcelable RenderRequest {
      */
     boolean highlightMask;
     /**
+     * Protocol 16: with non-empty maskOperation, the dt_dev_pixelpipe_display_mask_t bits for dd_host_render_mask's
+     * request_mask_display instead of the default DISPLAY_MASK — e.g. DISPLAY_CHANNEL|channel (blend_gui.c's 'c' over
+     * a blendif slider) renders that channel in false color via gamma.c; DISPLAY_OUTPUT marks the out slider.
+     * 0: the yellow "show mask" render.
+     */
+    int maskDisplay;
+    /**
      * darktable's workflow preference (plugins/darkroom/workflow), one of EngineProtocol.WORKFLOWS. It is set before the
      * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
      */

@@ -70,7 +70,7 @@ static struct
 
 static dd_status create_preview(int levels, dd_error *error);
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
-                                 dt_iop_module_t *mask_module, dd_error *error);
+                                 dt_iop_module_t *mask_module, uint32_t maskdisplay, dd_error *error);
 /* Set by dd_host_render_filmic_mask around its render: the mask module (filmicrgb) shows its highlight
  * reconstruction mask computed from its input instead of a blend mask. Engine lock held. */
 static gboolean filmic_mask_mode = FALSE;
@@ -1338,7 +1338,7 @@ static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t pr
     /* one plain run first, so the pipe has its processed dimensions */
     uint16_t *warmup = NULL;
     int warmup_w = 0, warmup_h = 0;
-    status = process_preview(1024, &warmup, &warmup_w, &warmup_h, NULL, error);
+    status = process_preview(1024, &warmup, &warmup_w, &warmup_h, NULL, 0, error);
     g_free(warmup);
 
     if(status == DD_OK)
@@ -1397,7 +1397,7 @@ static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t pr
         preview.pipe.status = DT_DEV_PIXELPIPE_DIRTY;
         uint16_t *pixels = NULL;
         int width = 0, height = 0;
-        status = process_preview(1024, &pixels, &width, &height, NULL, error);
+        status = process_preview(1024, &pixels, &width, &height, NULL, 0, error);
         const float *backbuf = (const float *)preview.pipe.backbuf;
         if(status == DD_OK && (!backbuf || width < 1 || height < 1))
           status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "No pixels at the module input");
@@ -3092,9 +3092,12 @@ static double preview_scale(int width, int height)
 /* Runs the steps of a non-high-quality export (downscaling right after demosaic) on the persistent pipe and
  * converts its float output to 16-bit RGB like the export does, into a buffer of its own. */
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
-                                 dt_iop_module_t *mask_module, dd_error *error)
+                                 dt_iop_module_t *mask_module, uint32_t maskdisplay, dd_error *error)
 {
   dt_dev_pixelpipe_t *pipe = &preview.pipe;
+  /* Channel view ('c' over a blendif slider in the GUI, blend_gui.c): the pipe runs WITH gamma so gamma.c's
+     _channel_display_* renders the channel false color exactly like desktop; the mask (alpha) comes along. */
+  const gboolean channel_display = mask_module && (maskdisplay & DT_DEV_PIXELPIPE_DISPLAY_CHANNEL);
   dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
   /* Mask render: run the pipe only up to [mask_module] and honor its request_mask_display (engine build,
      blend.c engine guard), so the blend writes the module's mask into the buffer alpha and the pipe output
@@ -3106,7 +3109,7 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     /* mask_display is not part of the piece hash, so a warm cache could serve the target's output from the
        previous normal render and skip the blend; flush it like the GUI does on a mask-display toggle */
     pipe->cache_obsolete = TRUE;
-    if(!filmic_mask_mode) mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK;
+    if(!filmic_mask_mode) mask_module->request_mask_display = maskdisplay ? maskdisplay : DT_DEV_PIXELPIPE_DISPLAY_MASK;
     gboolean past_target = FALSE;
     for(GList *node = pipe->nodes; node; node = node->next)
     {
@@ -3125,7 +3128,9 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
       /* like the GUI's mask-display bypass: distorting modules (crop, lens, ...) must still run so the
          mask render has the same geometry as the preview; only pixel-content modules after the target
          are disabled, so the mask alpha survives to the pipe output */
-      if(past_target && piece->enabled && !(piece->module->operation_tags() & IOP_TAG_DISTORT))
+      /* gamma stays enabled for a channel view: it is the module that colorizes the channel (gamma.c) */
+      if(past_target && piece->enabled && !(piece->module->operation_tags() & IOP_TAG_DISTORT)
+         && !(channel_display && dt_iop_module_is_gamma(piece->module)))
       {
         piece->enabled = FALSE;
         disabled_after = g_list_append(disabled_after, piece);
@@ -3164,8 +3169,9 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     }
   }
   if(finalscale) finalscale->enabled = FALSE;
-  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width,
-                                                            processed_height, scale);
+  const gboolean failed = channel_display
+      ? dt_dev_pixelpipe_process(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale, DT_DEVICE_NONE)
+      : dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale);
   if(finalscale) finalscale->enabled = TRUE;
   if(mask_module)
   {
@@ -3200,9 +3206,16 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     filmic_feather = exp2f(12.f / p[4]);
     filmic_normalize = filmic_feather / threshold;
   }
+  const uint8_t *output8 = (const uint8_t *)pipe->backbuf; /* gamma's 8-bit output in channel-display mode */
   for(size_t k = 0; k < count; k++)
   {
-    if(mask_module && filmic_mask_mode)
+    if(channel_display)
+    {
+      /* gamma already rendered the channel view (gamma.c _channel_display_*), 8-bit RGBA in the backbuf */
+      for(int i = 0; i < 3; i++) converted[4 * k + i] = (uint16_t)output8[4 * k + i] * 257;
+      converted[4 * k + 3] = 0;
+    }
+    else if(mask_module && filmic_mask_mode)
     {
       /* filmicrgb.c mask_clipped_pixels, shown like display_mask (gray) through the sRGB output */
       const float *in = output + 4 * k;
@@ -3242,7 +3255,7 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
  * that module's mask (request_mask_display, blend.c) instead of the image, like darktable's "show mask"; the
  * preview cache is dropped afterwards because it then holds mask output. */
 static dd_status render_preview_png(dd_image_handle image, const char *output, uint32_t max_dimension,
-                                    dt_iop_module_t *mask_module, dd_error *error)
+                                    dt_iop_module_t *mask_module, uint32_t maskdisplay, dd_error *error)
 {
   char *temporary_output = NULL;
   dd_status status = check_render_request(image, output, max_dimension, error);
@@ -3264,7 +3277,7 @@ static dd_status render_preview_png(dd_image_handle image, const char *output, u
        (honored headless in the engine build, blend.c engine guard), so the blend writes the module's mask
        into the pipe output alpha; the mask is exactly what darktable would tint yellow in the GUI. */
     if(status == DD_OK)
-      status = process_preview(max_dimension, &pixels, &width, &height, mask_module, error);
+      status = process_preview(max_dimension, &pixels, &width, &height, mask_module, maskdisplay, error);
     /* mask render: the PNG is already the yellow-composited image (gamma.c _mask_display formula),
        exactly what desktop shows for "show mask"; the app draws it as-is */
     if(status == DD_OK)
@@ -3293,13 +3306,13 @@ dd_status dd_host_render_preview(dd_image_handle image, const char *output, uint
                                  dd_error *error)
 {
   G_LOCK(engine);
-  dd_status status = render_preview_png(image, output, max_dimension, NULL, error);
+  dd_status status = render_preview_png(image, output, max_dimension, NULL, 0, error);
   G_UNLOCK(engine);
   return status;
 }
 
 dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int32_t priority,
-                              const char *output, uint32_t max_dimension, dd_error *error)
+                              const char *output, uint32_t max_dimension, uint32_t maskdisplay, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status = check_render_request(image, output, max_dimension, error);
@@ -3320,7 +3333,7 @@ dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int3
     else if(!(module->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
       status = result(error, DD_UNSUPPORTED_EDIT, "The module cannot carry a mask");
   }
-  if(status == DD_OK) status = render_preview_png(image, output, max_dimension, module, error);
+  if(status == DD_OK) status = render_preview_png(image, output, max_dimension, module, maskdisplay, error);
   G_UNLOCK(engine);
   return status;
 }
@@ -3353,7 +3366,7 @@ dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, co
   if(status == DD_OK)
   {
     filmic_mask_mode = TRUE;
-    status = render_preview_png(image, output, max_dimension, module, error);
+    status = render_preview_png(image, output, max_dimension, module, 0, error);
     filmic_mask_mode = FALSE;
   }
   G_UNLOCK(engine);

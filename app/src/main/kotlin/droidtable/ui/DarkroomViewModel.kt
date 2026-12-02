@@ -2151,9 +2151,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * with the editor's current in-progress forms applied; the engine composites the mask in yellow exactly
      * like desktop's gamma module (full strength, no dimming) and the PNG is drawn as-is.
      * Null on failure; the message says why. The engine drops its preview cache for this,
-     * so the next normal preview re-renders fully.
+     * so the next normal preview re-renders fully. With [maskDisplay] != 0 (protocol 16) the engine renders
+     * that display mode instead of the yellow mask — DISPLAY_CHANNEL|channel is blend_gui.c's 'c' channel view.
      */
-    suspend fun renderMaskOverlay(panelId: String): Bitmap? {
+    suspend fun renderMaskOverlay(panelId: String, maskDisplay: Int = 0): Bitmap? {
         val m = model ?: return null
         val photo = current ?: return null
         val editing = maskEditing ?: return null
@@ -2172,7 +2173,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             SafRequests.create(
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(maskFile),
                 PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
-                maskOperation = operation, maskPriority = priority,
+                maskOperation = operation, maskPriority = priority, maskDisplay = maskDisplay,
             )
         } catch (e: Exception) {
             baselineFile.delete()

@@ -100,7 +100,7 @@ interface NativeBridge {
      * The mask of the module instance (operation, priority) rendered as the preview PNG (dd_host_render_mask):
      * darktable's own "show mask" output, including drawn forms, parametric blendif and mask blur/feathering.
      */
-    fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
+    fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int, maskDisplay: Int = 0): NativeResult
 
     /** Appends a native history item with the module's complete params (dd_host_set_module_params). */
     fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String? = null): NativeResult
@@ -217,7 +217,7 @@ object NativeLibrary {
     @JvmStatic external fun open(raw: String, sidecar: String?): NativeResult
     @JvmStatic external fun render(handle: Long, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun renderPreview(handle: Long, output: String, maxDimension: Int): NativeResult
-    @JvmStatic external fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult
+    @JvmStatic external fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int, maskDisplay: Int): NativeResult
     @JvmStatic external fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult
     @JvmStatic external fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?): NativeResult
     @JvmStatic external fun lensDefaults(handle: Long): NativeLensResult
@@ -251,8 +251,8 @@ object NativeEngine : NativeBridge {
     override fun render(handle: Long, output: String, maxDimension: Int) = NativeLibrary.render(handle, output, maxDimension)
     override fun renderPreview(handle: Long, output: String, maxDimension: Int) =
         NativeLibrary.renderPreview(handle, output, maxDimension)
-    override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int) =
-        NativeLibrary.renderMask(handle, operation, priority, output, maxDimension)
+    override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int, maskDisplay: Int) =
+        NativeLibrary.renderMask(handle, operation, priority, output, maxDimension, maskDisplay)
     override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?) =
         NativeLibrary.setModuleParams(handle, operation, priority, params, enabled, name)
     override fun setModuleMask(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?, blend: ByteArray?, masks: ByteArray?) =

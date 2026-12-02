@@ -221,6 +221,22 @@ class BlendParamsTest {
         assertEquals(0, Blendif.defaultMask(BlendColorspace.RAW))
         assertEquals(0f, Blendif.DEFAULT_RAMP[0], 0f)
         assertEquals(1f, Blendif.DEFAULT_RAMP[3], 0f)
+        // each tab's display_channel (blend_gui.c channel tables, pixelpipe.h bits) for the 'c' channel view
+        assertEquals(Blendif.DISP_L, lab[0].displayChannel)
+        assertEquals(Blendif.DISP_a, lab[1].displayChannel)
+        assertEquals(Blendif.DISP_b, lab[2].displayChannel)
+        assertEquals(Blendif.DISP_LCH_C, lab[3].displayChannel)
+        assertEquals(Blendif.DISP_LCH_h, lab[4].displayChannel)
+        assertEquals(Blendif.DISP_GRAY, rgb[0].displayChannel)
+        assertEquals(Blendif.DISP_R, rgb[1].displayChannel)
+        assertEquals(Blendif.DISP_G, rgb[2].displayChannel)
+        assertEquals(Blendif.DISP_B, rgb[3].displayChannel)
+        assertEquals(Blendif.DISP_HSL_H, rgb[4].displayChannel)
+        assertEquals(Blendif.DISP_HSL_S, rgb[5].displayChannel)
+        assertEquals(Blendif.DISP_HSL_l, rgb[6].displayChannel)
+        assertEquals(Blendif.DISP_Jz, scene[4].displayChannel)
+        assertEquals(Blendif.DISP_Cz, scene[5].displayChannel)
+        assertEquals(Blendif.DISP_hz, scene[6].displayChannel)
     }
 
     @Test

@@ -87,8 +87,8 @@ class EngineWorkerTest {
             return result(renderStatus, 7)
         }
 
-        override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int): NativeResult {
-            calls += "mask:$handle:$operation:$priority:$maxDimension"
+        override fun renderMask(handle: Long, operation: String, priority: Int, output: String, maxDimension: Int, maskDisplay: Int): NativeResult {
+            calls += "mask:$handle:$operation:$priority:$maxDimension:$maskDisplay"
             if (renderStatus == 0) File(output).writeText("MASK-DATA")
             return result(renderStatus, 7)
         }
@@ -972,7 +972,7 @@ class EngineWorkerTest {
         ))
         assertEquals(EngineOutcome.SUCCESS, mask.outcome)
         assertEquals("MASK-DATA", out.toString())
-        assertTrue(bridge.calls.any { it == "mask:7:exposure:1:2048" })
+        assertTrue(bridge.calls.any { it == "mask:7:exposure:1:2048:0" })
         // the edits were already applied: not again, and no extra preview render
         assertEquals(1, bridge.calls.count { it.startsWith("edit:7:crop") })
         assertEquals(1, bridge.calls.count { it.startsWith("preview:") })

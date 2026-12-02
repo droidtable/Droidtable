@@ -129,6 +129,8 @@ object Blendif {
         val boostEnabled: Boolean, val boostOffset: Float,
         /** The track gradient of the channel (`_gradient_*` in blend_gui.c): (stop 0..1, packed ARGB) pairs. */
         val gradient: List<Pair<Float, Long>>,
+        /** The channel tab's `display_channel` (blend_gui.c): the DISPLAY_* bits shown on 'c' over its slider. */
+        val displayChannel: Int,
     ) {
         /** The `blendif_parameters`/`blendif_boost_factors` index of this tab's [inOut] (0 = in, 1 = out). */
         fun paramChannel(inOut: Int): Int = if (inOut == 0) inChannel else outChannel
@@ -198,29 +200,29 @@ object Blendif {
     )
 
     private val LAB = listOf(
-        Channel("L", "lightness", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
-        Channel("a", "green/red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_A),
-        Channel("b", "blue/yellow", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_B),
-        Channel("C", "saturation", 8, 12, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_CHROMA),
-        Channel("h", "hue", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_LCH_HUE),
+        Channel("L", "lightness", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY, displayChannel = DISP_L),
+        Channel("a", "green/red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_A, displayChannel = DISP_a),
+        Channel("b", "blue/yellow", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_B, displayChannel = DISP_b),
+        Channel("C", "saturation", 8, 12, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_CHROMA, displayChannel = DISP_LCH_C),
+        Channel("h", "hue", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_LCH_HUE, displayChannel = DISP_LCH_h),
     )
     private val RGB = listOf(
-        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
-        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED),
-        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN),
-        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE),
-        Channel("H", "hue", 8, 12, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_HSL_HUE),
-        Channel("S", "chroma", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_CHROMA),
-        Channel("L", "luminance", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_GRAY),
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY, displayChannel = DISP_GRAY),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED, displayChannel = DISP_R),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN, displayChannel = DISP_G),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE, displayChannel = DISP_B),
+        Channel("H", "hue", 8, 12, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_HSL_HUE, displayChannel = DISP_HSL_H),
+        Channel("S", "chroma", 9, 13, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_CHROMA, displayChannel = DISP_HSL_S),
+        Channel("L", "luminance", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_GRAY, displayChannel = DISP_HSL_l),
     )
     private val RGB_SCENE = listOf(
-        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY),
-        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED),
-        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN),
-        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE),
-        Channel("Jz", "luminance", 8, 12, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_GRAY),
-        Channel("Cz", "chroma", 9, 13, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_CHROMA),
-        Channel("hz", "hue", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_JZCZHZ_HUE),
+        Channel("g", "gray", 0, 4, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GRAY, displayChannel = DISP_GRAY),
+        Channel("R", "red", 1, 5, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_RED, displayChannel = DISP_R),
+        Channel("G", "green", 2, 6, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_GREEN, displayChannel = DISP_G),
+        Channel("B", "blue", 3, 7, boostEnabled = true, boostOffset = 0f, gradient = GRADIENT_BLUE, displayChannel = DISP_B),
+        Channel("Jz", "luminance", 8, 12, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_GRAY, displayChannel = DISP_Jz),
+        Channel("Cz", "chroma", 9, 13, boostEnabled = true, boostOffset = JZ_CZ_BOOST_OFFSET, gradient = GRADIENT_CHROMA, displayChannel = DISP_Cz),
+        Channel("hz", "hue", 10, 14, boostEnabled = false, boostOffset = 0f, gradient = GRADIENT_JZCZHZ_HUE, displayChannel = DISP_hz),
     )
 
     /** The channel tabs of a [blendCst] (blend_gui.c's `dt_iop_gui_update_blendif`); empty for RAW/NONE, where blendif is unsupported. */
@@ -240,6 +242,26 @@ object Blendif {
 
     /** darktable's default ramp of one channel (`_default_blendop_params.blendif_parameters`: 0, 0, 1, 1 = blend fully). */
     val DEFAULT_RAMP = floatArrayOf(0f, 0f, 1f, 1f)
+
+    // dt_dev_pixelpipe_display_mask_t bits (pixelpipe.h:70-90), as used by blend_gui.c's channel tables
+    const val DISPLAY_MASK = 1 shl 0
+    const val DISPLAY_CHANNEL = 1 shl 1
+    const val DISPLAY_OUTPUT = 1 shl 2
+    const val DISP_L = 1 shl 3
+    const val DISP_a = 2 shl 3
+    const val DISP_b = 3 shl 3
+    const val DISP_R = 4 shl 3
+    const val DISP_G = 5 shl 3
+    const val DISP_B = 6 shl 3
+    const val DISP_GRAY = 7 shl 3
+    const val DISP_LCH_C = 8 shl 3
+    const val DISP_LCH_h = 9 shl 3
+    const val DISP_HSL_H = 10 shl 3
+    const val DISP_HSL_S = 11 shl 3
+    const val DISP_HSL_l = 12 shl 3
+    const val DISP_Jz = 13 shl 3
+    const val DISP_Cz = 14 shl 3
+    const val DISP_hz = 15 shl 3
 
     // desktop's widget ranges (blend_gui.c): ramp points 0..1, boost factor 0..18 EV hard (soft 0..3)
     const val PARAM_MIN = 0f

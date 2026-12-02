@@ -299,10 +299,15 @@ static int run(int argc, char **argv)
     if(!op || !colon) { fprintf(stderr, "DD_PROBE_MASK_PREVIEW needs operation:priority\n"); free(op); goto close; }
     *colon = '\0';
     const int32_t priority = (int32_t)strtol(colon + 1, NULL, 10);
+    /* optional DD_PROBE_MASK_DISPLAY=bits: the dt_dev_pixelpipe_display_mask_t bits for the render
+       (blend_gui.c's 'c' channel view passes DISPLAY_CHANNEL|channel, 'm' the yellow DISPLAY_MASK) */
+    const char *display_env = getenv("DD_PROBE_MASK_DISPLAY");
+    const uint32_t maskdisplay = display_env ? (uint32_t)strtoul(display_env, NULL, 0) : 0;
     char path[4200];
     snprintf(path, sizeof(path), "%s/mask-preview-%s-%d.png", argv[3], op, priority);
     const double start = now_ms();
-    const dd_status status = dd_host_render_mask(image, op, priority, path, (uint32_t)dimension, &error);
+    const dd_status status = dd_host_render_mask(image, op, priority, path, (uint32_t)dimension,
+                                                  maskdisplay, &error);
     printf("mask-preview %s:%d ms=%.1f\n", op, priority, now_ms() - start);
     free(op);
     if(!report("mask-preview", status, &error)) goto close;

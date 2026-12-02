@@ -77,6 +77,8 @@ class EngineDebugActivity : Activity() {
         val exposureDelta: Float? = null, val save: Boolean = false,
         /** Mask edit prefix (`mask=NAME`): `NAME.blend.bin` + optional `NAME.forms.tlv` in the files dir. */
         val maskPrefix: String? = null, val maskOp: String = "exposure", val maskPrio: Int = 0,
+        /** `maskdisplay=N`: with label `mask-channel`, the display bits of the mask render (protocol 16). */
+        val maskDisplay: Int = 0,
         /** Module params edit (`op=NAME`): optional `on` and `params=HEX`, instance priority 0. */
         val op: String? = null, val opEnable: Boolean = false, val opParamsHex: String? = null,
         /** History compression (`compress`): `EditSession.compress`, pending until `save` publishes it. */
@@ -122,6 +124,7 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("mask=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("maskop=") }?.substringAfter('=') ?: "exposure",
                     options.firstOrNull { it.startsWith("maskprio=") }?.substringAfter('=')?.toInt() ?: 0,
+                    options.firstOrNull { it.startsWith("maskdisplay=") }?.substringAfter('=')?.toIntOrNull() ?: 0,
                     options.firstOrNull { it.startsWith("op=") }?.substringAfter('='),
                     "on" in options,
                     options.firstOrNull { it.startsWith("params=") }?.substringAfter('='),
@@ -221,9 +224,16 @@ class EngineDebugActivity : Activity() {
             else -> Uri.fromFile(xmp)
         }
         // file:// URIs go through the same ContentResolver path as Storage Access Framework URIs.
+        val isMaskChannel = job.label == "mask-channel"
         val request = SafRequests.create(
             contentResolver, Uri.fromFile(raw), sidecarUri, Uri.fromFile(output), job.max,
-            session?.edits.orEmpty(), workflow = job.workflow.value,
+            session?.edits.orEmpty(),
+            // a mask render is a preview render and needs a session key (EngineWorker validation)
+            sessionKey = Uri.fromFile(raw).toString().takeIf { isMaskChannel } ?: "",
+            workflow = job.workflow.value,
+            // the `mask-channel` job renders the instance's channel view (protocol 16) instead of the image
+            maskOperation = job.maskOp.takeIf { isMaskChannel },
+            maskPriority = job.maskPrio, maskDisplay = job.maskDisplay,
         )
         if (job.readOnlyOutput) {
             request.output.close()

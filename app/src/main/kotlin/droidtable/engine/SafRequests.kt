@@ -33,6 +33,7 @@ object SafRequests {
         maskOperation: String? = null,
         maskPriority: Int = 0,
         highlightMask: Boolean = false,
+        maskDisplay: Int = 0,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -56,6 +57,7 @@ object SafRequests {
                 this.maskOperation = maskOperation ?: ""
                 this.maskPriority = maskPriority
                 this.highlightMask = highlightMask
+                this.maskDisplay = maskDisplay
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

@@ -335,9 +335,13 @@ DD_API dd_status dd_host_render_preview(dd_image_handle image, const char *outpu
  * module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_MASK, exactly darktable's "show mask" display, so
  * drawn forms, the parametric blendif, combine modes, opacity and mask blur/feathering are all included.
  * The mask comes out in preview (processed) pixel space as an RGB48 PNG like dd_host_render_preview; the
- * preview pipe cache is dropped afterwards. Output rules match dd_host_render_preview. */
+ * preview pipe cache is dropped afterwards. Output rules match dd_host_render_preview.
+ * With [maskdisplay] != 0 the module's request_mask_display is set to those dt_dev_pixelpipe_display_mask_t
+ * bits instead of DT_DEV_PIXELPIPE_DISPLAY_MASK — e.g. DISPLAY_CHANNEL|channel (blend_gui.c's 'c' over a
+ * blendif slider) renders the channel in false color via gamma.c, with DISPLAY_OUTPUT for the out slider. */
 DD_API dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int32_t priority,
-                                     const char *output, uint32_t max_dimension, dd_error *error);
+                                     const char *output, uint32_t max_dimension, uint32_t maskdisplay,
+                                     dd_error *error);
 
 typedef struct dd_export_setting
 {

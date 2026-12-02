@@ -139,13 +139,18 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
     // the "show mask" overlay: the engine-rendered mask of the edited instance (protocol 10,
     // dd_host_render_mask — darktable's own "show mask", drawn + parametric + blur/feathering)
     var showMask by remember(editor) { mutableStateOf(false) }
-    LaunchedEffect(editor, showMask, revision) {
-        if (!showMask || !EngineProtocol.MASK_PREVIEW_SUPPORTED) {
+    // the blendif channel view (desktop's 'c' over a ramp slider, blend_gui.c): the display bits of the
+    // selected channel, plus DISPLAY_OUTPUT for the out slider; 0 = off. Rendered instead of the yellow mask.
+    var channelBits by remember(editor) { mutableIntStateOf(0) }
+    LaunchedEffect(editor, showMask, channelBits, revision) {
+        if ((!showMask && channelBits == 0) || !EngineProtocol.MASK_PREVIEW_SUPPORTED) {
             model.maskOverlay = null
             return@LaunchedEffect
         }
         delay(400) // debounce drags: the effect restarts on every revision change
-        model.maskOverlay = model.renderMaskOverlay(editing.panelId)
+        model.maskOverlay =
+            if (channelBits != 0 && EngineProtocol.MASK_DISPLAY_SUPPORTED) model.renderMaskOverlay(editing.panelId, channelBits)
+            else model.renderMaskOverlay(editing.panelId)
     }
     BackHandler { model.cancelMaskEditor() }
     // like the darkroom: landscape puts the controls in a right-hand column and the menu bar as a vertical
@@ -162,7 +167,8 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier, tools) { tools = it }
+        MaskControls(editor, shapeTool, { shapeTool = it }, revision, { revision++ }, editing.rasterSources, modifier, tools,
+            { tools = it }, channelBits) { bits -> channelBits = bits }
     }
     val undoRedo: @Composable () -> Unit = { UndoRedoButtons(editor, revision) { revision++ } }
     if (landscape) {
@@ -372,6 +378,7 @@ private fun MaskControls(
     editor: MaskEditor, shapeTool: Int?, onShapeTool: (Int?) -> Unit, revision: Int, onChanged: () -> Unit,
     rasterSources: List<RasterSource> = emptyList(), modifier: Modifier = Modifier,
     tools: MaskTools = MaskTools(), onTools: (MaskTools) -> Unit = {},
+    channelBits: Int = 0, onChannelPreview: (Int) -> Unit = {},
 ) {
     val scroll = rememberScrollState()
     // slight dark background at 55% opacity, fixed behind the scrolling content: a zoomed photo must not
@@ -438,7 +445,7 @@ private fun MaskControls(
             Switch(checked = editor.blend.parametric, onCheckedChange = { editor.change { editor.setParametric(it) }; onChanged() })
         }
         if (editor.blend.parametric) {
-            ParametricControls(editor, revision, onChanged)
+            ParametricControls(editor, revision, onChanged, channelBits, onChannelPreview)
         }
         val children = editor.children
         if (children.isNotEmpty()) {
@@ -533,7 +540,7 @@ private fun MaskControls(
  * blend sliders and the combine combo. All edits go through [MaskEditor]'s undoable [MaskEditor.change].
  */
 @Composable
-private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit) {
+private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit, channelBits: Int = 0, onChannelPreview: (Int) -> Unit = {}) {
     // the colorspace combo (blend_gui.c); RAW/NONE have no blendif channels
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Colorspace", color = Color.White, style = MaterialTheme.typography.bodyMedium)
@@ -578,8 +585,13 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
         }
         for (inOut in 0..1) {
             val p = ch.paramChannel(inOut)
+            // desktop's 'c' over the ramp slider (blend_gui.c): the channel view of this channel; the out
+            // slider additionally sets DISPLAY_OUTPUT (blend_gui.c:2176-2181)
+            val bits = Blendif.DISPLAY_CHANNEL or ch.displayChannel or if (inOut == 1) Blendif.DISPLAY_OUTPUT else 0
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (inOut == 0) "In" else "Out", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                FilterChip(selected = channelBits == bits, onClick = { onChannelPreview(if (channelBits == bits) 0 else bits) },
+                    label = { Text("c") })
                 Text("active", color = Color.White, style = MaterialTheme.typography.bodySmall)
                 Switch(checked = editor.channelActive(p), onCheckedChange = { editor.change { editor.setChannelActive(p, it) }; onChanged() })
                 Text("invert", color = Color.White, style = MaterialTheme.typography.bodySmall)

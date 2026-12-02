@@ -42,6 +42,8 @@ class WorkRequest(
     val maskPriority: Int = 0,
     /** Protocol 15: with [maskOperation] filmicrgb, its highlight reconstruction mask (dd_host_render_filmic_mask). */
     val highlightMask: Boolean = false,
+    /** Protocol 16: with [maskOperation], the display bits for the mask render (0 = yellow "show mask"). */
+    val maskDisplay: Int = 0,
     /** Session info only (protocol 12): with [maskGeometryGrid], the geometry in this instance's own frame (dd_host_module_geometry). */
     val geometryOperation: String? = null,
     /** Protocol 12: the instance priority of [geometryOperation]. */
@@ -427,7 +429,8 @@ class EngineWorker(
             val produced = if (request.maskOperation != null && request.highlightMask)
                 bridge.renderFilmicMask(current.handle, request.maskPriority, png.path, request.maxDimension)
             else if (request.maskOperation != null)
-                bridge.renderMask(current.handle, request.maskOperation, request.maskPriority, png.path, request.maxDimension)
+                bridge.renderMask(current.handle, request.maskOperation, request.maskPriority, png.path,
+                    request.maxDimension, request.maskDisplay)
             else
                 bridge.renderPreview(current.handle, png.path, request.maxDimension)
             if (!produced.ok) {

@@ -90,7 +90,9 @@ $jobs = @(
     "mask-save|$raw|$work|$MaxDimension|mask=edit1,maskop=exposure,maskprio=1,save",
     "reload|$raw|$work|$MaxDimension",
     "geometry|$raw|geometry.xmp|$MaxDimension|geometry",
-    "module-geometry|$raw|geometry.xmp|$MaxDimension|geometry,geomop=graduatednd:0"
+    "module-geometry|$raw|geometry.xmp|$MaxDimension|geometry,geomop=graduatednd:0",
+    # protocol 16: the blendif channel view ('c' over a ramp slider) — DISPLAY_CHANNEL|DISPLAY_L = 10
+    "mask-channel|$raw|$work|$MaxDimension|mask=edit1,maskop=exposure,maskprio=1,maskdisplay=10"
 ) -join ';'
 Invoke-Adb @('push', $xmpLocal, "$remote/geometry.xmp") | Out-Null
 Invoke-Adb @('shell', "rm -f $remote/geometry-6.txt $remote/geometry-7.txt") | Out-Null
@@ -116,9 +118,11 @@ if ($log -notmatch 'still alive, done') {
 # all log lines of job n (the maskOutcome line plus the result/save line)
 function Get-Lines([int]$N) { @($log -split "`n" | Where-Object { $_ -match "#$N case=" }) -join "`n" }
 $checks = [ordered]@{}
-foreach ($n in 1, 2, 5) { $checks["job${n}RenderOk"] = (Get-Lines $n) -match 'outcome=success' }
+foreach ($n in 1, 2, 5, 8) { $checks["job${n}RenderOk"] = (Get-Lines $n) -match 'outcome=success' }
 $checks.maskPreviewApplied = (Get-Lines 2) -match 'maskOutcome=APPLIED'
 $checks.maskPreviewChangedPixels = $false # set below
+$checks.channelPreviewApplied = (Get-Lines 8) -match 'maskOutcome=APPLIED'
+$checks.channelPreviewChangedPixels = $false # set below
 $saveLine = Get-Lines 4; $rejectLine = Get-Lines 3
 $checks.flipRefused = ($rejectLine -match 'maskOutcome=NOT_MASKABLE') -and ($rejectLine -match 'save=NO_CHANGES') -and ($rejectLine -match 'xmpChanged=false')
 $checks.savePublished = ($saveLine -match 'maskOutcome=APPLIED') -and ($saveLine -match 'save=PUBLISHED published=true') -and ($saveLine -match 'xmpChanged=true')
@@ -127,7 +131,7 @@ $checks.rawUnchanged = $log -notmatch 'rawUnchanged=false'
 
 $pulled = Join-Path $run 'saved.xmp'
 Invoke-Adb @('pull', "$remote/$work", $pulled) | Out-Null
-foreach ($n in 1, 2, 5) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Path $run "render-$n.png")) | Out-Null }
+foreach ($n in 1, 2, 5, 8) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Path $run "render-$n.png")) | Out-Null }
 $remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.droidtable-bak; true")) -join ''
 $checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
 
@@ -146,8 +150,12 @@ $checks.oracleAcceptsSavedXmp = ($LASTEXITCODE -eq 0)
 $compare = Join-Path $PSScriptRoot 'Compare-ReferencePixels.ps1'
 $maskVsPlain = & $compare -First (Join-Path $run 'render-1.png') -Second (Join-Path $run 'render-2.png')
 $reloadVsPreview = & $compare -First (Join-Path $run 'render-2.png') -Second (Join-Path $run 'render-5.png')
+# the channel view (render-8) must differ from both the plain render and the mask-applied image
+$channelVsPlain = & $compare -First (Join-Path $run 'render-1.png') -Second (Join-Path $run 'render-8.png')
+$channelVsMaskEdit = & $compare -First (Join-Path $run 'render-2.png') -Second (Join-Path $run 'render-8.png')
 $checks.maskPreviewChangedPixels = $maskVsPlain.changedSamples -gt 0
 $checks.reloadEqualsEditPreview = ($reloadVsPreview.changedSamples -eq 0) -or ($reloadVsPreview.maxAbsoluteError16Bit -le 256)
+$checks.channelPreviewChangedPixels = ($channelVsPlain.changedSamples -gt 0) -and ($channelVsMaskEdit.changedSamples -gt 0)
 
 # Desktop darktable reloads the XMP saved on the phone; its render must match the phone's edit preview
 # within the Android tolerance policy (desktop CPU vs ARM differ by libm rounding).

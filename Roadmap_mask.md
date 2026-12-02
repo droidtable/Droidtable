@@ -631,6 +631,19 @@ Before: drawn masks only; parametric section hidden.
   still goes back; 1057 JVM tests green, `Test-AndroidMasks.ps1 -Shape parametric`
   18/18 PASS (evidence compatibility/local/android-masks/20261202T135242021Z).
 
+- [x] Blendif channel view (2026-12-02, desktop's 'c' over a ramp slider, blend_gui.c:2311): each
+  channel tab carries its `display_channel` bits (pixelpipe.h:70-90, now `Blendif.Channel.displayChannel`),
+  a small `c` chip next to the In/Out row toggles the channel view of that channel (+DISPLAY_OUTPUT for
+  the out slider) in the mask editor's overlay. Engine protocol 16: `RenderRequest.maskDisplay` ->
+  `dd_host_render_mask`'s new maskdisplay parameter sets request_mask_display to those bits and runs the
+  preview pipe WITH gamma, so gamma.c's `_channel_display_*` renders the false-color channel exactly like
+  desktop (0 = the existing yellow 'show mask'). Host proof `Test-HostMaskPreview.ps1` ALL PASS incl. the
+  channel run (differs from the yellow mask and the plain render; evidence
+  compatibility/local/host-mask-preview/20261202T160948959Z); 1057 JVM tests green; phone suite extended
+  with a `mask-channel` job (`Test-AndroidMasks.ps1 -Shape parametric`, maskdisplay=10):
+  21/21 PASS incl. channelPreviewApplied/channelPreviewChangedPixels (evidence
+  compatibility/local/android-masks/20261203T072351096Z).
+
 ### M5 — Mask display overlay and manager polish (optional, after M3)
 
 Before: the full-screen editor (M3) draws the outlines of the instance's forms;

@@ -176,6 +176,7 @@ class EngineService : Service() {
             maskOperation = (request as? RenderRequest)?.maskOperation?.takeUnless { it.isEmpty() },
             maskPriority = (request as? RenderRequest)?.maskPriority ?: 0,
             highlightMask = (request as? RenderRequest)?.highlightMask ?: false,
+            maskDisplay = (request as? RenderRequest)?.maskDisplay ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)

@@ -21,7 +21,7 @@ $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | 
 $run = Join-Path $local ('host-mask-preview\\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 [void](New-Item -ItemType Directory -Path $run)
 $savedEnv = @{}
-foreach ($key in 'PATH', 'OMP_NUM_THREADS', 'DD_PROBE_SIDECAR', 'DD_PROBE_PREVIEW', 'DD_PROBE_WORKFLOW', 'DD_PROBE_MASK_PREVIEW') {
+foreach ($key in 'PATH', 'OMP_NUM_THREADS', 'DD_PROBE_SIDECAR', 'DD_PROBE_PREVIEW', 'DD_PROBE_WORKFLOW', 'DD_PROBE_MASK_PREVIEW', 'DD_PROBE_MASK_DISPLAY') {
     $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
 }
 $env:PATH = "$(Join-Path $HostRoot 'install\bin');$(Join-Path $HostRoot 'msys64\ucrt64\bin');$env:PATH"
@@ -68,12 +68,15 @@ function Check([bool]$Cond, [string]$What) {
 }
 
 # One mask-preview run: open the fixture with its sidecar, render the mask of OPERATION:PRIORITY.
-function Test-MaskPreview([hashtable]$Fx, [string]$Id, [string]$Name, [string]$Operation, [int]$Priority, [string[]]$ExtraArgs, [string]$Area, [string]$Ramp) {
+function Test-MaskPreview([hashtable]$Fx, [string]$Id, [string]$Name, [string]$Operation, [int]$Priority, [string[]]$ExtraArgs, [string]$Area, [string]$Ramp, [string]$Display = '') {
     $work = Join-Path $run "$Id-$Name"
     [void](New-Item -ItemType Directory -Path $work)
     $env:DD_PROBE_SIDECAR = $Fx.xmp
     $env:DD_PROBE_MASK_PREVIEW = "$Operation`:$Priority"
     $env:DD_PROBE_WORKFLOW = $Workflow
+    # protocol 16: non-empty Display sets DD_PROBE_MASK_DISPLAY (dt_dev_pixelpipe_display_mask_t bits);
+    # the channel view renders through gamma.c like desktop's 'c' over a blendif slider
+    if ($Display) { $env:DD_PROBE_MASK_DISPLAY = $Display } else { $env:DD_PROBE_MASK_DISPLAY = '' }
     $args = @((Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 'install\lib\darktable'), $work, $Fx.raw, "$Dimension") + $ExtraArgs
     Invoke-Native $probe $args $work (Join-Path $work 'probe.log')
     $png = Join-Path $work "mask-preview-$Operation-$Priority.png"
@@ -144,7 +147,13 @@ try {
         if ($id -eq 'canon-cr2-sample1') {
             # toneequal priority 0: drawn circle + parametric; exposure priority 1: parametric only (blendif 0x400)
             Test-MaskPreview $fx $id 'drawn-parametric-toneequal' 'toneequal' 0 @() '0.001-0.9' '0.001'
-            Test-MaskPreview $fx $id 'parametric-only-exposure1' 'exposure' 1 @() '0' '0.05'
+            $yellow = Test-MaskPreview $fx $id 'parametric-only-exposure1' 'exposure' 1 @() '0' '0.05'
+            # protocol 16: the blendif channel view ('c' over the ramp slider) — DISPLAY_CHANNEL|DISPLAY_L = 0xA
+            $channel = Test-MaskPreview $fx $id 'channel-L-exposure1' 'exposure' 1 @() '0' '0' '0xA'
+            if ((Test-Path $channel) -and (Test-Path $yellow)) {
+                & $python (Join-Path $root 'tools\check_mask_preview.py') $channel --compare $yellow | Out-Host
+                Check ($LASTEXITCODE -ne 0) "$($id): channel view differs from the yellow mask"
+            }
         }
 
         # rejection probes: unknown instance and a module without blending support fail closed
