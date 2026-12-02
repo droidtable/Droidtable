@@ -23,6 +23,7 @@ SPEC is a JSON object with "action":
              with mask_id set).
   invert     Toggles the DEVELOP_COMBINE_INV bit of mask_combine; forms unchanged.
   parametric ORs "bit" (default 1) into blendif and sets the CONDITIONAL mode bit; forms unchanged.
+             (Roadmap_mask.md M4: a parametric mask edit — optionally with "set_blend_float" ramp points.)
   raster     Points the blend at a raster mask (Roadmap_mask.md M6), like the desktop raster combo
              (blend_gui.c): "source" is the op name of a WRITE_RASTER module (<=19 bytes, empty clears
              the raster and sets the id to INVALID_MASKID), "instance" its multi_priority, "mask_id"
@@ -30,7 +31,9 @@ SPEC is a JSON object with "action":
              ENABLED|RASTER (or ENABLED alone when clearing); forms unchanged.
 
 Any action also accepts "set_float"/"set_int": [[byte_offset, value], ...] overrides applied to the
-instance's params (a mask edit passes the params along, e.g. an exposure EV for a raster-masked blend).
+instance's params (a mask edit passes the params along, e.g. an exposure EV for a raster-masked blend),
+and "set_blend_float"/"set_blend_int": the same overrides applied to the 420-byte blend blob (e.g. a
+blendif ramp point at 68 + (channel*4 + slot)*4, or a boost factor at 324 + channel*4).
 
 Prints a JSON summary with the file paths (forms = null when no .forms.tlv was written).
 """
@@ -209,6 +212,10 @@ def build(xmp_path, operation, priority, spec):
         struct.pack_into("<f", params, int(offset), float(value))
     for offset, value in spec.get("set_int", []):
         struct.pack_into("<i", params, int(offset), int(value))
+    for offset, value in spec.get("set_blend_float", []):
+        struct.pack_into("<f", blend, int(offset), float(value))
+    for offset, value in spec.get("set_blend_int", []):
+        struct.pack_into("<i", blend, int(offset), int(value))
     if spec.get("opacity") is not None:
         struct.pack_into("<f", blend, OFF_OPACITY, float(spec["opacity"]))
     return params, bytes(blend), forms_out

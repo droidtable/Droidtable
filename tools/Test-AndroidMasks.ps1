@@ -7,8 +7,9 @@ param(
     # install the debug APK first (app\build\outputs\apk\debug\app-debug.apk)
     [switch]$Install,
     # the drawn shape: a circle, or (Roadmap_mask.md M3b) the app's 6-corner path / L-shaped brush stroke, the
-    # MaskCurves output also used by Test-HostMaskGeometry.ps1 (see MaskCurvesTest)
-    [ValidateSet('circle', 'path', 'brush')]
+    # MaskCurves output also used by Test-HostMaskGeometry.ps1 (see MaskCurvesTest); 'parametric' (M4) is a
+    # blend-only edit: CONDITIONAL mode + a blendif bit + a sculpted ramp, no forms.tlv
+    [ValidateSet('circle', 'path', 'brush', 'parametric')]
     [string]$Shape = 'circle'
 )
 
@@ -67,6 +68,11 @@ $specPath = Join-Path $prefix 'spec.json'
 $spec = switch ($Shape) {
     'path' { '{"action":"draw","shape":{"kind":"path","formid":1792600001,"name":"path 9","points":[[0.25,0.300000012,0.211666659,0.346666694,0.288333327,0.25333336,0.003,0.003,1],[0.449999988,0.219999999,0.388333321,0.211666644,0.511666596,0.228333339,0.006,0.006,1],[0.620000005,0.349999994,0.595000029,0.286666662,0.644999981,0.413333327,0.003,0.003,1],[0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.600000024,0.006,0.006,2],[0.400000006,0.680000007,0.463333338,0.696666658,0.336666673,0.663333356,0.003,0.003,1],[0.219999999,0.5,0.24499999,0.563333333,0.194999993,0.436666638,0.006,0.006,1]],"union":true}}' }
     'brush' { '{"action":"draw","shape":{"kind":"brush","formid":1792600001,"name":"brush 9","points":[[0.300000001,0.35,0.2333333462,0.35,0.366666672,0.35,0.05,0.05,1.0,0.66,1],[0.499999982,0.35,0.466666651,0.316666669,0.533333343,0.383333361,0.052,0.052,1.0,0.66,1],[0.500000012,0.549999988,0.500000012,0.483333266,0.500000042,0.616666651,0.051,0.051,1.0,0.66,1]],"state":131}}' }
+    # M4: parametric edit on exposure prio 1 — the fixture already has CONDITIONAL with blendif bit 1
+    # (GRAY_in in its RGB_SCENE colorspace) and the default full ramp; sculpt that active channel's
+    # ramp (blend offsets 68..80 = channel 0, slots 0..3) to 0, 0, 0.6, 0.9 so the mask visibly changes;
+    # the drawn forms stay unchanged, so no forms.tlv is written
+    'parametric' { '{"action":"parametric","bit":1,"set_blend_float":[[76,0.6],[80,0.9]]}' }
     default { '{"action":"draw","shape":{"kind":"circle","formid":1792600001,"name":"circle 9","points":[[0.5,0.5,0.2,0.01]],"union":true}}' }
 }
 [IO.File]::WriteAllText($specPath, $spec, (New-Object Text.UTF8Encoding($false)))
@@ -74,7 +80,7 @@ $editJson = & $python -B (Join-Path $PSScriptRoot 'prepare_mask_edit.py') $xmpLo
 if ($LASTEXITCODE -ne 0) { throw "prepare_mask_edit failed: $editJson" }
 $edit = $editJson | ConvertFrom-Json
 Invoke-Adb @('push', $edit.blend, "$remote/edit1.blend.bin") | Out-Null
-Invoke-Adb @('push', $edit.forms, "$remote/edit1.forms.tlv") | Out-Null
+if ($edit.forms) { Invoke-Adb @('push', $edit.forms, "$remote/edit1.forms.tlv") | Out-Null } else { Invoke-Adb @('shell', "rm -f $remote/edit1.forms.tlv") | Out-Null }
 
 $jobs = @(
     "plain|$raw|$work|$MaxDimension",
@@ -119,12 +125,15 @@ foreach ($n in 1, 2, 5) { Invoke-Adb @('pull', "$remote/render-$n.png", (Join-Pa
 $remoteBackups = (Invoke-Adb @('shell', "ls $remote 2>/dev/null | grep $work.droidtable-bak; true")) -join ''
 $checks.noBackupFilesRemain = [string]::IsNullOrWhiteSpace($remoteBackups)
 
-# Independent oracle: the saved XMP must be the original plus exactly one mask edit (blend + forms TLV).
+# Independent oracle: the saved XMP must be the original plus exactly one mask edit (blend + forms TLV;
+# a parametric-only edit carries the blend only, no masks_tlv).
 $oracleSpec = Join-Path $run 'oracle.json'
-ConvertTo-Json -InputObject @(@{
+$oracleEdit = @{
     operation = 'exposure'; priority = 1; params = $edit.params; enabled = $true
-    blend = $edit.blend; masks_tlv = $edit.forms
-}) | Set-Content -LiteralPath $oracleSpec -Encoding UTF8
+    blend = $edit.blend
+}
+if ($edit.forms) { $oracleEdit.masks_tlv = $edit.forms }
+ConvertTo-Json -InputObject @($oracleEdit) | Set-Content -LiteralPath $oracleSpec -Encoding UTF8
 & $python -B (Join-Path $PSScriptRoot 'compare_xmp_semantics.py') $xmpLocal $pulled --edits-json $oracleSpec | Out-Null
 $checks.oracleAcceptsSavedXmp = ($LASTEXITCODE -eq 0)
 
