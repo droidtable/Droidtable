@@ -3189,10 +3189,10 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
   if(!converted)
     return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
-  /* Mask render: composite exactly like gamma.c _mask_display (what desktop shows for "show mask"):
-     the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask), and
-     out = srgb(mix*(m-lum)+lum)*(1-m) + yellow*m with mix = darkroom/ui/develop_mask_mix. */
-  const float mix = mask_module ? CLAMP(dt_conf_get_float("darkroom/ui/develop_mask_mix"), 0.0f, 1.0f) : 0.0f;
+  /* Mask render: the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask);
+     the composite is out = srgb(image)*(1-m) + yellow*m — the actual image outside the mask, full-strength
+     yellow inside, blended by the mask alpha (desktop's gamma.c _mask_display dims the outside to grayscale
+     luminance via develop_mask_mix; droidtable keeps the color image). */
   /* filmic's highlight mask: commit_params' normalize and feathering from the instance's v6 params */
   float filmic_normalize = 0.0f, filmic_feather = 0.0f;
   if(mask_module && filmic_mask_mode)
@@ -3228,12 +3228,14 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     }
     else if(mask_module)
     {
+      /* the actual (color) image outside the mask, yellow inside, blended by the mask alpha so feathered
+         edges show as a gradient — desktop's gamma.c _mask_display dims the outside to grayscale luminance
+         (develop_mask_mix), which reads as white on bright photos; droidtable keeps the image in color */
       const float m = CLAMP(output[4 * k + 3], 0.0f, 1.0f);
-      const float lum = 0.3f * output[4 * k] + 0.59f * output[4 * k + 1] + 0.11f * output[4 * k + 2];
-      const float gray = mix * (m - lum) + lum;
-      const float s = gray <= 0.0031308f ? 12.92f * gray : 1.055f * powf(gray, 1.0f / 2.4f) - 0.055f;
       for(int i = 0; i < 3; i++)
       {
+        const float c = output[4 * k + i];
+        const float s = c <= 0.0031308f ? 12.92f * c : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
         const float mask_color = (i == 2) ? 0.0f : 1.0f; /* yellow */
         converted[4 * k + i] = roundf(CLAMP(s * (1.0f - m) + mask_color * m, 0.0f, 1.0f) * 0xffff);
       }
@@ -3278,8 +3280,8 @@ static dd_status render_preview_png(dd_image_handle image, const char *output, u
        into the pipe output alpha; the mask is exactly what darktable would tint yellow in the GUI. */
     if(status == DD_OK)
       status = process_preview(max_dimension, &pixels, &width, &height, mask_module, maskdisplay, error);
-    /* mask render: the PNG is already the yellow-composited image (gamma.c _mask_display formula),
-       exactly what desktop shows for "show mask"; the app draws it as-is */
+    /* mask render: the PNG is already composited — the color image outside the mask, yellow inside
+       (see process_preview); the app draws it as-is */
     if(status == DD_OK)
     {
       parameters->max_width = parameters->max_height = max_dimension;

@@ -696,6 +696,12 @@ the normal darkroom preview shows only the rendered effect.
   Verified on the Fairphone 6: new parametric mask on Color balance rgb of
   IMG_8376 shows the yellow overlay (14.2% yellow px), saved mask on IMG_7894
   still shows; `Test-AndroidMasks.ps1 -Shape parametric` green.
+- [x] Mask overlay composite (2026-12-03, phone-verified): outside the mask the
+  render showed the grayscale luminance (desktop's gamma.c `_mask_display` with
+  `develop_mask_mix`), which reads as white on bright photos. `process_preview`
+  now composites per channel: the actual color image outside the mask, yellow
+  inside, blended by the mask alpha (feathered edges show as a gradient).
+  Phone: yellow circle over the color photo on IMG_8376.
 
 ### M6 — Verification, docs, close-out
 
