@@ -3103,6 +3103,13 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
      blend.c engine guard), so the blend writes the module's mask into the buffer alpha and the pipe output
      IS that buffer. Disabling happens after synch_all, which would otherwise re-enable from history. */
   GList *disabled_after = NULL;
+  /* A plain "show mask" render (no channel bits) is two pipe passes: (1) run the pipe only up to [mask_module]
+     with its request_mask_display honored, so the blend writes the module's mask into the buffer ALPHA — this
+     is the only reliable way the mask reaches the pipe output; (2) run the full pipe normally and take the image
+     RGB from it. The single-pass variant leaves the output in the TARGET's colorspace (Lab for Lab-blending
+     modules like bilat), which the composite would misread as RGB — false colors. Disabling happens after
+     synch_all, which would otherwise re-enable from history. */
+  const gboolean plain_mask = mask_module && !channel_display && !filmic_mask_mode;
   if(mask_module)
   {
     pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
@@ -3110,30 +3117,34 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
        previous normal render and skip the blend; flush it like the GUI does on a mask-display toggle */
     pipe->cache_obsolete = TRUE;
     if(!filmic_mask_mode) mask_module->request_mask_display = maskdisplay ? maskdisplay : DT_DEV_PIXELPIPE_DISPLAY_MASK;
-    gboolean past_target = FALSE;
-    for(GList *node = pipe->nodes; node; node = node->next)
+    if(plain_mask)
     {
-      dt_dev_pixelpipe_iop_t *piece = node->data;
-      if(piece->module == mask_module)
+      gboolean past_target = FALSE;
+      for(GList *node = pipe->nodes; node; node = node->next)
       {
-        past_target = TRUE;
-        /* filmic's highlight mask is computed from its input: the module itself does not run */
-        if(filmic_mask_mode && piece->enabled)
+        dt_dev_pixelpipe_iop_t *piece = node->data;
+        if(piece->module == mask_module) { past_target = TRUE; continue; }
+        /* like the GUI's mask-display bypass: distorting modules (crop, lens, ...) must still run so the
+           mask render has the same geometry as the preview; only pixel-content modules after the target
+           are disabled, so the mask alpha survives to the pipe output */
+        if(past_target && piece->enabled && !(piece->module->operation_tags() & IOP_TAG_DISTORT))
         {
           piece->enabled = FALSE;
           disabled_after = g_list_append(disabled_after, piece);
         }
-        continue;
       }
-      /* like the GUI's mask-display bypass: distorting modules (crop, lens, ...) must still run so the
-         mask render has the same geometry as the preview; only pixel-content modules after the target
-         are disabled, so the mask alpha survives to the pipe output */
-      /* gamma stays enabled for a channel view: it is the module that colorizes the channel (gamma.c) */
-      if(past_target && piece->enabled && !(piece->module->operation_tags() & IOP_TAG_DISTORT)
-         && !(channel_display && dt_iop_module_is_gamma(piece->module)))
+    }
+    else
+    {
+      for(GList *node = pipe->nodes; node; node = node->next)
       {
-        piece->enabled = FALSE;
-        disabled_after = g_list_append(disabled_after, piece);
+        dt_dev_pixelpipe_iop_t *piece = node->data;
+        /* filmic's highlight mask is computed from its input: the module itself does not run */
+        if(filmic_mask_mode && piece->module == mask_module && piece->enabled)
+        {
+          piece->enabled = FALSE;
+          disabled_after = g_list_append(disabled_after, piece);
+        }
       }
     }
   }
@@ -3169,9 +3180,29 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     }
   }
   if(finalscale) finalscale->enabled = FALSE;
-  const gboolean failed = channel_display
+  gboolean failed = channel_display
       ? dt_dev_pixelpipe_process(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale, DT_DEVICE_NONE)
       : dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale);
+  /* plain "show mask": harvest the mask alpha from the first pass, then run the full pipe for the image RGB */
+  float *maskbuf = NULL;
+  const size_t count = (size_t)processed_width * processed_height;
+  if(plain_mask && !failed)
+  {
+    const float *maskout = (const float *)pipe->backbuf;
+    if(maskout)
+    {
+      maskbuf = g_try_malloc(sizeof(float) * count);
+      if(maskbuf)
+        for(size_t k = 0; k < count; k++) maskbuf[k] = maskout[4 * k + 3];
+    }
+    for(GList *l = disabled_after; l; l = l->next) ((dt_dev_pixelpipe_iop_t *)l->data)->enabled = TRUE;
+    g_list_free(disabled_after);
+    disabled_after = NULL;
+    mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+    pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+    pipe->cache_obsolete = TRUE; /* the mask pass polluted the cache */
+    failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale);
+  }
   if(finalscale) finalscale->enabled = TRUE;
   if(mask_module)
   {
@@ -3182,13 +3213,18 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   }
   const float *output = (const float *)pipe->backbuf;
   if(failed || !output)
+  {
+    g_free(maskbuf);
     return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
                      "Native preview pipeline failed; see native diagnostics");
+  }
 
-  const size_t count = (size_t)processed_width * processed_height;
   uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
   if(!converted)
+  {
+    g_free(maskbuf);
     return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
+  }
   /* Mask render: the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask);
      the composite is out = srgb(image)*(1-m) + yellow*m — the actual image outside the mask, full-strength
      yellow inside, blended by the mask alpha (desktop's gamma.c _mask_display dims the outside to grayscale
@@ -3231,7 +3267,9 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
       /* the actual (color) image outside the mask, yellow inside, blended by the mask alpha so feathered
          edges show as a gradient — desktop's gamma.c _mask_display dims the outside to grayscale luminance
          (develop_mask_mix), which reads as white on bright photos; droidtable keeps the image in color */
-      const float m = CLAMP(output[4 * k + 3], 0.0f, 1.0f);
+      /* plain "show mask": the mask alpha comes from the separate first pass (maskbuf); the pipe output
+         here is the full-pipe image whose RGB is trusted */
+      const float m = CLAMP(maskbuf ? maskbuf[k] : output[4 * k + 3], 0.0f, 1.0f);
       for(int i = 0; i < 3; i++)
       {
         const float c = output[4 * k + i];
@@ -3250,6 +3288,7 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   *pixels = converted;
   *out_width = processed_width;
   *out_height = processed_height;
+  g_free(maskbuf);
   return DD_OK;
 }
 

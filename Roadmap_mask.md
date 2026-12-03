@@ -702,6 +702,14 @@ the normal darkroom preview shows only the rendered effect.
   now composites per channel: the actual color image outside the mask, yellow
   inside, blended by the mask alpha (feathered edges show as a gradient).
   Phone: yellow circle over the color photo on IMG_8376.
+- [x] Bug fix (2026-12-03, phone-verified): the mask overlay of Lab-blending
+  modules (e.g. local contrast/bilat on IMG_20261117_162403461.dng) rendered as
+  false colors: the single pipe pass ran only up to the target with later modules
+  disabled, leaving the output in the target's colorspace (Lab), misread as RGB.
+  A plain "show mask" is now two pipe passes: mask pass (pipe up to the target,
+  mask into alpha) + full-pipe pass for the image RGB; composite
+  srgb(image)*(1-m) + yellow*m. Phone: Local contrast on the DNG shows the color
+  photo with the yellow circle; Test-HostMaskPreview.ps1 ALL PASS (49 checks).
 
 ### M6 — Verification, docs, close-out
 
