@@ -985,15 +985,23 @@ class EngineWorkerTest {
     fun maskPreviewValidationAndNativeFailure() {
         val noSession = worker.handle(request(id = "m-1", maskOperation = "exposure"))
         assertEquals(EngineOutcome.INVALID_REQUEST, noSession.outcome)
-        val badOp = worker.handle(request(id = "m-2", session = "s1", maskOperation = "nosuchop"))
+        val badOp = worker.handle(request(id = "m-2", session = "s1", maskOperation = ""))
         assertEquals(EngineOutcome.INVALID_REQUEST, badOp.outcome)
         val badPriority = worker.handle(request(id = "m-3", session = "s1", maskOperation = "exposure", maskPriority = -1))
         assertEquals(EngineOutcome.INVALID_REQUEST, badPriority.outcome)
         assertFalse(bridge.calls.any { it.startsWith("mask:") })
+        // an unknown op is not rejected client-side anymore (the mask button appears for every blending-capable
+        // module the engine reports): it reaches the engine, and dd_host_render_mask fails closed for it
+        bridge.renderStatus = 12
+        val unknownOp = worker.handle(request(id = "m-2b", session = "s1", maskOperation = "nosuchop"))
+        assertEquals(EngineOutcome.NATIVE_ERROR, unknownOp.outcome)
+        assertEquals(12, unknownOp.status)
+        assertTrue(bridge.calls.any { it == "mask:7:nosuchop:0:2048:0" })
         bridge.renderStatus = 11
         val failed = worker.handle(request(id = "m-4", session = "s1", maskOperation = "exposure"))
         assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
         assertEquals(11, failed.status)
+        bridge.renderStatus = 0
     }
 
     @Test

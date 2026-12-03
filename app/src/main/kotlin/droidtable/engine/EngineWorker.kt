@@ -568,7 +568,9 @@ class EngineWorker(
                 maskOp == null -> if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"
                 maskOp.isEmpty() -> return "An empty mask operation is not a mask preview"
                 request.sessionKey.isEmpty() -> return "A mask preview is a preview render and needs a session key"
-                maskOp !in EngineProtocol.EDITABLE_OPERATIONS -> return "Unsupported mask operation: $maskOp"
+                // no EDITABLE_OPERATIONS check: the mask button appears for every blending-capable module the
+                // engine reports (protocol 11), and dd_host_render_mask fails closed for a missing instance or
+                // a module without IOP_FLAGS_SUPPORTS_BLENDING
                 request.maskPriority < 0 -> return "Negative mask instance priority"
                 request.highlightMask && maskOp != "filmicrgb" -> return "A highlight mask preview needs filmicrgb"
             }

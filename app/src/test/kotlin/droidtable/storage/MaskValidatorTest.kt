@@ -360,4 +360,25 @@ class MaskValidatorTest {
         )
         assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(opened, staged, edit))
     }
+
+    @Test
+    fun maskEditOnAnInstanceWithoutABlendopRowAppendsAnItemWithBlendAndRows() {
+        // the new-mask case: the in-history instance carries no blendop_params; the save appends a clone
+        // of it with the edit's blend blob (plus one mask row per form), and the validator accepts exactly that
+        val blobLessOpened = TestXmp.build(items = listOf(
+            TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = "", modversion = 7),
+        ))
+        val blend = blendHex { maskMode = MaskMode.ENABLED or MaskMode.MASK; maskId = 100 }
+        val forms = listOf(circle50, group100)
+        val edit = SidecarEdit("exposure", exposureParams, 0, blend = TestXmp.hex(blend), masks = forms)
+        val staged = TestXmp.build(
+            items = listOf(
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = "", modversion = 7),
+                TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = blend, modversion = 7),
+            ),
+            maskEntries = forms.map { entryOf(it.at(1)) },
+            currentHash = TestXmp.HASH_B,
+        )
+        assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(blobLessOpened, staged, edit))
+    }
 }

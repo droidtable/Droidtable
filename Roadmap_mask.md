@@ -676,6 +676,17 @@ the normal darkroom preview shows only the rendered effect.
   delete, duplicate, rename; unused-form cleanup semantics mirroring
   `dt_masks_cleanup_unused` (`masks.c:2209`) on the native side at save time.
 - [ ] Tests + host/phone checks as above.
+- [x] Bug fix (2026-12-03): the eye button showed no yellow overlay for a *new*
+  mask (old, already-saved masks still worked) because `EditSession.maskable()`
+  required the history instance to already carry a `blendop_params` row; a new
+  mask has none, so `maskPreviewEdit` returned null and the engine rendered the
+  saved (empty) mask. Now any in-history instance is maskable (the save appends a
+  clone carrying the blendop row - validator-proven), `DarkroomModel.maskStateOf`
+  starts such an instance from the module's default blend so the mask button
+  shows and the editor opens, and `EngineWorker` no longer pre-rejects mask-render
+  ops outside `EDITABLE_OPERATIONS` (`dd_host_render_mask` fails closed on its own:
+  missing instance or no `IOP_FLAGS_SUPPORTS_BLENDING`). JVM: blob-less cases in
+  `EditSessionMaskTest` + `MaskValidatorTest`, `EngineWorkerTest` updated.
 
 ### M6 — Verification, docs, close-out
 

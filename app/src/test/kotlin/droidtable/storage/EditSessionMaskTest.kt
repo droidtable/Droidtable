@@ -258,4 +258,49 @@ class EditSessionMaskTest {
         assertArrayEquals(maskBlend, preview!!.blend)
         assertTrue(Masks.formsEqual(listOf(circle50, group100), preview.masks))
     }
+
+    // ---- in-history instance without a blendop row (a mask not yet added) ----
+
+    /** Opened sidecar whose instances carry no blendop_params (an empty attribute reads as absent). */
+    private fun openedWithoutBlend() = EditSession(openedOf(TestXmp.build(
+        items = listOf(
+            TestXmp.Item("bilat", 0, TestXmp.floatBlob(20, 12, 0.25f), blend = "", modversion = 3),
+            TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = "", modversion = 7),
+        ),
+    )))
+
+    @Test
+    fun drawnMaskEditOnAnInHistoryInstanceWithoutABlendopRow() {
+        val s = openedWithoutBlend()
+        // the instance is active in the history, only its blend blob is missing
+        assertNotNull(s.maskState("exposure", 0))
+        assertNull(s.maskState("exposure", 0)!!.blend)
+        // a drawn-mask edit is accepted; the wire edit carries the new blend + complete forms
+        val forms = listOf(circle50, group100)
+        assertEquals(EditOutcome.APPLIED, s.setMask("exposure", 0, maskBlend, forms))
+        val edit = s.edit
+        assertNotNull(edit)
+        assertEquals("exposure", edit!!.operation)
+        assertArrayEquals(maskBlend, edit.blend)
+        assertTrue(Masks.formsEqual(forms, edit.masks))
+        // the live mask preview (the eye button) gets its wire edit too
+        val preview = s.maskPreviewEdit("exposure", 0, maskBlend, forms)
+        assertNotNull(preview)
+        assertArrayEquals(maskBlend, preview!!.blend)
+        assertTrue(Masks.formsEqual(forms, preview.masks))
+    }
+
+    @Test
+    fun parametricOnlyMaskEditOnAnInHistoryInstanceWithoutABlendopRow() {
+        val s = openedWithoutBlend()
+        val blend = blendBytes { maskMode = MaskMode.ENABLED or MaskMode.CONDITIONAL; blendif = 0x400 }
+        assertEquals(EditOutcome.APPLIED, s.setMask("exposure", 0, blend, null))
+        val edit = s.edit
+        assertNotNull(edit)
+        assertNull(edit!!.masks)
+        assertArrayEquals(blend, edit.blend)
+        val preview = s.maskPreviewEdit("exposure", 0, blend, null)
+        assertNotNull(preview)
+        assertArrayEquals(blend, preview!!.blend)
+    }
 }

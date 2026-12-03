@@ -66,13 +66,14 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
-     * Whether [target] can carry a mask edit: an instance of the opened history with a blend blob, or a module
-     * switched on in this session that the history lacks (priority 0, image-independent defaults — the save
-     * appends it as a new history item with the edit's blend and mask rows).
+     * Whether [target] can carry a mask edit: any instance of the opened history — with or without a blend
+     * blob, since the save appends a clone carrying the edit's blendop row when the opened item has none —
+     * or a module switched on in this session that the history lacks (priority 0, image-independent
+     * defaults — the save appends it as a new history item with the edit's blend and mask rows).
      */
     private fun maskable(target: Target, operation: String, priority: Int): Boolean =
         operation !in ModuleLayouts.DEPRECATED_OPERATIONS &&
-            (target.inHistory && target.baselineBlend != null ||
+            (target.inHistory ||
                 (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation)))
 
     private class Target(

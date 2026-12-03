@@ -879,7 +879,12 @@ class DarkroomModel(val session: EditSession) {
                 .map { droidtable.storage.GroupChild(it, forms.firstOrNull { f -> f.formid == it.formId }) }
             return MaskState(blend, group, children)
         }
-        session.maskState(operation, priority)?.let { return it }
+        session.maskState(operation, priority)?.let { state ->
+            // an in-history instance without a blendop row (no mask added yet) starts its mask from the
+            // module's default blend, so the card shows the mask button and the editor opens with a valid blend
+            return if (state.blend != null) state
+            else MaskState(BlendParams.parse(session.defaultBlend(operation)), null, emptyList())
+        }
         // a module switched on in this session that the opened history lacks (the turn-on case; a pending
         // edit of an absent instance exists only while it is on) starts its mask from the default blend and
         // no forms — the save appends it as a new history item
