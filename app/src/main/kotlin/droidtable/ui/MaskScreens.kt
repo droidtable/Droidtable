@@ -563,7 +563,9 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
     }
     val channels = editor.channels()
     if (channels.isNotEmpty()) {
-        var tab by remember(editor.blend.blendCst, revision) { mutableStateOf(0) }
+        // the selected channel tab is user state: key it on the colorspace only, NOT on revision —
+        // revision changes on every ramp/boost edit and must not reset the tab (bug 2026-12-03)
+        var tab by remember(editor.blend.blendCst) { mutableStateOf(0) }
         val ch = channels[tab.coerceIn(channels.indices)]
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Channel", color = Color.White, style = MaterialTheme.typography.bodyMedium)
