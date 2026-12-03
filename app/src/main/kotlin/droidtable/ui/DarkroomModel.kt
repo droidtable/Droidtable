@@ -163,6 +163,13 @@ class DarkroomModel(val session: EditSession) {
     /** The module a card id belongs to: card ids carry the instance as `module#priority` (base instance: plain id). */
     private fun moduleOf(panelId: String) = MODULES.firstOrNull { it.id == panelId.substringBefore('#') }
 
+    /**
+     * The darktable operation a card id edits. Card ids are not always the operation name (`colorBalanceRgb`
+     * vs `colorbalancergb`, `localContrast` vs `bilat`, ...), so anything sent to the engine or the session as
+     * an operation must go through this, not the raw id prefix.
+     */
+    fun operationOf(panelId: String): String = moduleOf(panelId)?.operation ?: panelId.substringBefore('#')
+
     /** The instance a card id edits: `module#priority`, or 0 for the base instance's plain id. */
     fun instanceOf(panelId: String) = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
 
@@ -917,8 +924,7 @@ class DarkroomModel(val session: EditSession) {
      * `operation#priority`; a panel id of a missing module (no [moduleOf]) is read the same way.
      */
     fun openMaskEditor(panelId: String): MaskEditor? {
-        val operation = moduleOf(panelId)?.operation ?: panelId.substringBefore('#')
-        return openMaskEditorForOperation(operation, instanceOf(panelId))
+        return openMaskEditorForOperation(operationOf(panelId), instanceOf(panelId))
     }
 
     /**
@@ -1073,7 +1079,7 @@ ull for any other card. */
      * instance's params blob (the `rt_forms` array, synced with the group children on accept).
      */
     fun openRetouchEditor(panelId: String): RetouchEditor? {
-        val operation = moduleOf(panelId)?.operation ?: panelId.substringBefore('#')
+        val operation = operationOf(panelId)
         if (operation != RETOUCH) return null
         if (!EngineProtocol.MASKS_SUPPORTED) return null
         val priority = instanceOf(panelId)

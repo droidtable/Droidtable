@@ -2159,7 +2159,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val photo = current ?: return null
         val editing = maskEditing ?: return null
         if (!EngineProtocol.MASK_PREVIEW_SUPPORTED) return null
-        val operation = panelId.substringBefore('#')
+        // the card id is not always the operation name (colorBalanceRgb vs colorbalancergb): resolve it,
+        // the engine's module lookup and the session both key on the darktable operation
+        val operation = m.operationOf(panelId)
         val priority = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
         // the editor's current forms, as the wire edit they would produce, plus the other pending edits
         val editor = editing.editor

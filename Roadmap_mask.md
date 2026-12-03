@@ -687,6 +687,15 @@ the normal darkroom preview shows only the rendered effect.
   ops outside `EDITABLE_OPERATIONS` (`dd_host_render_mask` fails closed on its own:
   missing instance or no `IOP_FLAGS_SUPPORTS_BLENDING`). JVM: blob-less cases in
   `EditSessionMaskTest` + `MaskValidatorTest`, `EngineWorkerTest` updated.
+- [x] Bug fix (2026-12-03, phone-verified): the eye button also failed with
+  "No such module instance in the preview pipe" for modules whose card id is
+  not the darktable operation (`colorBalanceRgb` vs `colorbalancergb`,
+  `localContrast` vs `bilat`, ...): `DarkroomViewModel.renderMaskOverlay` sent the
+  raw panel-id prefix as `maskOperation`. Now resolved through
+  `DarkroomModel.operationOf` (also used by `openMaskEditor`/`openRetouchEditor`).
+  Verified on the Fairphone 6: new parametric mask on Color balance rgb of
+  IMG_8376 shows the yellow overlay (14.2% yellow px), saved mask on IMG_7894
+  still shows; `Test-AndroidMasks.ps1 -Shape parametric` green.
 
 ### M6 — Verification, docs, close-out
 
