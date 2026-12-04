@@ -354,7 +354,7 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.46` on `dddf6ace04`; the for
 render is one pass with targeted cache invalidation and returns the mask as gray, and mask edits are mirrored into
 the preview develop instead of dropping it (app protocol 17; details in `docs/native-engine.md`, "Mask preview: one
 pass, warm cache, app-side tint"). Proof: `tools/Test-HostMaskPreview.ps1`, `Test-HostMasks.ps1`,
-`Test-HostRetouch.ps1`; phone `Test-AndroidMasks.ps1`. Push the tag and pin it after the owner's phone check.
+`Test-HostRetouch.ps1`; phone `Test-AndroidMasks.ps1`. Not pushed: superseded by dd.47 (same fork commit, the adapter changes ship in its package).
 
 ## Retouch on the whole image (dd.47, 2026-12-04)
 
@@ -362,4 +362,4 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.47` on `dddf6ace04`; the for
 `dd_host_focus_frame` emulate desktop's GUI focus (`dt_iop_module_is_skipped` with the focused module's
 `operation_tags_filter()`) on the preview pipe, with their JNI bindings for app protocol 18; the retouch editor uses
 it to see and map the whole image without crop/framing. Details in `native/host/README.md` ("Module in focus"). Proof:
-`tools/Test-HostFocus.ps1`; phone `tools/Test-AndroidFocus.ps1`. Push the tag and pin it after the owner's phone check.
+`tools/Test-HostFocus.ps1`; phone `tools/Test-AndroidFocus.ps1`. The owner's phone check passed (2026-12-04); the tag (annotated, like dd.44) is pushed to the fork and pinned in `compatibility/darktable-target.json`. It also carries the unpublished local dd.45 (filmic rgb) and dd.46 (mask preview) adapter changes.

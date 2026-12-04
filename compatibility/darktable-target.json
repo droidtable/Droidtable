@@ -19,9 +19,9 @@
     "repository": "https://github.com/droidtable/darktable",
     "status": "published",
     "process": "docs/darktable-fork.md",
-    "engineVersion": "5.6.2-dd.44",
+    "engineVersion": "5.6.2-dd.47",
     "branch": "droidtable/5.6.2",
-    "tag": "droidtable-5.6.2-dd.44",
+    "tag": "droidtable-5.6.2-dd.47",
     "commit": "dddf6ace04988bd41a5a3f5ddd1de60d3c769b32",
     "upstreamBaseTag": "release-5.6.2",
     "upstreamBaseCommit": "20891f6c6fa7be995e5bf9dff9d1ee5062051773"
