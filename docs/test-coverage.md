@@ -845,6 +845,15 @@ fail-closed rejections, inputs untouched; 32 checks PASS (`compatibility\local\h
 Engine package `droidtable-engine-5.6.2-dd.37` (tag `droidtable-5.6.2-dd.37` at fork commit `dddf6ace04`, local; engine-only blend.c guard). The overlay drawing in the
 zoomable canvas is Compose UI, checked on the phone.
 
+Update (protocol 17, dd.46, 2026-12-04): a plain mask render is now the mask as gray, rendered in one pass on the
+warm preview cache; the app tints it (`MaskOverlay.tint`, JVM `MaskOverlayTest`: mask becomes the alpha of a
+yellow overlay, alpha from the red channel only) and draws it over the editor's preview. `Test-HostMaskPreview.ps1`
+checks the real mask area and ramp again, plus "mask render identical on the warm cache" and "normal preview after
+the mask render is unchanged" (probe: with `DD_PROBE_PREVIEW=1` the mask is rendered twice, then a normal preview).
+Mask edits are mirrored into the preview develop; `Test-HostMasks.ps1` and `Test-HostRetouch.ps1` (previews after
+mask edits equal desktop renders) cover that path. The bitmap glue in `renderMaskOverlay` is Android-only and
+checked on the phone (`Test-AndroidMasks.ps1`).
+
 ## Engine-driven mask-button visibility (protocol 11, 2026-11-16)
 
 The mask button was gated on the hardcoded `Masks.BLENDING_OPERATIONS` and missing-module headers had no buttons

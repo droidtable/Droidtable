@@ -2148,11 +2148,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /**
      * Renders the mask of the mask editor's instance ([panelId] = "operation#priority") through the engine
      * (protocol 10, dd_host_render_mask — darktable's own "show mask" output, drawn + parametric + blur/feather)
-     * with the editor's current in-progress forms applied; the engine composites the mask in yellow exactly
-     * like desktop's gamma module (full strength, no dimming) and the PNG is drawn as-is.
-     * Null on failure; the message says why. The engine drops its preview cache for this,
-     * so the next normal preview re-renders fully. With [maskDisplay] != 0 (protocol 16) the engine renders
-     * that display mode instead of the yellow mask — DISPLAY_CHANNEL|channel is blend_gui.c's 'c' channel view.
+     * with the editor's current in-progress forms applied. A plain mask render (protocol 17) is the mask as gray,
+     * tinted here into a yellow overlay whose alpha is the mask ([MaskOverlay]); the canvas draws it over the
+     * editor's preview, so only the overlay changes while the mask is edited. The engine keeps its preview pipe
+     * and upstream cache for this. Null on failure; the message says why.
+     * With [maskDisplay] != 0 (protocol 16) the engine renders
+     * that display mode instead of the yellow mask — DISPLAY_CHANNEL|channel is blend_gui.c's 'c' channel view,
+     * an opaque image drawn as-is.
      */
     suspend fun renderMaskOverlay(panelId: String, maskDisplay: Int = 0): Bitmap? {
         val m = model ?: return null
@@ -2189,9 +2191,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 message = "The mask preview failed: ${result.outcome}: ${result.message}"
                 return null
             }
-            // the engine already composited the mask in yellow (gamma.c _mask_display formula,
-            // full-strength yellow where the mask is 1) — draw the PNG as-is
-            return BitmapFactory.decodeFile(maskFile.path)
+            // a plain mask render is the mask as gray: tint it into the yellow overlay (alpha = mask); the
+            // channel view is gamma's false-color image, drawn as-is
+            val decoded = BitmapFactory.decodeFile(maskFile.path) ?: return null
+            if (maskDisplay != 0) return decoded
+            val pixels = IntArray(decoded.width * decoded.height)
+            decoded.getPixels(pixels, 0, decoded.width, 0, 0, decoded.width, decoded.height)
+            return Bitmap.createBitmap(MaskOverlay.tint(pixels), decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
         } finally {
             SafRequests.close(request)
             baselineFile.delete()

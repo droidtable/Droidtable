@@ -39,9 +39,12 @@ object EngineProtocol {
      * 16 adds the blendif channel view to mask previews (RenderRequest.maskDisplay, dd_host_render_mask's new
      * maskdisplay parameter): DISPLAY_CHANNEL|channel bits render the channel in false color through gamma.c,
      * like desktop's 'c' over a blendif slider.
+     * 17 makes the plain mask preview (maskDisplay 0) the mask itself as a gray PNG instead of a composite: the app
+     * tints it yellow over the preview it already shows (MaskOverlay), so the photo under the overlay never changes.
+     * The engine renders it in one pass up to the module and keeps the preview pipe and its upstream cache.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 16
+    const val VERSION = 17
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

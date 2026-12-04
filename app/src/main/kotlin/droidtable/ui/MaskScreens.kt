@@ -1137,7 +1137,8 @@ internal fun MaskCanvas(
         // the photo, the mask overlay and every drawn form; [k] is the loupe's magnification (line widths stay)
         fun DrawScope.scene(k: Float) {
             drawImage(image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
-            // the "show mask" overlay: yellow where the group's mask is 1, following the zoom
+            // the "show mask" overlay: yellow with the mask as alpha over the photo (the channel view is an
+            // opaque false-color image), following the zoom
             overlay?.let { ov ->
                 drawImage(ov.asImageBitmap(), dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
             }

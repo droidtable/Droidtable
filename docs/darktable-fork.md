@@ -347,3 +347,11 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.45` on `dddf6ace04`; the for
 their JNI bindings for app protocol 15. The highlight reconstruction mask is computed in the adapter (filmic's own
 display needs the GUI), so no engine guard was needed. Proof: `tools/Test-HostFilmic.ps1`. Push the tag and pin it after
 the owner's phone check.
+
+## Mask preview performance (dd.46, 2026-12-04)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.46` on `dddf6ace04`; the fork is unchanged): the plain "show mask"
+render is one pass with targeted cache invalidation and returns the mask as gray, and mask edits are mirrored into
+the preview develop instead of dropping it (app protocol 17; details in `docs/native-engine.md`, "Mask preview: one
+pass, warm cache, app-side tint"). Proof: `tools/Test-HostMaskPreview.ps1`, `Test-HostMasks.ps1`,
+`Test-HostRetouch.ps1`; phone `Test-AndroidMasks.ps1`. Push the tag and pin it after the owner's phone check.

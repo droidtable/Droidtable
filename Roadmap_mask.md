@@ -710,6 +710,19 @@ the normal darkroom preview shows only the rendered effect.
   mask into alpha) + full-pipe pass for the image RGB; composite
   srgb(image)*(1-m) + yellow*m. Phone: Local contrast on the DNG shows the color
   photo with the yellow circle; Test-HostMaskPreview.ps1 ALL PASS (49 checks).
+- [x] Mask preview speed and stable photo (2026-12-04, engine dd.46, protocol 17):
+  the two-pass render above flushed the whole preview cache twice and the preview
+  was dropped after every mask render and every mask edit (9.0 s per overlay update
+  on the DNG, Windows probe); the second pass also changed the photo under the
+  overlay (in-progress mask applied, sRGB curve applied twice). Now one pass up to
+  the target with desktop's targeted cache invalidation (`iop_order` of the target),
+  the engine returns the mask as gray and the app tints it yellow (alpha = mask,
+  `MaskOverlay`) over the editor's unchanged preview, and mask edits are mirrored
+  into the preview develop (`mirror_preview_edit`) instead of reloading the image.
+  DNG: 0.29 s per mask render; the normal preview afterwards is pixel-identical.
+  Host: Test-HostMaskPreview / Test-HostMasks / Test-HostRetouch ALL PASS; phone:
+  Test-AndroidMasks.ps1 (default and -Shape parametric) all PASS. Details in
+  `docs/native-engine.md`.
 
 ### M6 — Verification, docs, close-out
 

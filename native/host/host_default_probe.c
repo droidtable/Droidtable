@@ -309,6 +309,18 @@ static int run(int argc, char **argv)
     const dd_status status = dd_host_render_mask(image, op, priority, path, (uint32_t)dimension,
                                                   maskdisplay, &error);
     printf("mask-preview %s:%d ms=%.1f\n", op, priority, now_ms() - start);
+    if(status == DD_OK && previews)
+    {
+      /* with previews: the same mask again on the warm cache, then a normal preview, which must equal the
+         one before the mask render (the mask pass must not leave mask data in the preview cache) */
+      snprintf(path, sizeof(path), "%s/mask-preview-%s-%d-again.png", argv[3], op, priority);
+      const double again = now_ms();
+      const dd_status repeated = dd_host_render_mask(image, op, priority, path, (uint32_t)dimension, maskdisplay,
+                                                     &error);
+      printf("mask-preview-again %s:%d ms=%.1f\n", op, priority, now_ms() - again);
+      if(!report("mask-preview-again", repeated, &error)) { free(op); goto close; }
+      if(!preview_step(image, argv[3], "after-mask", dimension, 0, &error)) { free(op); goto close; }
+    }
     free(op);
     if(!report("mask-preview", status, &error)) goto close;
   }

@@ -1887,6 +1887,33 @@ drawn masks non-trivial, parametric-only (sample1 exposure:1) yields the expecte
 is pixel-identical, and rejections ("No such module instance", module without blending) fail closed without
 touching RAW/XMP. All 44 checks PASS (each mask render must differ from the plain render and have the same size as it — the dd.36 bug rendered the photo uncropped): latest `compatibility/local/host-mask-preview/20261116T075059732Z`.
 
+## Mask preview: one pass, warm cache, app-side tint (protocol 17, dd.46, 2026-12-04)
+
+The two-pass "show mask" render (dd.45: a mask pass up to the target, then a full-pipe pass for the image RGB, both
+after a full cache flush, plus `free_preview()` after every mask render and on every mask edit) made the overlay
+slow (IMG_20261117_162403461.dng, bilat:0, Windows probe: 9.0 s per mask render) and let the photo under the
+overlay change: the second pass applied the in-progress mask, and its display-encoded output was run through the
+sRGB curve a second time (washed out). Now, like desktop's mask-display toggle (`dt_iop_refresh_center`
+-> `dt_dev_pixelpipe_cache_invalidate_later(pipe, module->iop_order)`):
+- A plain mask render is one pass up to the target (later non-distorting pieces disabled, as before); only the cache
+  lines from the target's `iop_order` on are invalidated, before the pass and after it (the bypassed lines hold
+  mask-display data under normal hashes). The preview pipe and its upstream cache lines stay; the mask entry points
+  create the preview with the PNG levels (`ensure_preview`), like a normal preview. The channel view and filmic's
+  highlight mask keep the full flush + `free_preview()`.
+- The PNG is the mask itself as gray (R = G = B = alpha of the target's output). The app tints it into a yellow
+  overlay whose alpha is the mask (`MaskOverlay.tint`) and draws it over the editor's preview, so the result is
+  still preview*(1-m) + yellow*m, but the photo never changes while the mask is edited.
+- Mask edits (`dd_host_set_module_mask`) are mirrored into the preview develop instead of dropping it
+  (`mirror_preview_edit`: blend via `dt_iop_commit_blend_params`, the form set copied from the edit develop, a
+  masks history item). The piece hash covers drawn forms only through `darktable.develop`, which is not the preview
+  develop headless, so the mirror invalidates from the first module using the edited mask or forms (blend
+  `mask_id`, retouch/spots). A params-only mirror now takes the instance's blend from its last history item: the
+  preview develop's modules keep their default blend (`dt_dev_load_image` does not pop the history).
+Result on the DNG (Windows probe): mask render 0.29 s, a second one 0.35 s, the normal preview after it is
+pixel-identical to the one before. Proof: `tools/Test-HostMaskPreview.ps1` ALL PASS (the mask statistics now check
+the real area/ramp again, plus "identical on the warm cache" and "normal preview after the mask render is
+unchanged"), `Test-HostMasks.ps1`, `Test-HostRetouch.ps1` all PASS (the preview after each mask edit equals a
+desktop render); phone: `Test-AndroidMasks.ps1` (default and `-Shape parametric`) all PASS with dd.46.
 ## Blending-capable operations (protocol 11, 2026-11-16)
 
 The mask button used to be gated on the hardcoded `Masks.BLENDING_OPERATIONS`, and modules the app cannot edit

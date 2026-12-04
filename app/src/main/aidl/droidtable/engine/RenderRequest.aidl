@@ -52,7 +52,7 @@ parcelable RenderRequest {
      * Protocol 16: with non-empty maskOperation, the dt_dev_pixelpipe_display_mask_t bits for dd_host_render_mask's
      * request_mask_display instead of the default DISPLAY_MASK — e.g. DISPLAY_CHANNEL|channel (blend_gui.c's 'c' over
      * a blendif slider) renders that channel in false color via gamma.c; DISPLAY_OUTPUT marks the out slider.
-     * 0: the yellow "show mask" render.
+     * 0: the "show mask" render, since protocol 17 the mask itself as gray (the app tints it yellow).
      */
     int maskDisplay;
     /**

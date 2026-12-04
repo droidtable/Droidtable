@@ -74,6 +74,8 @@ function Test-MaskPreview([hashtable]$Fx, [string]$Id, [string]$Name, [string]$O
     $env:DD_PROBE_SIDECAR = $Fx.xmp
     $env:DD_PROBE_MASK_PREVIEW = "$Operation`:$Priority"
     $env:DD_PROBE_WORKFLOW = $Workflow
+    # previews on: the probe renders the mask twice and a normal preview after it on the same warm pipe
+    $env:DD_PROBE_PREVIEW = '1'
     # protocol 16: non-empty Display sets DD_PROBE_MASK_DISPLAY (dt_dev_pixelpipe_display_mask_t bits);
     # the channel view renders through gamma.c like desktop's 'c' over a blendif slider
     if ($Display) { $env:DD_PROBE_MASK_DISPLAY = $Display } else { $env:DD_PROBE_MASK_DISPLAY = '' }
@@ -82,12 +84,23 @@ function Test-MaskPreview([hashtable]$Fx, [string]$Id, [string]$Name, [string]$O
     $png = Join-Path $work "mask-preview-$Operation-$Priority.png"
     Check (Test-Path $png) "$($Id)/$($Name): mask PNG written"
     if (Test-Path $png) {
-        # the PNG is the yellow-composited image (gamma.c _mask_display formula), so only check non-emptiness;
-        # the strong guards are 'differs from the plain render' below and the repeat-identical check
-        $check = & $python (Join-Path $root 'tools\check_mask_preview.py') $png --expect-area 0 1 --expect-ramp 0
+        # a plain mask render is the mask itself as gray (the app tints it), so its area and parametric ramp
+        # are checked; the channel view is gamma's false-color image, so only non-emptiness there.
+        # Area 'MIN-MAX' bounds the fraction of mask=1 pixels, '0' leaves it open; Ramp is the minimum fraction
+        # of pixels strictly between 0 and 1.
+        $areaArgs = if (-not $Display -and $Area -match '^([0-9.]+)-([0-9.]+)$') { @($Matches[1], $Matches[2]) } else { @('0', '1') }
+        $rampArg = if ($Display) { '0' } else { $Ramp }
+        $check = & $python (Join-Path $root 'tools\check_mask_preview.py') $png --expect-area $areaArgs[0] $areaArgs[1] --expect-ramp $rampArg
         $code = $LASTEXITCODE
         Write-Host "  $check"
         Check ($code -eq 0) "$($Id)/$($Name): mask statistics ($Area ramp=$Ramp)"
+        # the mask must survive a second render on the warm cache, and the normal preview after the mask
+        # renders must equal the one before (no mask-display data left in the preview cache)
+        $again = Join-Path $work "mask-preview-$Operation-$Priority-again.png"
+        & $python (Join-Path $root 'tools\check_mask_preview.py') $png --compare $again | Out-Host
+        Check ($LASTEXITCODE -eq 0) "$($Id)/$($Name): mask render identical on the warm cache"
+        & $python (Join-Path $root 'tools\check_mask_preview.py') (Join-Path $work 'preview-after-mask.png') --compare (Join-Path $work 'preview-repeat.png') | Out-Host
+        Check ($LASTEXITCODE -eq 0) "$($Id)/$($Name): normal preview after the mask render is unchanged"
         # the mask render must NOT be the plain image (that was the dd.36 bug: request_mask_display was
         # ignored headless, so the "mask" PNG was the photo and the app tinted the whole image yellow)
         $render = Join-Path $work 'render.png'

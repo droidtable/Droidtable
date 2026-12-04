@@ -3,8 +3,9 @@
 """Checks a mask-preview PNG (dd_host_render_mask output, RGB48) for the host proof.
 
 Decodes the PNG with the stdlib only (darktable writes 8-bit or 16-bit RGB PNGs) and reports
-statistics of the red channel of the yellow-composited mask image (high where the mask is 1): the fraction of pixels that are clearly 0,
-clearly 1, and strictly between (a parametric blendif ramp). Exit 1 when the checks fail.
+statistics of the red channel (a plain mask render is the mask as gray, 1 where the mask is 1): the fraction of
+pixels that are clearly 0, clearly 1, and strictly between (a parametric blendif ramp). Exit 1 when the checks
+fail.
 
 usage: check_mask_preview.py PNG [--expect-area MIN MAX] [--expect-ramp MIN]
 """

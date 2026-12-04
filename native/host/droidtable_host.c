@@ -1997,10 +1997,12 @@ static void free_preview(void)
 
 /* Applies an edit that the native history accepted to the preview develop the way the darkroom does (module params,
  * then a history item), so the next render only recomputes the changed module and the ones after it. If the preview
- * history does not change like the native one, the preview is dropped and rebuilt from the library on next use. */
+ * history does not change like the native one, the preview is dropped and rebuilt from the library on next use.
+ * A mask edit ([blend] non-NULL, [has_forms] with the new form set already in active_develop) is mirrored the same
+ * way, like the darkroom's mask manager: the preview keeps its loaded image and upstream cache lines. */
 static void mirror_preview_edit(const char *operation, int32_t instance_priority, const uint8_t *params,
                                 uint32_t params_size, gboolean new_instance, gboolean enabled, uint32_t grows,
-                                const char *label)
+                                const char *label, const dt_develop_blend_params_t *blend, gboolean has_forms)
 {
   if(!preview.ready) return;
   dt_iop_module_t *module = NULL;
@@ -2013,7 +2015,8 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
       break;
     }
   }
-  if(!module || module->params_size != (int32_t)params_size)
+  const gboolean blending = module && (module->flags() & IOP_FLAGS_SUPPORTS_BLENDING);
+  if(!module || module->params_size != (int32_t)params_size || ((blend || has_forms) && !blending))
   {
     free_preview();
     return;
@@ -2030,11 +2033,58 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
     g_strlcpy(module->multi_name, label, sizeof(module->multi_name));
     module->multi_name_hand_edited = label[0] ? TRUE : FALSE;
   }
+  if(blend)
+  {
+    dt_develop_blend_params_t copy;
+    memcpy(&copy, blend, sizeof(copy));
+    dt_iop_commit_blend_params(module, &copy);
+  }
+  else if(blending)
+  {
+    /* preview.dev modules keep their defaults (dt_dev_load_image does not pop the history), and the new history
+       item snapshots module->blend_params: take the instance's blend from its last active history item */
+    int index = 0;
+    const dt_dev_history_item_t *own = NULL;
+    for(GList *entry = preview.dev.history; entry && index < preview.dev.history_end; entry = entry->next, index++)
+    {
+      const dt_dev_history_item_t *item = entry->data;
+      if(item->module == module && item->blend_params) own = item;
+    }
+    if(own) memcpy(module->blend_params, own->blend_params, sizeof(dt_develop_blend_params_t));
+  }
+  if(has_forms)
+  {
+    g_list_free_full(preview.dev.forms, (GDestroyNotify)dt_masks_free_form);
+    preview.dev.forms = dt_masks_dup_forms_deep(active_develop.forms, NULL);
+  }
   if(last_item) preview.dev.focus_hash = !last_item->focus_hash;
-  dt_dev_add_history_item_ext(&preview.dev, module, new_instance ? TRUE : enabled, TRUE);
+  if(has_forms)
+    dt_dev_add_masks_history_item_ext(&preview.dev, module, new_instance ? TRUE : enabled, TRUE);
+  else
+    dt_dev_add_history_item_ext(&preview.dev, module, new_instance ? TRUE : enabled, TRUE);
   preview.dev.focus_hash = previous_focus_hash;
   if(g_list_length(preview.dev.history) != count + grows || preview.dev.history_end != end + (int)grows)
+  {
     free_preview();
+    return;
+  }
+  if(blend || has_forms)
+  {
+    /* The piece hash only covers drawn forms through darktable.develop (imageop.c dt_iop_commit_params), which is
+       not this develop headless, so a moved shape keeps the hash: invalidate like the GUI's refresh, from the
+       first module whose output depends on the edited mask or form set */
+    int32_t order = module->iop_order;
+    if(has_forms)
+      for(GList *node = preview.pipe.nodes; node; node = node->next)
+      {
+        const dt_dev_pixelpipe_iop_t *piece = node->data;
+        const dt_develop_blend_params_t *bp = piece->blendop_data;
+        const gboolean uses_forms = (bp && bp->mask_id != NO_MASKID)
+                                    || (piece->module->flags() & IOP_FLAGS_NO_MASKS);
+        if(piece->enabled && uses_forms && piece->module->iop_order < order) order = piece->module->iop_order;
+      }
+    dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, order, "mask edit: ");
+  }
 }
 
 /* ---- mask edit wire format (Roadmap_mask.md M1/M2; same layout as Masks.encodeForms in Kotlin and
@@ -2527,8 +2577,8 @@ static dd_status set_module_state(dd_image_handle image, const char *operation, 
                                     has_forms ? forms_tlv : NULL, has_forms ? forms_size : 0, error);
         if(status == DD_OK)
         {
-          if(has_blend || has_forms) free_preview(); /* the cached pipe does not know the new mask */
-          else mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows, label);
+          mirror_preview_edit(operation, instance_priority, params, params_size, new_instance, want_enabled, grows,
+                              label, has_blend ? &new_blend : NULL, has_forms);
           status = result(error, DD_OK, "Appended native module history");
         }
         else
@@ -3103,19 +3153,18 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
      blend.c engine guard), so the blend writes the module's mask into the buffer alpha and the pipe output
      IS that buffer. Disabling happens after synch_all, which would otherwise re-enable from history. */
   GList *disabled_after = NULL;
-  /* A plain "show mask" render (no channel bits) is two pipe passes: (1) run the pipe only up to [mask_module]
-     with its request_mask_display honored, so the blend writes the module's mask into the buffer ALPHA — this
-     is the only reliable way the mask reaches the pipe output; (2) run the full pipe normally and take the image
-     RGB from it. The single-pass variant leaves the output in the TARGET's colorspace (Lab for Lab-blending
-     modules like bilat), which the composite would misread as RGB — false colors. Disabling happens after
-     synch_all, which would otherwise re-enable from history. */
+  /* A plain "show mask" render (no channel bits) is one pass up to [mask_module] whose output ALPHA is the mask;
+     the RGB there is in the target's blend colorspace (Lab for bilat), so only the mask is returned and the app
+     tints it over the preview it already shows. Like the GUI's mask-display toggle (dt_iop_refresh_center) only
+     the cache lines from the target on are invalidated, before and after, so upstream work stays cached. */
   const gboolean plain_mask = mask_module && !channel_display && !filmic_mask_mode;
   if(mask_module)
   {
     pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
     /* mask_display is not part of the piece hash, so a warm cache could serve the target's output from the
-       previous normal render and skip the blend; flush it like the GUI does on a mask-display toggle */
-    pipe->cache_obsolete = TRUE;
+       previous normal render and skip the blend */
+    if(plain_mask) dt_dev_pixelpipe_cache_invalidate_later(pipe, mask_module->iop_order, "mask display on: ");
+    else pipe->cache_obsolete = TRUE;
     if(!filmic_mask_mode) mask_module->request_mask_display = maskdisplay ? maskdisplay : DT_DEV_PIXELPIPE_DISPLAY_MASK;
     if(plain_mask)
     {
@@ -3183,26 +3232,10 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   gboolean failed = channel_display
       ? dt_dev_pixelpipe_process(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale, DT_DEVICE_NONE)
       : dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale);
-  /* plain "show mask": harvest the mask alpha from the first pass, then run the full pipe for the image RGB */
-  float *maskbuf = NULL;
+  /* the lines from the target on hold mask-display data under normal hashes: drop them like the GUI's
+     mask-display toggle, so the next normal preview recomputes only from the target */
+  if(plain_mask) dt_dev_pixelpipe_cache_invalidate_later(pipe, mask_module->iop_order, "mask display off: ");
   const size_t count = (size_t)processed_width * processed_height;
-  if(plain_mask && !failed)
-  {
-    const float *maskout = (const float *)pipe->backbuf;
-    if(maskout)
-    {
-      maskbuf = g_try_malloc(sizeof(float) * count);
-      if(maskbuf)
-        for(size_t k = 0; k < count; k++) maskbuf[k] = maskout[4 * k + 3];
-    }
-    for(GList *l = disabled_after; l; l = l->next) ((dt_dev_pixelpipe_iop_t *)l->data)->enabled = TRUE;
-    g_list_free(disabled_after);
-    disabled_after = NULL;
-    mask_module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
-    pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
-    pipe->cache_obsolete = TRUE; /* the mask pass polluted the cache */
-    failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, 0, 0, processed_width, processed_height, scale);
-  }
   if(finalscale) finalscale->enabled = TRUE;
   if(mask_module)
   {
@@ -3213,22 +3246,12 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   }
   const float *output = (const float *)pipe->backbuf;
   if(failed || !output)
-  {
-    g_free(maskbuf);
     return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
                      "Native preview pipeline failed; see native diagnostics");
-  }
 
   uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
   if(!converted)
-  {
-    g_free(maskbuf);
     return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
-  }
-  /* Mask render: the pipe output alpha carries the mask (the blend row functions write out[BCH] = mask);
-     the composite is out = srgb(image)*(1-m) + yellow*m — the actual image outside the mask, full-strength
-     yellow inside, blended by the mask alpha (desktop's gamma.c _mask_display dims the outside to grayscale
-     luminance via develop_mask_mix; droidtable keeps the color image). */
   /* filmic's highlight mask: commit_params' normalize and feathering from the instance's v6 params */
   float filmic_normalize = 0.0f, filmic_feather = 0.0f;
   if(mask_module && filmic_mask_mode)
@@ -3264,19 +3287,10 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
     }
     else if(mask_module)
     {
-      /* the actual (color) image outside the mask, yellow inside, blended by the mask alpha so feathered
-         edges show as a gradient — desktop's gamma.c _mask_display dims the outside to grayscale luminance
-         (develop_mask_mix), which reads as white on bright photos; droidtable keeps the image in color */
-      /* plain "show mask": the mask alpha comes from the separate first pass (maskbuf); the pipe output
-         here is the full-pipe image whose RGB is trusted */
-      const float m = CLAMP(maskbuf ? maskbuf[k] : output[4 * k + 3], 0.0f, 1.0f);
-      for(int i = 0; i < 3; i++)
-      {
-        const float c = output[4 * k + i];
-        const float s = c <= 0.0031308f ? 12.92f * c : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
-        const float mask_color = (i == 2) ? 0.0f : 1.0f; /* yellow */
-        converted[4 * k + i] = roundf(CLAMP(s * (1.0f - m) + mask_color * m, 0.0f, 1.0f) * 0xffff);
-      }
+      /* plain "show mask": the mask itself as gray (the pipe output alpha, out[BCH] = mask in the blend rows);
+         the app tints it yellow over its own preview, so the photo under the overlay never changes */
+      const uint16_t m = roundf(CLAMP(output[4 * k + 3], 0.0f, 1.0f) * 0xffff);
+      for(int i = 0; i < 3; i++) converted[4 * k + i] = m;
       converted[4 * k + 3] = 0;
     }
     else
@@ -3288,13 +3302,13 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   *pixels = converted;
   *out_width = processed_width;
   *out_height = processed_height;
-  g_free(maskbuf);
   return DD_OK;
 }
 
 /* Shared body of dd_host_render_preview and dd_host_render_mask. With [mask_module] non-NULL the pipe renders
- * that module's mask (request_mask_display, blend.c) instead of the image, like darktable's "show mask"; the
- * preview cache is dropped afterwards because it then holds mask output. */
+ * that module's mask (request_mask_display, blend.c) instead of the image, like darktable's "show mask". A plain
+ * mask render keeps the preview (process_preview invalidates the cache lines it touched); the channel view and
+ * filmic's highlight mask flush the whole cache, so their preview is dropped afterwards. */
 static dd_status render_preview_png(dd_image_handle image, const char *output, uint32_t max_dimension,
                                     dt_iop_module_t *mask_module, uint32_t maskdisplay, dd_error *error)
 {
@@ -3319,8 +3333,8 @@ static dd_status render_preview_png(dd_image_handle image, const char *output, u
        into the pipe output alpha; the mask is exactly what darktable would tint yellow in the GUI. */
     if(status == DD_OK)
       status = process_preview(max_dimension, &pixels, &width, &height, mask_module, maskdisplay, error);
-    /* mask render: the PNG is already composited — the color image outside the mask, yellow inside
-       (see process_preview); the app draws it as-is */
+    /* plain mask render: the PNG is the mask as gray, the app tints it over its preview; the channel view
+       and the filmic highlight mask are drawn as-is (see process_preview) */
     if(status == DD_OK)
     {
       parameters->max_width = parameters->max_height = max_dimension;
@@ -3336,10 +3350,25 @@ static dd_status render_preview_png(dd_image_handle image, const char *output, u
     }
     g_free(pixels);
     if(parameters) format->free_params(format, parameters);
-    if(status != DD_OK || mask_module) free_preview();
+    const gboolean plain_mask = mask_module && !filmic_mask_mode && !(maskdisplay & DT_DEV_PIXELPIPE_DISPLAY_CHANNEL);
+    if(status != DD_OK || (mask_module && !plain_mask)) free_preview();
     status = discard_staged(status, temporary_output, error);
     g_free(temporary_output);
   }
+  return status;
+}
+
+/* The mask renders look their module up in the preview develop: create it the way render_preview_png does
+ * (PNG levels), since a plain mask render keeps it for the following normal previews. */
+static dd_status ensure_preview(dd_error *error)
+{
+  if(preview.ready) return DD_OK;
+  dt_imageio_module_format_t *format = dt_imageio_get_format_by_name("png");
+  dt_imageio_module_data_t *parameters = format ? format->get_params(format) : NULL;
+  if(!format || !parameters)
+    return result_at(error, DD_MISSING_RESOURCE, DD_STAGE_RESOURCE, 0, "PNG format module is unavailable");
+  const dd_status status = create_preview(format->levels(parameters), error);
+  format->free_params(format, parameters);
   return status;
 }
 
@@ -3361,7 +3390,7 @@ dd_status dd_host_render_mask(dd_image_handle image, const char *operation, int3
   if(status == DD_OK && (!operation || !*operation || priority < 0))
     status = result(error, DD_INVALID_ARGUMENT, "The mask preview needs an operation and a priority >= 0");
   else if(status == DD_OK && !preview.ready)
-    status = create_preview(0, error);
+    status = ensure_preview(error);
   if(status == DD_OK && operation)
   {
     for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
@@ -3391,7 +3420,7 @@ dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, co
   if(status == DD_OK && priority < 0)
     status = result(error, DD_INVALID_ARGUMENT, "The highlight mask needs a priority >= 0");
   else if(status == DD_OK && !preview.ready)
-    status = create_preview(0, error);
+    status = ensure_preview(error);
   if(status == DD_OK)
   {
     for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
