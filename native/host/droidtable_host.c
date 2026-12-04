@@ -69,12 +69,52 @@ static struct
 } preview;
 
 static dd_status create_preview(int levels, dd_error *error);
+static dd_status ensure_preview(dd_error *error);
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
                                  dt_iop_module_t *mask_module, uint32_t maskdisplay, dd_error *error);
 /* Set by dd_host_render_filmic_mask around its render: the mask module (filmicrgb) shows its highlight
  * reconstruction mask computed from its input instead of a blend mask. Engine lock held. */
 static gboolean filmic_mask_mode = FALSE;
 static dd_status expect_mask_rows(const uint8_t *forms_tlv, uint32_t forms_size, int num, dd_error *error);
+
+/* The module "in focus" (dd_host_set_focus, protocol 18): desktop's dev->gui_module for the preview pipe. Its
+ * operation_tags_filter() skips the later modules with those tags (dt_iop_module_is_skipped), e.g. retouch hides
+ * crop, framing and the other cropping/decoration modules so the whole image can be retouched. Engine lock held. */
+static struct
+{
+  gboolean set;
+  char operation[64];
+  int32_t priority;
+} focus;
+
+static dt_iop_module_t *focus_module(void)
+{
+  if(!focus.set || !preview.ready) return NULL;
+  for(GList *entry = preview.dev.iop; entry; entry = entry->next)
+  {
+    dt_iop_module_t *candidate = entry->data;
+    if(!strcmp(candidate->op, focus.operation) && candidate->multi_priority == focus.priority) return candidate;
+  }
+  return NULL;
+}
+
+/* After dt_dev_pixelpipe_synch_all (which re-enables pieces from the history): disables the pieces darktable skips
+ * while [focus] has the GUI focus, exactly dt_iop_module_is_skipped (imageop.c) — its operation_tags_filter() meets
+ * the piece's operation_tags() and the piece comes later in the pipe. Disabled pieces drop out of processing,
+ * dimensions and distort transforms, as skipped ones do on desktop's screen pipes. */
+static void apply_focus_skip(dt_dev_pixelpipe_t *pipe)
+{
+  const dt_iop_module_t *module = focus_module();
+  const int filter = module ? module->operation_tags_filter() : 0;
+  if(!filter) return;
+  for(GList *node = pipe->nodes; node; node = node->next)
+  {
+    dt_dev_pixelpipe_iop_t *piece = node->data;
+    if(piece->module != module && (filter & piece->module->operation_tags())
+       && module->iop_order < piece->module->iop_order)
+      piece->enabled = FALSE;
+  }
+}
 
 static xmlNode *expected_description(void)
 {
@@ -1833,6 +1873,7 @@ static dd_status geometry_grid(dd_image_handle image, const char *operation, int
     /* the same pipe state the next preview renders: history synched, full-scale dimensions */
     dt_dev_pixelpipe_t *pipe = &preview.pipe;
     dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+    apply_focus_skip(pipe);
     dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
                                     &pipe->processed_width, &pipe->processed_height);
     float iw = pipe->iwidth, ih = pipe->iheight;
@@ -1911,6 +1952,102 @@ dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, 
 {
   if(!operation) return result(error, DD_INVALID_ARGUMENT, "The module geometry needs an operation");
   return geometry_grid(image, operation, priority, grid, out, out_count, error);
+}
+
+dd_status dd_host_set_focus(dd_image_handle image, const char *operation, int32_t priority, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  const gboolean set = operation && *operation;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the module focus");
+  else if(set && (priority < 0 || strlen(operation) >= sizeof(focus.operation)))
+    status = result(error, DD_INVALID_ARGUMENT, "The module focus needs an operation and a priority >= 0");
+  else if(set != focus.set || (set && (strcmp(operation, focus.operation) || priority != focus.priority)))
+  {
+    if(set && !preview.ready) status = ensure_preview(error);
+    /* the skipped pieces keep their hashes (the cache hash still counts a disabled piece whose module is enabled),
+       so drop the cache lines from the old and the new focus module on, like desktop's pipe rebuild on a focus change */
+    const dt_iop_module_t *before = focus_module();
+    int32_t order = before ? before->iop_order : INT32_MAX;
+    if(status == DD_OK && set)
+    {
+      g_strlcpy(focus.operation, operation, sizeof(focus.operation));
+      focus.priority = priority;
+      focus.set = TRUE;
+      const dt_iop_module_t *after = focus_module();
+      if(!after)
+      {
+        focus.set = FALSE;
+        status = result(error, DD_UNSUPPORTED_EDIT, "No such module instance in the preview pipe");
+      }
+      else order = MIN(order, after->iop_order);
+    }
+    else if(status == DD_OK)
+      focus.set = FALSE;
+    if(preview.ready && order != INT32_MAX)
+      dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, order, "focus: ");
+    if(status == DD_OK) status = result(error, DD_OK, set ? "Module focus set" : "Module focus cleared");
+  }
+  else
+    status = result(error, DD_OK, "Module focus unchanged");
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_focus_frame(dd_image_handle image, float *out, uint32_t out_count, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the focus frame");
+  else if(!out || out_count != DD_FOCUS_FRAME_COUNT)
+    status = result(error, DD_INVALID_ARGUMENT, "The focus frame needs %u floats", DD_FOCUS_FRAME_COUNT);
+  else if(!preview.ready)
+    status = ensure_preview(error);
+  if(status == DD_OK)
+  {
+    /* desktop draws the crop module's frame over the whole image while a module with a cropping filter has the
+       focus (darkroom.c expose, crop.c gui_post_expose "external"): the border of the normal preview, taken back to
+       the pipe input with every module, then forward through the pipe the focus leaves */
+    dt_dev_pixelpipe_t *pipe = &preview.pipe;
+    dt_dev_pixelpipe_t *saved_preview_pipe = preview.dev.preview_pipe;
+    preview.dev.preview_pipe = pipe;
+    const uint32_t n = DD_FOCUS_FRAME_EDGE;
+    float points[2 * DD_FOCUS_FRAME_EDGE * 4];
+    dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+    dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                    &pipe->processed_width, &pipe->processed_height);
+    const float w0 = pipe->processed_width, h0 = pipe->processed_height;
+    /* clockwise from the top left corner: top, right, bottom and left edges, [n] samples each */
+    for(uint32_t e = 0; e < 4; e++)
+      for(uint32_t i = 0; i < n; i++)
+      {
+        const float t = (float)i / (float)n;
+        const float x = e == 0 ? t : e == 1 ? 1.f : e == 2 ? 1.f - t : 0.f;
+        const float y = e == 0 ? 0.f : e == 1 ? t : e == 2 ? 1.f : 1.f - t;
+        points[2 * (e * n + i)] = x * w0;
+        points[2 * (e * n + i) + 1] = y * h0;
+      }
+    gboolean ok = w0 >= 1.f && h0 >= 1.f
+                  && dt_dev_distort_backtransform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, 4 * n);
+    apply_focus_skip(pipe);
+    dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                    &pipe->processed_width, &pipe->processed_height);
+    const float w1 = pipe->processed_width, h1 = pipe->processed_height;
+    if(ok) ok = w1 >= 1.f && h1 >= 1.f
+                && dt_dev_distort_transform_plus(&preview.dev, pipe, 0.0, DT_DEV_TRANSFORM_DIR_ALL, points, 4 * n);
+    for(uint32_t k = 0; ok && k < 4 * n; k++)
+    {
+      out[2 * k] = points[2 * k] / w1;
+      out[2 * k + 1] = points[2 * k + 1] / h1;
+    }
+    preview.dev.preview_pipe = saved_preview_pipe;
+    status = ok ? result(error, DD_OK, "Focus frame computed")
+                : result(error, DD_EXPORT_FAILED, "Cannot map the focus frame through the pipe");
+  }
+  G_UNLOCK(engine);
+  return status;
 }
 
 dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd_error *error)
@@ -3149,6 +3286,7 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
      _channel_display_* renders the channel false color exactly like desktop; the mask (alpha) comes along. */
   const gboolean channel_display = mask_module && (maskdisplay & DT_DEV_PIXELPIPE_DISPLAY_CHANNEL);
   dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+  apply_focus_skip(pipe);
   /* Mask render: run the pipe only up to [mask_module] and honor its request_mask_display (engine build,
      blend.c engine guard), so the blend writes the module's mask into the buffer alpha and the pipe output
      IS that buffer. Disabling happens after synch_all, which would otherwise re-enable from history. */
@@ -3453,6 +3591,7 @@ dd_status dd_host_close(dd_image_handle image, dd_error *error)
   {
     const dt_imgid_t closing = active_id;
     free_preview();
+    focus.set = FALSE;
     if(active_develop_ready)
     {
       dt_dev_cleanup(&active_develop);

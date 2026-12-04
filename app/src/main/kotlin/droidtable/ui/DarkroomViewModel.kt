@@ -126,7 +126,15 @@ class MaskEditing(
  * The open full-screen retouch editor: the card's id, the editor state (forms + params/rt_forms), the
  * preview↔module coordinate mapping and the preview bitmap it is drawn on.
  */
-class RetouchEditing(val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap)
+/**
+ * The open retouch editor. [bitmap] and [mapping] are the focused preview (protocol 18: retouch in focus, so crop,
+ * framing and the other cropping/decoration modules after it are skipped like desktop's), [frame] the normal preview's
+ * crop frame inside it, drawn as an outline; null when nothing is hidden.
+ */
+class RetouchEditing(
+    val panelId: String, val editor: RetouchEditor, val mapping: MaskMapping, val bitmap: Bitmap,
+    val frame: FocusFrame? = null,
+)
 
 /**
  * The open "Edit graduated density" view: the card's id, the line editor (in the module's own frame), the
@@ -1843,10 +1851,16 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
         val editor = m.openRetouchEditor(panelId)
             ?: run { message = "Retouch cannot be edited for this photo."; return }
-        val ready = preview as? DarkroomPreview.Ready
-            ?: run { message = "The retouch editor needs the preview first."; return }
+        if (preview !is DarkroomPreview.Ready) {
+            message = "The retouch editor needs the preview first."
+            return
+        }
         val edits = m.session.edits.toList()
         val app = getApplication<Application>()
+        // protocol 18: retouch has the focus, like desktop's: its operation_tags_filter() hides crop, framing and the
+        // other cropping/decoration modules after it, so the editor shows, maps and renders the whole image
+        val focusOperation = m.operationOf(panelId)
+        val focusPriority = m.instanceOf(panelId)
         retouchOpening = true
         retouchPreview = null
         viewModelScope.launch {
@@ -1858,12 +1872,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
                         sessionKey = photo.key, workflow = photoWorkflow.value,
                         maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = edits,
+                        focusOperation = focusOperation, focusPriority = focusPriority,
                     )
                 } catch (e: Exception) {
                     message = "The retouch editor cannot be opened: ${e.message}"
                     return@launch
                 }
-                try {
+                val (mapping, frame) = try {
                     val result = await(client.sessionInfo(request))
                     if (model !== m) return@launch
                     val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
@@ -1872,15 +1887,57 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                         message = "The retouch editor cannot map this photo: ${result.outcome}: ${result.message}"
                         return@launch
                     }
-                    editor.mask.space = mapping.space
-                    retouchEditing = RetouchEditing(panelId, editor, mapping, ready.bitmap)
+                    mapping to FocusFrame.fromEngine(result.focusFrame)?.takeUnless { it.isWholeImage }
                 } finally {
                     SafRequests.closeInfo(request)
                 }
+                // the whole image as the editor's photo: a preview render with the same edits and focus
+                val bitmap = renderFocusedPreview(m, photo, edits, focusOperation, focusPriority) ?: return@launch
+                if (model !== m) return@launch
+                editor.mask.space = mapping.space
+                retouchEditing = RetouchEditing(panelId, editor, mapping, bitmap, frame)
             } finally {
                 baselineFile.delete()
                 retouchOpening = false
             }
+        }
+    }
+
+    /**
+     * Renders the preview of [edits] with [focusOperation] in focus (protocol 18) and decodes it; null with [message]
+     * set on failure.
+     */
+    private suspend fun renderFocusedPreview(
+        m: DarkroomModel, photo: PhotoItem, edits: List<SidecarEdit>, focusOperation: String, focusPriority: Int,
+    ): Bitmap? {
+        val app = getApplication<Application>()
+        val pngFile = File.createTempFile("focus", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.create(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
+                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
+                    focusOperation = focusOperation, focusPriority = focusPriority,
+                )
+            } catch (e: Exception) {
+                message = "The preview cannot be requested: ${e.message}"
+                return null
+            }
+            try {
+                val result = await(client.render(request))
+                if (result.outcome != EngineOutcome.SUCCESS) {
+                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    return null
+                }
+                return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+            } finally {
+                SafRequests.close(request)
+            }
+        } finally {
+            baselineFile.delete()
+            pngFile.delete()
         }
     }
 
@@ -2055,6 +2112,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 SafRequests.create(
                     app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
                     PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
+                    // the editor's whole-image frame (protocol 18): the same focus as when it opened
+                    focusOperation = m.operationOf(editing.panelId), focusPriority = m.instanceOf(editing.panelId),
                 )
             } catch (e: Exception) {
                 message = "The preview cannot be requested: ${e.message}"

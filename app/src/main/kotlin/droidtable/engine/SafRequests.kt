@@ -34,6 +34,8 @@ object SafRequests {
         maskPriority: Int = 0,
         highlightMask: Boolean = false,
         maskDisplay: Int = 0,
+        focusOperation: String? = null,
+        focusPriority: Int = 0,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -58,6 +60,8 @@ object SafRequests {
                 this.maskPriority = maskPriority
                 this.highlightMask = highlightMask
                 this.maskDisplay = maskDisplay
+                this.focusOperation = focusOperation ?: ""
+                this.focusPriority = focusPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -88,6 +92,8 @@ object SafRequests {
         pickPriority: Int = 0,
         pickOperation: String? = null,
         defaultsOperation: String? = null,
+        focusOperation: String? = null,
+        focusPriority: Int = 0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -114,6 +120,8 @@ object SafRequests {
                 this.pickPriority = pickPriority
                 this.pickOperation = pickOperation ?: ""
                 this.defaultsOperation = defaultsOperation ?: ""
+                this.focusOperation = focusOperation ?: ""
+                this.focusPriority = focusPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

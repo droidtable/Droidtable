@@ -545,6 +545,49 @@ static jobject native_module_geometry(JNIEnv *env, jclass type, jlong handle, js
   return result;
 }
 
+/* dd_host_focus_frame as a floats result (protocol 18). */
+static jobject native_focus_frame(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  dd_error error = { 0 };
+  float values[DD_FOCUS_FRAME_COUNT];
+  const dd_status status = dd_host_focus_frame((dd_image_handle)handle, values, DD_FOCUS_FRAME_COUNT, &error);
+  const jsize length = status == DD_OK ? (jsize)DD_FOCUS_FRAME_COUNT : 0;
+  jobject result = NULL;
+  jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+  jfloatArray array = (*env)->NewFloatArray(env, length);
+  if(message && array)
+  {
+    if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, values);
+    result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                                (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                (jint)(status == DD_OK ? 0 : error.native_code), message, array);
+  }
+  if(message) (*env)->DeleteLocalRef(env, message);
+  if(array) (*env)->DeleteLocalRef(env, array);
+  return result;
+}
+
+/* dd_host_set_focus (protocol 18); a null operation clears the focus. */
+static jobject native_set_focus(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority)
+{
+  (void)type;
+  char *op = copy_string(env, operation);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(operation && !op) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      const dd_status status = dd_host_set_focus((dd_image_handle)handle, op, (int32_t)priority, &error);
+      result = make_result(env, status, &error, 0);
+    }
+  }
+  free(op);
+  return result;
+}
+
 /* dd_host_module_defaults as a lens-style result: found = success, params = the module's default params. */
 static jobject native_module_defaults(JNIEnv *env, jclass type, jlong handle, jstring operation)
 {
@@ -813,7 +856,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       color_balance_auto_signature[160], hue_auto_signature[160], mask_geometry_signature[160],
       module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160],
       agx_pick_signature[160], effective_exposure_signature[160], module_defaults_signature[160],
-      pick_stats_signature[160], render_filmic_mask_signature[160];
+      pick_stats_signature[160], render_filmic_mask_signature[160], set_focus_signature[160],
+      focus_frame_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -850,6 +894,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(render_mask_signature, sizeof(render_mask_signature),
            "(JLjava/lang/String;ILjava/lang/String;II)%s", result);
   snprintf(blending_ops_signature, sizeof(blending_ops_signature), "(J)Ljava/lang/String;");
+  snprintf(set_focus_signature, sizeof(set_focus_signature), "(JLjava/lang/String;I)%s", result);
+  snprintf(focus_frame_signature, sizeof(focus_frame_signature), "(J)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -872,6 +918,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "renderFilmicMask", render_filmic_mask_signature, (void *)native_render_filmic_mask },
     { "maskGeometry", mask_geometry_signature, (void *)native_mask_geometry },
     { "moduleGeometry", module_geometry_signature, (void *)native_module_geometry },
+    { "setFocus", set_focus_signature, (void *)native_set_focus },
+    { "focusFrame", focus_frame_signature, (void *)native_focus_frame },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

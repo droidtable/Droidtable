@@ -112,6 +112,7 @@ class EngineService : Service() {
                     blendingOperations = result.blendingOps
                     moduleDefaults = result.moduleDefaults
                     pickStats = result.pickStats
+                    focusFrame = result.focusFrame
                 },
             )
         } catch (e: Exception) {
@@ -177,6 +178,8 @@ class EngineService : Service() {
             maskPriority = (request as? RenderRequest)?.maskPriority ?: 0,
             highlightMask = (request as? RenderRequest)?.highlightMask ?: false,
             maskDisplay = (request as? RenderRequest)?.maskDisplay ?: 0,
+            focusOperation = (request as? RenderRequest)?.focusOperation?.takeUnless { it.isEmpty() },
+            focusPriority = (request as? RenderRequest)?.focusPriority ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
@@ -220,6 +223,8 @@ class EngineService : Service() {
             pickPriority = request.pickPriority,
             pickOperation = request.pickOperation?.takeUnless { it.isEmpty() },
             defaultsOperation = request.defaultsOperation?.takeUnless { it.isEmpty() },
+            focusOperation = request.focusOperation?.takeUnless { it.isEmpty() },
+            focusPriority = request.focusPriority,
             edits = request.edits?.map {
                 WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),

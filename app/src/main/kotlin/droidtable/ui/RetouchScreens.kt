@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
@@ -105,6 +106,17 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     LaunchedEffect(editor) { changed() }
     // the source crosshair of the selected clone/heal form: connector from the form's center to the source point
     val extraDraw: DrawScope.(CropViewport) -> Unit = { v ->
+        // the crop frame over the whole image, like desktop's crop gui_post_expose while another module has the
+        // focus ("external": a thin light outline at 60 %, no dimming)
+        editing.frame?.let { frame ->
+            val outline = Path().apply {
+                frame.points.forEachIndexed { i, (fx, fy) ->
+                    if (i == 0) moveTo(v.pixelX(fx), v.pixelY(fy)) else lineTo(v.pixelX(fx), v.pixelY(fy))
+                }
+                close()
+            }
+            drawPath(outline, Color.White.copy(alpha = 0.6f), style = Stroke(1.5.dp.toPx()))
+        }
         val sel = editor.mask.selectedId
         val form = sel?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
         val center = form?.let { editor.anchorOf(it.formid) }

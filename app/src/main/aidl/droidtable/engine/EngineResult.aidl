@@ -44,4 +44,10 @@ parcelable EngineResult {
      * work-profile luminance of the box at the module's input; null when not requested.
      */
     float[] pickStats;
+    /**
+     * Protocol 18: with InfoRequest.focusOperation and maskGeometryGrid, the border of the normal (unfocused) preview
+     * inside the focused one (dd_host_focus_frame): 4 x 16 points clockwise from the top left, (x, y) fractions of
+     * the focused preview — desktop's crop frame drawn over the whole image. Null when not requested.
+     */
+    float[] focusFrame;
 }

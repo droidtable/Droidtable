@@ -261,6 +261,22 @@ DD_API dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, flo
  * position a shape in their own params, e.g. graduatednd's rotation/offset line (_set_grad_from_points). */
 DD_API dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, int32_t priority,
                                          uint32_t grid, float *out, uint32_t out_count, dd_error *error);
+/* The module in focus for the interactive preview (protocol 18), desktop's dev->gui_module: while [operation]
+ * (multi_priority [priority]) has the focus, the preview pipe skips the later modules whose operation_tags() meet
+ * its operation_tags_filter() (imageop.c dt_iop_module_is_skipped) — e.g. retouch, ashift and liquify hide crop,
+ * clipping, enlarge canvas, framing, vignette and watermark, so the whole image can be edited. This applies to
+ * dd_host_render_preview, dd_host_render_mask and dd_host_mask_geometry/dd_host_module_geometry until changed;
+ * exports and dd_host_render are never affected. NULL or "" clears the focus; an instance missing from the preview
+ * pipe fails with DD_UNSUPPORTED_EDIT and leaves no focus. */
+DD_API dd_status dd_host_set_focus(dd_image_handle image, const char *operation, int32_t priority, dd_error *error);
+/* Samples per edge and output length of dd_host_focus_frame. */
+#define DD_FOCUS_FRAME_EDGE 16
+#define DD_FOCUS_FRAME_COUNT (2u * 4u * DD_FOCUS_FRAME_EDGE)
+/* The border of the normal (unfocused) preview inside the focused preview: DD_FOCUS_FRAME_EDGE points per edge,
+ * clockwise from the top left (top, right, bottom, left edge), as (x, y) fractions of the focused preview — the crop
+ * frame desktop draws over the whole image while e.g. retouch has the focus (crop.c gui_post_expose, "external").
+ * Without a focus that skips anything it is the unit square. */
+DD_API dd_status dd_host_focus_frame(dd_image_handle image, float *out, uint32_t out_count, dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes

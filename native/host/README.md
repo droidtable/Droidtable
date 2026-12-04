@@ -777,6 +777,24 @@ implementation. JNI: `NativeLibrary.moduleGeometry(handle, operation, priority, 
 checks the round trip, the identity map and the rendered side of a hard graduated line on every fixture, also with a
 crop and an orientation change.
 
+### Module in focus (dd.47, protocol 18, 2026-12-04)
+
+Desktop skips, while a module has the GUI focus, every later module whose `operation_tags()` meets the focused module's
+`operation_tags_filter()` (`dt_iop_module_is_skipped`, screen pipes only): retouch, ashift and liquify hide crop,
+clipping, enlarge canvas, framing, vignette and watermark, so the whole image can be edited, and crop draws its frame
+over it. Headless there is no GUI focus and the preview is an export-type pipe, so
+`dd_host_set_focus(image, operation, priority, error)` names the module in focus (NULL clears; a missing instance fails
+with `DD_UNSUPPORTED_EDIT`), and `apply_focus_skip` disables those pieces after every `dt_dev_pixelpipe_synch_all` of
+the preview pipe (`process_preview`, `geometry_grid`): previews, mask renders and the mask/module geometry then follow
+the focused pipe. A focus change invalidates the cache lines from the focus module on (a disabled piece whose module is
+enabled still counts in the cache hash). `dd_host_render` and exports are never affected; `dd_host_close` clears the
+focus. `dd_host_focus_frame(image, out, DD_FOCUS_FRAME_COUNT, error)` returns the normal preview's border inside the
+focused one (16 points per edge, clockwise from the top left, fractions of the focused preview): the output border
+backtransformed through the plain pipe, then forward through the focused one. JNI: `NativeLibrary.setFocus` /
+`focusFrame`. The probe sets it with `DD_PROBE_FOCUS=OPERATION:PRIORITY` (writes `focus-frame.txt`; with
+`DD_PROBE_PREVIEW=1` it clears the focus at the end and renders `preview-unfocused.png`); `tools\Test-HostFocus.ps1`
+checks it on a cropped and an uncropped fixture.
+
 ## Denoise (profiled) edits (dd.40, 2026-11-18; wavelet curve editor added app-side 2026-11-19)
 
 `dd_host_set_module_params` / `dd_host_set_module_state` accept `denoiseprofile` (v12, 416 bytes; the layout was

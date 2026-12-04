@@ -54,6 +54,13 @@ class WorkRequest(
     val pickOperation: String? = null,
     /** Protocol 15: asks for this module's default params for the open image (dd_host_module_defaults). */
     val defaultsOperation: String? = null,
+    /**
+     * Protocol 18: preview renders and session info only: the module in focus (dd_host_set_focus, desktop's
+     * dev->gui_module), whose operation_tags_filter() hides later modules (retouch: crop, framing, ...); null = none.
+     */
+    val focusOperation: String? = null,
+    /** Protocol 18: the instance priority of [focusOperation]. */
+    val focusPriority: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -89,6 +96,8 @@ class WorkResult(
     val moduleDefaults: ByteArray? = null,
     /** Protocol 15: [EngineProtocol.PICK_STATS]' values (mean, min, max RGB and the mean's luminance); null when not requested. */
     val pickStats: FloatArray? = null,
+    /** Protocol 18: with [WorkRequest.focusOperation] and a mask geometry, the normal preview's border in the focused one (dd_host_focus_frame). */
+    val focusFrame: FloatArray? = null,
 )
 
 /**
@@ -148,6 +157,8 @@ class EngineWorker(
         val blendingOps: String,
     ) {
         val applied = HashMap<Pair<String, Int>, WorkEdit>()
+        /** Protocol 18: the module in focus set in the engine (dd_host_set_focus); null = none. */
+        var focus: Pair<String, Int>? = null
     }
 
     private enum class Kind { RENDER, SIDECAR, EXPORT, INFO }
@@ -179,7 +190,8 @@ class EngineWorker(
         if (validateCommon(request, writesSidecar = false) != null || request.sessionKey.isEmpty() ||
             (request.maskGeometryGrid != 0 && request.maskGeometryGrid !in EngineProtocol.MASK_GEOMETRY_GRIDS) ||
             (request.geometryOperation != null &&
-                (request.maskGeometryGrid == 0 || request.geometryOperation.isEmpty() || request.geometryPriority < 0))
+                (request.maskGeometryGrid == 0 || request.geometryOperation.isEmpty() || request.geometryPriority < 0)) ||
+            (request.focusOperation != null && (invalidFocus(request) || request.maskGeometryGrid == 0))
         ) {
             return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid session info request")
         }
@@ -198,15 +210,25 @@ class EngineWorker(
                 faults.at("edit")
                 if (request.maskGeometryGrid > 0) {
                     applyChanged(current, request)?.let { return it }
+                    applyFocus(current, request)?.let { return it }
                     val geometry = request.geometryOperation
                         ?.let { bridge.moduleGeometry(current.handle, it, request.geometryPriority, request.maskGeometryGrid) }
                         ?: bridge.maskGeometry(current.handle, request.maskGeometryGrid)
-                    return if (!geometry.ok) {
-                        WorkResult(id, EngineOutcome.NATIVE_ERROR, geometry.status, geometry.stage, geometry.nativeCode, geometry.message)
-                    } else {
-                        WorkResult(id, EngineOutcome.SUCCESS, maskGeometry = geometry.values, blendingOps = current.blendingOps)
+                    if (!geometry.ok) {
+                        return WorkResult(id, EngineOutcome.NATIVE_ERROR, geometry.status, geometry.stage, geometry.nativeCode, geometry.message)
                     }
+                    // protocol 18: with a module in focus, where the normal preview lies in the focused one
+                    val frame = if (current.focus != null) bridge.focusFrame(current.handle) else null
+                    if (frame != null && !frame.ok) {
+                        return WorkResult(id, EngineOutcome.NATIVE_ERROR, frame.status, frame.stage, frame.nativeCode, frame.message)
+                    }
+                    return WorkResult(
+                        id, EngineOutcome.SUCCESS, maskGeometry = geometry.values, blendingOps = current.blendingOps,
+                        focusFrame = frame?.values,
+                    )
                 }
+                // the other answers (picks, defaults, lens) are about the normal preview
+                applyFocus(current, request)?.let { return it }
                 request.defaultsOperation?.let { op ->
                     // protocol 15: a module's defaults for the open image (its reload_defaults)
                     if (op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickTarget != null || request.pickBox != null) {
@@ -422,6 +444,7 @@ class EngineWorker(
         if (ensured !is Session) return ensured as WorkResult
         val current = ensured
         applyChanged(current, request)?.let { return it }
+        applyFocus(current, request)?.let { return it }
         faults.at("render")
         val png = File(current.directory, "render.png")
         try {
@@ -549,6 +572,28 @@ class EngineWorker(
         id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, result.message,
     )
 
+    /** Protocol 18: a focus needs a non-empty operation, a priority >= 0 and an interactive session. */
+    private fun invalidFocus(request: WorkRequest): Boolean {
+        val op = request.focusOperation ?: return false
+        return op.isEmpty() || request.focusPriority < 0 || request.sessionKey.isEmpty()
+    }
+
+    /**
+     * Protocol 18: makes the engine's module in focus the request's (dd_host_set_focus), only when it changed; a
+     * request without one clears it, so a later normal preview, pick or geometry sees the whole pipe again.
+     */
+    private fun applyFocus(current: Session, request: WorkRequest): WorkResult? {
+        val wanted = request.focusOperation?.let { it to request.focusPriority }
+        if (wanted == current.focus) return null
+        val result = bridge.setFocus(current.handle, wanted?.first, wanted?.second ?: 0)
+        if (!result.ok) {
+            current.focus = null // the engine leaves no focus after a failure
+            return nativeError(request.requestId, result)
+        }
+        current.focus = wanted
+        return null
+    }
+
     private fun validate(request: WorkRequest, kind: Kind): String? {
         val writesSidecar = kind == Kind.SIDECAR
         val export = request.export
@@ -562,7 +607,9 @@ class EngineWorker(
         } else if (export != null) {
             return "Export options are only valid for an export"
         }
+        if (kind != Kind.RENDER && request.focusOperation != null) return "A module focus is only valid for preview renders"
         if (kind == Kind.RENDER) {
+            if (invalidFocus(request)) return "A module focus needs an operation, a priority >= 0 and a preview session"
             val maskOp = request.maskOperation
             when {
                 maskOp == null -> if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"

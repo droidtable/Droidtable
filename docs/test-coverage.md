@@ -854,6 +854,18 @@ Mask edits are mirrored into the preview develop; `Test-HostMasks.ps1` and `Test
 mask edits equal desktop renders) cover that path. The bitmap glue in `renderMaskOverlay` is Android-only and
 checked on the phone (`Test-AndroidMasks.ps1`).
 
+## Retouch on the whole image (module focus, protocol 18, dd.47, 2026-12-04)
+
+JVM: `FocusFrameTest` (the engine polygon, the unit square = nothing hidden, wrong-sized/non-finite input rejected) and
+`EngineWorkerTest` (`focusIsSetAfterTheEditsOnlyWhenItChangesAndClearedByANormalPreview`,
+`focusedGeometryCarriesTheFocusFrameAndOtherInfoClearsTheFocus`, `focusValidationAndNativeFailure`). Host:
+`tools/Test-HostFocus.ps1` (`tools/check_focus.py`; probe `DD_PROBE_FOCUS`): cropped 8136 — larger focused pipe, frame
+inside it, plain grid = focused grid through the frame, preview after clearing the focus pixel-identical, HQ render
+unchanged, missing instance refused; uncropped 7894 — identical geometry and a unit-square frame. Phone:
+`tools/Test-AndroidFocus.ps1` (EngineDebugActivity options `focus=` and `session`). Untested on the JVM: the editor's
+bitmap/frame wiring in `DarkroomViewModel.openRetouchEditor` and the outline drawing in `RetouchScreens` (Android
+Bitmap/Compose glue over the tested worker and `FocusFrame`), checked on the phone.
+
 ## Blend modes (blending box, 2026-12-04)
 
 JVM: `BlendModesTest` (blend.h values, blend_gui.c's combo sections per colorspace — Lab, RGB display, raw, scene RGB

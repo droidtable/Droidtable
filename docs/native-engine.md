@@ -1837,6 +1837,26 @@ pixel-identical desktop reloads of every preview and the HQ render, capability b
 setParams, RetouchEditor params sync),
 `EngineWorkerTest.acceptsRetouchForPreviewAndSidecarWriting` (795 tests, 0 failures).
 
+### Retouch on the whole image (protocol 18, dd.47, 2026-12-04)
+
+Desktop's retouch sets `operation_tags_filter() = IOP_TAG_DECORATION | IOP_TAG_CROPPING` (retouch.c: "switch off
+cropping and decoration, we want to see the full image"): while it has the GUI focus, every later module with one of
+those tags — crop, clipping, enlarge canvas, framing, vignette, watermark — is skipped on the screen pipes
+(`dt_iop_module_is_skipped`, pixelpipe_hb.c `_skip_piece_on_tags`, develop.c distort transforms), and crop draws its
+frame over the whole image as a thin light outline (crop.c `gui_post_expose` with `external`, no dimming). The export
+keeps the crop. The app now does the same: the "Edit retouch" editor opens with retouch in focus (protocol 18,
+`RenderRequest/InfoRequest.focusOperation` + `focusPriority`, host `dd_host_set_focus`): its mask geometry, its photo (a
+preview render with the focus, instead of the darkroom's cropped preview) and its preview toggle all use the uncropped
+pipe, so forms and clone sources can be placed anywhere in the image; the crop frame comes from `dd_host_focus_frame`
+(`EngineResult.focusFrame`, `FocusFrame`) and is drawn as a 1.5 dp white outline at 60 %. The worker sets the focus
+only when it changes and every request without a focus clears it, so the darkroom preview, picks and the mask editor
+stay on the normal pipe; the stored form coordinates are pipe-input fractions either way, so nothing changes in the
+saved XMP. Proof: `tools/Test-HostFocus.ps1` ALL PASS (8136: focused 4018x6022 vs cropped 3433x5145, the plain grid
+equals the focused grid through the frame to 6e-7, the preview after clearing the focus is pixel-identical to the plain
+one, the HQ render is unchanged, a missing instance is refused; 7894 without crop: nothing changes) and on the phone
+`tools/Test-AndroidFocus.ps1` (same checks through Binder + JNI) all PASS; JVM `FocusFrameTest`, `EngineWorkerTest`
+focus cases.
+
 ## Drawn-mask coordinate geometry (dd.35, 2026-11-15)
 
 Stored drawn masks showed in the wrong place in the mask editor. darktable stores form points as fractions of the

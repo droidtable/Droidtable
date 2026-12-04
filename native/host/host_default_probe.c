@@ -190,6 +190,28 @@ static int run(int argc, char **argv)
   }
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
+  const char *focus_env = getenv("DD_PROBE_FOCUS");
+  if(focus_env && *focus_env)
+  {
+    /* protocol 18: the module in focus (dd_host_set_focus) for every preview and geometry after it, plus its
+       focus frame (dd_host_focus_frame) as focus-frame.txt, one value per line */
+    char *op = strdup(focus_env);
+    char *colon = op ? strchr(op, ':') : NULL;
+    if(!colon) { fprintf(stderr, "DD_PROBE_FOCUS needs operation:priority\n"); free(op); goto close; }
+    *colon = '\0';
+    const int32_t priority = (int32_t)strtol(colon + 1, NULL, 10);
+    const dd_status focused = dd_host_set_focus(image, op, priority, &error);
+    free(op);
+    if(!report("focus", focused, &error)) goto close;
+    float frame[DD_FOCUS_FRAME_COUNT];
+    if(!report("focus-frame", dd_host_focus_frame(image, frame, DD_FOCUS_FRAME_COUNT, &error), &error)) goto close;
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/focus-frame.txt", argv[3]);
+    FILE *file = fopen(path, "w");
+    if(!file) goto close;
+    for(uint32_t k = 0; k < DD_FOCUS_FRAME_COUNT; k++) fprintf(file, "%.9g\n", frame[k]);
+    fclose(file);
+  }
   if(previews && !preview_step(image, argv[3], "0", dimension, 1, &error)) goto close;
   int step = 0;
   for(int i = 6; i < argc;)
@@ -332,6 +354,12 @@ static int run(int argc, char **argv)
     snprintf(path, sizeof(path), "%s/filmic-mask-%d.png", argv[3], priority);
     if(!report("filmic-mask", dd_host_render_filmic_mask(image, priority, path, (uint32_t)dimension, &error), &error))
       goto close;
+  }
+  if(focus_env && *focus_env && previews)
+  {
+    /* the focus cleared again: the next preview must be exactly the normal one (no focused cache lines left) */
+    if(!report("unfocus", dd_host_set_focus(image, NULL, 0, &error), &error)) goto close;
+    if(!preview_step(image, argv[3], "unfocused", dimension, 0, &error)) goto close;
   }
   if(!report("write", dd_host_write_sidecar(image, sidecar, &error), &error)) goto close;
   if(!report("render", dd_host_render(image, png, (uint32_t)dimension, &error), &error)) goto close;

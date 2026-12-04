@@ -59,6 +59,9 @@ import java.util.concurrent.TimeUnit
  * with the job's edits) and writes it to `geometry-n.txt` in the probe's format (grid, then one float per line)
  * instead of rendering; `geomop=OPERATION:PRIORITY` asks for that module instance's own frame instead
  * (protocol 12, dd_host_module_geometry, same file format).
+ * Focus option (protocol 18): `focus=OPERATION:PRIORITY` renders (or, with `geometry`, maps) with that module in focus,
+ * desktop's dev->gui_module — retouch hides crop and framing; with `geometry` the focus frame lands in
+ * `focus-frame-n.txt` (one float per line); `session` renders as an interactive preview (preview pipe) without a focus.
  * AgX option: `agxpick=X0:Y0:X1:Y1` asks the open preview session for AgX's picker statistics of that box at agx
  * instance 0 (protocol 14, dd_host_agx_pick: min, max, luminance) and the effective exposure (dd_host_effective_exposure)
  * and logs them as `agxpick min= max= luminance= exposure=` instead of rendering.
@@ -96,6 +99,10 @@ class EngineDebugActivity : Activity() {
         val agxPick: DoubleArray? = null,
         /** `filmic=X0:Y0:X1:Y1`: filmic rgb's defaults, pick statistics and highlight mask (protocol 15). */
         val filmic: DoubleArray? = null,
+        /** `focus=OPERATION:PRIORITY`: the module in focus for the render or the geometry (protocol 18). */
+        val focus: String? = null,
+        /** `session`: render as an interactive preview (session key, the preview pipe) instead of the one-shot render. */
+        val session: Boolean = false,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,6 +146,8 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("geomop=") }?.substringAfter('='),
                     options.firstOrNull { it.startsWith("agxpick=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
                     options.firstOrNull { it.startsWith("filmic=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
+                    options.firstOrNull { it.startsWith("focus=") }?.substringAfter('='),
+                    "session" in options,
                 )
             }
         }
@@ -228,12 +237,14 @@ class EngineDebugActivity : Activity() {
         val request = SafRequests.create(
             contentResolver, Uri.fromFile(raw), sidecarUri, Uri.fromFile(output), job.max,
             session?.edits.orEmpty(),
-            // a mask render is a preview render and needs a session key (EngineWorker validation)
-            sessionKey = Uri.fromFile(raw).toString().takeIf { isMaskChannel } ?: "",
+            // a mask render is a preview render and needs a session key (EngineWorker validation), so does a focus
+            sessionKey = Uri.fromFile(raw).toString().takeIf { isMaskChannel || job.focus != null || job.session } ?: "",
             workflow = job.workflow.value,
             // the `mask-channel` job renders the instance's channel view (protocol 16) instead of the image
             maskOperation = job.maskOp.takeIf { isMaskChannel },
             maskPriority = job.maskPrio, maskDisplay = job.maskDisplay,
+            focusOperation = job.focus?.substringBefore(':'),
+            focusPriority = job.focus?.substringAfter(':', "0")?.toInt() ?: 0,
         )
         if (job.readOnlyOutput) {
             request.output.close()
@@ -303,6 +314,8 @@ class EngineDebugActivity : Activity() {
             workflow = job.workflow.value, maskGeometryGrid = EngineProtocol.MASK_GEOMETRY_GRID, edits = session?.edits.orEmpty(),
             geometryOperation = job.geometryOp?.substringBefore(':'),
             geometryPriority = job.geometryOp?.substringAfter(':', "0")?.toInt() ?: 0,
+            focusOperation = job.focus?.substringBefore(':'),
+            focusPriority = job.focus?.substringAfter(':', "0")?.toInt() ?: 0,
         )
         val result = try {
             client.sessionInfo(request, job.timeoutMillis).get(10, TimeUnit.MINUTES)
@@ -318,6 +331,9 @@ class EngineDebugActivity : Activity() {
                 values.forEach { append(it).append('\n') }
             })
         }
+        // protocol 18: the normal preview's border inside the focused one, one float per line
+        val frame = File(directory, "focus-frame-$n.txt").also { it.delete() }
+        result?.focusFrame?.let { f -> frame.writeText(f.joinToString("\n", postfix = "\n")) }
         val ms = (System.nanoTime() - started) / 1_000_000
         Log.i(
             TAG,

@@ -166,6 +166,18 @@ class EngineWorkerTest {
             return NativeFloatsResult(0, 0, 0, "", FloatArray(4 + 4 * grid * grid) { -it.toFloat() })
         }
 
+        var focusStatus = 0
+
+        override fun setFocus(handle: Long, operation: String?, priority: Int): NativeResult {
+            calls += "focus:$handle:$operation:$priority"
+            return result(focusStatus, 5)
+        }
+
+        override fun focusFrame(handle: Long): NativeFloatsResult {
+            calls += "focusFrame:$handle"
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(128) { 0.25f })
+        }
+
         var blendingOpsValue: String? = "exposure,denoise,sharpen"
         /** Recorded apart from [calls] so the exact call-list assertions stay comparable. */
         val blendingOpsCalls = mutableListOf<String>()
@@ -257,6 +269,8 @@ class EngineWorkerTest {
         pickOperation: String? = null,
         defaultsOperation: String? = null,
         highlightMask: Boolean = false,
+        focusOperation: String? = null,
+        focusPriority: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -264,6 +278,7 @@ class EngineWorkerTest {
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, highlightMask = highlightMask,
+        focusOperation = focusOperation, focusPriority = focusPriority,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -960,6 +975,75 @@ class EngineWorkerTest {
         val reopened = worker.handle(request(id = "r-2", session = "other"))
         assertEquals(EngineOutcome.SUCCESS, reopened.outcome)
         assertEquals("", reopened.blendingOps)
+    }
+
+    @Test
+    fun focusIsSetAfterTheEditsOnlyWhenItChangesAndClearedByANormalPreview() {
+        val rt = valued("retouch", 4)
+        val out = ByteArrayOutputStream()
+        val focused = worker.handle(request(id = "f-1", session = "s1", edits = listOf(rt), focusOperation = "retouch", output = out))
+        assertEquals(EngineOutcome.SUCCESS, focused.outcome)
+        assertEquals("PREVIEW-DATA", out.toString())
+        // the edits first (a retouch turned on this session must exist), then the focus, then the render
+        val editAt = bridge.calls.indexOfFirst { it.startsWith("edit:7:retouch") }
+        val focusAt = bridge.calls.indexOf("focus:7:retouch:0")
+        assertTrue(editAt in 0 until focusAt)
+        assertTrue(focusAt < bridge.calls.indexOfFirst { it.startsWith("preview:") })
+        // the same focus again: no engine call
+        worker.handle(request(id = "f-2", session = "s1", edits = listOf(rt), focusOperation = "retouch"))
+        assertEquals(1, bridge.calls.count { it.startsWith("focus:") })
+        // a normal preview clears it before rendering
+        worker.handle(request(id = "f-3", session = "s1", edits = listOf(rt)))
+        assertEquals("focus:7:null:0", bridge.calls.last { it.startsWith("focus:") })
+        assertTrue(bridge.calls.lastIndexOf("focus:7:null:0") < bridge.calls.lastIndexOf("preview:7:2048"))
+        // and further normal previews leave it alone
+        worker.handle(request(id = "f-4", session = "s1", edits = listOf(rt)))
+        assertEquals(2, bridge.calls.count { it.startsWith("focus:") })
+    }
+
+    @Test
+    fun focusedGeometryCarriesTheFocusFrameAndOtherInfoClearsTheFocus() {
+        val geometry = worker.handleSessionInfo(
+            request(id = "g-1", session = "s1", maskGeometryGrid = 5, focusOperation = "retouch", focusPriority = 1),
+        )
+        assertEquals(EngineOutcome.SUCCESS, geometry.outcome)
+        assertEquals(128, geometry.focusFrame!!.size)
+        val focusAt = bridge.calls.indexOf("focus:7:retouch:1")
+        assertTrue(focusAt in 0 until bridge.calls.indexOf("maskGeometry:7:5"))
+        assertTrue(bridge.calls.indexOf("maskGeometry:7:5") < bridge.calls.indexOf("focusFrame:7"))
+        // an unfocused geometry has no frame and clears the focus
+        val plain = worker.handleSessionInfo(request(id = "g-2", session = "s1", maskGeometryGrid = 5))
+        assertNull(plain.focusFrame)
+        assertEquals("focus:7:null:0", bridge.calls.last { it.startsWith("focus:") })
+        assertEquals(1, bridge.calls.count { it == "focusFrame:7" })
+    }
+
+    @Test
+    fun focusValidationAndNativeFailure() {
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "v-1", focusOperation = "retouch")).outcome)
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "v-2", session = "s1", focusOperation = "")).outcome)
+        assertEquals(
+            EngineOutcome.INVALID_REQUEST,
+            worker.handle(request(id = "v-3", session = "s1", focusOperation = "retouch", focusPriority = -1)).outcome,
+        )
+        // session info: only with a mask geometry
+        assertEquals(
+            EngineOutcome.INVALID_REQUEST,
+            worker.handleSessionInfo(request(id = "v-4", session = "s1", focusOperation = "retouch")).outcome,
+        )
+        // not for sidecar writes
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSidecar(request(id = "v-5", focusOperation = "retouch")).outcome)
+        assertFalse(bridge.calls.any { it.startsWith("focus:") })
+        // the engine refuses (no such instance): a native error, and the next request tries again
+        bridge.focusStatus = 13
+        val failed = worker.handle(request(id = "v-6", session = "s1", focusOperation = "retouch", focusPriority = 3))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(13, failed.status)
+        assertFalse(bridge.calls.any { it.startsWith("preview:") })
+        bridge.focusStatus = 0
+        val retried = worker.handle(request(id = "v-7", session = "s1", focusOperation = "retouch", focusPriority = 3))
+        assertEquals(EngineOutcome.SUCCESS, retried.outcome)
+        assertEquals(2, bridge.calls.count { it == "focus:7:retouch:3" })
     }
 
     @Test

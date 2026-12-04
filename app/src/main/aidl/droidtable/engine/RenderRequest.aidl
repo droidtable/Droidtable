@@ -60,4 +60,12 @@ parcelable RenderRequest {
      * RAW is opened and picks the default module order and the auto-applied modules (protocol version 4).
      */
     String workflow;
+    /**
+     * Protocol 18: the module in focus for this preview render, desktop's dev->gui_module (dd_host_set_focus): the
+     * later modules its operation_tags_filter() hides are skipped, e.g. retouch hides crop and framing so the whole
+     * image can be retouched. Empty: no module in focus.
+     */
+    String focusOperation;
+    /** Protocol 18: the instance priority (multi_priority) of focusOperation. */
+    int focusPriority;
 }

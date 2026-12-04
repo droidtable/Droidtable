@@ -165,6 +165,16 @@ interface NativeBridge {
     fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
 
     /**
+     * Protocol 18: the module in focus for the preview (dd_host_set_focus), desktop's dev->gui_module: the later
+     * modules its operation_tags_filter() hides (retouch: crop, framing, ...) are skipped by previews and the mask
+     * geometry until changed; `null` clears it.
+     */
+    fun setFocus(handle: Long, operation: String?, priority: Int): NativeResult
+
+    /** Protocol 18: the normal preview's border inside the focused preview (dd_host_focus_frame), 4 x 16 (x, y) fractions. */
+    fun focusFrame(handle: Long): NativeFloatsResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -231,6 +241,8 @@ object NativeLibrary {
     @JvmStatic external fun renderFilmicMask(handle: Long, priority: Int, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
     @JvmStatic external fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
+    @JvmStatic external fun setFocus(handle: Long, operation: String?, priority: Int): NativeResult
+    @JvmStatic external fun focusFrame(handle: Long): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -285,6 +297,8 @@ object NativeEngine : NativeBridge {
 
     override fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int) =
         NativeLibrary.moduleGeometry(handle, operation, priority, grid)
+    override fun setFocus(handle: Long, operation: String?, priority: Int) = NativeLibrary.setFocus(handle, operation, priority)
+    override fun focusFrame(handle: Long) = NativeLibrary.focusFrame(handle)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

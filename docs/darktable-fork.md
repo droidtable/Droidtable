@@ -355,3 +355,11 @@ render is one pass with targeted cache invalidation and returns the mask as gray
 the preview develop instead of dropping it (app protocol 17; details in `docs/native-engine.md`, "Mask preview: one
 pass, warm cache, app-side tint"). Proof: `tools/Test-HostMaskPreview.ps1`, `Test-HostMasks.ps1`,
 `Test-HostRetouch.ps1`; phone `Test-AndroidMasks.ps1`. Push the tag and pin it after the owner's phone check.
+
+## Retouch on the whole image (dd.47, 2026-12-04)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.47` on `dddf6ace04`; the fork is unchanged): `dd_host_set_focus` and
+`dd_host_focus_frame` emulate desktop's GUI focus (`dt_iop_module_is_skipped` with the focused module's
+`operation_tags_filter()`) on the preview pipe, with their JNI bindings for app protocol 18; the retouch editor uses
+it to see and map the whole image without crop/framing. Details in `native/host/README.md` ("Module in focus"). Proof:
+`tools/Test-HostFocus.ps1`; phone `tools/Test-AndroidFocus.ps1`. Push the tag and pin it after the owner's phone check.

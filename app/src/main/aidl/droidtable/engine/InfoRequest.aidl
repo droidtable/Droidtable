@@ -68,4 +68,12 @@ parcelable InfoRequest {
      * reload_defaults with the EXIF and workflow), delivered as EngineResult.moduleDefaults.
      */
     String defaultsOperation;
+    /**
+     * Protocol 18: the module in focus (see RenderRequest.focusOperation) for the maskGeometryGrid answer: the
+     * geometry then maps into the focused preview, and EngineResult.focusFrame carries the normal preview's border
+     * in it (dd_host_focus_frame). Empty: no module in focus.
+     */
+    String focusOperation;
+    /** Protocol 18: the instance priority (multi_priority) of focusOperation. */
+    int focusPriority;
 }

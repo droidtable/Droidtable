@@ -42,9 +42,13 @@ object EngineProtocol {
      * 17 makes the plain mask preview (maskDisplay 0) the mask itself as a gray PNG instead of a composite: the app
      * tints it yellow over the preview it already shows (MaskOverlay), so the photo under the overlay never changes.
      * The engine renders it in one pass up to the module and keeps the preview pipe and its upstream cache.
+     * 18 adds the module in focus to preview renders and to the mask geometry (RenderRequest/InfoRequest.focusOperation +
+     * focusPriority, dd_host_set_focus) — desktop's dev->gui_module, whose operation_tags_filter() hides later
+     * modules: the retouch editor sees and maps the whole image without crop/framing — and the crop frame drawn over it
+     * (EngineResult.focusFrame, dd_host_focus_frame).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 17
+    const val VERSION = 18
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
