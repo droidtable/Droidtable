@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,10 +91,12 @@ fun GraduatedndEditorScreen(model: DarkroomViewModel) {
             GraduatedndSideMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
         }
     } else {
+        // portrait: the controls take at most half of the screen height (they scroll internally), the image the rest
+        val maxControls = LayoutMode.portraitControlsMaxDp(LocalConfiguration.current.screenHeightDp).dp
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             GraduatedndMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
             canvas(Modifier.weight(1f).fillMaxWidth())
-            controls(Modifier.fillMaxWidth())
+            controls(Modifier.fillMaxWidth().heightIn(max = maxControls))
         }
     }
 }

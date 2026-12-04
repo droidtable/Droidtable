@@ -183,7 +183,7 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
         // portrait: the controls (shape buttons, sliders, raster box) may take at most HALF of the
         // screen height — the panel scrolls internally — so the other half always stays free for the
         // image; the canvas takes the rest via weight(1f)
-        val maxControls = LocalConfiguration.current.screenHeightDp.dp * 0.5f
+        val maxControls = LayoutMode.portraitControlsMaxDp(LocalConfiguration.current.screenHeightDp).dp
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             MaskMenuBar(model, showMask, { showMask = it }, transform, { transform = it }, undoRedo)
             canvas(Modifier.weight(1f).fillMaxWidth())

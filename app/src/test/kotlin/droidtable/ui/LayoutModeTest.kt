@@ -36,4 +36,13 @@ class LayoutModeTest {
         assertEquals(56, LayoutMode.MENU_BAR_DP)
         assertTrue(LayoutMode.MENU_BAR_DP < LayoutMode.MEDIUM_COLUMN_DP)
     }
+
+    @Test
+    fun portraitEditorControlsNeverTakeMoreThanHalfTheScreenHeight() {
+        assertEquals(0.5f, LayoutMode.PORTRAIT_CONTROLS_MAX_FRACTION)
+        // Fairphone 6 portrait is about 850 dp high
+        assertEquals(425, LayoutMode.portraitControlsMaxDp(850))
+        assertEquals(400, LayoutMode.portraitControlsMaxDp(801)) // rounded down: never above half
+        assertEquals(0, LayoutMode.portraitControlsMaxDp(-1))
+    }
 }

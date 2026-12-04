@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -160,10 +161,13 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
             RetouchSideMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
         }
     } else {
+        // portrait: the controls take at most half of the screen height (they scroll internally), so the other half
+        // always stays free for the image; the canvas takes the rest via weight(1f)
+        val maxControls = LayoutMode.portraitControlsMaxDp(LocalConfiguration.current.screenHeightDp).dp
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             RetouchMenuBar(model, showPreview, { showPreview = it }, transform) { transform = it }
             canvas(Modifier.weight(1f).fillMaxWidth())
-            controls(Modifier.fillMaxWidth())
+            controls(Modifier.fillMaxWidth().heightIn(max = maxControls))
         }
     }
 }

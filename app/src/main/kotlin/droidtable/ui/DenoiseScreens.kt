@@ -4,6 +4,8 @@ package droidtable.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.IconButton
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -105,32 +109,37 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
                 )
             }
         }
-        // the channel tabs, like desktop's notebook (all/R/G/B in RGB mode, Y0/U0V0 in Y0U0V0)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            editor.channels().forEach { ch ->
-                TextButton({ editor.selectChannel(ch); revision++ }) {
-                    Text(
-                        DenoiseEditor.CHANNEL_NAMES.getValue(ch),
-                        color = if (ch == editor.channel) Color.White else Color.Gray,
-                    )
+        // portrait: the controls below take at most half of the screen height and scroll internally, so the other half
+        // always stays free for the image (the graph's drag gesture consumes its drags, so it still paints)
+        val maxControls = LayoutMode.portraitControlsMaxDp(LocalConfiguration.current.screenHeightDp).dp
+        Column(Modifier.fillMaxWidth().heightIn(max = maxControls).verticalScroll(rememberScrollState())) {
+            // the channel tabs, like desktop's notebook (all/R/G/B in RGB mode, Y0/U0V0 in Y0U0V0)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                editor.channels().forEach { ch ->
+                    TextButton({ editor.selectChannel(ch); revision++ }) {
+                        Text(
+                            DenoiseEditor.CHANNEL_NAMES.getValue(ch),
+                            color = if (ch == editor.channel) Color.White else Color.Gray,
+                        )
+                    }
                 }
             }
-        }
-        DenoiseGraph(editor, revision) { revision++ }
-        // the brush radius: desktop's scroll wheel over the graph
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Brush", Modifier.padding(end = 8.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = editor.brushRadius,
-                onValueChange = { editor.brushRadius = it; revision++ },
-                valueRange = DenoiseEditor.BRUSH_MIN..DenoiseEditor.BRUSH_MAX,
-                modifier = Modifier.weight(1f),
+            DenoiseGraph(editor, revision) { revision++ }
+            // the brush radius: desktop's scroll wheel over the graph
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Brush", Modifier.padding(end = 8.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = editor.brushRadius,
+                    onValueChange = { editor.brushRadius = it; revision++ },
+                    valueRange = DenoiseEditor.BRUSH_MIN..DenoiseEditor.BRUSH_MAX,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                "Drag on the graph to shape the curve; double-tap resets the channel. Left is coarse, right is fine; top is smooth, bottom is noisy.",
+                Modifier.padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Text(
-            "Drag on the graph to shape the curve; double-tap resets the channel. Left is coarse, right is fine; top is smooth, bottom is noisy.",
-            Modifier.padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium,
-        )
     }
 }
 

@@ -34,5 +34,11 @@ enum class LayoutMode {
 
         fun controlColumnWidthDp(mode: LayoutMode): Int =
             if (mode == EXPANDED) EXPANDED_COLUMN_DP else MEDIUM_COLUMN_DP
+
+        /** Requirement: in portrait, an editor's controls take at most this share of the screen height; the rest is the image's. */
+        const val PORTRAIT_CONTROLS_MAX_FRACTION = 0.5f
+
+        /** The most height, in dp, an editor's portrait controls may take on a screen [screenHeightDp] high; they scroll beyond it. */
+        fun portraitControlsMaxDp(screenHeightDp: Int): Int = (screenHeightDp.coerceAtLeast(0) * PORTRAIT_CONTROLS_MAX_FRACTION).toInt()
     }
 }
