@@ -724,6 +724,68 @@ the normal darkroom preview shows only the rendered effect.
   Test-AndroidMasks.ps1 (default and -Shape parametric) all PASS. Details in
   `docs/native-engine.md`.
 
+### M5 — Mask preview design decisions (2026-12-04, dd.46, protocol 17)
+
+These decisions settle how the editor's "show mask" overlay works. Keep them
+unless a new decision replaces them; record that decision here.
+
+1. **The engine returns only the mask; the app draws the yellow.** A plain mask
+   render (`maskDisplay` 0) is a gray PNG (R = G = B = mask). `MaskOverlay.tint`
+   turns it into yellow with alpha = mask, drawn over the editor's existing
+   preview bitmap. *Why:* the photo under the overlay must not change while the
+   mask is edited (owner's report 2026-12-04). An engine-side composite needs the
+   image RGB, which is either in the target's blend colorspace (Lab for bilat →
+   false colors, the dd.45 bug) or needs a second full pipe pass (slow, shows the
+   in-progress mask's effect). *Rejected:* engine composite in one pass (wrong
+   colorspace), two passes (c57f041: 9 s per update on the DNG, photo changes).
+2. **The color photo outside the mask, full yellow inside** (preview*(1-m) +
+   yellow*m). *Why:* the owner chose this over desktop's grayscale outside
+   (gamma.c `_mask_display` with `develop_mask_mix`) on 2026-12-03 (06a9441),
+   because gray reads as white on bright photos. Desktop's gray look stays a
+   deliberate difference; offered again 2026-12-04, not taken.
+3. **The background is the preview the editor opened with**, not a re-render
+   with the in-progress mask. *Why:* stability while dragging; the module's
+   effect is seen after accepting the editor, like a normal edit.
+4. **The channel view ('c', `maskDisplay` != 0) and filmic's highlight mask stay
+   engine-rendered opaque images**, drawn as-is: they are darktable's own
+   false-color/gray displays (gamma.c / filmicrgb.c), so they keep their full
+   cache flush and drop the preview afterwards (rarely used, correctness first).
+5. **Cache handling follows desktop's mask-display toggle**
+   (`dt_iop_refresh_center` → `dt_dev_pixelpipe_cache_invalidate_later(pipe,
+   module->iop_order)`): invalidate from the target's `iop_order` before and
+   after the single mask pass, keep the preview pipe and its upstream cache.
+   *Rejected:* `cache_obsolete` (full flush) and `free_preview()` after every
+   mask render (image reload + cold pipe each time).
+6. **Downstream modules are disabled by hand for the mask pass, not left to the
+   pipe's own mask-display bypass.** *Why:* the bypass needs blend.c to set
+   `pipe->mask_display`, which only the engine build's guard does; the Windows
+   host probe links pristine darktable, where the bypass never triggers (empty
+   mask). Disabling by hand gives the same mask on both builds, so the host
+   suite stays a valid proof.
+7. **Mask edits are mirrored into the preview develop instead of dropping it**
+   (`mirror_preview_edit`: blend via `dt_iop_commit_blend_params`, a copy of the
+   edit develop's form set, a masks history item). Because headless the piece
+   hash cannot see form geometry (imageop.c hashes forms through
+   `darktable.develop`, not the preview develop), the mirror invalidates from
+   the first module whose output uses the edited mask or forms (blend
+   `mask_id`, retouch/spots). Any mismatch with the native history falls back
+   to `free_preview()` (fail safe, just slower).
+8. **A params-only mirror copies the instance's blend from its last history
+   item** before adding the item: the preview develop's modules keep their
+   default blend (`dt_dev_load_image` does not pop the history), so without it
+   a params edit of a masked module dropped its mask from the preview.
+9. **Protocol bump to 17** for the changed PNG meaning; client and engine ship
+   in one APK, so the version is the only guard (no negotiation).
+10. **The 400 ms debounce in `MaskEditorScreen` stays**; with ~0.3 s renders the
+    overlay follows a drag closely enough, and the last overlay stays visible
+    until the next one arrives.
+
+Proofs that guard these decisions: `Test-HostMaskPreview.ps1` (real mask
+area/ramp, mask identical on the warm cache, normal preview after the mask
+render unchanged), `Test-HostMasks.ps1` / `Test-HostRetouch.ps1` (preview after
+each mirrored mask edit equals a desktop render), `MaskOverlayTest`, phone
+`Test-AndroidMasks.ps1`.
+
 ### M6 — Verification, docs, close-out
 
 - [ ] `tools\Test-AndroidMasks.ps1` end-to-end on the Fairphone 6 (draw, edit,
@@ -762,3 +824,6 @@ the normal darkroom preview shows only the rendered effect.
   the edits the preview was rendered with.
 - Rendering needs no change: the engine already rasterizes masks headless
   (Step 1d fixtures); mask edits only invalidate the preview cache.
+- Mask preview: the engine returns the mask, the app tints it over an unchanged
+  preview, and the engine keeps its preview pipe with targeted cache
+  invalidation. See "M5 — Mask preview design decisions" before changing it.

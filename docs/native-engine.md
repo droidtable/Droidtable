@@ -1914,6 +1914,8 @@ pixel-identical to the one before. Proof: `tools/Test-HostMaskPreview.ps1` ALL P
 the real area/ramp again, plus "identical on the warm cache" and "normal preview after the mask render is
 unchanged"), `Test-HostMasks.ps1`, `Test-HostRetouch.ps1` all PASS (the preview after each mask edit equals a
 desktop render); phone: `Test-AndroidMasks.ps1` (default and `-Shape parametric`) all PASS with dd.46.
+The design decisions behind this (and the rejected alternatives) are recorded in `Roadmap_mask.md`,
+"M5 — Mask preview design decisions".
 ## Blending-capable operations (protocol 11, 2026-11-16)
 
 The mask button used to be gated on the hardcoded `Masks.BLENDING_OPERATIONS`, and modules the app cannot edit
