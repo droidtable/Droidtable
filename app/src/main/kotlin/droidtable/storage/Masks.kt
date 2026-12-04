@@ -109,6 +109,130 @@ object MaskCombine {
 }
 
 /**
+ * darktable's `dt_develop_blend_mode_t` (`src/develop/blend.h:46-93`, the `blend_mode` field of blend params) and the
+ * blend-mode combo of the blending box (`blend_gui.c`: `dt_develop_blend_mode_names` and the per-colorspace sections of
+ * `dt_iop_gui_update_blending`, the fulcrum visibility of `_blendif_blend_parameter_enabled`).
+ */
+object BlendModes {
+    const val LIGHTEN = 0x02
+    const val DARKEN = 0x03
+    const val MULTIPLY = 0x04
+    const val AVERAGE = 0x05
+    const val ADD = 0x06
+    const val SUBTRACT = 0x07
+    const val DIFFERENCE = 0x08
+    const val SCREEN = 0x09
+    const val OVERLAY = 0x0A
+    const val SOFTLIGHT = 0x0B
+    const val HARDLIGHT = 0x0C
+    const val VIVIDLIGHT = 0x0D
+    const val LINEARLIGHT = 0x0E
+    const val PINLIGHT = 0x0F
+    const val LIGHTNESS = 0x10
+    const val CHROMATICITY = 0x11
+    const val HUE = 0x12
+    const val COLOR = 0x13
+    const val COLORADJUST = 0x16
+    const val DIFFERENCE2 = 0x17
+    const val NORMAL2 = 0x18
+    const val BOUNDED = 0x19
+    const val LAB_LIGHTNESS = 0x1A
+    const val LAB_COLOR = 0x1B
+    const val HSV_VALUE = 0x1C
+    const val HSV_COLOR = 0x1D
+    const val LAB_L = 0x1E
+    const val LAB_A = 0x1F
+    const val LAB_B = 0x20
+    const val RGB_R = 0x21
+    const val RGB_G = 0x22
+    const val RGB_B = 0x23
+    const val SUBTRACT_INVERSE = 0x25
+    const val DIVIDE = 0x26
+    const val DIVIDE_INVERSE = 0x27
+    const val GEOMETRIC_MEAN = 0x28
+    const val HARMONIC_MEAN = 0x29
+
+    /** The blend-order flag (blend_gui.c's "toggle blend order": input on top of output). */
+    const val REVERSE = 0x80000000.toInt()
+    const val MODE_MASK = 0xFF
+
+    /** `_default_blendop_params.blend_mode` (blend.c:44). */
+    const val DEFAULT = NORMAL2
+
+    /** The blend fulcrum slider's hard and soft range in EV (blend_gui.c: -18..18, soft -3..3). */
+    const val FULCRUM_MIN = -18f
+    const val FULCRUM_MAX = 18f
+    const val FULCRUM_SOFT_MIN = -3f
+    const val FULCRUM_SOFT_MAX = 3f
+
+    /** `dt_develop_blend_mode_names` in its order (the order the combo's ranges are taken from), deprecated last. */
+    private val NAMES: List<Pair<Int, String>> = listOf(
+        NORMAL2 to "normal", AVERAGE to "average", DIFFERENCE2 to "difference",
+        BOUNDED to "normal bounded", LIGHTEN to "lighten", DARKEN to "darken", SCREEN to "screen",
+        MULTIPLY to "multiply", DIVIDE to "divide", ADD to "addition", SUBTRACT to "subtract",
+        GEOMETRIC_MEAN to "geometric mean", HARMONIC_MEAN to "harmonic mean",
+        OVERLAY to "overlay", SOFTLIGHT to "softlight", HARDLIGHT to "hardlight", VIVIDLIGHT to "vividlight",
+        LINEARLIGHT to "linearlight", PINLIGHT to "pinlight",
+        LIGHTNESS to "lightness", CHROMATICITY to "chromaticity",
+        LAB_LIGHTNESS to "Lab lightness", LAB_A to "Lab a-channel", LAB_B to "Lab b-channel", LAB_COLOR to "Lab color",
+        RGB_R to "RGB red channel", RGB_G to "RGB green channel", RGB_B to "RGB blue channel",
+        HSV_VALUE to "HSV value", HSV_COLOR to "HSV color",
+        HUE to "hue", COLOR to "color", COLORADJUST to "coloradjustment",
+        DIFFERENCE to "difference (deprecated)", SUBTRACT_INVERSE to "subtract inverse (deprecated)",
+        DIVIDE_INVERSE to "divide inverse (deprecated)", LAB_L to "Lab L-channel (deprecated)",
+    )
+
+    /** One titled group of the combo. */
+    data class Section(val title: String, val modes: List<Int>)
+
+    /** The modes from [start] through [end] in [NAMES] order, like `_add_blendmode_combo` (dt_bauhaus_combobox_add_introspection). */
+    private fun range(start: Int, end: Int): List<Int> {
+        val values = NAMES.map { it.first }
+        return values.subList(values.indexOf(start), values.indexOf(end) + 1)
+    }
+
+    /** The mode's combo label (without the reverse flag); unknown values show their number. */
+    fun label(mode: Int): String = (mode and MODE_MASK).let { m -> NAMES.firstOrNull { it.first == m }?.second ?: "unknown ($m)" }
+
+    /**
+     * The combo's sections for blend colorspace [cst] (`dt_iop_gui_update_blending`); a [current] mode that is not offered
+     * (a deprecated or foreign one from a sidecar) is appended in a "deprecated" section, as desktop does. Empty for
+     * [BlendColorspace.NONE] (no blending colorspace, no combo).
+     */
+    fun sectionsFor(cst: Int, current: Int? = null): List<Section> {
+        val sections = mutableListOf<Section>()
+        when (cst) {
+            BlendColorspace.LAB, BlendColorspace.RGB_DISPLAY, BlendColorspace.RAW -> {
+                sections += Section("normal & difference", range(NORMAL2, DIFFERENCE2) + range(BOUNDED, BOUNDED))
+                sections += Section("lighten", listOf(LIGHTEN, ADD, SCREEN))
+                sections += Section("darken", listOf(DARKEN, SUBTRACT, MULTIPLY))
+                sections += Section("contrast enhancing", range(OVERLAY, PINLIGHT))
+                if (cst != BlendColorspace.RAW) {
+                    val channel = if (cst == BlendColorspace.LAB) range(LAB_LIGHTNESS, LAB_COLOR) else range(RGB_R, HSV_COLOR)
+                    sections += Section("color channel", channel + range(HUE, COLORADJUST))
+                    sections += Section("chromaticity & lightness", range(LIGHTNESS, CHROMATICITY))
+                }
+            }
+            BlendColorspace.RGB_SCENE -> {
+                sections += Section("normal & arithmetic", range(NORMAL2, DIFFERENCE2) + range(MULTIPLY, HARMONIC_MEAN))
+                sections += Section("color channel", range(RGB_R, RGB_B))
+                sections += Section("chromaticity & lightness", range(LIGHTNESS, CHROMATICITY))
+            }
+            else -> return emptyList()
+        }
+        val m = current?.and(MODE_MASK)
+        if (m != null && sections.none { m in it.modes }) sections += Section("deprecated", listOf(m))
+        return sections
+    }
+
+    /** Whether the blend fulcrum applies (`_blendif_blend_parameter_enabled`): scene-referred RGB arithmetic and channel modes. */
+    fun fulcrumEnabled(cst: Int, mode: Int): Boolean =
+        cst == BlendColorspace.RGB_SCENE && (mode and REVERSE.inv()) in setOf(
+            ADD, MULTIPLY, SUBTRACT, SUBTRACT_INVERSE, DIVIDE, DIVIDE_INVERSE, RGB_R, RGB_G, RGB_B,
+        )
+}
+
+/**
  * darktable's `DEVELOP_BLENDIF_SIZE` and masks (`src/develop/blend.h:126-175`), plus the GUI channel
  * tables (`blend_gui.c`'s `Lab_channels`/`rgb_channels`/`rgbj_channels`, Roadmap_mask.md M4).
  */

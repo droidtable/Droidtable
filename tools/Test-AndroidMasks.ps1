@@ -8,8 +8,9 @@ param(
     [switch]$Install,
     # the drawn shape: a circle, or (Roadmap_mask.md M3b) the app's 6-corner path / L-shaped brush stroke, the
     # MaskCurves output also used by Test-HostMaskGeometry.ps1 (see MaskCurvesTest); 'parametric' (M4) is a
-    # blend-only edit: CONDITIONAL mode + a blendif bit + a sculpted ramp, no forms.tlv
-    [ValidateSet('circle', 'path', 'brush', 'parametric')]
+    # blend-only edit: CONDITIONAL mode + a blendif bit + a sculpted ramp, no forms.tlv; 'blend' is a blend-mode
+    # edit (the blending box: multiply on exposure prio 1, blend only, no forms.tlv)
+    [ValidateSet('circle', 'path', 'brush', 'parametric', 'blend')]
     [string]$Shape = 'circle'
 )
 
@@ -74,6 +75,8 @@ $spec = switch ($Shape) {
     # ramp (blend offsets 68..80 = channel 0, slots 0..3) to 0, 0, 0.6, 0.9 so the mask visibly changes;
     # the drawn forms stay unchanged, so no forms.tlv is written
     'parametric' { '{"action":"parametric","bit":1,"set_blend_float":[[76,0.6],[80,0.9]]}' }
+    # the blending box: exposure prio 1 blended in multiply (scene-referred RGB) inside its existing mask
+    'blend' { '{"action":"blend","mode":4}' }
     default { '{"action":"draw","shape":{"kind":"circle","formid":1792600001,"name":"circle 9","points":[[0.5,0.5,0.2,0.01]],"union":true}}' }
 }
 [IO.File]::WriteAllText($specPath, $spec, (New-Object Text.UTF8Encoding($false)))

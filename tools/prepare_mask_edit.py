@@ -29,6 +29,9 @@ SPEC is a JSON object with "action":
              the raster and sets the id to INVALID_MASKID), "instance" its multi_priority, "mask_id"
              (default BLEND_RASTER_ID = 0) the raster mask id, "invert" the polarity. mask_mode becomes
              ENABLED|RASTER (or ENABLED alone when clearing); forms unchanged.
+  blend      The blending box (blend_gui.c): "mode" (dt_develop_blend_mode_t value), "reverse" (bool, the
+             DEVELOP_BLEND_REVERSE flag) and "parameter" (the fulcrum in EV, default 0); mask_mode DISABLED
+             becomes ENABLED ("uniformly"), any other mask mode is kept; forms unchanged.
 
 Any action also accepts "set_float"/"set_int": [[byte_offset, value], ...] overrides applied to the
 instance's params (a mask edit passes the params along, e.g. an exposure EV for a raster-masked blend),
@@ -58,6 +61,8 @@ POINT_FIELDS = {
 }
 # blend param offsets (dt_develop_blend_params_t, DEVELOP_BLEND_VERSION 14)
 OFF_MODE, OFF_OPACITY, OFF_COMBINE, OFF_MASK_ID, OFF_BLENDIF = 0, 16, 20, 24, 28
+OFF_BLEND_MODE, OFF_BLEND_PARAMETER = 8, 12
+BLEND_REVERSE = 0x80000000  # DEVELOP_BLEND_REVERSE
 OFF_RASTER_SOURCE, OFF_RASTER_INSTANCE, OFF_RASTER_ID, OFF_RASTER_INVERT = 388, 408, 412, 416
 MODE_ENABLED, MODE_MASK, MODE_CONDITIONAL, MODE_RASTER = 1, 2, 4, 8
 COMBINE_INV = 0x01  # DEVELOP_COMBINE_INV
@@ -205,6 +210,14 @@ def build(xmp_path, operation, priority, spec):
             struct.pack_into("<i", blend, OFF_RASTER_ID, INVALID_MASKID)
             struct.pack_into("<I", blend, OFF_MODE, MODE_ENABLED)
         struct.pack_into("<i", blend, OFF_RASTER_INVERT, 1 if spec.get("invert") else 0)
+    elif action == "blend":
+        # the blending box (blend_gui.c): blend mode + reverse flag + fulcrum; a blend on an instance without any
+        # mask turns on "uniformly" (DEVELOP_MASK_ENABLED), like MaskEditor.setBlendMode
+        mode = int(spec["mode"]) | (BLEND_REVERSE if spec.get("reverse") else 0)
+        struct.pack_into("<I", blend, OFF_BLEND_MODE, mode)
+        struct.pack_into("<f", blend, OFF_BLEND_PARAMETER, float(spec.get("parameter", 0.0)))
+        if struct.unpack_from("<I", blend, OFF_MODE)[0] == 0:
+            struct.pack_into("<I", blend, OFF_MODE, MODE_ENABLED)
     else:
         raise ValueError(f"unknown action {action}")
 

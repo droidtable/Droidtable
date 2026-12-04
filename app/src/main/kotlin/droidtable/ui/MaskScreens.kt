@@ -84,6 +84,7 @@ import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
 import kotlinx.coroutines.delay
 import droidtable.storage.BlendColorspace
+import droidtable.storage.BlendModes
 import droidtable.storage.Blendif
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
@@ -402,6 +403,7 @@ private fun MaskControls(
             }
         }
         PathBrushToolBar(editor, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
+        BlendControls(editor, revision, onChanged)
         // the raster mask (blend_gui.c's raster box): mode switch, source combo, polarity — no drawn forms
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Raster mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -535,32 +537,92 @@ private fun MaskControls(
 }
 
 /**
- * The parametric (blendif) section of the mask controls (Roadmap_mask.md M4; blend_gui.c's blendif box):
- * the colorspace combo, the channel's in/out ramp + boost sliders and active/invert toggles, then the
- * blend sliders and the combine combo. All edits go through [MaskEditor]'s undoable [MaskEditor.change].
+ * The blending box (blend_gui.c's blend_box: the blend mode combo with its per-colorspace sections and the blend
+ * order toggle, the fulcrum slider for scene-referred arithmetic modes, opacity) plus the blend colorspace combo
+ * (desktop's blending options menu). It applies to the whole module, with or without a mask; using it on an
+ * instance without a mask turns on desktop's "uniformly" mode ([MaskEditor.setBlendMode]).
  */
 @Composable
-private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit, channelBits: Int = 0, onChannelPreview: (Int) -> Unit = {}) {
-    // the colorspace combo (blend_gui.c); RAW/NONE have no blendif channels
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Colorspace", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        var open by remember { mutableStateOf(false) }
-        Box {
-            OutlinedButton({ open = true }) {
-                Text(BlendColorspace.BLENDIF_COLORSPACES.firstOrNull { it.first == editor.blend.blendCst }?.second ?: "?")
-                Text(" ▾")
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                BlendColorspace.BLENDIF_COLORSPACES.forEach { (cst, label) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = {
-                        open = false
-                        editor.change { editor.setBlendCst(cst) }
-                        onChanged()
-                    })
+private fun BlendControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit) {
+    val sections = editor.blendModeSections()
+    if (sections.isEmpty()) return
+    // the colorspace combo (blend_gui.c); RAW/NONE cannot be changed and have no blendif channels
+    if (BlendColorspace.BLENDIF_COLORSPACES.any { it.first == editor.blend.blendCst }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Colorspace", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            var open by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton({ open = true }) {
+                    Text(BlendColorspace.BLENDIF_COLORSPACES.firstOrNull { it.first == editor.blend.blendCst }?.second ?: "?")
+                    Text(" ▾")
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    BlendColorspace.BLENDIF_COLORSPACES.forEach { (cst, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            open = false
+                            editor.change { editor.setBlendCst(cst) }
+                            onChanged()
+                        })
+                    }
                 }
             }
         }
     }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Blend mode", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        var open by remember { mutableStateOf(false) }
+        Box(Modifier.weight(1f)) {
+            OutlinedButton({ open = true }) {
+                Text(BlendModes.label(editor.blendMode))
+                Text(" ▾")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                sections.forEach { section ->
+                    // a section title like the combo's sections (dt_bauhaus_combobox_add_section)
+                    DropdownMenuItem(
+                        text = { Text(section.title, style = MaterialTheme.typography.labelSmall) },
+                        onClick = {}, enabled = false,
+                    )
+                    section.modes.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(BlendModes.label(mode)) },
+                            onClick = {
+                                open = false
+                                editor.change { editor.setBlendMode(mode) }
+                                onChanged()
+                            },
+                            leadingIcon = { if (mode == editor.blendMode) Text("✓") },
+                        )
+                    }
+                }
+            }
+        }
+        // blend_gui.c's blend order toggle: by default the output is blended on top of the input
+        FilterChip(
+            selected = editor.blendReversed,
+            onClick = { editor.change { editor.setBlendReversed(!editor.blendReversed) }; onChanged() },
+            label = { Text("reverse") },
+        )
+    }
+    if (editor.fulcrumEnabled) {
+        // the soft range -3..3 EV, widened to show a stored value beyond it (hard range -18..18)
+        val v = editor.blend.blendParameter
+        val range = minOf(BlendModes.FULCRUM_SOFT_MIN, v)..maxOf(BlendModes.FULCRUM_SOFT_MAX, v)
+        ParametricSlider(editor, "fulcrum-${editor.blendMode}", revision, "Fulcrum", v, range,
+            { "%.2f EV".format(it) }, { setBlendParameter(it) }, onChanged)
+    }
+    ParametricSlider(editor, "opacity", revision, "Opacity", editor.blend.opacity, 0f..100f, { "%.0f %%".format(it) }, { setOpacity(it) }, onChanged)
+    HorizontalDivider()
+}
+
+/**
+ * The parametric (blendif) section of the mask controls (Roadmap_mask.md M4; blend_gui.c's blendif box):
+ * the channel's in/out ramp + boost sliders and active/invert toggles, then the
+ * mask refinement sliders and the combine combo (the colorspace and opacity are in [BlendControls]).
+ * All edits go through [MaskEditor]'s undoable [MaskEditor.change].
+ */
+@Composable
+private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () -> Unit, channelBits: Int = 0, onChannelPreview: (Int) -> Unit = {}) {
     val channels = editor.channels()
     if (channels.isNotEmpty()) {
         // the selected channel tab is user state: key it on the colorspace only, NOT on revision —
@@ -607,8 +669,7 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
             BlendifRampSlider(editor, ch, inOut, revision, onChanged)
         }
     }
-    // blend_gui.c's blend sliders
-    ParametricSlider(editor, "opacity", revision, "Opacity", editor.blend.opacity, 0f..100f, { "%.0f %%".format(it) }, { setOpacity(it) }, onChanged)
+    // blend_gui.c's mask refinement sliders (opacity is in the blending box)
     ParametricSlider(editor, "feather", revision, "Feather", editor.blend.featheringRadius, 0f..250f, { "%.0f px".format(it) }, { setFeatheringRadius(it) }, onChanged)
     ParametricSlider(editor, "blur", revision, "Blur", editor.blend.blurRadius, 0f..100f, { "%.0f px".format(it) }, { setBlurRadius(it) }, onChanged)
     ParametricSlider(editor, "contrast", revision, "Contrast", editor.blend.contrast, -1f..1f, { "%.0f %%".format(it * 100) }, { setContrast(it) }, onChanged)

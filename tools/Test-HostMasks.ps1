@@ -164,7 +164,11 @@ try {
             Test-MaskStep $fx $id 'invert' 'exposure' 1 '{"action":"invert"}' $true $entry
             Test-MaskStep $fx $id 'parametric' 'exposure' 1 '{"action":"parametric","bit":1,"opacity":50}' $true $entry
             Test-MaskStep $fx $id 'clear' 'exposure' 1 '{"action":"clear"}' $true $entry
-
+            # the blending box (blend_gui.c): blend mode, reverse order and fulcrum on a masked scene-RGB instance,
+            # and a blend mode on an instance without a mask ("uniformly", mask_mode DISABLED -> ENABLED)
+            Test-MaskStep $fx $id 'blend-multiply' 'exposure' 1 '{"action":"blend","mode":4}' $true $entry
+            Test-MaskStep $fx $id 'blend-reverse-subtract-fulcrum' 'exposure' 1 '{"action":"blend","mode":7,"reverse":true,"parameter":1.0}' $true $entry
+            Test-MaskStep $fx $id 'blend-uniform-multiply' 'exposure' 0 '{"action":"blend","mode":4}' $true $entry
             # rejection probes (fail closed)
             Test-MaskReject $fx $id 'reject-no-group' 'exposure' 1 '{"action":"draw","drop_group":true,"shape":{"kind":"circle","formid":1792600003,"name":"circle 10","points":[[0.5,0.5,0.2,0.01]]}}' $null $null 'Drawn mask requires its group form in the form list' $entry
             Test-MaskReject $fx $id 'reject-clear-keeps-id' 'exposure' 1 '{"action":"clear","keep_id":true}' $null $null 'Drawn mask requires its group form in the form list' $entry
@@ -208,6 +212,9 @@ try {
             Test-MaskStep $fx $id 'draw-brush' 'exposure' 3 '{"action":"draw","shape":{"kind":"brush","formid":1792600021,"name":"brush 9","points":[[0.2,0.2,0.2,0.2,0.2,0.2,0.05,0.05,1.0,0.6,1],[0.8,0.8,0.8,0.8,0.8,0.8,0.05,0.05,1.0,0.6,1]],"union":true}}' $true $entry
             Test-MaskStep $fx $id 'draw-gradient' 'exposure' 3 '{"action":"draw","shape":{"kind":"gradient","formid":1792600022,"name":"gradient 9","points":[[0.5,0.1,90.0,0.5,0.0,0.0,1]],"union":true}}' $true $entry
             Test-MaskStep $fx $id 'parametric' 'exposure' 3 '{"action":"parametric","bit":4,"opacity":50}' $true $entry
+            # blend modes: a chromaticity/lightness mode on a masked instance, a Lab mode on unmasked local contrast
+            Test-MaskStep $fx $id 'blend-lightness' 'exposure' 3 '{"action":"blend","mode":16}' $true $entry
+            Test-MaskStep $fx $id 'blend-lab-overlay' 'bilat' 0 '{"action":"blend","mode":10}' $true $entry
         }
 
         if ($id -eq 'canon-cr2-sample1') {

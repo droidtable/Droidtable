@@ -854,6 +854,18 @@ Mask edits are mirrored into the preview develop; `Test-HostMasks.ps1` and `Test
 mask edits equal desktop renders) cover that path. The bitmap glue in `renderMaskOverlay` is Android-only and
 checked on the phone (`Test-AndroidMasks.ps1`).
 
+## Blend modes (blending box, 2026-12-04)
+
+JVM: `BlendModesTest` (blend.h values, blend_gui.c's combo sections per colorspace — Lab, RGB display, raw, scene RGB
+— the "deprecated" section for a mode the colorspace does not offer, labels, the fulcrum rule) and `MaskEditorTest`
+(`blendModeOnAnUnmaskedInstanceTurnsOnUniformBlending`, `blendModeKeepsTheReverseFlagAndResetsAnUnusedFulcrum`,
+`colorspaceChangeResetsTheBlendModeAndBlendEditsAreUndoable`, `blendModeOnlyEditPassesTheSessionAsABlendOnlyEdit`).
+Host: `tools/Test-HostMasks.ps1` (`prepare_mask_edit.py` action `blend`): multiply, reversed subtract with a 1 EV
+fulcrum and a "uniformly" multiply on an unmasked exposure (7894), lightness on a masked exposure and overlay on
+unmasked Lab local contrast (8136); each save is accepted by the oracle and matches desktop's reload. Phone:
+`tools/Test-AndroidMasks.ps1 -Shape blend`. The Compose blending box (dropdown sections, reverse chip, fulcrum
+visibility) is UI glue over the tested `MaskEditor`/`BlendModes` logic, checked on the phone.
+
 ## Engine-driven mask-button visibility (protocol 11, 2026-11-16)
 
 The mask button was gated on the hardcoded `Masks.BLENDING_OPERATIONS` and missing-module headers had no buttons

@@ -2,6 +2,7 @@
 package droidtable.ui
 
 import droidtable.storage.BlendColorspace
+import droidtable.storage.BlendModes
 import droidtable.storage.BlendParams
 import droidtable.storage.Blendif
 import droidtable.storage.CirclePoint
@@ -434,5 +435,74 @@ class MaskEditorTest {
         assertNotNull(edit.blend)
         assertTrue(BlendParams.parse(edit.blend!!).parametric)
         assertEquals(0.5f, BlendParams.parse(edit.blend!!).blendifParam(0, 2), 1e-6f)
+    }
+
+    @Test
+    fun blendModeOnAnUnmaskedInstanceTurnsOnUniformBlending() {
+        val e = editor(blendBytes { maskMode = MaskMode.DISABLED; blendCst = BlendColorspace.RGB_SCENE })
+        assertEquals(BlendModes.NORMAL2, e.blendMode)
+        e.change { e.setBlendMode(BlendModes.MULTIPLY) }
+        assertEquals(BlendModes.MULTIPLY, e.blend.blendMode)
+        // desktop's "uniformly": blending without a mask
+        assertEquals(MaskMode.ENABLED, e.blend.maskMode)
+        assertTrue(e.fulcrumEnabled)
+        // an existing mask mode is kept
+        val masked = editor(blendBytes { maskMode = MaskMode.ENABLED or MaskMode.CONDITIONAL })
+        masked.change { masked.setBlendMode(BlendModes.SCREEN) }
+        assertEquals(MaskMode.ENABLED or MaskMode.CONDITIONAL, masked.blend.maskMode)
+    }
+
+    @Test
+    fun blendModeKeepsTheReverseFlagAndResetsAnUnusedFulcrum() {
+        val e = editor(blendBytes { blendCst = BlendColorspace.RGB_SCENE })
+        e.change { e.setBlendMode(BlendModes.MULTIPLY); e.setBlendReversed(true); e.setBlendParameter(1.5f) }
+        assertTrue(e.blendReversed)
+        assertEquals(BlendModes.MULTIPLY or BlendModes.REVERSE, e.blend.blendMode)
+        assertEquals(1.5f, e.blend.blendParameter, 0f)
+        e.change { e.setBlendMode(BlendModes.DIVIDE) } // a fulcrum mode: the fulcrum stays
+        assertEquals(1.5f, e.blend.blendParameter, 0f)
+        e.change { e.setBlendMode(BlendModes.LIGHTNESS) } // no fulcrum: reset to 0 like _blendop_blend_mode_callback
+        assertEquals(0f, e.blend.blendParameter, 0f)
+        assertEquals(BlendModes.LIGHTNESS or BlendModes.REVERSE, e.blend.blendMode)
+        e.change { e.setBlendReversed(false) }
+        assertEquals(BlendModes.LIGHTNESS, e.blend.blendMode)
+        e.change { e.setBlendParameter(40f) }
+        assertEquals(BlendModes.FULCRUM_MAX, e.blend.blendParameter, 0f)
+    }
+
+    @Test
+    fun colorspaceChangeResetsTheBlendModeAndBlendEditsAreUndoable() {
+        val e = editor(blendBytes { blendCst = BlendColorspace.LAB })
+        e.change { e.setBlendMode(BlendModes.OVERLAY) }
+        assertEquals(BlendModes.OVERLAY, e.blendMode)
+        assertEquals("contrast enhancing", e.blendModeSections().first { BlendModes.OVERLAY in it.modes }.title)
+        e.change { e.setBlendCst(BlendColorspace.RGB_SCENE) }
+        assertEquals(BlendModes.NORMAL2, e.blend.blendMode)
+        assertEquals(0f, e.blend.blendParameter, 0f)
+        e.undo()
+        assertEquals(BlendColorspace.LAB, e.blend.blendCst)
+        assertEquals(BlendModes.OVERLAY, e.blendMode)
+        e.undo()
+        assertEquals(BlendModes.NORMAL2, e.blendMode)
+        // same colorspace again: nothing reset
+        e.change { e.setBlendMode(BlendModes.SCREEN); e.setBlendCst(BlendColorspace.LAB) }
+        assertEquals(BlendModes.SCREEN, e.blendMode)
+    }
+
+    @Test
+    fun blendModeOnlyEditPassesTheSessionAsABlendOnlyEdit() {
+        val opened = TestXmp.build(items = listOf(
+            TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
+        ))
+        val session = EditSession(openedOf(opened))
+        val e = editor()
+        e.change { e.setBlendMode(BlendModes.MULTIPLY); e.setOpacity(60f) }
+        assertEquals(EditOutcome.APPLIED, session.setMask("exposure", 0, e.blendBytes(), null))
+        val edit = session.edit!!
+        assertNull(edit.masks)
+        val saved = BlendParams.parse(edit.blend!!)
+        assertEquals(BlendModes.MULTIPLY, saved.blendMode)
+        assertEquals(60f, saved.opacity, 0f)
+        assertTrue(saved.maskMode != MaskMode.DISABLED)
     }
 }

@@ -4,6 +4,7 @@ package droidtable.ui
 import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
 import droidtable.storage.BlendColorspace
+import droidtable.storage.BlendModes
 import droidtable.storage.BlendParams
 import droidtable.storage.Blendif
 import droidtable.storage.MaskCombine
@@ -291,9 +292,60 @@ class MaskEditor(
         }
     }
 
-    /** The blend colorspace (blend_gui.c's colorspace combo); only LAB/RGB display/RGB scene have blendif channels. */
+    /**
+     * The blend colorspace (blend_gui.c's colorspace combo); only LAB/RGB display/RGB scene have blendif channels.
+     * Like `dt_develop_blend_init_blendif_parameters`, a colorspace change resets the blend mode to normal and the
+     * fulcrum to 0 (the modes differ per colorspace).
+     */
     fun setBlendCst(cst: Int) {
+        if (cst != blend.blendCst) {
+            blend.blendMode = BlendModes.DEFAULT
+            blend.blendParameter = 0f
+        }
         blend.blendCst = cst
+    }
+
+    // ---- blending box (blend_gui.c: blend mode combo, blend order toggle, fulcrum, opacity) ----
+
+    /** The combo sections for the current colorspace, with the current mode appended when it is not offered. */
+    fun blendModeSections(): List<BlendModes.Section> = BlendModes.sectionsFor(blend.blendCst, blend.blendMode)
+
+    /** The blend mode without the reverse flag. */
+    val blendMode: Int get() = blend.blendMode and BlendModes.MODE_MASK
+
+    /** Whether the blend order is reversed (input on top of output). */
+    val blendReversed: Boolean get() = blend.blendMode and BlendModes.REVERSE != 0
+
+    /** Whether the fulcrum slider is shown and used for the current mode. */
+    val fulcrumEnabled: Boolean get() = BlendModes.fulcrumEnabled(blend.blendCst, blend.blendMode)
+
+    /**
+     * Blending acts only when `mask_mode` is not DISABLED; a blend control used on an instance without any mask turns on
+     * desktop's "uniformly" mode (`DEVELOP_MASK_ENABLED`: the whole image, no mask).
+     */
+    private fun enableBlending() {
+        if (blend.maskMode == MaskMode.DISABLED) blend.maskMode = MaskMode.ENABLED
+    }
+
+    /** `_blendop_blend_mode_callback`: keeps the reverse flag; a mode without a fulcrum resets it to 0. */
+    fun setBlendMode(mode: Int) {
+        val m = mode and BlendModes.MODE_MASK
+        if (m == blendMode) return
+        blend.blendMode = m or (blend.blendMode and BlendModes.REVERSE)
+        if (!fulcrumEnabled) blend.blendParameter = 0f
+        enableBlending()
+    }
+
+    /** `_blendop_blend_order_clicked`: the reverse flag of `blend_mode`. */
+    fun setBlendReversed(on: Boolean) {
+        blend.blendMode = if (on) blend.blendMode or BlendModes.REVERSE else blend.blendMode and BlendModes.REVERSE.inv()
+        enableBlending()
+    }
+
+    /** The blend fulcrum in EV (`blend_parameter`, hard range -18..18). */
+    fun setBlendParameter(ev: Float) {
+        blend.blendParameter = ev.coerceIn(BlendModes.FULCRUM_MIN, BlendModes.FULCRUM_MAX)
+        enableBlending()
     }
 
     /** The channel tabs of the current colorspace ([Blendif.channelsFor]); empty when blendif is unsupported. */
@@ -333,7 +385,10 @@ class MaskEditor(
     fun boostFactorOf(ch: Blendif.Channel, inOut: Int): Float = blend.boostFactor(ch.paramChannel(inOut)) - ch.boostOffset
 
     // blend_gui.c's blend sliders: opacity 0..100 %, feathering 0..250 px, blur 0..100 px, contrast/brightness/details -1..1
-    fun setOpacity(v: Float) { blend.opacity = v.coerceIn(0f, 100f) }
+    fun setOpacity(v: Float) {
+        blend.opacity = v.coerceIn(0f, 100f)
+        enableBlending()
+    }
     fun setFeatheringRadius(v: Float) { blend.featheringRadius = v.coerceIn(0f, 250f) }
     fun setBlurRadius(v: Float) { blend.blurRadius = v.coerceIn(0f, 100f) }
     fun setContrast(v: Float) { blend.contrast = v.coerceIn(-1f, 1f) }

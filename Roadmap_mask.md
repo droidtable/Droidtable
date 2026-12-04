@@ -644,6 +644,34 @@ Before: drawn masks only; parametric section hidden.
   21/21 PASS incl. channelPreviewApplied/channelPreviewChangedPixels (evidence
   compatibility/local/android-masks/20261203T072351096Z).
 
+- [x] Blend modes like desktop's blending box (2026-12-04, app only, no engine or
+  protocol change: `blend_mode`/`blend_parameter` already ride the 420-byte blend
+  blob). The mask panel opens with a "Blend" section: the blend colorspace combo
+  (moved here from the parametric section), the blend mode combo with desktop's
+  per-colorspace sections (blend_gui.c `dt_iop_gui_update_blending`: Lab / RGB
+  display / raw "normal & difference, lighten, darken, contrast enhancing" plus
+  Lab/RGB color channel and chromaticity & lightness; scene RGB "normal &
+  arithmetic, color channel, chromaticity & lightness"; a mode the colorspace does
+  not offer is listed under "deprecated"), the "reverse" toggle (the
+  `DEVELOP_BLEND_REVERSE` flag), the fulcrum slider (EV, soft -3..3, hard -18..18,
+  shown only for scene-RGB add/multiply/subtract/divide/RGB channel modes like
+  `_blendif_blend_parameter_enabled`) and opacity (moved here from the parametric
+  section). Desktop behaviors kept: a mode without fulcrum resets it to 0, a
+  colorspace change resets mode and fulcrum (`dt_develop_blend_init_blendif_parameters`).
+  Decision: desktop only shows the blending box after a mask mode is picked; the
+  app has no mask-mode tabs, so using a blend control on an instance without any
+  mask turns on desktop's "uniformly" mode (`mask_mode` DISABLED -> ENABLED),
+  which blends the whole module output. Tables in `BlendModes` (Masks.kt),
+  actions in `MaskEditor` (`setBlendMode`, `setBlendReversed`, `setBlendParameter`).
+  JVM: `BlendModesTest` (7), `MaskEditorTest` blend cases (4). Host:
+  `Test-HostMasks.ps1` steps blend-multiply, blend-reverse-subtract-fulcrum,
+  blend-uniform-multiply (7894), blend-lightness, blend-lab-overlay (8136): the
+  oracle accepts each save and desktop darktable reloading it matches. Phone:
+  `Test-AndroidMasks.ps1 -Shape blend` all PASS (multiply on exposure prio 1,
+  desktop reload matches the phone preview).
+  Not yet: desktop's mask-mode tabs (off / uniformly / drawn / parametric / raster
+  as one control) and the feathering guide combo.
+
 ### M5 — Mask display overlay and manager polish (optional, after M3)
 
 Before: the full-screen editor (M3) draws the outlines of the instance's forms;
