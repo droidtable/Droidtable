@@ -1116,6 +1116,14 @@ Consequences to plan (not decided yet):
   one. Engine `dd_host_set_workflow` (package `dd.7`, protocol 4) is proven against `darktable-cli --conf` by
   `tools\Test-HostWorkflow.ps1`, and on the phone (all five workflows equal desktop darktable apart from two ARM libm
   floats). [x] UI run on the phone (2026-10-30): menubar and gear shown, the dialog lists the five workflows, a choice survives an app restart.
+
+  Decided (owner, 2026-12-06): **Droidtable supports the scene-referred workflows only.** No touch panels
+  will be added for the modules that exist only in darktable’s display-referred module groups
+  (`basecurve`, `rgbcurve`, `rgblevels`, `shadhi`, `colorcorrection`, `colorzones`, `monochrome`, `velvia`,
+  `colorize`, `splittoning`), and new module work targets the scene-referred presets. Engine-side rendering
+  of existing desktop sidecars is unaffected — a display-referred history still renders, it just cannot be
+  extended with those modules in the app. Implementing this means removing "display-referred (legacy)"
+  from the Settings dialog’s workflow list (`EngineProtocol.WORKFLOWS`) and from the project page.
 - [x] "Check display backlight" (2026-11-22): a button in the Settings dialog opens a full-screen view
   (`ui/BacklightScreens.kt`) with a black-point test strip on black and a slider that live-sets the app window's
   backlight (`WindowManager.LayoutParams.screenBrightness`; an app window can only dim below the system level, never
