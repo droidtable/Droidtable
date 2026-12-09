@@ -1163,6 +1163,50 @@ object ModuleLayouts {
     val ATROUS = listOf(AT_MIX, AT_OCTAVES) + AT_X.flatten() + AT_Y.flatten()
 
     /**
+     * Diffuse or sharpen (diffuse v2, 60 bytes, darktable 5.6.2 diffuse.c dt_iop_diffuse_params_t): iterations (int,
+     * 0), sharpness (4), radius span (int, 8), edge sensitivity (12), edge threshold (16), the four anisotropies
+     * (20..32), luminance masking threshold (36), the four speeds (40..52) and central radius (int, 56). Shown in
+     * desktop's gui_init order and sections with its soft ranges; bauhaus' "%" format on a hard max <= 10 shows the
+     * value times 100 with two digits fewer (speeds and anisotropies 2 decimals, sharpness 1, threshold 0). RGB
+     * blending (default_colorspace IOP_CS_RGB).
+     */
+    const val DF_SIZE = 60
+    const val DF_SECTION_PROPERTIES = "properties"
+    const val DF_SECTION_SPEED = "speed (sharpen \u2194 diffuse)"
+    const val DF_SECTION_DIRECTION = "direction"
+    const val DF_SECTION_EDGES = "edge management"
+    const val DF_SECTION_SPATIALITY = "diffusion spatiality"
+    private fun df(
+        offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float, section: String,
+        decimals: Int, integer: Boolean = false, displayScale: Float = 1f, softMin: Float = min, softMax: Float = max,
+    ) = Field(
+        "diffuse", 2, DF_SIZE, offset, id = id, label = label, min = min, max = max, neutral = neutral,
+        section = section, decimals = decimals, integer = integer, displayScale = displayScale,
+        softMin = softMin, softMax = softMax,
+    )
+
+    val DF_ITERATIONS = df(0, "dfIterations", "Iterations", 0f, 500f, 1f, DF_SECTION_PROPERTIES, 0, integer = true, softMin = 1f, softMax = 128f)
+    val DF_RADIUS_CENTER = df(56, "dfRadiusCenter", "Central radius", 0f, 1024f, 0f, DF_SECTION_PROPERTIES, 0, integer = true, softMax = 512f)
+    val DF_RADIUS = df(8, "dfRadius", "Radius span", 0f, 2048f, 8f, DF_SECTION_PROPERTIES, 0, integer = true, softMin = 1f, softMax = 512f)
+    val DF_FIRST = df(40, "dfFirst", "1st order speed", -1f, 1f, 0f, DF_SECTION_SPEED, 2, displayScale = 100f)
+    val DF_SECOND = df(44, "dfSecond", "2nd order speed", -1f, 1f, 0f, DF_SECTION_SPEED, 2, displayScale = 100f)
+    val DF_THIRD = df(48, "dfThird", "3rd order speed", -1f, 1f, 0f, DF_SECTION_SPEED, 2, displayScale = 100f)
+    val DF_FOURTH = df(52, "dfFourth", "4th order speed", -1f, 1f, 0f, DF_SECTION_SPEED, 2, displayScale = 100f)
+    val DF_ANISOTROPY_FIRST = df(20, "dfAnisotropyFirst", "1st order anisotropy", -10f, 10f, 0f, DF_SECTION_DIRECTION, 2, displayScale = 100f)
+    val DF_ANISOTROPY_SECOND = df(24, "dfAnisotropySecond", "2nd order anisotropy", -10f, 10f, 0f, DF_SECTION_DIRECTION, 2, displayScale = 100f)
+    val DF_ANISOTROPY_THIRD = df(28, "dfAnisotropyThird", "3rd order anisotropy", -10f, 10f, 0f, DF_SECTION_DIRECTION, 2, displayScale = 100f)
+    val DF_ANISOTROPY_FOURTH = df(32, "dfAnisotropyFourth", "4th order anisotropy", -10f, 10f, 0f, DF_SECTION_DIRECTION, 2, displayScale = 100f)
+    val DF_SHARPNESS = df(4, "dfSharpness", "Sharpness", -1f, 1f, 0f, DF_SECTION_EDGES, 1, displayScale = 100f, softMin = -0.25f, softMax = 0.25f)
+    val DF_REGULARIZATION = df(12, "dfRegularization", "Edge sensitivity", 0f, 4f, 0f, DF_SECTION_EDGES, 2)
+    val DF_VARIANCE_THRESHOLD = df(16, "dfVarianceThreshold", "Edge threshold", -2f, 2f, 0f, DF_SECTION_EDGES, 2)
+    val DF_THRESHOLD = df(36, "dfThreshold", "Luminance masking threshold", 0f, 8f, 0f, DF_SECTION_SPATIALITY, 0, displayScale = 100f)
+    val DIFFUSE = listOf(
+        DF_ITERATIONS, DF_RADIUS_CENTER, DF_RADIUS, DF_FIRST, DF_SECOND, DF_THIRD, DF_FOURTH,
+        DF_ANISOTROPY_FIRST, DF_ANISOTROPY_SECOND, DF_ANISOTROPY_THIRD, DF_ANISOTROPY_FOURTH,
+        DF_SHARPNESS, DF_REGULARIZATION, DF_VARIANCE_THRESHOLD, DF_THRESHOLD,
+    )
+
+    /**
      * AgX (agx v7, 144 bytes, darktable 5.6.2 agx.c dt_iop_agx_params_t): 35 four-byte fields in struct order —
      * look (lift, slope, brightness, saturation, preserve hue), the log mapping (black/white relative exposure,
      * dynamic range scaling), the curve (pivot x/y, contrast, toe/shoulder start and power, gamma, auto gamma,
@@ -1764,7 +1808,7 @@ object ModuleLayouts {
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
         FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC +
-        ATROUS
+        ATROUS + DIFFUSE
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1858,6 +1902,8 @@ object ModuleLayouts {
         "atrous" -> ByteBuffer.allocate(AT_SIZE).order(ByteOrder.LITTLE_ENDIAN).also { b ->
             ATROUS.forEach { f -> if (f.integer) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral) }
         }.array()
+        // diffuse v2 defaults (image-independent, introspection): 1 iteration, radius span 8 px, everything else 0
+        "diffuse" -> ByteBuffer.allocate(DF_SIZE).order(ByteOrder.LITTLE_ENDIAN).putInt(0, 1).putInt(8, 8).array()
         // agx v7: reload_defaults gives the scene-referred workflows _set_scene_referred_default_params (the
         // default curve and look plus the Blender-like primaries); display-referred and "none" keep the
         // introspection defaults (unmodified primaries, both master ratios 1)
@@ -1979,7 +2025,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
-            "denoiseprofile", "graduatednd", "agx", "filmicrgb")
+            "denoiseprofile", "graduatednd", "agx", "filmicrgb", "diffuse")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =

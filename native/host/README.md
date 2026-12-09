@@ -908,3 +908,14 @@ each finished gesture as one whole set of field edits. `tools\Test-HostAtrous.ps
 "clarity" preset (new instance), a luma brush stroke, a luma threshold ramp, mix 1.5 and an inner x knot moved on luma
 and its threshold: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, an
 unchanged repeat, and `editable_ext` bit 1 set.
+
+## Diffuse or sharpen (diffuse edits, dd.49, 2026-12-09)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `diffuse` (v2, 60 bytes: `int iterations` at 0,
+`sharpness` 4, `int radius` 8, `regularization` 12, `variance_threshold` 16, the anisotropies 20..32, `threshold` 36,
+the speeds `first`..`fourth` 40..52, `int radius_center` 56). The capability report adds `DD_EDIT_CAPABILITY_EXT_DIFFUSE`
+(`editable_modules_ext` bit 2). The module is already in the engine (no fork change). A new base instance gets the
+introspected defaults (1 iteration, radius span 8, the rest 0) and the workflow's RGB default blend.
+`tools\Test-HostDiffuse.ps1` per fixture applies desktop's "sharpness | normal" preset (new instance), a speed, a
+direction, the edge management, the luminance masking threshold and the radii: XMP oracle plus pixel-identical desktop
+reloads of every incremental preview and the HQ render, an unchanged repeat, and `editable_ext` bit 2 set.

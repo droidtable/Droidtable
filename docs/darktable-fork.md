@@ -371,3 +371,10 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.48` on `dddf6ace04`; the for
 calls, so the app protocol stays 18. Proof: `tools/Test-HostAtrous.ps1`; phone smoke test `tools/Test-AndroidEdit.ps1`.
 The owner's phone check passed (2026-12-09); the tag (annotated) is pushed to the fork and pinned in
 `compatibility/darktable-target.json`.
+
+## Diffuse or sharpen (dd.49, 2026-12-09)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.49` on `dddf6ace04`; the fork is unchanged): `diffuse` editable
+(`editable_modules_ext` bit 2, `DD_EDIT_CAPABILITY_EXT_DIFFUSE`); the module was already built into the engine. No new
+calls, so the app protocol stays 18. Proof: `tools/Test-HostDiffuse.ps1`. Push the tag and pin it after the owner's
+phone check.

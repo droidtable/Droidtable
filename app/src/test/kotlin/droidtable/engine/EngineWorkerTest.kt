@@ -1143,7 +1143,7 @@ class EngineWorkerTest {
         assertEquals(116, defaults.moduleDefaults!!.size)
         assertTrue(bridge.calls.contains("moduleDefaults:filmicrgb"))
         // only editable modules, and no mix with a pick
-        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(request(id = "fd-2", session = "s1", defaultsOperation = "diffuse")).outcome)
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(request(id = "fd-2", session = "s1", defaultsOperation = "liquify")).outcome)
         val box = doubleArrayOf(0.1, 0.2, 0.3, 0.4)
         val stats = worker.handleSessionInfo(
             request(id = "ps-1", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb", pickPriority = 1),
@@ -1227,7 +1227,7 @@ class EngineWorkerTest {
             worker.handleSidecar(request(withSidecar = false, edits = listOf(edit()))), // edits need the sidecar
             worker.handleSidecar(request(edits = listOf(edit(), edit(), edit(priority = 1)))), // the same instance twice
             worker.handle(request(edits = List(EngineProtocol.MAX_EDITS + 1) { edit(priority = it) })),
-            worker.handle(request(edits = listOf(edit("diffuse")))),
+            worker.handle(request(edits = listOf(edit("liquify")))),
             worker.handle(request(edits = listOf(edit(priority = -1)))),
             worker.handle(request(edits = listOf(edit(size = 0)))),
             worker.handle(request(edits = listOf(edit(size = EngineProtocol.MAX_PARAMS_BYTES + 1)))),

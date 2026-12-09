@@ -2237,3 +2237,22 @@ desktop's frequency stripes behind the curves, which come from its zoomed full p
 
 Engine side (adapter only, fork unchanged, local tag dd.48): `atrous` in the edit allowlist and the capability bit
 `DD_EDIT_CAPABILITY_EXT_ATROUS` (`editable_modules_ext` bit 1). `tools/Test-HostAtrous.ps1` is the host proof.
+
+## Diffuse or sharpen (diffuse, dd.49, 2026-12-09)
+
+The darkroom gets a "Diffuse or sharpen" card (diffuse v2, 60 bytes, `ModuleLayouts.DIFFUSE`) in the scene-referred
+"effect" group, in the pipe right after color calibration (before censorize) in every order. It uses the generic card:
+desktop's 15 sliders in its gui_init order and sections (properties; speed (sharpen ↔ diffuse); direction; edge
+management; diffusion spatiality), its soft ranges (iterations 1..128, radii up to 512 px, sharpness ±25 %), and
+bauhaus' "%" display (a hard max ≤ 10 is shown times 100 with two digits fewer). Defaults are the introspection's
+(1 iteration, radius span 8, the rest 0); it blends in RGB like desktop.
+
+Desktop's 21 built-in presets (lens deblur, dehaze, denoise, surface blur, bloom, sharpen demosaicing, watercolor, line
+drawing, local contrast, inpaint highlights, sharpness) are in a "presets" dropdown on the card. This is a new generic
+mechanism (`ModulePresets` + `DarkroomModel.applyPreset`): a preset sets every field that differs in one batch, so the
+preview renders once. Desktop's presets store scene-RGB blending, which equals the app's default. The preset bytes are
+checked against diffuse.c's `init_presets` compiled verbatim (`DiffuseTest`). The desktop tooltips are not shown (the
+generic card has no tooltips).
+
+Engine side (adapter only, fork unchanged, local tag dd.49): `diffuse` in the edit allowlist and
+`DD_EDIT_CAPABILITY_EXT_DIFFUSE` (`editable_modules_ext` bit 2). `tools/Test-HostDiffuse.ps1` is the host proof.

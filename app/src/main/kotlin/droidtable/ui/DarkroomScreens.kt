@@ -108,6 +108,7 @@ import kotlin.math.roundToInt
 import droidtable.R
 import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.ModuleLayouts
+import droidtable.storage.ModulePresets
 import droidtable.storage.OrientationAction
 import droidtable.storage.PhotoItem
 import droidtable.storage.PhotoFolder
@@ -1088,6 +1089,22 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
             EditModuleButton(panel, model)
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
             panel.notes.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+            // desktop's built-in presets of the module (its preset menu), applied as one batch of edits
+            val presets = ModulePresets.of(panel.operation)
+            if (presets.isNotEmpty()) {
+                var presetsOpen by remember(panel.id) { mutableStateOf(false) }
+                Box {
+                    OutlinedButton({ presetsOpen = true }, enabled = panel.available) { Text("presets \u25BE") }
+                    DropdownMenu(expanded = presetsOpen, onDismissRequest = { presetsOpen = false }) {
+                        presets.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(p.name) },
+                                onClick = { presetsOpen = false; model.applyPreset(panel.id, p.params) },
+                            )
+                        }
+                    }
+                }
+            }
             if (panel.id == DarkroomModel.CROP) CropControls(model)
             // filmic rgb: desktop's graph sits above its notebook
             if (panel.operation == DarkroomModel.FILMIC) FilmicGraph(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))

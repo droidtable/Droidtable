@@ -1224,6 +1224,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** A finished contrast equalizer graph gesture or preset (DarkroomModel.setAtrous). */
     fun setAtrous(panelId: String, params: AtrousParams) = agxEdit { it.setAtrous(panelId, params) }
 
+    /** One of desktop's presets on a generic card (DarkroomModel.applyPreset). */
+    fun applyPreset(panelId: String, params: ByteArray) = agxEdit { it.applyPreset(panelId, params) }
+
     /** The AgX primaries tab's "set from above" button. */
     fun agxSetFromAbove(panelId: String) = agxEdit { it.agxSetFromAbove(panelId) }
 

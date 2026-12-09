@@ -10,7 +10,7 @@ class PipelineOrderTest {
 
     private val v50 = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
-        "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs",
+        "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "diffuse", "censorize", "blurs",
         "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat",
         "grain", "borders",
     )
@@ -20,7 +20,7 @@ class PipelineOrderTest {
         assertEquals(
             listOf(
                 "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens", "cacorrectrgb",
-                "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize",
+                "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "diffuse", "censorize",
                 "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat", "sigmoid",
                 "agx", "filmicrgb", "sharpen", "grain", "borders",
             ),
@@ -46,7 +46,7 @@ class PipelineOrderTest {
         assertEquals(
             listOf(
                 "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "retouch",
-                "toneequal", "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer",
+                "toneequal", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer",
                 "colorequal", "sigmoid", "agx", "filmicrgb", "grain", "borders", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),

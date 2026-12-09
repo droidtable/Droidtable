@@ -87,7 +87,7 @@ Instance counts appear in parentheses.
 | defringe | `defringe` | — not tested | — | deprecated in darktable |
 | demosaic | `demosaic` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | denoise (profiled) | `denoiseprofile` | ✅ tested | IMG_8136.CR2 |  |
-| diffuse or sharpen | `diffuse` | — not tested | — |  |
+| diffuse or sharpen | `diffuse` | ✅ tested | all fixtures via the diffuse host proof | editable since 2026-12-09 (dd.49): the "sharpness | normal" preset as a new instance, then speed, direction, edge management, luminance threshold and radii — XMP oracle + pixel-identical desktop reloads and HQ render (`host-diffuse` run 20261209T145823254Z); layout, defaults and the 21 presets byte-identical to diffuse.c in `DiffuseTest`; owner phone check open |
 | dither or posterize | `dither` | — not tested | — |  |
 | enlarge canvas | `enlargecanvas` | ✅ tested | all fixtures via the dd.32 host proof | all 5 params edited; XMP oracle + pixel-identical desktop reloads (`host-enlargecanvas` run), on-device dd.32 PASS |
 | legacy equalizer | `equalizer` | — not tested | — | deprecated in darktable |
