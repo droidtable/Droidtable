@@ -378,3 +378,11 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.49` on `dddf6ace04`; the for
 (`editable_modules_ext` bit 2, `DD_EDIT_CAPABILITY_EXT_DIFFUSE`); the module was already built into the engine. No new
 calls, so the app protocol stays 18. Proof: `tools/Test-HostDiffuse.ps1`; phone smoke test `tools/Test-AndroidEdit.ps1`. The owner's phone check
 passed (2026-12-09); the tag (annotated) is pushed to the fork and pinned in `compatibility/darktable-target.json`.
+
+## Zoomed view (dd.50, 2026-12-09)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.50` on `dddf6ace04`; the fork is unchanged): `dd_host_render_region`
+renders only the visible rectangle at the zoom scale on a second cached pipe, like desktop's full pipe, with its JNI
+binding `renderRegion` for app protocol 19. Details in `native/host/README.md` ("Zoomed view"). Proof:
+`tools/Test-HostRegion.ps1`; phone `tools/Test-AndroidRegion.ps1`. Push the tag and pin it after the owner's phone
+check.

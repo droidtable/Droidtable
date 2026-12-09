@@ -279,6 +279,21 @@ DD_API dd_status dd_host_set_focus(dd_image_handle image, const char *operation,
  * frame desktop draws over the whole image while e.g. retouch has the focus (crop.c gui_post_expose, "external").
  * Without a focus that skips anything it is the unit square. */
 DD_API dd_status dd_host_focus_frame(dd_image_handle image, float *out, uint32_t out_count, dd_error *error);
+/* Largest side, in pixels, of a dd_host_render_region output. */
+#define DD_REGION_MAX_SIDE 4096
+/* Values dd_host_render_region writes: the rendered rectangle (x0, y0, x1, y1), the preview width and height. */
+#define DD_REGION_RESULT_COUNT 6
+/* The zoomed view (protocol 19), desktop's full pipe beside its preview pipe: renders only the rectangle [rect]
+ * (x0, y0, x1, y1 as fractions of the preview dd_host_render_preview makes with [preview_max_dimension]) of the open
+ * image, at the scale that makes it [target_width] pixels wide but never above 1:1, as an 8-bit RGB PNG with fast
+ * compression (it only goes on screen; the preview stays RGB48).
+ * A second cached pipe on the preview's develop and input renders it, so the preview's cache lines stay and both
+ * recompute only from a changed module on; the module focus applies like for the preview. [out_rect] receives the
+ * rectangle actually rendered (whole output pixels) in the same fractions, then the width and height of the preview
+ * those fractions refer to (an edit such as crop changes it). Each output side is at most DD_REGION_MAX_SIDE. */
+DD_API dd_status dd_host_render_region(dd_image_handle image, const char *output, uint32_t preview_max_dimension,
+                                       const float rect[4], uint32_t target_width, float out_rect[DD_REGION_RESULT_COUNT],
+                                       dd_error *error);
 /* Set current native module params and append an undoable native history item.
  * Only exposure, local contrast, sharpen, white balance (temperature) and color calibration
  * (channelmixerrgb), color balance rgb (colorbalancergb), orientation (flip), crop, highlight reconstruction (highlights), rotate and perspective (ashift), lens correction (lens), vignette (vignette), tone equalizer (toneequal) and sigmoid (sigmoid) are accepted; params are opaque native bytes

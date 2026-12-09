@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.BlendMode
@@ -692,8 +694,15 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                             Modifier.weight(1f).fillMaxWidth(),
                         )
                     } else {
-                        ZoomableImage(p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth())
+                        ZoomableImage(
+                            p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth(),
+                            // filmic's highlight mask replaces the image: no zoomed view of the photo over it
+                            zoomed = model.zoomedView.takeIf { model.filmicMaskPanel == null },
+                            maxResolution = model.zoomMaxResolution, onZoom = model::zoomChanged,
+                        )
                     }
+                    // the split comparison draws previews only: no zoomed view is wanted meanwhile
+                    LaunchedEffect(compare != null) { if (compare != null) model.zoomChanged(null) }
                     Text(
                         (if (model.rendering) "Updating... " else "") +
                             "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
@@ -709,12 +718,24 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
     }
 }
 
-/** The preview with pinch zoom, drag pan and double-tap; the math is in [ViewTransform]. */
+/**
+ * The preview with pinch zoom, drag pan and double-tap; the math is in [ViewTransform]. While magnified it reports the
+ * visible rectangle ([onZoom], [ZoomDetail.request]) and draws the [zoomed] render of it over the scaled preview, at
+ * the place [ZoomDetail.placement] computes (desktop's full pipe over its preview).
+ */
 @Composable
-private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit, modifier: Modifier) {
+private fun ZoomableImage(
+    bitmap: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit, modifier: Modifier,
+    zoomed: ZoomedView? = null, maxResolution: Float = Float.POSITIVE_INFINITY,
+    onZoom: (ZoomDetail.Request?) -> Unit = {},
+) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val current by rememberUpdatedState(transform)
+    val zoom by rememberUpdatedState(onZoom)
     fun fit() = ViewTransform.fit(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
+    LaunchedEffect(transform, size, bitmap.width, bitmap.height, maxResolution) {
+        zoom(ZoomDetail.request(transform, size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height, maxResolution))
+    }
     Box(
         modifier
             .clipToBounds()
@@ -743,6 +764,19 @@ private fun ZoomableImage(bitmap: Bitmap, transform: ViewTransform, onTransform:
             },
             contentScale = ContentScale.Fit,
         )
+        val place = zoomed?.let {
+            ZoomDetail.placement(it.rendered, transform, size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
+        }
+        if (zoomed != null && place != null) {
+            val image = remember(zoomed) { zoomed.bitmap.asImageBitmap() }
+            Canvas(Modifier.fillMaxSize()) {
+                translate(place[0], place[1]) {
+                    scale(
+                        (place[2] - place[0]) / image.width, (place[3] - place[1]) / image.height, pivot = Offset.Zero,
+                    ) { drawImage(image) }
+                }
+            }
+        }
     }
 }
 

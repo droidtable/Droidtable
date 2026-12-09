@@ -568,6 +568,46 @@ static jobject native_focus_frame(JNIEnv *env, jclass type, jlong handle)
   return result;
 }
 
+/* dd_host_render_region as a floats result (protocol 19): the rendered rectangle (x0, y0, x1, y1), preview w, h. */
+static jobject native_render_region(JNIEnv *env, jclass type, jlong handle, jstring output, jint preview_max,
+                                    jfloat x0, jfloat y0, jfloat x1, jfloat y1, jint target_width)
+{
+  (void)type;
+  char *path = copy_string(env, output);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    dd_error error = { 0 };
+    float out[DD_REGION_RESULT_COUNT] = { 0 };
+    dd_status status;
+    if(!path || preview_max < 0 || target_width < 0)
+    {
+      status = DD_INVALID_ARGUMENT;
+      snprintf(error.message, sizeof(error.message), "Invalid zoomed-view arguments");
+    }
+    else
+    {
+      const float rect[4] = { x0, y0, x1, y1 };
+      status = dd_host_render_region((dd_image_handle)handle, path, (uint32_t)preview_max, rect,
+                                     (uint32_t)target_width, out, &error);
+    }
+    const jsize length = status == DD_OK ? DD_REGION_RESULT_COUNT : 0;
+    jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+    jfloatArray array = (*env)->NewFloatArray(env, length);
+    if(message && array)
+    {
+      if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, out);
+      result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                                  (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                  (jint)(status == DD_OK ? 0 : error.native_code), message, array);
+    }
+    if(message) (*env)->DeleteLocalRef(env, message);
+    if(array) (*env)->DeleteLocalRef(env, array);
+  }
+  free(path);
+  return result;
+}
+
 /* dd_host_set_focus (protocol 18); a null operation clears the focus. */
 static jobject native_set_focus(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority)
 {
@@ -857,7 +897,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160],
       agx_pick_signature[160], effective_exposure_signature[160], module_defaults_signature[160],
       pick_stats_signature[160], render_filmic_mask_signature[160], set_focus_signature[160],
-      focus_frame_signature[160];
+      focus_frame_signature[160], render_region_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -896,6 +936,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(blending_ops_signature, sizeof(blending_ops_signature), "(J)Ljava/lang/String;");
   snprintf(set_focus_signature, sizeof(set_focus_signature), "(JLjava/lang/String;I)%s", result);
   snprintf(focus_frame_signature, sizeof(focus_frame_signature), "(J)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(render_region_signature, sizeof(render_region_signature), "(JLjava/lang/String;IFFFFI)L%s;",
+           DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -920,6 +962,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "moduleGeometry", module_geometry_signature, (void *)native_module_geometry },
     { "setFocus", set_focus_signature, (void *)native_set_focus },
     { "focusFrame", focus_frame_signature, (void *)native_focus_frame },
+    { "renderRegion", render_region_signature, (void *)native_render_region },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

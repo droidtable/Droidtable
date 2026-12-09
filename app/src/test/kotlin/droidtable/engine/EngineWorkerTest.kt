@@ -178,6 +178,16 @@ class EngineWorkerTest {
             return NativeFloatsResult(0, 0, 0, "", FloatArray(128) { 0.25f })
         }
 
+        var regionStatus = 0
+
+        override fun renderRegion(handle: Long, output: String, previewMaxDimension: Int, rect: FloatArray, width: Int): NativeFloatsResult {
+            calls += "region:$handle:$previewMaxDimension:${rect.joinToString(",")}:$width"
+            if (regionStatus != 0) return NativeFloatsResult(regionStatus, 7, 0, "region failure", FloatArray(0))
+            File(output).writeText("REGION-DATA")
+            // whole output pixels: the rendered rectangle is slightly larger than the asked one
+            return NativeFloatsResult(0, 0, 0, "", floatArrayOf(rect[0] - 0.001f, rect[1] - 0.001f, rect[2] + 0.001f, rect[3] + 0.001f, 1024f, 683f))
+        }
+
         var blendingOpsValue: String? = "exposure,denoise,sharpen"
         /** Recorded apart from [calls] so the exact call-list assertions stay comparable. */
         val blendingOpsCalls = mutableListOf<String>()
@@ -271,6 +281,8 @@ class EngineWorkerTest {
         highlightMask: Boolean = false,
         focusOperation: String? = null,
         focusPriority: Int = 0,
+        regionRect: FloatArray? = null,
+        regionWidth: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -278,7 +290,7 @@ class EngineWorkerTest {
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, highlightMask = highlightMask,
-        focusOperation = focusOperation, focusPriority = focusPriority,
+        focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1044,6 +1056,64 @@ class EngineWorkerTest {
         val retried = worker.handle(request(id = "v-7", session = "s1", focusOperation = "retouch", focusPriority = 3))
         assertEquals(EngineOutcome.SUCCESS, retried.outcome)
         assertEquals(2, bridge.calls.count { it == "focus:7:retouch:3" })
+    }
+
+    @Test
+    fun aZoomedViewRendersTheRectangleInTheSameSession() {
+        val ex = valued("exposure", 2)
+        worker.handle(request(id = "z-0", session = "s1", edits = listOf(ex), max = 1024))
+        val out = ByteArrayOutputStream()
+        val rect = floatArrayOf(0.25f, 0.5f, 0.5f, 0.75f)
+        val zoomed = worker.handle(request(
+            id = "z-1", session = "s1", edits = listOf(ex), max = 1024, output = out, regionRect = rect, regionWidth = 1080,
+        ))
+        assertEquals(EngineOutcome.SUCCESS, zoomed.outcome)
+        assertEquals("REGION-DATA", out.toString())
+        assertEquals(listOf(0.249f, 0.499f, 0.501f, 0.751f, 1024f, 683f), zoomed.regionRect!!.map { Math.round(it * 1000) / 1000f })
+        assertEquals("region:7:1024:0.25,0.5,0.5,0.75:1080", bridge.calls.last())
+        // the same session and edits: no reopen, no second edit, no whole-image preview for the zoomed request
+        assertEquals(1, bridge.calls.count { it == "open" })
+        assertEquals(1, bridge.calls.count { it.startsWith("edit:7:exposure") })
+        assertEquals(1, bridge.calls.count { it.startsWith("preview:") })
+        // a changed edit is applied before the zoomed render, like before a preview
+        worker.handle(request(
+            id = "z-2", session = "s1", edits = listOf(valued("exposure", 3)), max = 1024, regionRect = rect, regionWidth = 1080,
+        ))
+        assertTrue(bridge.calls.indexOfLast { it.startsWith("edit:7:exposure") } < bridge.calls.lastIndexOf(bridge.calls.last()))
+        assertEquals(2, bridge.calls.count { it.startsWith("edit:7:exposure") })
+        assertTrue(bridge.calls.last().startsWith("region:"))
+        // a normal preview carries no rectangle
+        assertNull(worker.handle(request(id = "z-3", session = "s1", edits = listOf(valued("exposure", 3)), max = 1024)).regionRect)
+    }
+
+    @Test
+    fun zoomedViewValidationAndNativeFailure() {
+        val rect = floatArrayOf(0.1f, 0.1f, 0.4f, 0.3f)
+        val invalid = listOf(
+            request(id = "zv-1", max = 1024, regionRect = rect, regionWidth = 800), // no session
+            request(id = "zv-2", session = "s1", max = 0, regionRect = rect, regionWidth = 800), // unknown preview size
+            request(id = "zv-3", session = "s1", max = 1024, regionRect = floatArrayOf(0.4f, 0.1f, 0.1f, 0.3f), regionWidth = 800),
+            request(id = "zv-4", session = "s1", max = 1024, regionRect = floatArrayOf(-0.1f, 0.1f, 0.4f, 0.3f), regionWidth = 800),
+            request(id = "zv-5", session = "s1", max = 1024, regionRect = floatArrayOf(0.1f, 0.1f, 0.4f, 1.2f), regionWidth = 800),
+            request(id = "zv-6", session = "s1", max = 1024, regionRect = floatArrayOf(0.1f, 0.1f, 0.4f), regionWidth = 800),
+            request(id = "zv-7", session = "s1", max = 1024, regionRect = floatArrayOf(0.1f, Float.NaN, 0.4f, 0.3f), regionWidth = 800),
+            request(id = "zv-8", session = "s1", max = 1024, regionRect = rect, regionWidth = 0),
+            request(id = "zv-9", session = "s1", max = 1024, regionRect = rect, regionWidth = EngineProtocol.MAX_REGION_SIDE + 1),
+            request(id = "zv-10", session = "s1", max = 1024, regionWidth = 800), // a width without a rectangle
+            request(id = "zv-11", session = "s1", max = 1024, regionRect = rect, regionWidth = 800, maskOperation = "exposure"),
+        )
+        invalid.forEach { assertEquals(it.requestId, EngineOutcome.INVALID_REQUEST, worker.handle(it).outcome) }
+        assertEquals(
+            EngineOutcome.INVALID_REQUEST,
+            worker.handleSidecar(request(id = "zv-12", session = "s1", max = 1024, regionRect = rect, regionWidth = 800)).outcome,
+        )
+        assertFalse(bridge.calls.any { it.startsWith("region:") })
+        // the engine fails: a native error that closes the session, like a failed preview
+        bridge.regionStatus = 9
+        val failed = worker.handle(request(id = "zv-13", session = "s1", max = 1024, regionRect = rect, regionWidth = 800))
+        assertEquals(EngineOutcome.NATIVE_ERROR, failed.outcome)
+        assertEquals(9, failed.status)
+        assertEquals("close:7", bridge.calls.last())
     }
 
     @Test

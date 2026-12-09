@@ -61,6 +61,13 @@ class WorkRequest(
     val focusOperation: String? = null,
     /** Protocol 18: the instance priority of [focusOperation]. */
     val focusPriority: Int = 0,
+    /**
+     * Protocol 19: preview renders only: the zoomed view's visible rectangle (x0, y0, x1, y1 fractions of the preview of
+     * [maxDimension]); the PNG is then only that rectangle (dd_host_render_region). Null: the whole preview.
+     */
+    val regionRect: FloatArray? = null,
+    /** Protocol 19: the output width of [regionRect] (1..[EngineProtocol.MAX_REGION_SIDE]); never above 1:1. */
+    val regionWidth: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -98,6 +105,8 @@ class WorkResult(
     val pickStats: FloatArray? = null,
     /** Protocol 18: with [WorkRequest.focusOperation] and a mask geometry, the normal preview's border in the focused one (dd_host_focus_frame). */
     val focusFrame: FloatArray? = null,
+    /** Protocol 19: with [WorkRequest.regionRect], the rectangle the delivered PNG shows (same fractions), then the preview width and height. */
+    val regionRect: FloatArray? = null,
 )
 
 /**
@@ -448,6 +457,18 @@ class EngineWorker(
         faults.at("render")
         val png = File(current.directory, "render.png")
         try {
+            // protocol 19: the zoomed view renders only the visible rectangle (dd_host_render_region)
+            request.regionRect?.let { rect ->
+                val region = bridge.renderRegion(current.handle, png.path, request.maxDimension, rect, request.regionWidth)
+                if (!region.ok) {
+                    closeSession()
+                    return WorkResult(id, EngineOutcome.NATIVE_ERROR, region.status, region.stage, region.nativeCode, region.message)
+                }
+                faults.at("deliver")
+                val delivered = deliver(id, png, request.output, current.blendingOps)
+                return if (delivered.outcome != EngineOutcome.SUCCESS) delivered
+                else WorkResult(id, EngineOutcome.SUCCESS, blendingOps = current.blendingOps, regionRect = region.values)
+            }
             // protocol 10: a mask preview renders the module's mask (dd_host_render_mask) as the PNG
             val produced = if (request.maskOperation != null && request.highlightMask)
                 bridge.renderFilmicMask(current.handle, request.maskPriority, png.path, request.maxDimension)
@@ -572,6 +593,25 @@ class EngineWorker(
         id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, result.message,
     )
 
+    /**
+     * Protocol 19: a zoomed view is a session preview of a known preview size, not a mask render, with an ordered
+     * rectangle inside [0, 1] and an output width the engine accepts.
+     */
+    private fun invalidRegion(request: WorkRequest): String? {
+        val r = request.regionRect ?: return if (request.regionWidth != 0) "A zoomed-view width needs its rectangle" else null
+        return when {
+            request.sessionKey.isEmpty() -> "A zoomed view is a preview render and needs a session key"
+            request.maskOperation != null -> "A zoomed view cannot show a mask"
+            request.maxDimension == 0 -> "A zoomed view needs the preview's maximum dimension"
+            r.size != 4 || r.any { !it.isFinite() } -> "A zoomed-view rectangle has four finite values"
+            !(r[0] >= 0f && r[1] >= 0f && r[2] <= 1f && r[3] <= 1f && r[0] < r[2] && r[1] < r[3]) ->
+                "The zoomed-view rectangle must lie inside the preview"
+            request.regionWidth !in 1..EngineProtocol.MAX_REGION_SIDE ->
+                "The zoomed-view width must be 1 to ${EngineProtocol.MAX_REGION_SIDE}"
+            else -> null
+        }
+    }
+
     /** Protocol 18: a focus needs a non-empty operation, a priority >= 0 and an interactive session. */
     private fun invalidFocus(request: WorkRequest): Boolean {
         val op = request.focusOperation ?: return false
@@ -608,8 +648,10 @@ class EngineWorker(
             return "Export options are only valid for an export"
         }
         if (kind != Kind.RENDER && request.focusOperation != null) return "A module focus is only valid for preview renders"
+        if (kind != Kind.RENDER && request.regionRect != null) return "A zoomed view is only valid for preview renders"
         if (kind == Kind.RENDER) {
             if (invalidFocus(request)) return "A module focus needs an operation, a priority >= 0 and a preview session"
+            invalidRegion(request)?.let { return it }
             val maskOp = request.maskOperation
             when {
                 maskOp == null -> if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"

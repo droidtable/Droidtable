@@ -68,6 +68,25 @@ static struct
   gboolean ready;
 } preview;
 
+/* The zoomed view (dd_host_render_region, protocol 19), desktop's full pipe next to its preview pipe: a second
+ * export-type pipe on the same develop and input buffer as [preview], with its own cache lines, that renders only a
+ * rectangle of the image at the zoom scale. It lives and dies with [preview]. */
+#define DETAIL_CACHE_ENTRIES 32
+#define DETAIL_CACHE_MEMORY_FRACTION 16
+static struct
+{
+  dt_dev_pixelpipe_t pipe;
+  gboolean ready;
+} detail;
+
+/* Drops the cache lines of both interactive pipes from [order] on (the GUI's refresh after a change the piece hash
+ * does not see). */
+static void invalidate_preview_pipes(int32_t order, const char *tag)
+{
+  dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, order, tag);
+  if(detail.ready) dt_dev_pixelpipe_cache_invalidate_later(&detail.pipe, order, tag);
+}
+
 static dd_status create_preview(int levels, dd_error *error);
 static dd_status ensure_preview(dd_error *error);
 static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int *out_width, int *out_height,
@@ -1991,7 +2010,7 @@ dd_status dd_host_set_focus(dd_image_handle image, const char *operation, int32_
     else if(status == DD_OK)
       focus.set = FALSE;
     if(preview.ready && order != INT32_MAX)
-      dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, order, "focus: ");
+      invalidate_preview_pipes(order, "focus: ");
     if(status == DD_OK) status = result(error, DD_OK, set ? "Module focus set" : "Module focus cleared");
   }
   else
@@ -2131,6 +2150,11 @@ dd_status dd_host_lens_defaults(dd_image_handle image, dd_lens_defaults *out, dd
 static void free_preview(void)
 {
   if(!preview.ready) return;
+  if(detail.ready)
+  {
+    dt_dev_pixelpipe_cleanup(&detail.pipe);
+    detail.ready = FALSE;
+  }
   dt_dev_pixelpipe_cleanup(&preview.pipe);
   dt_dev_cleanup(&preview.dev);
   dt_mipmap_cache_release(&preview.input);
@@ -2225,7 +2249,7 @@ static void mirror_preview_edit(const char *operation, int32_t instance_priority
                                     || (piece->module->flags() & IOP_FLAGS_NO_MASKS);
         if(piece->enabled && uses_forms && piece->module->iop_order < order) order = piece->module->iop_order;
       }
-    dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, order, "mask edit: ");
+    invalidate_preview_pipes(order, "mask edit: ");
   }
 }
 
@@ -3498,6 +3522,179 @@ static dd_status render_preview_png(dd_image_handle image, const char *output, u
     status = discard_staged(status, temporary_output, error);
     g_free(temporary_output);
   }
+  return status;
+}
+
+/* Builds the zoomed-view pipe on the preview's develop and full-resolution input (both must exist). */
+static dd_status create_detail(int levels, dd_error *error)
+{
+  if(detail.ready) return DD_OK;
+  /* Size 0: cache lines on demand, trimmed to available memory / fraction (half the preview's share). */
+  dt_dev_pixelpipe_init_cached(&detail.pipe, 0, DETAIL_CACHE_ENTRIES, DETAIL_CACHE_MEMORY_FRACTION);
+  detail.pipe.type = DT_DEV_PIXELPIPE_EXPORT;
+  detail.pipe.levels = levels;
+  detail.pipe.store_all_raster_masks = FALSE;
+  dt_dev_pixelpipe_set_icc(&detail.pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_RELATIVE_COLORIMETRIC);
+  dt_dev_pixelpipe_set_input(&detail.pipe, &preview.dev, (float *)preview.input.buf,
+                             preview.input.width, preview.input.height, preview.input.iscale);
+  dt_dev_pixelpipe_create_nodes(&detail.pipe, &preview.dev);
+  detail.ready = TRUE;
+  return result(error, DD_OK, "Zoomed-view pipe created");
+}
+
+/* Runs the zoomed-view pipe for [rect] (x0, y0, x1, y1 fractions of the preview of [preview_max_dimension]) at the
+ * scale that makes the rectangle [target_width] pixels wide, at most 1:1 (desktop's full pipe at 100 %). Like
+ * desktop's dt_dev_process_image_job the pipe processes only that rectangle at that scale (the modules widen their
+ * input region as they need); the output is 16-bit RGB like the preview (dd_host_render_region writes it as 8-bit).
+ * [out_rect] is the rectangle actually
+ * rendered (whole output pixels), in the same preview fractions, then the preview's width and height. */
+static dd_status process_region(uint32_t preview_max_dimension, const float rect[4], uint32_t target_width,
+                                uint16_t **pixels, int *out_width, int *out_height, float out_rect[DD_REGION_RESULT_COUNT],
+                                dd_error *error)
+{
+  dt_dev_pixelpipe_t *pipe = &detail.pipe;
+  dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+  apply_focus_skip(pipe);
+  dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                  &pipe->processed_width, &pipe->processed_height);
+  const double full_w = pipe->processed_width, full_h = pipe->processed_height;
+  if(full_w < 1.0 || full_h < 1.0)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "The image has no pixels");
+  /* the preview's own frame: process_preview renders floor(s_p * full) pixels, so a preview fraction f is
+     f * floor(s_p * full) / s_p full-resolution pixels */
+  const double sx_p = fmin((double)preview_max_dimension / full_w, 1.0);
+  const double sy_p = fmin((double)preview_max_dimension / full_h, 1.0);
+  const double s_p = fmin(sx_p, sy_p);
+  const double frame_w = floor(s_p * full_w) / s_p, frame_h = floor(s_p * full_h) / s_p;
+  const double rect_w = (rect[2] - rect[0]) * frame_w;
+  double scale = fmin((double)target_width / rect_w, 1.0);
+  /* keep the output within the size limit in both directions */
+  const double rect_h = (rect[3] - rect[1]) * frame_h;
+  if(rect_w * scale > DD_REGION_MAX_SIDE) scale = DD_REGION_MAX_SIDE / rect_w;
+  if(rect_h * scale > DD_REGION_MAX_SIDE) scale = DD_REGION_MAX_SIDE / rect_h;
+  const int limit_w = (int)floor(scale * full_w), limit_h = (int)floor(scale * full_h);
+  const int x = CLAMP((int)floor(rect[0] * frame_w * scale), 0, MAX(limit_w - 1, 0));
+  const int y = CLAMP((int)floor(rect[1] * frame_h * scale), 0, MAX(limit_h - 1, 0));
+  const int width = CLAMP((int)ceil(rect[2] * frame_w * scale), x + 1, limit_w) - x;
+  const int height = CLAMP((int)ceil(rect[3] * frame_h * scale), y + 1, limit_h) - y;
+  if(width < 1 || height < 1)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "The zoomed region has no pixels");
+
+  dt_dev_pixelpipe_iop_t *finalscale = NULL;
+  for(const GList *nodes = g_list_last(pipe->nodes); nodes; nodes = g_list_previous(nodes))
+  {
+    dt_dev_pixelpipe_iop_t *node = nodes->data;
+    if(dt_iop_module_is_finalscale(node->module))
+    {
+      finalscale = node;
+      break;
+    }
+  }
+  if(finalscale) finalscale->enabled = FALSE;
+  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, &preview.dev, x, y, width, height, (float)scale);
+  if(finalscale) finalscale->enabled = TRUE;
+  const float *output = (const float *)pipe->backbuf;
+  if(failed || !output)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
+                     "Native zoomed-view pipeline failed; see native diagnostics");
+  const size_t count = (size_t)width * height;
+  uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
+  if(!converted)
+    return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the zoomed-view output buffer");
+  for(size_t k = 0; k < count; k++)
+  {
+    for(int i = 0; i < 3; i++) converted[4 * k + i] = roundf(CLAMP(output[4 * k + i] * 0xffff, 0, 0xffff));
+    converted[4 * k + 3] = 0;
+  }
+  out_rect[0] = (float)(x / (frame_w * scale));
+  out_rect[1] = (float)(y / (frame_h * scale));
+  out_rect[2] = (float)((x + width) / (frame_w * scale));
+  out_rect[3] = (float)((y + height) / (frame_h * scale));
+  /* the preview the fractions refer to: process_preview's floor(s_p * full) pixels */
+  out_rect[4] = (float)floor(s_p * full_w);
+  out_rect[5] = (float)floor(s_p * full_h);
+  *pixels = converted;
+  *out_width = width;
+  *out_height = height;
+  return DD_OK;
+}
+
+dd_status dd_host_render_region(dd_image_handle image, const char *output, uint32_t preview_max_dimension,
+                                const float rect[4], uint32_t target_width, float out_rect[DD_REGION_RESULT_COUNT],
+                                dd_error *error)
+{
+  G_LOCK(engine);
+  char *temporary_output = NULL;
+  dd_status status = check_render_request(image, output, preview_max_dimension, error);
+  if(status == DD_OK && preview_max_dimension == 0)
+    status = result(error, DD_INVALID_ARGUMENT, "The zoomed view needs the preview's maximum dimension");
+  else if(status == DD_OK && (!rect || !out_rect || target_width < 1 || target_width > DD_REGION_MAX_SIDE))
+    status = result(error, DD_INVALID_ARGUMENT, "The zoomed view needs a rectangle and a width of 1 to %d pixels",
+                    DD_REGION_MAX_SIDE);
+  else if(status == DD_OK
+          && !(rect[0] >= 0.0f && rect[1] >= 0.0f && rect[2] <= 1.0f && rect[3] <= 1.0f
+               && rect[0] < rect[2] && rect[1] < rect[3]))
+    status = result(error, DD_INVALID_ARGUMENT, "The zoomed rectangle must lie inside the preview");
+  if(status == DD_OK) status = stage_output(output, &temporary_output, error);
+  if(status == DD_OK)
+  {
+    dt_imageio_module_format_t *format = dt_imageio_get_format_by_name("png");
+    /* the zoomed view only goes on screen (decoded to 8 bits there): an 8-bit PNG with fast compression halves the
+       bytes and saves most of the encoding time; darktable's PNG module reads both from its configuration */
+    const char *bpp_key = "plugins/imageio/format/png/bpp", *compression_key = "plugins/imageio/format/png/compression";
+    const gboolean had_bpp = dt_conf_key_exists(bpp_key), had_compression = dt_conf_key_exists(compression_key);
+    const int saved_bpp = had_bpp ? dt_conf_get_int(bpp_key) : 0;
+    const int saved_compression = had_compression ? dt_conf_get_int(compression_key) : 0;
+    dt_conf_set_int(bpp_key, 8);
+    dt_conf_set_int(compression_key, 1);
+    dt_imageio_module_data_t *parameters = format ? format->get_params(format) : NULL;
+    if(had_bpp) dt_conf_set_int(bpp_key, saved_bpp);
+    if(had_compression) dt_conf_set_int(compression_key, saved_compression);
+    uint16_t *pixels = NULL;
+    uint8_t *pixels8 = NULL;
+    int width = 0, height = 0;
+    if(!format)
+      status = result_at(error, DD_MISSING_RESOURCE, DD_STAGE_RESOURCE, 0,
+                         "PNG format module became unavailable after initialization");
+    else if(!parameters)
+      status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate PNG format parameters");
+    else if(!preview.ready)
+    {
+      /* the preview pipe always runs at the 16-bit PNG levels (render_preview_png) */
+      status = create_preview(IMAGEIO_RGB | IMAGEIO_INT16, error);
+    }
+    if(status == DD_OK) status = create_detail(preview.pipe.levels, error);
+    if(status == DD_OK)
+      status = process_region(preview_max_dimension, rect, target_width, &pixels, &width, &height, out_rect, error);
+    if(status == DD_OK)
+    {
+      const size_t count = (size_t)width * height;
+      pixels8 = g_try_malloc(4 * count);
+      if(!pixels8)
+        status = result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the zoomed-view 8-bit buffer");
+      else
+        for(size_t k = 0; k < 4 * count; k++) pixels8[k] = (uint8_t)((pixels[k] * 255u + 32767u) / 65535u);
+    }
+    if(status == DD_OK)
+    {
+      parameters->max_width = parameters->max_height = 0;
+      parameters->width = width;
+      parameters->height = height;
+      parameters->style[0] = '\0';
+      if(format->write_image(parameters, temporary_output, pixels8, DT_COLORSPACE_SRGB, NULL, NULL, 0,
+                             active_id, 1, 1, &detail.pipe, FALSE))
+        status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "PNG writer failed for the zoomed view");
+      else
+        status = publish_output(temporary_output, output, "Rendered RGB24 zoomed-view PNG", error);
+    }
+    g_free(pixels);
+    g_free(pixels8);
+    if(parameters) format->free_params(format, parameters);
+    if(status != DD_OK) free_preview();
+    status = discard_staged(status, temporary_output, error);
+    g_free(temporary_output);
+  }
+  G_UNLOCK(engine);
   return status;
 }
 

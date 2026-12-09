@@ -46,9 +46,12 @@ object EngineProtocol {
      * focusPriority, dd_host_set_focus) — desktop's dev->gui_module, whose operation_tags_filter() hides later
      * modules: the retouch editor sees and maps the whole image without crop/framing — and the crop frame drawn over it
      * (EngineResult.focusFrame, dd_host_focus_frame).
+     * 19 adds the zoomed view (RenderRequest.regionRect + regionWidth, dd_host_render_region): a preview render of only
+     * the visible rectangle at screen resolution (at most 1:1), on a second cached engine pipe beside the preview's,
+     * like desktop's full pipe; EngineResult.regionRect is the rectangle the PNG shows.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 18
+    const val VERSION = 19
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -107,6 +110,8 @@ object EngineProtocol {
     val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE + PICK_AGX +
         PICK_EFFECTIVE_EXPOSURE + PICK_STATS
     const val MAX_DIMENSION = 32768
+    /** The largest side of a zoomed-view render (DD_REGION_MAX_SIDE in droidtable_host.h). */
+    const val MAX_REGION_SIDE = 4096
 
     /** Grid sizes the engine accepts for the mask geometry (DD_MASK_GRID_MIN..MAX in droidtable_host.h). */
     val MASK_GEOMETRY_GRIDS = 2..129

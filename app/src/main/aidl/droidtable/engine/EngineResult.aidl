@@ -50,4 +50,10 @@ parcelable EngineResult {
      * the focused preview — desktop's crop frame drawn over the whole image. Null when not requested.
      */
     float[] focusFrame;
+    /**
+     * Protocol 19: with RenderRequest.regionRect, the rectangle the PNG actually shows (x0, y0, x1, y1 fractions of
+     * the preview; whole output pixels, so slightly larger than asked), then the width and height of the preview those
+     * fractions refer to (an edit such as crop changes it). Null otherwise.
+     */
+    float[] regionRect;
 }

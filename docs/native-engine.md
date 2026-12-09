@@ -2256,3 +2256,44 @@ generic card has no tooltips).
 
 Engine side (adapter only, fork unchanged, local tag dd.49): `diffuse` in the edit allowlist and
 `DD_EDIT_CAPABILITY_EXT_DIFFUSE` (`editable_modules_ext` bit 2). `tools/Test-HostDiffuse.ps1` is the host proof.
+
+## Zoomed view (protocol 19, dd.50, 2026-12-09)
+
+Before, zooming only scaled the 1024 px preview bitmap (`ViewTransform`, up to 8x), so a magnified photo was soft. Now the
+darkroom works like desktop's two pipes: the whole-image preview stays as it is (fast, cached, shown at once and scaled),
+and while magnified the engine renders just the visible rectangle at screen resolution on a second cached pipe
+(`dd_host_render_region`, see `native/host/README.md`), which the app draws over the scaled preview.
+
+Decisions:
+
+- **When:** only when the preview is magnified at least 1.25 screen pixels per preview pixel (`ZoomDetail.MIN_MAGNIFICATION`)
+  and the image can be rendered sharper than the preview. The resolution is the screen's, capped at the image's 1:1;
+  once a render came back capped, the app remembers the image's 1:1 (`zoomMaxResolution`) and asks for no more. Above
+  1:1 the zoomed render is scaled like the preview.
+- **After a zoom or pan:** the app waits 200 ms after the last gesture (`ZOOM_SETTLE_MILLIS`), and only while no preview
+  render is queued or running, then renders 1.2x the visible area around it, like desktop's `darkroom/ui/anticipate_move`
+  (default 1.2). Small pans then need no new render, and the cut-out's edges stay off screen: modules without a
+  `modify_roi_in` (contrast equalizer, diffuse, local contrast) lack input context there, as on desktop. A render that
+  still covers the view at 95 % of the wanted resolution is kept (`ZoomDetail.covers`).
+- **After an edit while magnified:** the visible rectangle is rendered first (what the user looks at), exactly the visible
+  area like desktop after an edit, then the whole-image preview (histogram, zooming out). While nothing is magnified,
+  edits render only the preview as before, so editing speed is unchanged there.
+- **What is shown:** a zoomed render is drawn only while it shows the preview's or the session's current edits on the
+  current baseline, and only over a preview of the size its fractions refer to (the engine returns that size; an edit
+  such as crop changes it). Not used for the snapshot comparison, the filmic highlight mask or the full-screen editors.
+- **Output:** an 8-bit PNG with fast compression; the preview stays 16-bit.
+- **Values:** like desktop's full pipe, the zoomed render is the pipe run on the visible rectangle, not a crop of a
+  whole-image render: modules that derive values from their whole input (tone equalizer, AgX, local contrast, retouch,
+  ...) can show slightly other values magnified than in the fitted preview or an export, as on desktop. The host proof
+  records the difference (mean about 800 of 65535 on IMG_8136, which carries several such modules; 0.1 on sample1 away
+  from the edges).
+
+Measured on the Fairphone 6 (`tools/Test-AndroidRegion.ps1`, IMG_8136, a portrait 683 x 1024 preview; the zoomed view a
+quarter of the preview each way, 859 x 1287 at 1:1): first zoomed render 1251 ms, an unchanged one 219 ms, an edit while
+magnified (contrast equalizer, zoomed render first) 1035 ms against 766 ms for the whole-image preview of the same edit,
+the zoomed render after that preview 788 ms; a 1:1 render of a tenth of the preview each way 574 ms.
+
+The geometry (`ZoomDetail`: visible rectangle, anticipate_move, cover test, 1:1 cap, placement) is JVM-tested in
+`ZoomDetailTest`, the protocol in `EngineWorkerTest`. The scheduling lives in `DarkroomViewModel` (`zoomChanged`,
+`renderZoom`, the zoomed-first order in `renderLatest`) and the drawing in `ZoomableImage`; they need the engine
+service and Compose, so they are checked on the phone.

@@ -62,6 +62,9 @@ import java.util.concurrent.TimeUnit
  * Focus option (protocol 18): `focus=OPERATION:PRIORITY` renders (or, with `geometry`, maps) with that module in focus,
  * desktop's dev->gui_module — retouch hides crop and framing; with `geometry` the focus frame lands in
  * `focus-frame-n.txt` (one float per line); `session` renders as an interactive preview (preview pipe) without a focus.
+ * Zoomed view (protocol 19): `region=X0:Y0:X1:Y1:WIDTH` renders only that rectangle of the preview of `max` (fractions)
+ * WIDTH pixels wide in the preview session (dd_host_render_region) to `render-n.png` and logs `region=` with the rendered
+ * rectangle and the preview size the engine reports.
  * AgX option: `agxpick=X0:Y0:X1:Y1` asks the open preview session for AgX's picker statistics of that box at agx
  * instance 0 (protocol 14, dd_host_agx_pick: min, max, luminance) and the effective exposure (dd_host_effective_exposure)
  * and logs them as `agxpick min= max= luminance= exposure=` instead of rendering.
@@ -103,6 +106,8 @@ class EngineDebugActivity : Activity() {
         val focus: String? = null,
         /** `session`: render as an interactive preview (session key, the preview pipe) instead of the one-shot render. */
         val session: Boolean = false,
+        /** `region=X0:Y0:X1:Y1:WIDTH`: the zoomed view of that rectangle at that width (protocol 19). */
+        val region: FloatArray? = null,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,6 +153,7 @@ class EngineDebugActivity : Activity() {
                     options.firstOrNull { it.startsWith("filmic=") }?.substringAfter('=')?.split(':')?.map { it.toDouble() }?.toDoubleArray(),
                     options.firstOrNull { it.startsWith("focus=") }?.substringAfter('='),
                     "session" in options,
+                    options.firstOrNull { it.startsWith("region=") }?.substringAfter('=')?.split(':')?.map { it.toFloat() }?.toFloatArray(),
                 )
             }
         }
@@ -238,13 +244,14 @@ class EngineDebugActivity : Activity() {
             contentResolver, Uri.fromFile(raw), sidecarUri, Uri.fromFile(output), job.max,
             session?.edits.orEmpty(),
             // a mask render is a preview render and needs a session key (EngineWorker validation), so does a focus
-            sessionKey = Uri.fromFile(raw).toString().takeIf { isMaskChannel || job.focus != null || job.session } ?: "",
+            sessionKey = Uri.fromFile(raw).toString().takeIf { isMaskChannel || job.focus != null || job.session || job.region != null } ?: "",
             workflow = job.workflow.value,
             // the `mask-channel` job renders the instance's channel view (protocol 16) instead of the image
             maskOperation = job.maskOp.takeIf { isMaskChannel },
             maskPriority = job.maskPrio, maskDisplay = job.maskDisplay,
             focusOperation = job.focus?.substringBefore(':'),
             focusPriority = job.focus?.substringAfter(':', "0")?.toInt() ?: 0,
+            regionRect = job.region?.copyOfRange(0, 4), regionWidth = job.region?.getOrNull(4)?.toInt() ?: 0,
         )
         if (job.readOnlyOutput) {
             request.output.close()
@@ -263,7 +270,8 @@ class EngineDebugActivity : Activity() {
             TAG,
             "#$n case=${job.label} outcome=${result?.outcome} status=${result?.status} stage=${result?.stage} " +
                 "native=${result?.nativeCode} ms=$ms outputBytes=${output.length()} " +
-                "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}",
+                "rawUnchanged=${hash(raw) == rawHash} message=${result?.message}" +
+                (result?.regionRect?.let { " region=" + it.joinToString(",") } ?: ""),
         )
     }
 

@@ -47,6 +47,11 @@ try {
             [Windows.Media.Imaging.BitmapCacheOption]::OnDemand)
         $decoder.Frames[0]
     })
+    # an 8-bit RGB PNG (the zoomed view) is compared at 16 bits: WPF scales 0..255 to 0..65535
+    $frames = @(foreach ($frame in $frames) {
+        if ($frame.Format.ToString() -eq 'Rgb48') { $frame }
+        else { [Windows.Media.Imaging.FormatConvertedBitmap]::new($frame, [Windows.Media.PixelFormats]::Rgb48, $null, 0) }
+    })
     if ($frames[0].PixelWidth -ne $frames[1].PixelWidth -or
         $frames[0].PixelHeight -ne $frames[1].PixelHeight -or
         $frames[0].Format.ToString() -ne 'Rgb48' -or $frames[1].Format.ToString() -ne 'Rgb48') {

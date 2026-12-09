@@ -175,6 +175,13 @@ interface NativeBridge {
     fun focusFrame(handle: Long): NativeFloatsResult
 
     /**
+     * Protocol 19: the zoomed view (dd_host_render_region): only [rect] (x0, y0, x1, y1 fractions of the preview of
+     * [previewMaxDimension]) rendered [width] pixels wide, at most 1:1, as a PNG at [output]; the values are the
+     * rectangle actually rendered and the preview width and height it refers to (6 values).
+     */
+    fun renderRegion(handle: Long, output: String, previewMaxDimension: Int, rect: FloatArray, width: Int): NativeFloatsResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -243,6 +250,9 @@ object NativeLibrary {
     @JvmStatic external fun moduleGeometry(handle: Long, operation: String, priority: Int, grid: Int): NativeFloatsResult
     @JvmStatic external fun setFocus(handle: Long, operation: String?, priority: Int): NativeResult
     @JvmStatic external fun focusFrame(handle: Long): NativeFloatsResult
+    @JvmStatic external fun renderRegion(
+        handle: Long, output: String, previewMaxDimension: Int, x0: Float, y0: Float, x1: Float, y1: Float, width: Int,
+    ): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -299,6 +309,8 @@ object NativeEngine : NativeBridge {
         NativeLibrary.moduleGeometry(handle, operation, priority, grid)
     override fun setFocus(handle: Long, operation: String?, priority: Int) = NativeLibrary.setFocus(handle, operation, priority)
     override fun focusFrame(handle: Long) = NativeLibrary.focusFrame(handle)
+    override fun renderRegion(handle: Long, output: String, previewMaxDimension: Int, rect: FloatArray, width: Int) =
+        NativeLibrary.renderRegion(handle, output, previewMaxDimension, rect[0], rect[1], rect[2], rect[3], width)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

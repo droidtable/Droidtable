@@ -919,3 +919,38 @@ introspected defaults (1 iteration, radius span 8, the rest 0) and the workflow'
 `tools\Test-HostDiffuse.ps1` per fixture applies desktop's "sharpness | normal" preset (new instance), a speed, a
 direction, the edge management, the luminance masking threshold and the radii: XMP oracle plus pixel-identical desktop
 reloads of every incremental preview and the HQ render, an unchanged repeat, and `editable_ext` bit 2 set.
+
+## Zoomed view (dd_host_render_region, dd.50, protocol 19, 2026-12-09)
+
+Desktop darktable shows the darkroom through two pipes: a small preview pipe of the whole image and a full pipe that
+processes only the visible area at the zoom scale (`develop.c` `dt_dev_process_image_job` calls
+`dt_dev_pixelpipe_process(pipe, dev, x, y, wd, ht, scale)`). The adapter now has the same pair:
+
+- `dd_host_render_region(image, output, preview_max_dimension, rect, target_width, out)`: renders only `rect` (x0, y0,
+  x1, y1 as fractions of the preview of `preview_max_dimension`) at the scale that makes it `target_width` pixels wide,
+  never above 1:1, each side at most `DD_REGION_MAX_SIDE` (4096). `out` (`DD_REGION_RESULT_COUNT` = 6) receives the
+  rectangle actually rendered (whole output pixels) and the preview width and height those fractions refer to.
+- A second persistent, cached export-type pipe (`detail`) on the preview's develop and full-resolution input renders it,
+  so the preview pipe's cache lines stay and both recompute only from a changed module on. It is created on first use,
+  freed with the preview, and every invalidation the preview gets (mask edits, focus changes) reaches it too
+  (`invalidate_preview_pipes`). The module focus applies like for the preview.
+- The output only goes on screen, so it is an 8-bit PNG with compression level 1 (darktable's PNG module reads both from
+  its configuration, set just for this write); the pipe still runs at the preview's 16-bit levels. On the phone this cut
+  an unchanged 1.1 MP zoomed render from 1082 ms to 219 ms.
+
+A cut-out is not always the same crop of a whole-image render, exactly as on desktop's full pipe, which renders the
+visible area with the same `dt_dev_pixelpipe_process` call: modules without a `modify_roi_in` (contrast equalizer,
+diffuse or sharpen, local contrast, ...) see no input beyond the rectangle, so its edges differ (on sample1 with those
+two modules on, from about 400 px inward the mean 16-bit error is 0.1), and modules that derive values from their whole
+input (IMG_8136's history: tone equalizer, AgX, local contrast, retouch, ...) give the whole cut-out slightly other
+values (mean about 800 of 65535 there even without added edits).
+
+`tools\Test-HostRegion.ps1` per fixture (probe options `DD_PROBE_REGION`, `DD_PROBE_REGION_FULL`): the contrast
+equalizer's "clarity" and diffuse's "sharpness | normal" presets, each followed by a preview and a 1:1 zoomed render;
+the rectangle holds the asked one and reports the preview size, the zoomed render changes with each edit and not on a
+repeat, the previews are pixel-identical to a run without zoomed renders, the zoomed render after the incremental
+edits is pixel-identical to one rendered from an empty pipe after all edits (`DD_PROBE_REGION_LAST`, the second pipe's
+cache invalidation), and the part the app shows after a zoom (the inner 1/1.2) lies exactly on the same crop of a
+full-resolution render (a 1-pixel shift compares clearly worse); the remaining value differences are recorded. The
+phone check is
+`tools\Test-AndroidRegion.ps1` (EngineDebugActivity option `region=X0:Y0:X1:Y1:WIDTH`).

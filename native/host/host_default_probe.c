@@ -14,6 +14,10 @@
  * dd_host_set_workflow switches to the given workflow  before the proof runs. * With DD_PROBE_PREVIEW=1 the probe also proves dd_host_render_preview: it writes sidecar-N.xmp and
  * preview-N.png before the edits (N = 0) and after each edit group (N = 1, 2, ...), then preview-repeat.png
  * without a change, and prints the time of each preview render.
+ * With DD_PROBE_REGION=x0,y0,x1,y1:WIDTH (protocol 19) every preview step also renders that zoomed rectangle
+ * (dd_host_render_region, fractions of the preview) as region-N.png plus the rendered rectangle in region-N.txt and
+ * prints its time; DD_PROBE_REGION_LAST=1 renders it only after the last (repeat) preview; DD_PROBE_REGION_FULL=1 adds
+ * preview-full.png, the whole image at full resolution, at the end.
  * With DD_PROBE_MASK_GEOMETRY=GRID the probe writes mask-geometry.txt (dd_host_mask_geometry after all edits:
  * With DD_PROBE_BLENDING_OPS=1 the probe writes blending-ops.txt (dd_host_blending_operations of the
  * open image: the comma-separated operations with IOP_FLAGS_SUPPORTS_BLENDING, right after the open).
@@ -64,7 +68,14 @@ static double now_ms(void)
   return time.tv_sec * 1000.0 + time.tv_nsec / 1e6;
 }
 
-/* Writes sidecar-N.xmp and preview-N.png (or preview-NAME.png) for the preview proof. */
+/* Protocol 19 (DD_PROBE_REGION=x0,y0,x1,y1:WIDTH): the zoomed-view rectangle rendered after every preview, or with
+ * DD_PROBE_REGION_LAST=1 only after the last ("repeat") one, so its pipe starts from nothing there. */
+static float region_rect[4];
+static uint32_t region_width;
+static int region_last_only;
+
+/* Writes sidecar-N.xmp and preview-N.png (or preview-NAME.png) for the preview proof; with DD_PROBE_REGION also
+ * region-NAME.png and region-NAME.txt (the rendered rectangle, one fraction per line). */
 static int preview_step(dd_image_handle image, const char *workspace, const char *name, unsigned long dimension,
                         int with_sidecar, dd_error *error)
 {
@@ -78,7 +89,23 @@ static int preview_step(dd_image_handle image, const char *workspace, const char
   const double start = now_ms();
   const dd_status status = dd_host_render_preview(image, path, (uint32_t)dimension, error);
   printf("preview %s ms=%.1f\n", name, now_ms() - start);
-  return report("preview", status, error);
+  if(!report("preview", status, error)) return 0;
+  if(region_width && (!region_last_only || !strcmp(name, "repeat")))
+  {
+    float rendered[DD_REGION_RESULT_COUNT];
+    snprintf(path, sizeof(path), "%s/region-%s.png", workspace, name);
+    const double region_start = now_ms();
+    const dd_status region = dd_host_render_region(image, path, (uint32_t)dimension, region_rect, region_width,
+                                                   rendered, error);
+    printf("region %s ms=%.1f\n", name, now_ms() - region_start);
+    if(!report("region", region, error)) return 0;
+    snprintf(path, sizeof(path), "%s/region-%s.txt", workspace, name);
+    FILE *file = fopen(path, "w");
+    if(!file) return 0;
+    for(int k = 0; k < DD_REGION_RESULT_COUNT; k++) fprintf(file, "%.9g\n", rendered[k]);
+    fclose(file);
+  }
+  return 1;
 }
 
 static int run(int argc, char **argv)
@@ -190,6 +217,16 @@ static int run(int argc, char **argv)
   }
   const char *preview_mode = getenv("DD_PROBE_PREVIEW");
   const int previews = preview_mode && !strcmp(preview_mode, "1");
+  const char *region_env = getenv("DD_PROBE_REGION");
+  if(region_env && *region_env
+     && sscanf(region_env, "%f,%f,%f,%f:%u", &region_rect[0], &region_rect[1], &region_rect[2], &region_rect[3],
+               &region_width) != 5)
+  {
+    fprintf(stderr, "DD_PROBE_REGION needs x0,y0,x1,y1:WIDTH\n");
+    goto close;
+  }
+  const char *region_last = getenv("DD_PROBE_REGION_LAST");
+  region_last_only = region_last && !strcmp(region_last, "1");
   const char *focus_env = getenv("DD_PROBE_FOCUS");
   if(focus_env && *focus_env)
   {
@@ -262,6 +299,17 @@ static int run(int argc, char **argv)
     i += mask_edit ? 5 : 3;
   }
   if(previews && !preview_step(image, argv[3], "repeat", dimension, 0, &error)) goto close;
+  const char *region_full = getenv("DD_PROBE_REGION_FULL");
+  if(region_full && !strcmp(region_full, "1"))
+  {
+    /* the whole image at full resolution through the preview pipe, to compare the zoomed rectangles with */
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/preview-full.png", argv[3]);
+    const double start = now_ms();
+    const dd_status status = dd_host_render_preview(image, path, 0, &error);
+    printf("preview full ms=%.1f\n", now_ms() - start);
+    if(!report("preview-full", status, &error)) goto close;
+  }
   const char *geometry_grid = getenv("DD_PROBE_MASK_GEOMETRY");
   if(geometry_grid && *geometry_grid)
   {

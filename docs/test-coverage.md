@@ -202,6 +202,7 @@ old sidecars.
 | Input | other Bayer brands, X-Trans, LibRaw-decoded formats (e.g. CR3), DNG | — | — | planned in fixtures.json |
 | Input | JPEG/TIFF/HEIF input | — | — | not exercised yet |
 | Output | 16-bit PNG, sRGB, preview and full resolution | ✅ | all | the only format the worker writes |
+| Output | zoomed view: only the visible rectangle at screen resolution (at most 1:1) on a second cached pipe, 8-bit PNG (dd.50, protocol 19) | ✅ | all fixtures via the host proof; IMG_8136.CR2 on the phone | `tools/Test-HostRegion.ps1`: changes with each edit, unchanged repeat, previews pixel-identical to a run without it, the shown inner part equals the same crop of a full-resolution render; `tools/Test-AndroidRegion.ps1` all PASS with timings; `ZoomDetailTest`, `EngineWorkerTest`; owner phone check open |
 | Output | other export formats (JPEG, TIFF, …) | — | — | not built in engine mode yet |
 | Processing | CPU, multithreaded | ✅ | all | IMG_8136 matches within ±1/65535 (denoiseprofile depends on the thread count); two IMG_7894 desktop repeats once differed in 84 samples (max 695/65535), so both are compared single-threaded |
 | Processing | CPU, single-threaded (bit-exact mode) | ✅ | IMG_7894.CR2, IMG_8136.CR2 | used for exact comparison; desktop multithreaded renders of both are not always repeatable |

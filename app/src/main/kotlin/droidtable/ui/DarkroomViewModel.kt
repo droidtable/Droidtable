@@ -67,6 +67,8 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -79,6 +81,14 @@ sealed interface DarkroomPreview {
     class Ready(val bitmap: Bitmap, val millis: Long, val scopes: Scopes) : DarkroomPreview
     class Failed(val message: String) : DarkroomPreview
 }
+
+/**
+ * The zoomed view on screen (protocol 19): [bitmap] shows [rendered]'s rectangle of the preview, rendered from
+ * [edits] on [baseline] (the sidecar bytes the session renders from).
+ */
+class ZoomedView(
+    val bitmap: Bitmap, val rendered: ZoomDetail.Rendered, val edits: List<SidecarEdit>, val baseline: ByteArray,
+)
 
 /** The open full-screen crop editor: its state and the whole image it is drawn on (`null` while that renders). */
 class CropEditing(val editor: CropEditor, val image: Bitmap?)
@@ -275,6 +285,81 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** True while a preview of the latest edits is being rendered; the previous image stays visible meanwhile. */
     var rendering by mutableStateOf(false)
         private set
+
+    /**
+     * The zoomed view (protocol 19, [ZoomDetail]): the visible rectangle rendered at screen resolution, drawn over the
+     * scaled preview; null when there is none or it no longer matches what the preview shows.
+     */
+    var zoomedView by mutableStateOf<ZoomedView?>(null)
+        private set
+    /** The rectangle the screen currently wants ([zoomChanged]); null while not magnified. */
+    private var zoomWanted: ZoomDetail.Request? = null
+    private var zoomJob: Job? = null
+    private var zoomBusy = false
+    /** The open photo's 1:1 resolution once a zoomed render came back capped there ([ZoomDetail.capped]). */
+    var zoomMaxResolution = Float.POSITIVE_INFINITY
+        private set
+
+    /**
+     * The visible rectangle changed (pinch, pan, resize, new preview size). After the view settles for
+     * [ZOOM_SETTLE_MILLIS] and no preview render is queued or running, the engine renders the rectangle unless the
+     * zoomed view already covers it; a request while a zoomed render runs is picked up when it ends.
+     */
+    fun zoomChanged(request: ZoomDetail.Request?) {
+        if (request == zoomWanted) return
+        zoomWanted = request
+        if (request == null || zoomBusy) return
+        zoomJob?.cancel()
+        zoomJob = viewModelScope.launch {
+            delay(ZOOM_SETTLE_MILLIS)
+            while (true) {
+                while (scheduler.active || rendering) delay(ZOOM_POLL_MILLIS)
+                val m = model ?: return@launch
+                val photo = current ?: return@launch
+                val edits = m.session.edits.toList()
+                val want = zoomNeeded(m, edits) ?: return@launch
+                // after a zoom or pan, like desktop's full pipe: a little more than the visible area
+                if (!renderZoom(photo, m, edits, ZoomDetail.expanded(want))) return@launch
+            }
+        }
+    }
+
+    /** Whether [view] shows [edits] on the session's current baseline. */
+    private fun zoomShows(view: ZoomedView, m: DarkroomModel, edits: List<SidecarEdit>): Boolean =
+        view.baseline.contentEquals(m.session.baseline.bytes) && m.session.sameEditLists(view.edits, edits)
+
+    /** The rectangle to render for [edits], or null when nothing is wanted or the zoomed view already shows it. */
+    private fun zoomNeeded(m: DarkroomModel, edits: List<SidecarEdit>): ZoomDetail.Request? {
+        val want = zoomWanted ?: return null
+        if (filmicMaskPanel != null) return null
+        val have = zoomedView
+        if (have != null && zoomShows(have, m, edits) && ZoomDetail.covers(have.rendered, want)) return null
+        return want
+    }
+
+    /** Renders [want] for [edits] and shows it; false when the engine failed (the view keeps the scaled preview). */
+    private suspend fun renderZoom(photo: PhotoItem, m: DarkroomModel, edits: List<SidecarEdit>, want: ZoomDetail.Request): Boolean {
+        zoomBusy = true
+        try {
+            val baseline = m.session.baseline.bytes
+            val view = withContext(Dispatchers.IO) { renderRegion(photo, baseline, edits, want) } ?: return false
+            if (model !== m) return false
+            ZoomDetail.capped(want, view.rendered)?.let { zoomMaxResolution = minOf(zoomMaxResolution, it) }
+            zoomedView = view
+            return true
+        } finally {
+            zoomBusy = false
+        }
+    }
+
+    /** Clears the zoomed view of the closed photo. */
+    private fun clearZoom() {
+        zoomJob?.cancel()
+        zoomJob = null
+        zoomWanted = null
+        zoomedView = null
+        zoomMaxResolution = Float.POSITIVE_INFINITY
+    }
 
     /**
      * The open photo's snapshots (docs/snapshot-comparison.md), oldest first; at most [MAX_SNAPSHOTS].
@@ -938,6 +1023,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         lensSearched = false
         thumbnailSavePending = false
         clearSnapshots()
+        clearZoom()
     }
 
     fun open(photo: PhotoItem) {
@@ -2408,11 +2494,17 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         if (preview !is DarkroomPreview.Ready) preview = DarkroomPreview.Rendering
         rendering = true
         try {
+            // zoomed in: the visible rectangle first (what the user looks at), then the whole-image preview
+            if (maskPanel == null) zoomNeeded(m, edits)?.let { renderZoom(photo, m, edits, it) }
             val result = withContext(Dispatchers.IO) { render(photo, m, edits, maskPanel) }
             if (model === m) {
                 preview = result
                 if (result is DarkroomPreview.Ready) {
                     lastRenderedEdits = edits
+                    // a zoomed view of other edits than the preview's and the session's would show a stale image
+                    zoomedView?.let { z ->
+                        if (!zoomShows(z, m, edits) && !zoomShows(z, m, m.session.edits)) zoomedView = null
+                    }
                     m.cropRendered(frameKey, result.bitmap.width, result.bitmap.height)
                     showPanels(m)
                     // a mask preview is no thumbnail or snapshot: those wait for the next normal render
@@ -2571,6 +2663,41 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * The zoomed view's render of [want] (protocol 19) in the same engine session as the preview, so only modules
+     * from a changed one on are recomputed; null when it failed.
+     */
+    private suspend fun renderRegion(
+        photo: PhotoItem, baseline: ByteArray, edits: List<SidecarEdit>, want: ZoomDetail.Request,
+    ): ZoomedView? {
+        val app = getApplication<Application>()
+        val regionFile = File.createTempFile("zoomed", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(baseline)
+        val request = try {
+            SafRequests.create(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(regionFile),
+                PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
+                regionRect = want.rect, regionWidth = want.width,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            regionFile.delete()
+            return null
+        }
+        try {
+            val result = await(client.render(request))
+            if (result.outcome != EngineOutcome.SUCCESS) return null
+            val bitmap = BitmapFactory.decodeFile(regionFile.path) ?: return null
+            val rendered = ZoomDetail.Rendered.of(result.regionRect, bitmap.width, bitmap.height) ?: return null
+            return ZoomedView(bitmap, rendered, edits, baseline)
+        } finally {
+            SafRequests.close(request)
+            baselineFile.delete()
+            regionFile.delete()
+        }
+    }
+
+    /**
      * Cancelling only stops waiting: the engine finishes the request (the client's timeout still applies), because
      * cancelling it would end the engine process and its open photo.
      */
@@ -2589,6 +2716,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val PREVIEW_MAX_DIMENSION = 1024
+        /** The zoomed view waits this long after the last pinch or pan before it renders (desktop: on gesture end). */
+        const val ZOOM_SETTLE_MILLIS = 200L
+        const val ZOOM_POLL_MILLIS = 50L
         /** Lighttable fallback renders are stored at the tile size, so render no larger than that plus headroom. */
         const val THUMBNAIL_RENDER_MAX_DIMENSION = 512
         /** Full-size exports with high quality resampling take far longer than previews. */

@@ -113,6 +113,7 @@ class EngineService : Service() {
                     moduleDefaults = result.moduleDefaults
                     pickStats = result.pickStats
                     focusFrame = result.focusFrame
+                    regionRect = result.regionRect
                 },
             )
         } catch (e: Exception) {
@@ -180,6 +181,8 @@ class EngineService : Service() {
             maskDisplay = (request as? RenderRequest)?.maskDisplay ?: 0,
             focusOperation = (request as? RenderRequest)?.focusOperation?.takeUnless { it.isEmpty() },
             focusPriority = (request as? RenderRequest)?.focusPriority ?: 0,
+            regionRect = (request as? RenderRequest)?.regionRect,
+            regionWidth = (request as? RenderRequest)?.regionWidth ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)

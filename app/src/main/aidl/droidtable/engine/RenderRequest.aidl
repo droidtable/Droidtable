@@ -68,4 +68,12 @@ parcelable RenderRequest {
     String focusOperation;
     /** Protocol 18: the instance priority (multi_priority) of focusOperation. */
     int focusPriority;
+    /**
+     * Protocol 19: the zoomed view (dd_host_render_region): null for a whole-image preview; otherwise the visible
+     * rectangle (x0, y0, x1, y1) as fractions of the preview of maxDimension. The PNG is then only that rectangle,
+     * rendered regionWidth pixels wide but never above 1:1, and EngineResult.regionRect says which part it is.
+     */
+    float[] regionRect;
+    /** Protocol 19: the output width the zoomed rectangle is rendered at (1..EngineProtocol.MAX_REGION_SIDE). */
+    int regionWidth;
 }
