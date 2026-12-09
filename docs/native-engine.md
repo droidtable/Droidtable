@@ -2227,7 +2227,9 @@ The card follows desktop's gui_init/area_draw (`AtrousEditor` logic, `AtrousScre
   deblur presets) are in a "presets" dropdown on the card, since the app has no module preset menu. They set the params
   only; desktop's presets also store display-RGB blending, which the app does not change.
 - Each finished gesture or preset is one batch of field edits (`DarkroomModel.setAtrous`), so the preview renders once
-  per change; a drag also commits as it moves for a live preview. A tap that changes nothing adds no edit.
+  per change. While the finger moves only the graph redraws; the edit and the render follow on release (like the
+  sliders' commit on drag end), because rendering on every move made dragging slow. A tap that changes nothing adds
+  no edit.
 
 The curve math (`catmull_rom_set/val`, `CurveDataSample`, `dt_draw_curve_calc_value`), `_apply_mix`, `get_params` and
 all 16 presets are golden-tested bit for bit against the C code compiled verbatim (`AtrousEditorTest`). Not ported:

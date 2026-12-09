@@ -166,14 +166,8 @@ private fun AtrousGraph(
                     down.consume()
                     val doubleTap = lastUp >= 0 && down.uptimeMillis - lastUp < viewConfiguration.doubleTapTimeoutMillis &&
                         (down.position - lastUpPos).getDistance() < viewConfiguration.touchSlop * 4
+                    // only the graph redraws while the finger moves; the edit (and the render) follows on release
                     val start = editor.params.copy()
-                    var committed = start
-                    fun commitIfChanged() {
-                        if (editor.params != committed) {
-                            committed = editor.params
-                            commit(committed)
-                        }
-                    }
                     editor.touch(graphX(down.position), graphY(down.position), below(down.position))
                     if (doubleTap && !below(down.position)) editor.resetCurve()
                     changed()
@@ -200,10 +194,9 @@ private fun AtrousGraph(
                         if (pinching || doubleTap) continue
                         val c = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
                         editor.move(graphX(c.position), graphY(c.position))
-                        commitIfChanged()
                         changed()
                     }
-                    commitIfChanged()
+                    if (editor.params != start) commit(editor.params.copy())
                     if (doubleTap) lastUp = -1L
                     editor.release()
                     changed()
