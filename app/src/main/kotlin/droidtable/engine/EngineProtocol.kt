@@ -116,11 +116,11 @@ object EngineProtocol {
     /**
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
      * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer, framing, denoise (profiled),
-     * external raster masks, graduated density, AgX, filmic rgb of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * external raster masks, graduated density, AgX, filmic rgb, contrast equalizer of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 33
+    const val MAX_EDITS = 34
     /** Retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), so the wire cap is 16 KiB. */
     const val MAX_PARAMS_BYTES = 16384
     /**
@@ -132,7 +132,8 @@ object EngineProtocol {
         setOf("exposure", "bilat", "sharpen", "temperature", "channelmixerrgb", "colorbalancergb", "flip", "crop",
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
             "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
-            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx", "filmicrgb")
+            "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx", "filmicrgb",
+            "atrous")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

@@ -112,6 +112,7 @@ typedef enum dd_edit_capability
 #define DD_EDIT_CAPABILITY_AGX 0x80000000u
 /* The first word is full; later modules report in dd_history_report.editable_modules_ext. */
 #define DD_EDIT_CAPABILITY_EXT_FILMICRGB (1u << 0)
+#define DD_EDIT_CAPABILITY_EXT_ATROUS (1u << 1)
 
 typedef struct dd_history_report
 {

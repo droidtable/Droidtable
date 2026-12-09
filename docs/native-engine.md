@@ -2202,3 +2202,36 @@ rgb) mapped the box into the module input's full-resolution coordinates but samp
 The box is now scaled by buffer / full size before sampling. The AgX and filmic proofs now require min < max per channel
 for a 20 % box (they accepted equality before), and `Test-HostColorHarmonizer.ps1` was re-run; on the phone (dd.45) the
 statistics equal the x86 host's to ~1e-6. Values measured before this fix (AgX 2026-11-23 runs) were corner pixels.
+
+## Contrast equalizer (atrous, dd.48, 2026-12-06)
+
+The darkroom gets a "Contrast equalizer" card (atrous v2, 248 bytes, `ModuleLayouts.ATROUS`: `octaves` int at 0,
+`x[5][6]` at 4, `y[5][6]` at 124 — channels L, c, s, Lt, ct by 6 bands, coarse to fine — and `mix` at 244). It sits in
+the scene-referred "effect" group and in the pipe after astrophoto denoise (before sharpen in v3.0/v5.0, before local
+contrast in legacy). Defaults are atrous.c `init` (x = k/5, y = 0.5, thresholds 0, octaves 3, mix 1); it blends in Lab.
+
+The card follows desktop's gui_init/area_draw (`AtrousEditor` logic, `AtrousScreens.kt` drawing):
+
+- The luma/chroma/edges tabs with desktop's tooltips, the graph (graph_overlay background, 8x8 grid, the three filled
+  curves in desktop's colors with the selected tab drawn last; luma and chroma fill down to their threshold curve), and
+  the "mix" slider (-2..2). Mix is applied to the drawing (`_apply_mix`) except while a finger is on the graph
+  (desktop's `in_curve`).
+- A finger is the mouse. Touching picks the curve nearest the finger (main or threshold, desktop's channel2 rule) and
+  drags it with the gaussian brush (`get_params`), recomputed from the press-time snapshot with the x position frozen at
+  the press, as desktop does. The 24 dp strip under the graph moves the nearest inner x knot (k = 1..4, kept 0.001 inside
+  its neighbours, on the tab's curve and its threshold). A double-tap resets the curve under the finger. A two-finger
+  pinch sizes the brush (desktop's scroll wheel: radius 1/6 by default, 0.25/6..1). While touching, desktop's hover
+  decorations show: knot dots, the brush band, the brush circle and the coarse/fine and contrasty/smooth (smooth/noisy,
+  bold/dull) labels.
+- Desktop's 16 built-in presets (coarse, denoise & sharpen, sharpen, denoise chroma, denoise, bloom, clarity and the 9
+  deblur presets) are in a "presets" dropdown on the card, since the app has no module preset menu. They set the params
+  only; desktop's presets also store display-RGB blending, which the app does not change.
+- Each finished gesture or preset is one batch of field edits (`DarkroomModel.setAtrous`), so the preview renders once
+  per change; a drag also commits as it moves for a live preview. A tap that changes nothing adds no edit.
+
+The curve math (`catmull_rom_set/val`, `CurveDataSample`, `dt_draw_curve_calc_value`), `_apply_mix`, `get_params` and
+all 16 presets are golden-tested bit for bit against the C code compiled verbatim (`AtrousEditorTest`). Not ported:
+desktop's frequency stripes behind the curves, which come from its zoomed full pipe that the app does not have.
+
+Engine side (adapter only, fork unchanged, local tag dd.48): `atrous` in the edit allowlist and the capability bit
+`DD_EDIT_CAPABILITY_EXT_ATROUS` (`editable_modules_ext` bit 1). `tools/Test-HostAtrous.ps1` is the host proof.

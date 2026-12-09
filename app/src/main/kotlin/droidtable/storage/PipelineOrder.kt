@@ -19,13 +19,13 @@ object PipelineOrder {
     private val LEGACY_OPS = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens",
         "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb",
-        "censorize", "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "bilat",
+        "censorize", "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat",
         "sigmoid", "agx", "filmicrgb", "sharpen", "grain", "borders",
     )
     private val V30_OPS = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval",
         "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize",
-        "blurs", "primaries", "nlmeans", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid",
+        "blurs", "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid",
         "agx", "filmicrgb", "bilat", "grain", "borders",
     )
 

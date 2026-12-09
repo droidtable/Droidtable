@@ -1044,6 +1044,26 @@ class DarkroomModel(val session: EditSession) {
     fun agxReadExposure(panelId: String, exposure: Float): EditOutcome =
         editAgx(instanceOf(panelId), null) { AgxMath.readExposure(it, exposure) }
 
+    /** The contrast equalizer params of [panelId] (the module defaults while the instance does not exist). */
+    fun atrousParams(panelId: String): AtrousParams {
+        val priority = instanceOf(panelId)
+        return AtrousParams.read { f -> session.value(f, priority) ?: f.neutral }
+    }
+
+    /**
+     * One finished gesture of the contrast equalizer graph (a brush drag, an x knot move, a double-tap reset, a
+     * preset): the fields that differ from the instance are set together, so the preview renders once. Unchanged
+     * params (a plain tap) add no edit.
+     */
+    fun setAtrous(panelId: String, after: AtrousParams): EditOutcome {
+        val priority = instanceOf(panelId)
+        for ((f, v) in after.changes(atrousParams(panelId))) {
+            val outcome = session.set(f, v, priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
     // ---- filmic rgb (filmicrgb.c's GUI cascades, see FilmicMath) --------------------------------
 
     /** The filmic rgb instance's pending params as the GUI sees them; 
@@ -1377,6 +1397,7 @@ ull for any other card. */
         const val GRADUATEDND = "graduatednd"
         const val AGX = "agx"
         const val FILMIC = "filmicrgb"
+        const val ATROUS = "atrous"
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1451,6 +1472,7 @@ ull for any other card. */
             Module(GRADUATEDND, "Graduated density", "graduatednd", ModuleLayouts.GRADUATEDND),
             Module(AGX, "AgX", "agx", ModuleLayouts.AGX, listOf(ModuleLayouts.AGX_PAGE_SETTINGS, ModuleLayouts.AGX_PAGE_PRIMARIES)),
             Module(FILMIC, "Filmic rgb", "filmicrgb", ModuleLayouts.FILMIC, ModuleLayouts.FILMIC_PAGES),
+            Module(ATROUS, "Contrast equalizer", "atrous", ModuleLayouts.ATROUS),
         )
     }
 }

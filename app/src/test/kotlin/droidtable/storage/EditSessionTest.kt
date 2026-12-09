@@ -324,6 +324,7 @@ class EditSessionTest {
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.AGX_CONTRAST, 2f))
         s.absentDefaults = mapOf("filmicrgb" to ModuleLayouts.filmicDefaults()) // a RAW: the engine's defaults
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.FM_CONTRAST, 2f))
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.AT_MIX, 1.5f))
         assertEquals(EditOutcome.TOO_MANY_EDITS, s.set(ModuleLayouts.ORIENTATION, 5f))
         // changing one that is already edited is always fine
         assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 2f))

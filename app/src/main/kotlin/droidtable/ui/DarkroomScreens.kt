@@ -1121,6 +1121,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 AgxPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
                 return@Column
             }
+            if (panel.operation == DarkroomModel.ATROUS) {
+                // desktop's luma/chroma/edges tabs over the wavelet graph, and the mix slider
+                AtrousPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
             if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {
                 // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws
                 // the graph and its own darktable-style sliders, so the generic slider list below is skipped

@@ -11,7 +11,7 @@ class PipelineOrderTest {
     private val v50 = listOf(
         "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
         "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "censorize", "blurs",
-        "primaries", "nlmeans", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat",
+        "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat",
         "grain", "borders",
     )
 
@@ -21,7 +21,7 @@ class PipelineOrderTest {
             listOf(
                 "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens", "cacorrectrgb",
                 "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "censorize",
-                "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "bilat", "sigmoid",
+                "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat", "sigmoid",
                 "agx", "filmicrgb", "sharpen", "grain", "borders",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
@@ -46,7 +46,7 @@ class PipelineOrderTest {
         assertEquals(
             listOf(
                 "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "retouch",
-                "toneequal", "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "colorharmonizer",
+                "toneequal", "channelmixerrgb", "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer",
                 "colorequal", "sigmoid", "agx", "filmicrgb", "grain", "borders", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),

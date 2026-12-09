@@ -363,3 +363,10 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.47` on `dddf6ace04`; the for
 `operation_tags_filter()`) on the preview pipe, with their JNI bindings for app protocol 18; the retouch editor uses
 it to see and map the whole image without crop/framing. Details in `native/host/README.md` ("Module in focus"). Proof:
 `tools/Test-HostFocus.ps1`; phone `tools/Test-AndroidFocus.ps1`. The owner's phone check passed (2026-12-04); the tag (annotated, like dd.44) is pushed to the fork and pinned in `compatibility/darktable-target.json`. It also carries the unpublished local dd.45 (filmic rgb) and dd.46 (mask preview) adapter changes.
+
+## Contrast equalizer (dd.48, 2026-12-06)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.48` on `dddf6ace04`; the fork is unchanged): `atrous` editable
+(`editable_modules_ext` bit 1, `DD_EDIT_CAPABILITY_EXT_ATROUS`); the module was already built into the engine. No new
+calls, so the app protocol stays 18. Proof: `tools/Test-HostAtrous.ps1`. Push the tag and pin it after the owner's phone
+check.

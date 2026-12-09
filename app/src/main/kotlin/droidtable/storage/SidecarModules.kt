@@ -1130,6 +1130,39 @@ object ModuleLayouts {
     val GRADUATEDND = listOf(GD_DENSITY, GD_HARDNESS, GD_ROTATION, GD_OFFSET, GD_HUE, GD_SATURATION)
 
     /**
+     * Contrast equalizer (atrous v2, 248 bytes, darktable 5.6.2 atrous.c dt_iop_atrous_params_t): `int32 octaves`
+     * (0; commit_params recomputes it from the image size, so only presets change it), `float x[5][6]` (4) and
+     * `float y[5][6]` (124) — channel L (luma), c (chroma), s (edges), Lt (luma threshold), ct (chroma threshold) by
+     * 6 bands, coarse to fine — and `mix` (244, -2..2, default 1). Defaults (init): x = k/5 everywhere, y = 0.5, the
+     * two thresholds y = 0. The x/y knots have no sliders: the card's graph ([droidtable.ui.AtrousEditor]) edits
+     * them like desktop's drawing area; mix is the only slider. Blends in Lab (default_colorspace).
+     */
+    const val AT_BANDS = 6
+    const val AT_CHANNELS = 5
+    const val AT_SIZE = 248
+    private val AT_HIDDEN: (((Field) -> Float) -> Boolean) = { false }
+    val AT_OCTAVES = Field(
+        "atrous", 2, AT_SIZE, 0, id = "atOctaves", label = "Octaves", min = 0f, max = 7f, neutral = 3f,
+        integer = true, decimals = 0, shownWhen = AT_HIDDEN,
+    )
+    /** [AT_X]`[c][k]`: band k's position on the graph (0 coarse .. 1 fine) of channel c. */
+    val AT_X: List<List<Field>> = (0 until AT_CHANNELS).map { c ->
+        (0 until AT_BANDS).map { k ->
+            Field("atrous", 2, AT_SIZE, 4 + (c * AT_BANDS + k) * 4, id = "atX$c$k", label = "x[$c][$k]",
+                min = 0f, max = 1f, neutral = k / (AT_BANDS - 1f), shownWhen = AT_HIDDEN)
+        }
+    }
+    /** [AT_Y]`[c][k]`: band k's value of channel c (0.5 is neutral for L/c/s, 0 for the thresholds). */
+    val AT_Y: List<List<Field>> = (0 until AT_CHANNELS).map { c ->
+        (0 until AT_BANDS).map { k ->
+            Field("atrous", 2, AT_SIZE, 124 + (c * AT_BANDS + k) * 4, id = "atY$c$k", label = "y[$c][$k]",
+                min = 0f, max = 1f, neutral = if (c >= 3) 0f else 0.5f, shownWhen = AT_HIDDEN)
+        }
+    }
+    val AT_MIX = Field("atrous", 2, AT_SIZE, 244, id = "atMix", label = "Mix", min = -2f, max = 2f, neutral = 1f, decimals = 2)
+    val ATROUS = listOf(AT_MIX, AT_OCTAVES) + AT_X.flatten() + AT_Y.flatten()
+
+    /**
      * AgX (agx v7, 144 bytes, darktable 5.6.2 agx.c dt_iop_agx_params_t): 35 four-byte fields in struct order —
      * look (lift, slope, brightness, saturation, preserve hue), the log mapping (black/white relative exposure,
      * dynamic range scaling), the curve (pivot x/y, contrast, toe/shoulder start and power, gamma, auto gamma,
@@ -1730,7 +1763,8 @@ object ModuleLayouts {
         COLOR_CALIBRATION + CC_X + CC_Y + COLOR_BALANCE_RGB + PRIMARIES + NLMEANS + ORIENTATION + CROP + HIGHLIGHTS +
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
-        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC
+        FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC +
+        ATROUS
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -1819,6 +1853,11 @@ object ModuleLayouts {
         // hue 0, saturation 0 (neutral gray)
         "graduatednd" -> ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 1f).putFloat(12, 50f).array()
+        // atrous v2 defaults (image-independent, init): octaves 3, x = k/5 for every channel, y = 0.5 except the
+        // luma/chroma thresholds (0), mix 1
+        "atrous" -> ByteBuffer.allocate(AT_SIZE).order(ByteOrder.LITTLE_ENDIAN).also { b ->
+            ATROUS.forEach { f -> if (f.integer) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral) }
+        }.array()
         // agx v7: reload_defaults gives the scene-referred workflows _set_scene_referred_default_params (the
         // default curve and look plus the Blender-like primaries); display-referred and "none" keep the
         // introspection defaults (unmodified primaries, both master ratios 1)

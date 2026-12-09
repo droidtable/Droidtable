@@ -895,3 +895,16 @@ Three new calls (app protocol 15):
 oracle, pixel-identical desktop reloads, HQ render, unchanged repeat), `editable_ext` bit 0, ordered picker statistics, a
 gray non-uniform highlight mask, a fail-closed short blob, and `dd_host_module_defaults` under the filmic workflow
 byte-identical to the filmic rgb params darktable-cli auto-applies to a fresh import of the same RAW.
+
+## Contrast equalizer (atrous edits, dd.48, 2026-12-06)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `atrous` (v2, 248 bytes: `int32 octaves` at 0 —
+`commit_params` recomputes it from the image size, only presets change it — `float x[5][6]` at 4 and `float y[5][6]`
+at 124 for the channels L, c, s, Lt, ct by 6 bands coarse to fine, `float mix` at 244). The capability report adds
+`DD_EDIT_CAPABILITY_EXT_ATROUS` (`editable_modules_ext` bit 1). The module is already in the engine (no fork change).
+A new base instance gets the introspected/init defaults (octaves 3, x = k/5, y = 0.5 with the two thresholds 0, mix 1)
+and Lab blending (default_colorspace). The app edits the curves with its own port of desktop's graph (AtrousEditor),
+each finished gesture as one whole set of field edits. `tools\Test-HostAtrous.ps1` per fixture applies desktop's
+"clarity" preset (new instance), a luma brush stroke, a luma threshold ramp, mix 1.5 and an inner x knot moved on luma
+and its threshold: XMP oracle plus pixel-identical desktop reloads of every incremental preview and the HQ render, an
+unchanged repeat, and `editable_ext` bit 1 set.
