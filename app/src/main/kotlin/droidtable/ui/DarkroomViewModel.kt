@@ -1292,9 +1292,16 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setSlider(fieldId: String, value: Float, instance: Int = 0) {
+    fun setSlider(fieldId: String, value: Float, instance: Int = 0) = setSliders(listOf(fieldId to value), instance)
+
+    /**
+     * Sets several fields of one instance as one UI action (the color equalizer's double-tap reset of all nodes):
+     * the panels are rebuilt and a render requested once, not once per field — rebuilding the panels per field
+     * froze the main thread into an ANR on the phone. Stops at the first field that cannot be set.
+     */
+    fun setSliders(values: List<Pair<String, Float>>, instance: Int = 0) {
         val m = model ?: return
-        val outcome = m.set(fieldId, value, instance)
+        val outcome = m.setAll(values, instance)
         message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "This control cannot be used for this photo ($outcome)."
         showPanels(m)
         scheduler.request()

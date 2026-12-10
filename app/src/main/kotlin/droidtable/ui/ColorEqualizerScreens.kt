@@ -221,7 +221,7 @@ private fun ColorEqualizerGraph(panel: ModulePanel, model: DarkroomViewModel, ch
                         hit(it.x, it.y, gh)
                         val reset = ColorEqualizerGeometry.resetValue(currentChannel)
                         if (onNode) model.setSlider(currentNodes[selected].field.id, reset, panel.instance)
-                        else currentNodes.forEach { n -> model.setSlider(n.field.id, reset, panel.instance) }
+                        else model.setSliders(currentNodes.map { n -> n.field.id to reset }, panel.instance)
                         onNode = false
                     },
                     onLongPress = {

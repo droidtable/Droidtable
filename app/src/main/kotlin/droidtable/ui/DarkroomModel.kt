@@ -425,6 +425,18 @@ class DarkroomModel(val session: EditSession) {
      * calibration's CAT controls also commit the x/y/temperature the desktop derives; a white balance coefficient
      * edit makes its preset "user defined" and is refused while the CAT is active.
      */
+    /**
+     * [set] for several fields of instance [priority] as one UI action (a graph reset); stops at the first outcome
+     * other than [EditOutcome.APPLIED] and returns it. The caller rebuilds [panels] once afterwards.
+     */
+    fun setAll(values: List<Pair<String, Float>>, priority: Int = 0): EditOutcome {
+        for ((fieldId, value) in values) {
+            val outcome = set(fieldId, value, priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
     fun set(fieldId: String, value: Float, priority: Int = 0): EditOutcome {
         val field = MODULES.flatMap { it.fields }.firstOrNull { it.id == fieldId } ?: return EditOutcome.NO_SUCH_INSTANCE
         val module = MODULES.first { field in it.fields }

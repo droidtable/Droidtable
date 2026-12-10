@@ -422,7 +422,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
      */
     fun instancePriorities(operation: String): List<Int> {
         val fromHistory = try {
-            SidecarModules.history(parsedOf(effectiveBytes)).let { h -> h.items.take(h.end) }
+            historyOf(parsedOf(effectiveBytes)).let { h -> h.items.take(h.end) }
                 .filter { it.operation == operation }.map { it.priority }.toSet()
         } catch (e: XmpFormatException) {
             emptySet()
@@ -651,7 +651,7 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** The current label of one instance: the pending rename, else the opened history's multi_name. */
     fun labelOf(operation: String, priority: Int): String {
         targets[operation to priority]?.let { return it.label ?: it.baselineLabel }
-        return try { SidecarModules.labelOf(parsedOf(effectiveBytes), operation, priority) } catch (e: XmpFormatException) { "" }
+        return try { baselineOf(parsedOf(effectiveBytes), operation, priority).label } catch (e: XmpFormatException) { "" }
     }
 
     /**
@@ -778,21 +778,62 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private fun resolveFailure(field: ModuleLayouts.Field, priority: Int): EditOutcome =
         (resolve(field, priority) as? Resolved.Failed)?.outcome ?: EditOutcome.NO_SUCH_INSTANCE
 
+    /** The field-independent part of [resolve] for one instance of one parsed document. */
+    private class Baseline(
+        val state: InstanceState,
+        val label: String,
+        val blend: ByteArray?,
+        val forms: List<MaskForm>?,
+        val placeable: Boolean,
+    )
+
+    /**
+     * [Baseline]s per parsed document and instance. DarkroomModel.panels resolves every field of every module on
+     * each slider release, and each resolve walked the whole history (instance state, label, blend decode) again:
+     * about 40 ms per panels() on a desktop JVM, so a reset of 8 color equalizer nodes froze the phone's main thread
+     * into an ANR. Keyed by document identity like [forms]: documents are replaced, never mutated.
+     */
+    private val baselines = IdentityHashMap<Document, HashMap<Pair<String, Int>, Baseline>>()
+
+    private val histories = IdentityHashMap<Document, SidecarHistory>()
+
+    /** How often [baselineOf] actually walked the history for one instance; a test hook proving the cache works. */
+    internal var baselineCount = 0
+        private set
+
+    /** [SidecarModules.history] of [doc], parsed once per document (see [baselines]). */
+    private fun historyOf(doc: Document): SidecarHistory = histories.getOrPut(doc) { SidecarModules.history(doc) }
+
+    private fun baselineOf(doc: Document, operation: String, priority: Int): Baseline =
+        baselines.getOrPut(doc) { HashMap() }.getOrPut(operation to priority) {
+            val state = SidecarModules.instanceState(doc, operation, priority)
+            baselineCount++
+            val inHistory = state is InstanceState.Active || (state is InstanceState.Disabled && state.instance != null)
+            Baseline(
+                state = state,
+                label = try { SidecarModules.labelOf(doc, operation, priority) } catch (e: XmpFormatException) { "" },
+                blend = if (!inHistory) null else try {
+                    Masks.maskState(doc, operation, priority, formsOf(doc))?.blend?.toByteArray()
+                } catch (e: XmpFormatException) { null },
+                forms = if (!inHistory) null else try { formsOf(doc).ifEmpty { null } } catch (e: XmpFormatException) { null },
+                placeable = state == InstanceState.Absent &&
+                    try { SidecarModules.hasOrderSlot(doc, operation, priority) } catch (e: XmpFormatException) { false },
+            )
+        }
+
     private fun resolve(field: ModuleLayouts.Field, priority: Int): Resolved {
-        val bytes = effectiveBytes
-        val state = try {
-            SidecarModules.instanceState(parsedOf(bytes), field.operation, priority)
+        val base = try {
+            baselineOf(parsedOf(effectiveBytes), field.operation, priority)
         } catch (e: XmpFormatException) {
             return Resolved.Failed(EditOutcome.MALFORMED_SIDECAR)
         }
-        return when (state) {
-            is InstanceState.Active -> found(field, priority, state.instance, true, bytes)
+        return when (val state = base.state) {
+            is InstanceState.Active -> found(field, priority, state.instance, true, base)
             is InstanceState.Disabled ->
-                state.instance?.let { found(field, priority, it, false, bytes) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
+                state.instance?.let { found(field, priority, it, false, base) } ?: Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
             InstanceState.Absent -> {
                 val defaults = absentDefaults[field.operation] ?: ModuleLayouts.defaultParams(field.operation, raw, sceneReferred)
-                val placeable = try { SidecarModules.hasOrderSlot(parsedOf(bytes), field.operation, priority) } catch (e: XmpFormatException) { false }
-                if (defaults == null || priority != 0 || !placeable || defaults.size != field.size) {
+                if (defaults == null || priority != 0 || !base.placeable || defaults.size != field.size) {
                     Resolved.Failed(EditOutcome.NO_SUCH_INSTANCE)
                 } else {
                     Resolved.Found(Target(field.operation, priority, defaults, false, defaults.copyOf(), inHistory = false))
@@ -802,19 +843,11 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     private fun found(field: ModuleLayouts.Field, priority: Int, instance: ModuleInstance, enabled: Boolean,
-                        bytes: ByteArray): Resolved =
+                        base: Baseline): Resolved =
         if (!ModuleLayouts.supports(field, instance)) {
             Resolved.Failed(EditOutcome.UNSUPPORTED_MODULE_VERSION)
         } else {
-            val doc = parsedOf(bytes)
-            val label = try { SidecarModules.labelOf(doc, field.operation, priority) } catch (e: XmpFormatException) { "" }
-            val baselineBlend = try {
-                Masks.maskState(doc, field.operation, priority, formsOf(doc))?.blend?.toByteArray()
-            } catch (e: XmpFormatException) { null }
-            val baselineForms = try {
-                formsOf(doc).ifEmpty { null }
-            } catch (e: XmpFormatException) { null }
             Resolved.Found(Target(field.operation, priority, instance.params, enabled, instance.params.copyOf(),
-                baselineLabel = label, baselineBlend = baselineBlend, baselineForms = baselineForms))
+                baselineLabel = base.label, baselineBlend = base.blend?.copyOf(), baselineForms = base.forms))
         }
 }

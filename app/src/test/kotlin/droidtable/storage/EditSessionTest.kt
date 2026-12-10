@@ -603,4 +603,23 @@ class EditSessionTest {
         assertEquals(2, s.parseCount)
         assertEquals(2, s.formsCount)
     }
+
+    @Test
+    fun resolvesEachInstanceOncePerSidecarVersionAndKeepsEditsIndependent() {
+        val xmp = TestXmp.build(items = listOf(TestXmp.exposureItem(0.5f), TestXmp.localContrastItem(0.5f)))
+        val s = EditSession(openedOf(xmp))
+        repeat(3) { ModuleLayouts.ALL.forEach { f -> s.canEdit(f); s.value(f) } }
+        val perVersion = s.baselineCount
+        assertEquals(ModuleLayouts.ALL.map { it.operation }.distinct().size, perVersion)
+        // an edit does not touch the cached baseline: undoing it reads the opened value again
+        assertEquals(EditOutcome.APPLIED, s.set(ModuleLayouts.EXPOSURE, 1.5f))
+        assertEquals(1.5f, s.exposure()!!, 0f)
+        assertTrue(s.selectPendingStep(0))
+        assertEquals(0.5f, s.exposure()!!, 0f)
+        assertEquals(perVersion, s.baselineCount)
+        // a rewound baseline is a new document: resolved afresh
+        assertTrue(s.selectSavedStep(1))
+        ModuleLayouts.ALL.forEach { f -> s.value(f) }
+        assertEquals(2 * perVersion, s.baselineCount)
+    }
 }

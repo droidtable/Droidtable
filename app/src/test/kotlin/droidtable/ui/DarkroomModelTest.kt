@@ -69,6 +69,19 @@ class DarkroomModelTest {
     }
 
     @Test
+    fun setAllAppliesSeveralFieldsAsOneActionAndStopsAtTheFirstFailure() {
+        val m = model()
+        assertEquals(EditOutcome.APPLIED, m.setAll(listOf("sharpenAmount" to 1.2f, "exposureBlack" to 0.05f)))
+        val panels = m.panels()
+        assertEquals(1.2f, panels[9].sliders[1].value, 0f)
+        assertEquals(0.05f, panels[2].sliders[1].value, 0f)
+        assertEquals(listOf("sharpen", "exposure"), m.session.edits.map { it.operation })
+        assertEquals(EditOutcome.NO_SUCH_INSTANCE, m.setAll(listOf("nope" to 1f, "exposure" to 2f)))
+        assertEquals(0.5f, m.panels()[2].sliders[0].value, 0f)
+        assertEquals(EditOutcome.APPLIED, m.setAll(emptyList()))
+    }
+
+    @Test
     fun movingASliderMarksOnlyItsModuleAsEdited() {
         val m = model()
         assertEquals(EditOutcome.APPLIED, m.set("sharpenAmount", 1.2f))
