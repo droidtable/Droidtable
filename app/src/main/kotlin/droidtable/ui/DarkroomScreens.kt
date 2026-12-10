@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.HorizontalDivider
@@ -1115,10 +1116,21 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                             Icon(painterResource(R.drawable.ic_mask), "Masks of ${panel.title}" + if (active) " (active)" else "", Modifier.size(20.dp))
                         }
                     }
-                    Switch(checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available)
+                    // darktable's power button: on = highlighted like an active mask, off = the plain, dimmed icon
+                    IconToggleButton(
+                        checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available,
+                        modifier = Modifier.size(32.dp).semantics { stateDescription = if (panel.on) "On" else "Off" },
+                        colors = IconButtonDefaults.iconToggleButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_power), "Switch ${panel.title} on or off", Modifier.size(20.dp))
+                    }
                 }
             }
-            // Collapsing is visual only: the on/off switch above and the pending edits are untouched.
+            // Collapsing is visual only: the on/off button above and the pending edits are untouched.
             if (!model.expanded.isOpen(panel.id)) return@Column
             EditModuleButton(panel, model)
             if (!panel.available) Text("Not available for this photo.", style = MaterialTheme.typography.labelMedium)
