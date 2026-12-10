@@ -449,9 +449,15 @@ class DarkroomModelTest {
         val cards = m.panels().filter { it.operation == "exposure" }
         assertEquals(listOf("exposure", "exposure#1", "exposure#2"), cards.map { it.id })
         assertEquals(listOf("Exposure", "Exposure (darken hair)", "Exposure 3"), cards.map { it.title })
+        // the card shows the module's name and, in a quieter grey, the label or instance number
+        assertEquals(listOf("Exposure", "Exposure", "Exposure"), cards.map { it.name })
+        assertEquals(listOf("", "(darken hair)", "3"), cards.map { it.instanceSuffix })
         // a pending new instance has no label yet: numbered fallback
         assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
         assertEquals("Exposure 4", m.panel("exposure#3").title)
+        assertEquals("4", m.panel("exposure#3").instanceSuffix)
+        // a panel built without a name shows its whole title as the name
+        assertEquals("", ModulePanel("x", "Exposure (a)", emptyList(), edited = false).instanceSuffix)
     }
 
     @Test

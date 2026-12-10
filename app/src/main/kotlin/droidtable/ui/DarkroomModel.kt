@@ -95,9 +95,18 @@ class ModulePanel(
      * module cannot carry a mask (not in [blendingOps]) or has no instance in the history.
      */
     val mask: MaskSummary? = null,
+    /** The module's own name ([title] without the instance label or number); empty: [title] is all name. */
+    val name: String = "",
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
+
+    /**
+     * What [title] adds to the module's name: the instance label (`(label)`) or number (`2`), which the card shows
+     * in a quieter color, like desktop's module header; empty for a plain module.
+     */
+    val instanceSuffix: String
+        get() = if (name.isEmpty() || !title.startsWith(name)) "" else title.removePrefix(name).trim()
 }
 
 /**
@@ -353,6 +362,7 @@ class DarkroomModel(val session: EditSession) {
                     canEditWaveletCurves = m.id == DENOISEPROFILE && editable &&
                         sliders.firstOrNull { it.field == ModuleLayouts.DN_WAVELET_COLOR_MODE }?.visible == true,
                     mask = if (EngineProtocol.MASKS_SUPPORTED) maskSummary(m.operation, instance) else null,
+                    name = m.title,
                 )
             }
         }

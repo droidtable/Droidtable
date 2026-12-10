@@ -106,6 +106,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import droidtable.R
@@ -1088,8 +1091,16 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                // the instance label or number in a quieter grey than the module's name, like desktop's header
+                val suffix = panel.instanceSuffix
+                val suffixColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 Text(
-                    panel.title + if (panel.edited) " *" else "", style = MaterialTheme.typography.titleMedium,
+                    buildAnnotatedString {
+                        append(if (suffix.isEmpty()) panel.title else panel.name)
+                        if (suffix.isNotEmpty()) withStyle(SpanStyle(color = suffixColor)) { append(" $suffix") }
+                        if (panel.edited) append(" *")
+                    },
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f).clickable { model.toggleModuleExpanded(panel.id) }.padding(vertical = 8.dp)
                         .semantics { stateDescription = if (model.expanded.isOpen(panel.id)) "Expanded" else "Collapsed" },
                 )
