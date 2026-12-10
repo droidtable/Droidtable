@@ -3,7 +3,9 @@ package droidtable.ui
 
 import droidtable.storage.ModuleLayouts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ValueEntryTest {
@@ -14,6 +16,12 @@ class ValueEntryTest {
         assertEquals(-3f, ValueEntry.parse("-3", -3f, 4f)!!, 0f) // range ends are allowed
         assertEquals(4f, ValueEntry.parse("4", -3f, 4f)!!, 0f)
         listOf("", "abc", "NaN", "Infinity", "-3.1", "4.1").forEach { assertNull(it, ValueEntry.parse(it, -3f, 4f)) }
+    }
+
+    @Test
+    fun onlyNumberCharactersCanBeTyped() {
+        listOf("", "1", "-3", "12,5", "0.25", "-", ".").forEach { assertTrue(it, ValueEntry.typeable(it)) }
+        listOf("abc", "1a", "1e3", " 5", "+2", "NaN").forEach { assertFalse(it, ValueEntry.typeable(it)) }
     }
 
     @Test
