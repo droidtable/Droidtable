@@ -37,8 +37,8 @@ class ValueEntryTest {
     fun everyModuleSliderReachesItsHardRangeBeyondTheSoftRange() {
         // numeric entry is available for all sliders; it goes through SliderModel.parseValue
         val hue = SliderModel(ModuleLayouts.PRIM_RED_HUE, 0f, enabled = true)
-        assertEquals(2f, hue.parseValue("2")!!, 0f) // beyond the ±20° soft range
-        assertNull(hue.parseValue("4"))
+        assertEquals(Math.toRadians(90.0).toFloat(), hue.parseValue("90")!!, 1e-6f) // degrees, beyond the ±20° soft range
+        assertNull(hue.parseValue("181"))
         val exposure = SliderModel(ModuleLayouts.EXPOSURE, 0f, enabled = true)
         assertEquals(-3f, exposure.parseValue("-3")!!, 0f)
     }

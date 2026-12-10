@@ -959,21 +959,25 @@ object ModuleLayouts {
      * RGB primaries (primaries v1, 32 bytes, darktable 5.6.2 primaries.c): the achromatic tint's hue/purity and the
      * per-channel hue/purity of red, green and blue. The tracks are darktable's: a hue slider shows the work profile's
      * primary rotated across the slider, a purity slider white to the rotated primary (see PrimariesGradient). The
-     * per-channel sliders have darktable's soft ranges, ±20° hue and 50..150 % purity.
+     * per-channel sliders have darktable's soft ranges, ±20° hue and 50..150 % purity, and its units: hues in degrees
+     * (factor RAD_2_DEG, 1 digit), the per-channel purities in percent with offset -100 (1.0 shows +0 %), the tint
+     * purity in percent (soft range 0..20 %).
      */
     private fun pr(
         offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
-        softMin: Float = min, softMax: Float = max,
+        softMin: Float = min, softMax: Float = max, displayScale: Float = 1f, displayOffset: Float = 0f,
     ) = Field("primaries", 1, 32, offset, id = id, label = label, min = min, max = max, neutral = neutral,
-        softMin = softMin, softMax = softMax)
+        softMin = softMin, softMax = softMax, decimals = 1, displayScale = displayScale, displayOffset = displayOffset)
 
     private val PI = Math.PI.toFloat()
     private val HUE_SOFT = Math.toRadians(20.0).toFloat()
-    private fun prHue(offset: Int, id: String, label: String) = pr(offset, id, label, -PI, PI, 0f, -HUE_SOFT, HUE_SOFT)
-    private fun prPurity(offset: Int, id: String, label: String) = pr(offset, id, label, 0.01f, 5f, 1f, 0.5f, 1.5f)
+    private fun prHue(offset: Int, id: String, label: String) =
+        pr(offset, id, label, -PI, PI, 0f, -HUE_SOFT, HUE_SOFT, displayScale = RAD_2_DEG)
+    private fun prPurity(offset: Int, id: String, label: String) =
+        pr(offset, id, label, 0.01f, 5f, 1f, 0.5f, 1.5f, displayScale = 100f, displayOffset = -100f)
 
-    val PRIM_TINT_HUE = pr(0, "primTintHue", "Tint hue", -PI, PI, 0f)
-    val PRIM_TINT_PURITY = pr(4, "primTintPurity", "Tint purity", 0f, 0.99f, 0f)
+    val PRIM_TINT_HUE = pr(0, "primTintHue", "Tint hue", -PI, PI, 0f, displayScale = RAD_2_DEG)
+    val PRIM_TINT_PURITY = pr(4, "primTintPurity", "Tint purity", 0f, 0.99f, 0f, softMax = 0.2f, displayScale = 100f)
     val PRIM_RED_HUE = prHue(8, "primRedHue", "Red hue")
     val PRIM_RED_PURITY = prPurity(12, "primRedPurity", "Red purity")
     val PRIM_GREEN_HUE = prHue(16, "primGreenHue", "Green hue")

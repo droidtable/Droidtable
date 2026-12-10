@@ -6,6 +6,7 @@ import droidtable.ui.SliderModel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,6 +98,28 @@ class PrimariesTest {
             assertEquals(1.5f, it.softMax, 0f)
         }
         assertEquals(ModuleLayouts.PRIM_TINT_HUE.min, ModuleLayouts.PRIM_TINT_HUE.softMin, 0f)
-        assertEquals(ModuleLayouts.PRIM_TINT_PURITY.max, ModuleLayouts.PRIM_TINT_PURITY.softMax, 0f)
+        // primaries.c gui_init: dt_bauhaus_slider_set_soft_range(achromatic_tint_purity, 0, 0.2)
+        assertEquals(0f, ModuleLayouts.PRIM_TINT_PURITY.softMin, 0f)
+        assertEquals(0.2f, ModuleLayouts.PRIM_TINT_PURITY.softMax, 0f)
+    }
+
+    @Test
+    fun unitsMatchDarktable() {
+        // hues in degrees with one digit (factor RAD_2_DEG), per-channel purities in percent with offset -100,
+        // the tint purity in percent (primaries.c _setup_hue_slider / _setup_purity_slider / gui_init)
+        val deg = (180.0 / Math.PI).toFloat()
+        listOf(ModuleLayouts.PRIM_TINT_HUE, ModuleLayouts.PRIM_RED_HUE, ModuleLayouts.PRIM_GREEN_HUE, ModuleLayouts.PRIM_BLUE_HUE).forEach {
+            assertEquals(it.id, deg, it.displayScale, 1e-4f)
+            assertEquals(it.id, 1, it.decimals)
+        }
+        assertEquals("180.0", SliderModel(ModuleLayouts.PRIM_TINT_HUE, Math.PI.toFloat(), enabled = true).valueText)
+        assertEquals(Math.PI.toFloat(), SliderModel(ModuleLayouts.PRIM_TINT_HUE, 0f, enabled = true).parseValue("180")!!, 1e-5f)
+        assertNull(SliderModel(ModuleLayouts.PRIM_TINT_HUE, 0f, enabled = true).parseValue("181"))
+        listOf(ModuleLayouts.PRIM_RED_PURITY, ModuleLayouts.PRIM_GREEN_PURITY, ModuleLayouts.PRIM_BLUE_PURITY).forEach {
+            assertEquals(100f, it.displayScale, 0f)
+            assertEquals(-100f, it.displayOffset, 0f)
+        }
+        assertEquals("0.0", SliderModel(ModuleLayouts.PRIM_RED_PURITY, 1f, enabled = true).valueText)
+        assertEquals("10.0", SliderModel(ModuleLayouts.PRIM_TINT_PURITY, 0.1f, enabled = true).valueText)
     }
 }
