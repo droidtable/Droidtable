@@ -170,7 +170,9 @@ private val OPTIONS = listOf(
 private fun ColorEqualizerGraph(panel: ModulePanel, model: DarkroomViewModel, channel: String) {
     val slider = { f: ModuleLayouts.Field -> panel.sliders.first { it.field == f } }
     val nodes = ModuleLayouts.ceNodes(channel).map(slider)
-    val values = nodes.map { it.value }
+    // a node being dragged: its value until the finger lifts, then one edit (and one preview render)
+    var dragNode by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    val values = nodes.mapIndexed { k, n -> dragNode?.takeIf { it.first == k }?.second ?: n.value }
     val smoothing = slider(ModuleLayouts.CE_SMOOTHING_HUE).value
     val hueShift = slider(ModuleLayouts.CE_HUE_SHIFT).value
     val enabled = nodes.all { it.enabled }
@@ -242,11 +244,13 @@ private fun ColorEqualizerGraph(panel: ModulePanel, model: DarkroomViewModel, ch
                     onNode = ColorEqualizerGeometry.onNode(down.position.y - inset, pts[selected].second * gh, epsilon)
                     if (!onNode) return@awaitEachGesture
                     val field = currentNodes[selected].field.id
+                    val node = selected
                     drag(down.id) { change ->
                         change.consume()
-                        val value = ColorEqualizerGeometry.valueAt(currentChannel, (change.position.y - inset) / gh)
-                        model.setSlider(field, value, panel.instance)
+                        dragNode = node to ColorEqualizerGeometry.valueAt(currentChannel, (change.position.y - inset) / gh)
                     }
+                    dragNode?.let { (_, value) -> model.setSlider(field, value, panel.instance) }
+                    dragNode = null
                     onNode = false // no hover on a touch screen: the highlight ends with the touch
                 }
             },

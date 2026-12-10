@@ -148,7 +148,9 @@ fun ToneEqualGraph(panel: ModulePanel, model: DarkroomViewModel, modifier: Modif
     val hist = remember(extended) { extended?.let(ToneEqualGeometry::graphHistogram) }
     val deciles = remember(extended) { extended?.takeIf { it.sum() > 0 }?.let(ToneEqualGeometry::deciles) }
     val bands = ModuleLayouts.TE_BANDS
-    val bandValues = bands.map { sliderValue(it) }
+    // a band being dragged: its value until the finger lifts, then one edit (and one preview render)
+    var dragBand by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    val bandValues = bands.mapIndexed { i, b -> dragBand?.takeIf { it.first == i }?.second ?: sliderValue(b) }
     val factors = remember(bandValues, sigma) { ToneEqualGeometry.solveFactors(bandValues, sigma) }
     val lut = remember(factors, sigma) { factors?.let { ToneEqualGeometry.curveLut(it, sigma) } }
     val measurer = rememberTextMeasurer()
@@ -169,8 +171,10 @@ fun ToneEqualGraph(panel: ModulePanel, model: DarkroomViewModel, modifier: Modif
                     grabbed = idx
                     drag(down.id) { change ->
                         change.consume()
-                        model.setSlider(bands[idx].id, ToneEqualGeometry.bandValueFromY(change.position.y, frame.top, frame.height), panel.instance)
+                        dragBand = idx to ToneEqualGeometry.bandValueFromY(change.position.y, frame.top, frame.height)
                     }
+                    dragBand?.let { (_, value) -> model.setSlider(bands[idx].id, value, panel.instance) }
+                    dragBand = null
                     grabbed = -1
                 }
             },
