@@ -420,7 +420,7 @@ disabled with a note (capability bit). App otherwise unchanged.
   local (unpushed) tag `droidtable-5.6.2-dd.34` created in the fork worktree for
   `New-EnginePackage.ps1 -AllowUnpublished`.
 
-### M3b — Usable path and brush tools (implemented 2026-11-25, pending the owner's phone check)
+### M3b — Usable path and brush tools (implemented 2026-11-25, the owner's phone check passed 2026-12-11)
 
 Before: path and brush are created by one drag as a straight two-point stroke
 (`MaskShapes.strokePoints`, controls at a third, border 0.02). A path cannot get
