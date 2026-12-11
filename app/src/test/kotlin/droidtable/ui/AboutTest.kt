@@ -37,6 +37,7 @@ class AboutTest {
     fun listsTheAppTheEngineAndItsDependenciesWithTheirLicenseTexts() {
         val info = AboutLoader.load(full, "1.0")
         assertEquals("1.0", info.appVersion)
+        assertEquals("https://droidtable.org", AboutLoader.WEBSITE)
         assertEquals("5.6.2-dd.51", info.engineVersion)
         assertEquals("5.6.2+12~gdddf6ace04", info.darktableVersion)
         assertEquals("droidtable-engine/SOURCES.md", info.sourcesPath)

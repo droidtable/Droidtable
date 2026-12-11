@@ -25,6 +25,8 @@ data class AboutInfo(
 object AboutLoader {
     const val ENGINE = "droidtable-engine"
     const val OWN = "about"
+    /** The project website, linked under the About screen's headline. */
+    const val WEBSITE = "https://droidtable.org"
 
     fun load(assets: AssetSource, appVersion: String): AboutInfo {
         val manifest = try {

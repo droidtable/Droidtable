@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.ui
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import droidtable.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +57,17 @@ fun AboutScreen(onClose: () -> Unit) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
     }
     val info by produceState<AboutInfo?>(null) { value = withContext(Dispatchers.IO) { AboutLoader.load(assets, version) } }
+    // the launcher icon is adaptive (mipmap-anydpi), which painterResource cannot load: draw the drawable once
+    val appIcon = remember {
+        runCatching {
+            val d = context.getDrawable(R.mipmap.ic_launcher_round)!!
+            val size = (48 * context.resources.displayMetrics.density).toInt()
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, size, size)
+            d.draw(Canvas(bitmap))
+            bitmap.asImageBitmap()
+        }.getOrNull()
+    }
     var shown by remember { mutableStateOf<Pair<String, String>?>(null) }
     BackHandler { if (shown != null) shown = null else onClose() }
     val open = shown
@@ -57,7 +80,21 @@ fun AboutScreen(onClose: () -> Unit) {
         val about = info ?: return@Column
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item {
-                Text("Droidtable ${about.appVersion}", style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    appIcon?.let { Image(it, "Droidtable icon", Modifier.padding(end = 12.dp).size(48.dp)) }
+                    Text("Droidtable ${about.appVersion}", style = MaterialTheme.typography.headlineSmall)
+                }
+                Text(
+                    buildAnnotatedString {
+                        withLink(
+                            LinkAnnotation.Url(
+                                AboutLoader.WEBSITE,
+                                TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)),
+                            ),
+                        ) { append(AboutLoader.WEBSITE.removePrefix("https://")) }
+                    },
+                    Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyLarge,
+                )
                 val engine = listOfNotNull(
                     about.engineVersion?.let { "Engine $it" },
                     about.darktableVersion?.let { "darktable $it" },
