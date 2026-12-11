@@ -37,6 +37,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -152,11 +155,17 @@ fun FilmicPanel(panel: ModulePanel, model: DarkroomViewModel, modifier: Modifier
                 ) {
                     Text("display highlight reconstruction mask", Modifier.weight(1f), fontSize = FM_TEXT, color = DarktableColors.bauhausFg)
                     val shown = model.filmicMaskPanel == panel.id
+                    // the module power button's toggle style: highlighted when on, the plain dimmed icon when off
                     IconToggleButton(
                         checked = shown, onCheckedChange = { model.toggleFilmicMask(panel.id) }, enabled = panel.available && panel.on,
+                        modifier = Modifier.size(32.dp).semantics { stateDescription = if (shown) "On" else "Off" },
+                        colors = IconButtonDefaults.iconToggleButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     ) {
-                        Icon(painterResource(R.drawable.ic_mask_show), "Display highlight reconstruction mask" + if (shown) " (on)" else "",
-                            Modifier.size(20.dp), tint = if (shown) DarktableColors.bauhausFg else DarktableColors.bauhausFg.copy(alpha = 0.5f))
+                        Icon(painterResource(R.drawable.ic_mask_show), "Display highlight reconstruction mask", Modifier.size(20.dp))
                     }
                 }
             }
