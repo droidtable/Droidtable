@@ -82,6 +82,32 @@ class PhotoFolderTest {
     }
 
     @Test
+    fun everyVersionHasItsOwnThumbnailKeyAndThePrimaryKeepsTheImageFile() {
+        val items = PhotoFolder.items(
+            listOf(
+                file("IMG_1.CR2"), file("IMG_1.CR2.XMP"), file("IMG_1_01.CR2.xmp"), file("IMG_1_02.CR2.xmp"),
+                file("IMG_2.CR2"), file("IMG_0001_01.CR2"), file("IMG_0001_01.CR2.xmp"),
+            ),
+        )
+        val byName = items.associateBy { it.displayName }
+        assertEquals(
+            mapOf("IMG_1.CR2" to false, "IMG_1_01.CR2" to true, "IMG_1_02.CR2" to true, "IMG_2.CR2" to false, "IMG_0001_01.CR2" to false),
+            byName.mapValues { it.value.isDuplicate },
+        )
+        // the primary (a case-changed exact sidecar too) and a photo without sidecar keep the image file as key, so
+        // their stored thumbnails survive creating or deleting the sidecar; duplicates use their own sidecar
+        assertEquals(
+            mapOf(
+                "IMG_1.CR2" to "content://x/IMG_1.CR2", "IMG_1_01.CR2" to "content://x/IMG_1_01.CR2.xmp",
+                "IMG_1_02.CR2" to "content://x/IMG_1_02.CR2.xmp", "IMG_2.CR2" to "content://x/IMG_2.CR2",
+                "IMG_0001_01.CR2" to "content://x/IMG_0001_01.CR2",
+            ),
+            byName.mapValues { it.value.thumbnailKey },
+        )
+        assertEquals(items.size, items.map { it.thumbnailKey }.toSet().size)
+    }
+
+    @Test
     fun anExactSidecarOfAnUnderscoreNumberedImageWinsOverTheDuplicatePattern() {
         val items = PhotoFolder.items(
             listOf(file("IMG_0001.CR2"), file("IMG_0001_01.CR2"), file("IMG_0001_01.CR2.xmp"), file("IMG_0001_02.CR2.xmp")),

@@ -15,6 +15,16 @@ data class PhotoItem(val raw: FolderEntry, val sidecar: FolderEntry?) {
 
     /** Identity of the tile and the engine session: the sidecar document when there is one (duplicates share the RAW). */
     val key: String get() = sidecar?.uri ?: raw.uri
+
+    /** True for darktable's duplicate versions (`<name>_NN.<ext>.xmp`), which share the image file with its primary. */
+    val isDuplicate: Boolean get() = sidecar != null && !sidecar.name.equals(raw.name + ".xmp", ignoreCase = true)
+
+    /**
+     * The lighttable thumbnail's store key: the image file for the primary version (stored thumbnails keep working
+     * when its sidecar is created or deleted), the duplicate's own sidecar for a duplicate, so every version shows its
+     * own edits instead of sharing the primary's thumbnail.
+     */
+    val thumbnailKey: String get() = if (isDuplicate) sidecar!!.uri else raw.uri
 }
 
 /**

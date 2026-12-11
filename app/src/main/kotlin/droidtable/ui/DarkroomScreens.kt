@@ -265,7 +265,7 @@ private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Un
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
-    val thumbnail by produceState<Bitmap?>(null, photo.raw.uri, model.thumbnailRevision) {
+    val thumbnail by produceState<Bitmap?>(null, photo.thumbnailKey, model.thumbnailRevision) {
         value = model.thumbnail(photo)
         // placeholder: a RAW without any decodable preview gets a small engine render stored for next time
         if (value == null) model.ensureThumbnail(photo)

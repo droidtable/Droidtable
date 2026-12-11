@@ -819,7 +819,14 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * preview; `null` if neither exists. The tiles key their load on [thumbnailRevision], so a freshly stored
      * thumbnail shows up without any other refresh.
      */
-    suspend fun thumbnail(photo: PhotoItem): Bitmap? = thumbnails.load(photo.raw.uri, isRaw = PhotoFolder.isRaw(photo.raw.name))
+    suspend fun thumbnail(photo: PhotoItem): Bitmap? {
+        val bitmap = thumbnails.load(photo.thumbnailKey, isRaw = PhotoFolder.isRaw(photo.raw.name), source = photo.raw.uri)
+        // a duplicate has its own history: without a stored render of it the image's embedded preview would show
+        // the unedited photo, so it is rendered once with its sidecar (also repairs versions saved while all
+        // versions shared one thumbnail)
+        if (photo.isDuplicate && !thumbnails.hasStored(photo.thumbnailKey)) ensureThumbnail(photo)
+        return bitmap
+    }
 
     /** Bumped whenever a new thumbnail is stored; the Lighttable tiles key their load on it. */
     var thumbnailRevision by mutableStateOf(0)
@@ -828,6 +835,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private var thumbnailSavePending = false
     /** RAW URIs whose lighttable thumbnail the engine is currently rendering (the tier-2 fallback). */
     private val generatingThumbnails = HashSet<String>()
+    /** Thumbnail keys whose engine render failed; not retried in this run (every stored thumbnail re-asks all tiles). */
+    private val failedThumbnails = HashSet<String>()
 
     /**
      * Tier-2 thumbnail for a RAW tile that showed a placeholder (no stored thumbnail, no embedded preview, not an
@@ -837,9 +846,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      */
     fun ensureThumbnail(photo: PhotoItem) {
         if (!PhotoFolder.isRaw(photo.raw.name)) return
-        val uri = photo.raw.uri
+        // the render applies this version's sidecar, so it is stored under the version's own key
+        val uri = photo.thumbnailKey
         synchronized(generatingThumbnails) {
-            if (uri in generatingThumbnails) return
+            if (uri in generatingThumbnails || uri in failedThumbnails) return
             generatingThumbnails += uri
         }
         viewModelScope.launch {
@@ -848,9 +858,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val bitmap = renderSmallThumbnail(photo) ?: return@withContext false
                     thumbnails.save(uri, bitmap)
                 }
-                if (stored) thumbnailRevision++
+                if (stored) thumbnailRevision++ else synchronized(generatingThumbnails) { failedThumbnails += uri }
             } catch (_: Exception) {
-                // the placeholder simply stays
+                // the placeholder (or the embedded preview) simply stays
+                synchronized(generatingThumbnails) { failedThumbnails += uri }
             } finally {
                 synchronized(generatingThumbnails) { generatingThumbnails -= uri }
             }
@@ -903,8 +914,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val ready = preview as? DarkroomPreview.Ready ?: return
         viewModelScope.launch {
             // compressing and writing the JPEG must not run on the main thread
-            val stored = withContext(Dispatchers.IO) { thumbnails.save(photo.raw.uri, ready.bitmap) }
-            if (stored && model != null && current?.raw?.uri == photo.raw.uri) thumbnailRevision++
+            val stored = withContext(Dispatchers.IO) { thumbnails.save(photo.thumbnailKey, ready.bitmap) }
+            if (stored && model != null && current?.key == photo.key) thumbnailRevision++
         }
     }
 
@@ -940,11 +951,21 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val outcome = withContext(Dispatchers.IO) { duplicateBlocking(chosen, photo, mode) }
             busy = false
             message = outcome.second
-            if (outcome.first) reloadListing()
+            val created = outcome.third
+            if (created != null) {
+                reloadListing()
+                // a duplicate with the copied edits starts with their thumbnail; "original" shows the unedited image
+                if (mode == DuplicateMode.IMAGE) {
+                    folderPhotos.firstOrNull { it.raw.uri == photo.raw.uri && it.sidecar?.name == created }?.let { copy ->
+                        if (withContext(Dispatchers.IO) { thumbnails.copy(photo.thumbnailKey, copy.thumbnailKey) }) thumbnailRevision++
+                    }
+                }
+            }
         }
     }
 
-    private fun duplicateBlocking(chosen: SafPhotoFolder, photo: PhotoItem, mode: DuplicateMode): Pair<Boolean, String> {
+    /** Creates the duplicate sidecar: (success, message, the created sidecar's name). */
+    private fun duplicateBlocking(chosen: SafPhotoFolder, photo: PhotoItem, mode: DuplicateMode): Triple<Boolean, String, String?> {
         try {
         val bytes = when (mode) {
             DuplicateMode.IMAGE -> {
@@ -952,7 +973,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 if (location.stat() != null) location.read() else defaultSidecarBytes(photo)
             }
             DuplicateMode.ORIGINAL -> defaultSidecarBytes(photo)
-        } ?: return Pair(false, "The engine could not create the default sidecar.")
+        } ?: return Triple(false, "The engine could not create the default sidecar.", null)
         // A provider renames on a name conflict; then the name was taken and we retry with the next index.
         var lastError = ""
         for (attempt in 1..5) {
@@ -960,15 +981,15 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             val name = Duplicates.sidecarName(photo.raw.name, Duplicates.nextIndex(photo.raw.name, names))
             try {
                 chosen.createFile(name, bytes)
-                return Pair(true, "Created $name" + if (mode == DuplicateMode.ORIGINAL) " (default history)" else "")
+                return Triple(true, "Created $name" + if (mode == DuplicateMode.ORIGINAL) " (default history)" else "", name)
             } catch (e: IOException) {
                 lastError = e.message ?: "create failed"
                 if (!lastError.contains("already exists")) throw e
             }
         }
-        return Pair(false, "Could not create a duplicate sidecar: $lastError")
+        return Triple(false, "Could not create a duplicate sidecar: $lastError", null)
         } catch (e: Exception) {
-            return Pair(false, "Duplicate failed: ${e.message ?: e.javaClass.simpleName}")
+            return Triple(false, "Duplicate failed: ${e.message ?: e.javaClass.simpleName}", null)
         }
     }
 
@@ -1016,7 +1037,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             message = outcome.second
             if (outcome.first) {
                 if (current?.key == photo.key) closePhoto()
-                thumbnails.invalidate(photo.raw.uri)
+                thumbnails.invalidate(photo.thumbnailKey)
                 thumbnailRevision++
                 reloadListing()
             }

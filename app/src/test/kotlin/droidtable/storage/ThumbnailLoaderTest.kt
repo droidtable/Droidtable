@@ -93,6 +93,31 @@ class ThumbnailLoaderTest {
     }
 
     @Test
+    fun versionsOfOneImageKeepTheirOwnThumbnailsAndFallBackToTheSharedImage() {
+        provider.add("IMG_5.CR2", raw(jpeg(400, 200), orientation = 1))
+        val image = uri("IMG_5.CR2")
+        val duplicate = uri("IMG_5_01.CR2.xmp")
+        // the primary's saved edit
+        val edited = Bitmap.createBitmap(300, 150, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        assertTrue(storeLoader.save(image, edited))
+        // a duplicate without its own thumbnail shows the image's embedded preview, not the primary's edit
+        val fromImage = runBlocking { storeLoader.load(duplicate, source = image) }!!
+        assertEquals(400, fromImage.width)
+        // its own saved edit then wins, and the primary keeps its thumbnail
+        val dupEdit = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        assertTrue(storeLoader.save(duplicate, dupEdit))
+        assertEquals(200, runBlocking { storeLoader.load(duplicate, source = image) }!!.width)
+        assertEquals(300, runBlocking { storeLoader.load(image) }!!.width)
+        // a new duplicate with the copied edits starts with the source's thumbnail
+        val second = uri("IMG_5_02.CR2.xmp")
+        assertTrue(storeLoader.copy(image, second))
+        assertEquals(300, runBlocking { storeLoader.load(second, source = image) }!!.width)
+        assertFalse(storeLoader.copy(uri("none.CR2"), uri("x.xmp")))
+        assertTrue(storeLoader.invalidate(second))
+        assertEquals(400, runBlocking { storeLoader.load(second, source = image) }!!.width)
+    }
+
+    @Test
     fun theSecondLoadComesFromTheCache() {
         provider.add("IMG_4.CR2", raw(jpeg(400, 200), orientation = 1))
         val first = runBlocking { loader.load(uri("IMG_4.CR2")) }

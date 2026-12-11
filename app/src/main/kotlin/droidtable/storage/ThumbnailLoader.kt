@@ -40,12 +40,16 @@ class ThumbnailLoader(
     private val withoutPreview = HashSet<String>()
     private val gate = Semaphore(2)
 
-    /** The thumbnail at [uri] — the stored one when there is one, else the source's own — or `null` when neither decodes. */
-    suspend fun load(uri: String, isRaw: Boolean = true): Bitmap? {
-        cache.get(uri)?.let { return it }
-        if (synchronized(withoutPreview) { uri in withoutPreview }) return null
-        val decoded = withContext(Dispatchers.IO) { gate.withPermit { store?.load(uri, targetPx) ?: decode(Uri.parse(uri), isRaw) } }
-        if (decoded != null) cache.put(uri, decoded) else synchronized(withoutPreview) { withoutPreview += uri }
+    /**
+     * The thumbnail stored under [key] when there is one, else the source's own (decoded from [source], the image
+     * file; it defaults to [key] — a duplicate's key is its sidecar, its source the shared RAW) — or `null` when
+     * neither decodes.
+     */
+    suspend fun load(key: String, isRaw: Boolean = true, source: String = key): Bitmap? {
+        cache.get(key)?.let { return it }
+        if (synchronized(withoutPreview) { key in withoutPreview }) return null
+        val decoded = withContext(Dispatchers.IO) { gate.withPermit { store?.load(key, targetPx) ?: decode(Uri.parse(source), isRaw) } }
+        if (decoded != null) cache.put(key, decoded) else synchronized(withoutPreview) { withoutPreview += key }
         return decoded
     }
 
@@ -69,6 +73,20 @@ class ThumbnailLoader(
         cache.remove(uri)
         synchronized(withoutPreview) { withoutPreview -= uri }
         return store?.delete(uri) ?: false
+    }
+
+    fun hasStored(key: String): Boolean = store?.has(key) ?: false
+
+    /**
+     * Gives [to] a copy of [from]'s stored thumbnail (a new duplicate that copies the edits starts with their look);
+     * false when [from] has none.
+     */
+    fun copy(from: String, to: String): Boolean {
+        val bytes = store?.loadBytes(from) ?: return false
+        if (!store.saveBytes(to, bytes)) return false
+        cache.remove(to)
+        synchronized(withoutPreview) { withoutPreview -= to }
+        return true
     }
 
     internal fun decode(uri: Uri, isRaw: Boolean = true): Bitmap? = try {
