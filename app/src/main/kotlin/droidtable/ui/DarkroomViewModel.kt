@@ -324,8 +324,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val pending = model?.let { zoomNeeded(it, it.session.edits) } != null
+        // detach before cancelling: on Main.immediate the cancelled job's finally runs inside cancel(), and it must
+        // not see itself as the current job and clear the status of this newer request (every pan frame lands here)
+        val old = zoomJob
+        zoomJob = null
+        old?.cancel()
         zoomUpdating = pending
-        zoomJob?.cancel()
         if (!pending) return
         zoomJob = viewModelScope.launch {
             try {
