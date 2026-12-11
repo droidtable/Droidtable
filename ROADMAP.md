@@ -84,7 +84,7 @@ Product (Step 5):
 - Release preparation: the About screen is done 2026-12-11 (Settings > "About Droidtable and licenses": app and engine
   versions, the GPL notice, the engine package's SOURCES.md as "Corresponding source", and every component with its
   license text — Droidtable, darktable, the Lensfun database, the 32 engine dependencies, the NDK runtime, AndroidX/
-  Compose/Kotlin (Apache-2.0) and the icons (CC0-1.0); `AboutLoader`/`AboutTest`, pending the owner's phone check).
+  Compose/Kotlin (Apache-2.0) and the icons (CC0-1.0); with the app icon and a droidtable.org link; `AboutLoader`/`AboutTest`; the owner's phone check passed 2026-12-11).
   Fixed with it: `New-EnginePackage.ps1` collected no dependency copyright files since the vcpkg triplet rename (it
   looked for `*_arm64-android-droidtable.list`, the install has `-darkdroid`); it now matches any arm64-android list,
   fails when there is none, and the package carries all 36 license files again. Still open: a release build type and
