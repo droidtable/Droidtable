@@ -384,8 +384,8 @@ passed (2026-12-09); the tag (annotated) is pushed to the fork and pinned in `co
 Adapter-only change (local tag `droidtable-5.6.2-dd.50` on `dddf6ace04`; the fork is unchanged): `dd_host_render_region`
 renders only the visible rectangle at the zoom scale on a second cached pipe, like desktop's full pipe, with its JNI
 binding `renderRegion` for app protocol 19. Details in `native/host/README.md` ("Zoomed view"). Proof:
-`tools/Test-HostRegion.ps1`; phone `tools/Test-AndroidRegion.ps1`. Push the tag and pin it after the owner's phone
-check.
+`tools/Test-HostRegion.ps1`; phone `tools/Test-AndroidRegion.ps1`. The owner's phone check passed (2026-12-10); the tag (annotated) is pushed to the
+fork (2026-12-11), superseded as the pin by dd.51.
 
 ## Filmic highlight mask from the pipe piece (dd.51, 2026-12-11)
 
@@ -394,4 +394,5 @@ Adapter-only change (local tag `droidtable-5.6.2-dd.51` on `dddf6ace04`; the for
 the preview dev module's params, which keep the defaults when filmic comes from the sidecar history (the app's reopened
 session), so the threshold slider had no effect on the mask. No new calls, app protocol stays 19. Proof:
 `tools/Test-HostFilmic.ps1` (new: mask follows the threshold, mask from history equals mask from edits); phone check
-by hand on the Fairphone 6. Push the tag and pin it after the owner's phone check, together with dd.50.
+by hand on the Fairphone 6. The owner's phone check passed (2026-12-11); the tag (annotated) is pushed to the fork and pinned
+in `compatibility/darktable-target.json`.
