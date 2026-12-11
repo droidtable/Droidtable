@@ -1179,7 +1179,7 @@ Consequences to plan (not decided yet):
   the image file for the primary version (existing thumbnails stay valid), the duplicate's own sidecar for a duplicate —
   while the embedded preview still comes from the shared RAW; "Duplicate image" copies the source's stored thumbnail, and
   a duplicate without a stored one is rendered once with its own sidecar in the background (also repairs versions saved
-  while all shared one thumbnail). JVM-tested in `PhotoFolderTest` and `ThumbnailLoaderTest`; pending the owner's phone check.
+  while all shared one thumbnail). JVM-tested in `PhotoFolderTest` and `ThumbnailLoaderTest`; the owner's phone check passed 2026-12-11.
 - [x] "Open with" for RAW files (design, 2026-11-14; done 2026-11-25): add an `ACTION_VIEW` intent-filter to `MainActivity` in
   `app/src/main/AndroidManifest.xml` — `android:exported="true"` (already), `launchMode="singleTask"`, categories
   `DEFAULT` + `BROWSABLE`, schemes `content` and `file`, `host="*"`, `mimeType` `image/*` and
