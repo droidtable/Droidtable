@@ -74,7 +74,19 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     private fun maskable(target: Target, operation: String, priority: Int): Boolean =
         operation !in ModuleLayouts.DEPRECATED_OPERATIONS &&
             (target.inHistory ||
-                (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation)))
+                (!target.inHistory && target.explicit == true && priority == 0 && ModuleLayouts.canAddAbsent(operation)) ||
+                isNewInstance(target, priority))
+
+    /**
+     * A further instance added in this session ([addInstance]; resolve never yields an absent instance above 0): the
+     * engine duplicates the module with darktable's default blend, so it takes a mask edit like a turned-on module.
+     */
+    private fun isNewInstance(target: Target, priority: Int): Boolean =
+        !target.inHistory && target.explicit == true && priority > 0
+
+    /** Whether (operation, priority) is an instance added in this session that the opened history lacks. */
+    fun isNewInstance(operation: String, priority: Int): Boolean =
+        targets[operation to priority]?.let { isNewInstance(it, priority) } ?: false
 
     private class Target(
         val operation: String,

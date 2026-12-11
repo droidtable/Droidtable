@@ -920,6 +920,10 @@ class DarkroomModel(val session: EditSession) {
         if (pending != null && priority == 0 && ModuleLayouts.canAddAbsent(operation)) {
             return MaskState(BlendParams.parse(session.defaultBlend(operation)), null, emptyList())
         }
+        // an instance added in this session (the card's "+") likewise: it is masked before any save
+        if (session.isNewInstance(operation, priority)) {
+            return MaskState(BlendParams.parse(session.defaultBlend(operation)), null, emptyList())
+        }
         return null
     }
 
@@ -960,10 +964,10 @@ class DarkroomModel(val session: EditSession) {
         val state = maskStateOf(operation, priority) ?: return null
         val pending = session.pendingEdit(operation, priority)
         val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
-        // a turned-on instance the history lacks starts with no forms; the sidecar's form snapshot belongs
-        // to whichever instance last wrote a mask
-        val forms = pending?.masks
-            ?: if (session.maskState(operation, priority) != null) session.effectiveForms() else emptyList()
+        // the editor holds the image's complete form list (the accept replaces the whole set, which darktable's
+        // masks history snapshots for every item), so an instance without forms of its own — a turned-on module or a
+        // new instance — starts from the effective set too; its default blend (mask_id 0) selects no group
+        val forms = pending?.masks ?: session.effectiveForms()
         return MaskEditor(operation, priority, blendBytes, forms)
     }
 

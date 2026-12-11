@@ -700,4 +700,36 @@ class DarkroomModelTest {
         assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
         assertEquals(true, m.panels().first { it.operation == "grain" }.mask!!.edited)
     }
+
+    @Test
+    fun aNewInstanceCanBeMaskedBeforeAnySaveAndKeepsTheImagesOtherForms() {
+        // the opened history already holds a drawn form (of another instance): it must survive the new instance's mask
+        val xmp = TestXmp.build(
+            items = listOf(TestXmp.exposureItem(0.5f)),
+            maskEntries = listOf(TestXmp.MaskEntry(num = 0, id = 7, type = 2, points = "11".repeat(36), nb = 1)),
+            orderVersion = "4",
+        )
+        val m = DarkroomModel(EditSession(openedOf(xmp)))
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure"))
+        val panel = m.panels().first { it.operation == "exposure" && it.instance == 1 }
+        // the card's mask button is there right away, with darktable's default blend and no mask of its own
+        assertNotNull(panel.mask)
+        assertEquals(false, panel.mask!!.drawn)
+        val editor = m.openMaskEditor(panel.id)!!
+        assertArrayEquals(ModuleLayouts.defaultBlendHex("exposure", sceneReferred = true).let(XmpCanonical::decodeBlob), editor.blendBytes())
+        assertEquals(listOf(7), editor.forms().map { it.formid })
+        assertNull(editor.group)
+        editor.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f)
+        assertEquals(EditOutcome.APPLIED, m.acceptMaskEditor(editor))
+        val edit = m.session.edits.single { it.priority == 1 }
+        assertEquals("exposure", edit.operation)
+        assertNotNull(edit.blend)
+        val ids = edit.masks!!.map { it.formid }
+        assertTrue(7 in ids) // the other form is carried, not dropped from the image's form set
+        assertTrue(ids.size >= 3) // plus the new circle and its group
+        assertEquals(ids.size, ids.distinct().size)
+        assertEquals(true, m.panels().first { it.operation == "exposure" && it.instance == 1 }.mask!!.drawn)
+        // the first instance is untouched
+        assertTrue(m.session.edits.none { it.priority == 0 })
+    }
 }
