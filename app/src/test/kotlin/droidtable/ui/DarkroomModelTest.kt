@@ -590,6 +590,22 @@ class DarkroomModelTest {
         assertEquals(true, MaskSummary(drawn = true, parametric = false, formCount = 1, edited = false).active)
         assertEquals(true, MaskSummary(drawn = false, parametric = true, formCount = 0, edited = false).active)
         assertEquals(true, MaskSummary(drawn = false, parametric = false, formCount = 0, edited = true).active)
+        assertEquals(true, MaskSummary(drawn = false, parametric = false, formCount = 0, edited = false, raster = true).active)
+    }
+
+    @Test
+    fun aSavedRasterMaskHighlightsTheMaskButton() {
+        val blend = BlendParams.parse(XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("exposure", sceneReferred = true))).apply {
+            maskMode = MaskMode.ENABLED or MaskMode.RASTER
+        }
+        val xmp = TestXmp.build(
+            items = listOf(TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0.5f), modversion = 7, blend = XmpCanonical.hex(blend.toByteArray()))),
+        )
+        val mask = DarkroomModel(EditSession(openedOf(xmp))).panels().first { it.operation == "exposure" }.mask!!
+        assertEquals(true, mask.raster)
+        assertEquals(false, mask.drawn)
+        assertEquals(false, mask.edited)
+        assertEquals(true, mask.active)
     }
 
     @Test

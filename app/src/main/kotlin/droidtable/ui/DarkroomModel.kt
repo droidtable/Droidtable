@@ -117,9 +117,13 @@ class ModulePanel(
  * pending (or opened) mask state, and whether a mask edit is pending. Read-only display; the
  * full-screen editor is [DarkroomModel.openMaskEditor].
  */
-data class MaskSummary(val drawn: Boolean, val parametric: Boolean, val formCount: Int, val edited: Boolean) {
-    /** Whether the instance currently carries a mask — saved (drawn or parametric) or a pending mask edit. */
-    val active: Boolean get() = drawn || parametric || edited
+data class MaskSummary(
+    val drawn: Boolean, val parametric: Boolean, val formCount: Int, val edited: Boolean,
+    /** A raster mask (another module's mask, e.g. an external raster file) is the blend's mask. */
+    val raster: Boolean = false,
+) {
+    /** Whether the instance currently carries a mask — saved (drawn, parametric or raster) or a pending mask edit. */
+    val active: Boolean get() = drawn || parametric || raster || edited
 }
 
 /** One row of the history panel: a saved sidecar history step ([saved]) or a pending edit step. */
@@ -995,7 +999,7 @@ class DarkroomModel(val session: EditSession) {
         if (state.blend == null) return null
         val pending = session.pendingEdit(operation, priority)
         val edited = pending != null && (pending.blend != null || pending.masks != null)
-        return MaskSummary(state.drawn, state.parametric, state.children.size, edited)
+        return MaskSummary(state.drawn, state.parametric, state.children.size, edited, state.raster)
     }
 
     /**
