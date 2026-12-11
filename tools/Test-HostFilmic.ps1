@@ -149,6 +149,31 @@ try {
         } else { $entry.pickStatsOrdered = $false }
         $maskPng = Join-Path $work 'filmic-mask-0.png'
         $entry.highlightMaskGray = (Test-Path $maskPng) -and ((& $python -B (Join-Path $PSScriptRoot 'check_filmic_host.py') gray $maskPng) -eq 'OK')
+        # the mask follows the edited reconstruct threshold (the history's value, not the module default): the same
+        # edits with the threshold raised from -5 to +3 EV must mark fewer pixels (a darker mask)
+        $high = [byte[]][IO.File]::ReadAllBytes($files[-1])
+        Set-Float $high 3 ([single]3.0)
+        $highFile = Join-Path $dir 'reconstruct-high-threshold.bin'
+        [IO.File]::WriteAllBytes($highFile, $high)
+        $highWork = Join-Path $dir 'engine-high-threshold'
+        [void](New-Item -ItemType Directory -Path $highWork)
+        $highArgs = @((Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 'install\lib\darktable'), $highWork, $raw, "$Dimension")
+        foreach ($file in $files[0..($files.Count - 2)] + $highFile) { $highArgs += @('filmicrgb', $file, '0') }
+        Invoke-Native $probe $highArgs $highWork (Join-Path $highWork 'probe.log')
+        $highMask = Join-Path $highWork 'filmic-mask-0.png'
+        $lowMean = [double](& $python -B (Join-Path $PSScriptRoot 'check_filmic_host.py') mean $maskPng)
+        $highMean = if (Test-Path $highMask) { [double](& $python -B (Join-Path $PSScriptRoot 'check_filmic_host.py') mean $highMask) } else { 1.0 }
+        $entry.highlightMaskMean = @($lowMean, $highMean)
+        $entry.highlightMaskFollowsThreshold = $lowMean -gt $highMean
+        # the same state loaded as sidecar history (no session edits; the app's reopened session) gives the same mask:
+        # the preview dev's module keeps its defaults there, so the mask must come from the synched pipe piece
+        $histWork = Join-Path $dir 'engine-history'
+        [void](New-Item -ItemType Directory -Path $histWork)
+        $env:DD_PROBE_SIDECAR = Join-Path $work 'sidecar.xmp'
+        Invoke-Native $probe @((Join-Path $HostRoot 'install\share\darktable'), (Join-Path $HostRoot 'install\lib\darktable'), $histWork, $raw, "$Dimension") $histWork (Join-Path $histWork 'probe.log')
+        $env:DD_PROBE_SIDECAR = $xmp
+        $histMask = Join-Path $histWork 'filmic-mask-0.png'
+        $entry.highlightMaskFromHistory = (Test-Path $histMask) -and (Compare-Pixels $maskPng $histMask)
         $baseline = Join-Path $work 'sidecar-0.xmp'
         $baselineDoc = New-Object System.Xml.XmlDocument
         $baselineDoc.Load($baseline)

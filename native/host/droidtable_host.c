@@ -94,6 +94,10 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
 /* Set by dd_host_render_filmic_mask around its render: the mask module (filmicrgb) shows its highlight
  * reconstruction mask computed from its input instead of a blend mask. Engine lock held. */
 static gboolean filmic_mask_mode = FALSE;
+/* Byte offsets in filmicrgb.c's dt_iop_filmicrgb_data_t (darktable 5.6.2: max_grad, white_source, grey_source,
+ * black_source, reconstruct_threshold, reconstruct_feather, three reconstruct_* floats, normalize). */
+#define DD_FILMIC_DATA_FEATHER_OFFSET (5 * 4)
+#define DD_FILMIC_DATA_NORMALIZE_OFFSET (9 * 4)
 static dd_status expect_mask_rows(const uint8_t *forms_tlv, uint32_t forms_size, int num, dd_error *error);
 
 /* The module "in focus" (dd_host_set_focus, protocol 18): desktop's dev->gui_module for the preview pipe. Its
@@ -3325,6 +3329,9 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
      tints it over the preview it already shows. Like the GUI's mask-display toggle (dt_iop_refresh_center) only
      the cache lines from the target on are invalidated, before and after, so upstream work stays cached. */
   const gboolean plain_mask = mask_module && !channel_display && !filmic_mask_mode;
+  /* filmic's highlight mask parameters, taken from its synched pipe piece below */
+  float filmic_normalize = 0.0f, filmic_feather = 0.0f;
+  gboolean filmic_data = FALSE;
   if(mask_module)
   {
     pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
@@ -3358,6 +3365,15 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
         /* filmic's highlight mask is computed from its input: the module itself does not run */
         if(filmic_mask_mode && piece->module == mask_module && piece->enabled)
         {
+          /* filmicrgb.c commit_params' reconstruct_feather and normalize, which process passes to
+             mask_clipped_pixels; the piece holds the history's values (the preview dev's module keeps its
+             defaults, so reading mask_module->params ignored every threshold/transition edit) */
+          if(piece->data)
+          {
+            memcpy(&filmic_feather, (const uint8_t *)piece->data + DD_FILMIC_DATA_FEATHER_OFFSET, 4);
+            memcpy(&filmic_normalize, (const uint8_t *)piece->data + DD_FILMIC_DATA_NORMALIZE_OFFSET, 4);
+            filmic_data = TRUE;
+          }
           piece->enabled = FALSE;
           disabled_after = g_list_append(disabled_after, piece);
         }
@@ -3415,23 +3431,12 @@ static dd_status process_preview(uint32_t max_dimension, uint16_t **pixels, int 
   if(failed || !output)
     return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
                      "Native preview pipeline failed; see native diagnostics");
+  if(mask_module && filmic_mask_mode && !filmic_data)
+    return result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0, "The filmic rgb instance is not active in the pipe");
 
   uint16_t *converted = g_try_malloc(sizeof(uint16_t) * 4 * count);
   if(!converted)
     return result_at(error, DD_MEMORY_FAILED, DD_STAGE_RENDER, 0, "Cannot allocate the preview output buffer");
-  /* filmic's highlight mask: commit_params' normalize and feathering from the instance's v6 params */
-  float filmic_normalize = 0.0f, filmic_feather = 0.0f;
-  if(mask_module && filmic_mask_mode)
-  {
-    float p[29];
-    memcpy(p, mask_module->params, sizeof(p));
-    int custom_grey;
-    memcpy(&custom_grey, (const uint8_t *)mask_module->params + 21 * 4, 4);
-    const float grey_source = custom_grey ? p[0] / 100.0f : 0.1845f;
-    const float threshold = powf(2.0f, p[2] + p[3]) * grey_source;
-    filmic_feather = exp2f(12.f / p[4]);
-    filmic_normalize = filmic_feather / threshold;
-  }
   const uint8_t *output8 = (const uint8_t *)pipe->backbuf; /* gamma's 8-bit output in channel-display mode */
   for(size_t k = 0; k < count; k++)
   {

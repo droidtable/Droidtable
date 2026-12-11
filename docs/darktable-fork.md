@@ -386,3 +386,12 @@ renders only the visible rectangle at the zoom scale on a second cached pipe, li
 binding `renderRegion` for app protocol 19. Details in `native/host/README.md` ("Zoomed view"). Proof:
 `tools/Test-HostRegion.ps1`; phone `tools/Test-AndroidRegion.ps1`. Push the tag and pin it after the owner's phone
 check.
+
+## Filmic highlight mask from the pipe piece (dd.51, 2026-12-11)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.51` on `dddf6ace04`; the fork is unchanged):
+`dd_host_render_filmic_mask` takes filmic's `normalize`/`reconstruct_feather` from the synched pipe piece instead of
+the preview dev module's params, which keep the defaults when filmic comes from the sidecar history (the app's reopened
+session), so the threshold slider had no effect on the mask. No new calls, app protocol stays 19. Proof:
+`tools/Test-HostFilmic.ps1` (new: mask follows the threshold, mask from history equals mask from edits); phone check
+by hand on the Fairphone 6. Push the tag and pin it after the owner's phone check, together with dd.50.

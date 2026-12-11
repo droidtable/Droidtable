@@ -887,13 +887,17 @@ Three new calls (app protocol 15):
 - `dd_host_render_filmic_mask(image, priority, output, max)`: "display highlight reconstruction mask". Desktop's display
   is GUI-only (`gui_attached`, `g->show_mask`), so the adapter runs the preview pipe up to filmic (it and the
   non-distorting modules after it disabled, so the geometry stays the preview's) and writes filmicrgb.c's
-  `mask_clipped_pixels` weight from the instance's committed threshold/feathering as sRGB-encoded gray — desktop's
+  `mask_clipped_pixels` weight from the instance's committed `normalize`/`reconstruct_feather` (read from the synched pipe
+  piece's `dt_iop_filmicrgb_data_t`, as `process` does; dd.51 — before, the module's `params` were read, which in the
+  headless preview dev keep the defaults when filmic comes from the sidecar history, so a reopened session ignored the
+  threshold) as sRGB-encoded gray — desktop's
   `display_mask` through the output profile, minus the pixel modules after filmic. (Desktop leaves the buffer
   uninitialized when the reconstruction is off; the adapter always computes the mask.)
 
 `tools\Test-HostFilmic.ps1` per fixture: a new-instance scene/look/display edit and a reconstruction/options edit (XMP
 oracle, pixel-identical desktop reloads, HQ render, unchanged repeat), `editable_ext` bit 0, ordered picker statistics, a
-gray non-uniform highlight mask, a fail-closed short blob, and `dd_host_module_defaults` under the filmic workflow
+gray non-uniform highlight mask that follows the threshold (-5 EV marks more than +3 EV) and is pixel-identical when the
+same state is loaded as sidecar history instead of edits, a fail-closed short blob, and `dd_host_module_defaults` under the filmic workflow
 byte-identical to the filmic rgb params darktable-cli auto-applies to a fresh import of the same RAW.
 
 ## Contrast equalizer (atrous edits, dd.48, 2026-12-06)

@@ -3,6 +3,7 @@
 """Helpers for tools/Test-HostFilmic.ps1.
 
   gray PNG          prints OK when the 16-bit RGB PNG is gray (R = G = B) and not uniform (filmic's highlight mask)
+  mean PNG          prints the mean of the first channel in [0, 1] (the mask's coverage)
   params XMP OP     prints the hex params of OP's last history item in the sidecar (gz-blobs decoded)
 """
 import base64
@@ -60,6 +61,16 @@ def gray(path):
     return 'OK' if len(set(rows)) > 1 else 'UNIFORM'
 
 
+def mean(path):
+    rows, bpp, size = png_rows(path)
+    total, count = 0, 0
+    for row in rows:
+        for k in range(0, len(row), bpp):
+            total += int.from_bytes(row[k:k + size], 'big')
+            count += 1
+    return '%.6f' % (total / count / (256 ** size - 1))
+
+
 def params(path, op):
     text = open(path, encoding='utf-8').read()
     found = ''
@@ -77,6 +88,8 @@ def params(path, op):
 if __name__ == '__main__':
     if sys.argv[1] == 'gray':
         print(gray(sys.argv[2]))
+    elif sys.argv[1] == 'mean':
+        print(mean(sys.argv[2]))
     elif sys.argv[1] == 'params':
         print(params(sys.argv[2], sys.argv[3]))
     else:
