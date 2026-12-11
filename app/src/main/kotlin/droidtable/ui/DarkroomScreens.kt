@@ -708,11 +708,10 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                     // the split comparison draws previews only: no zoomed view is wanted meanwhile
                     LaunchedEffect(compare != null) { if (compare != null) model.zoomChanged(null) }
                     Text(
-                        (if (model.rendering) "Updating... " else "") +
-                            "${p.bitmap.width} x ${p.bitmap.height} px, ${p.millis / 1000} s" +
-                            (if (transform.zoomed) ", %.1fx (double-tap to fit)".format(transform.scale)
-                            else if (transform.panned) ", moved (double-tap to center)"
-                            else ", pinch or double-tap to zoom"),
+                        PreviewStatus.label(
+                            model.rendering, model.zoomUpdating && compare == null, p.bitmap.width, p.bitmap.height,
+                            p.millis, transform.zoomed, transform.panned, transform.scale,
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }

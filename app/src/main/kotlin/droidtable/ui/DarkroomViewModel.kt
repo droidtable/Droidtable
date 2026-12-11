@@ -296,6 +296,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private var zoomWanted: ZoomDetail.Request? = null
     private var zoomJob: Job? = null
     private var zoomBusy = false
+    /**
+     * True from a zoom or pan that needs a sharp render of the visible rectangle until that render is shown (or no
+     * longer wanted); the status line under the photo then says "Updating..." like for a preview render.
+     */
+    var zoomUpdating by mutableStateOf(false)
+        private set
     /** The open photo's 1:1 resolution once a zoomed render came back capped there ([ZoomDetail.capped]). */
     var zoomMaxResolution = Float.POSITIVE_INFINITY
         private set
@@ -308,18 +314,34 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun zoomChanged(request: ZoomDetail.Request?) {
         if (request == zoomWanted) return
         zoomWanted = request
-        if (request == null || zoomBusy) return
+        if (request == null) {
+            zoomUpdating = false
+            return
+        }
+        // a running zoomed render picks the new rectangle up when it ends (the loop below), still "updating"
+        if (zoomBusy) {
+            zoomUpdating = true
+            return
+        }
+        val pending = model?.let { zoomNeeded(it, it.session.edits) } != null
+        zoomUpdating = pending
         zoomJob?.cancel()
+        if (!pending) return
         zoomJob = viewModelScope.launch {
-            delay(ZOOM_SETTLE_MILLIS)
-            while (true) {
-                while (scheduler.active || rendering) delay(ZOOM_POLL_MILLIS)
-                val m = model ?: return@launch
-                val photo = current ?: return@launch
-                val edits = m.session.edits.toList()
-                val want = zoomNeeded(m, edits) ?: return@launch
-                // after a zoom or pan, like desktop's full pipe: a little more than the visible area
-                if (!renderZoom(photo, m, edits, ZoomDetail.expanded(want))) return@launch
+            try {
+                delay(ZOOM_SETTLE_MILLIS)
+                while (true) {
+                    while (scheduler.active || rendering) delay(ZOOM_POLL_MILLIS)
+                    val m = model ?: return@launch
+                    val photo = current ?: return@launch
+                    val edits = m.session.edits.toList()
+                    val want = zoomNeeded(m, edits) ?: return@launch
+                    // after a zoom or pan, like desktop's full pipe: a little more than the visible area
+                    if (!renderZoom(photo, m, edits, ZoomDetail.expanded(want))) return@launch
+                }
+            } finally {
+                // a cancelled job finishes after its replacement started: only the current job ends the status
+                if (zoomJob === coroutineContext[Job]) zoomUpdating = false
             }
         }
     }
@@ -358,6 +380,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         zoomJob = null
         zoomWanted = null
         zoomedView = null
+        zoomUpdating = false
         zoomMaxResolution = Float.POSITIVE_INFINITY
     }
 
