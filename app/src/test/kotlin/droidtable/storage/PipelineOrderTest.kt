@@ -8,26 +8,41 @@ import org.junit.Test
 class PipelineOrderTest {
     private fun sorted(positions: Map<String, Int>) = positions.entries.sortedBy { it.value }.map { it.key }
 
+    // darktable 5.6.2 iop_order.c v50_order / v30_order / v50_jpg_order reduced to the editable operations
     private val v50 = listOf(
-        "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip",
-        "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "diffuse", "censorize", "blurs",
-        "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat",
-        "grain", "borders",
+        "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb",
+        "hazeremoval", "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "graduatednd",
+        "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer",
+        "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat", "grain", "vignette", "borders",
     )
+    // v30_jpg_order: agx before sigmoid
+    private val v30Jpg = v50.map { if (it == "sigmoid") "agx" else if (it == "agx") "sigmoid" else it }
 
     @Test
     fun theBuiltInOrdersAreDarktables() {
         assertEquals(
             listOf(
-                "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens", "cacorrectrgb",
-                "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb", "diffuse", "censorize",
-                "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat", "sigmoid",
-                "agx", "filmicrgb", "sharpen", "grain", "borders",
+                "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch",
+                "lens", "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop", "graduatednd", "hazeremoval",
+                "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb",
+                "nlmeans", "atrous", "bilat", "sigmoid", "agx", "filmicrgb", "sharpen", "grain", "vignette", "borders",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
-        listOf(PipelineOrder.V30, PipelineOrder.V30_JPG, PipelineOrder.V50, PipelineOrder.V50_JPG).forEach {
+        listOf(PipelineOrder.V30, PipelineOrder.V50, PipelineOrder.V50_JPG).forEach {
             assertEquals(v50, sorted(PipelineOrder.positions(it, null, true)))
+        }
+        assertEquals(v30Jpg, sorted(PipelineOrder.positions(PipelineOrder.V30_JPG, null, true)))
+    }
+
+    @Test
+    fun everyEditableOperationHasAPlaceInEveryBuiltInOrder() {
+        // a missing one had no position: rasterfile was never offered as a raster-mask source
+        (PipelineOrder.LEGACY..PipelineOrder.V50_JPG).forEach { version ->
+            assertEquals(
+                "version $version", droidtable.engine.EngineProtocol.EDITABLE_OPERATIONS.toSet(),
+                PipelineOrder.builtIn(version)!!.toSet(),
+            )
         }
     }
 
@@ -45,10 +60,10 @@ class PipelineOrderTest {
         val list = "rawprepare,0,temperature,0,highlights,0,sharpen,0,exposure,0,sharpen,1,flip,0,crop,0,colorbalancergb,0,bilat,0"
         assertEquals(
             listOf(
-                "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift", "enlargecanvas", "retouch",
-                "toneequal", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer",
-                "colorequal", "sigmoid", "agx", "filmicrgb", "grain", "borders", "temperature", "highlights", "sharpen",
-                "exposure", "flip", "crop", "colorbalancergb", "bilat",
+                "rasterfile", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval", "ashift",
+                "enlargecanvas", "retouch", "toneequal", "graduatednd", "channelmixerrgb", "diffuse", "censorize", "blurs",
+                "primaries", "nlmeans", "atrous", "colorharmonizer", "colorequal", "sigmoid", "agx", "filmicrgb", "grain",
+                "vignette", "borders", "temperature", "highlights", "sharpen", "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },
         )

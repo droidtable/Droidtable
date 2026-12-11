@@ -17,28 +17,35 @@ object PipelineOrder {
     const val V50_JPG = 5
 
     private val LEGACY_OPS = listOf(
-        "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch", "lens",
-        "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop", "hazeremoval", "channelmixerrgb",
-        "diffuse", "censorize", "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat",
-        "sigmoid", "agx", "filmicrgb", "sharpen", "grain", "borders",
+        "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "exposure", "retouch",
+        "lens", "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop", "graduatednd", "hazeremoval",
+        "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "colorharmonizer", "colorequal", "colorbalancergb",
+        "nlmeans", "atrous", "bilat", "sigmoid", "agx", "filmicrgb", "sharpen", "grain", "vignette", "borders",
     )
     private val V30_OPS = listOf(
-        "temperature", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval",
-        "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "channelmixerrgb", "diffuse", "censorize",
-        "blurs", "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid",
-        "agx", "filmicrgb", "bilat", "grain", "borders",
+        "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "denoiseprofile", "lens", "cacorrectrgb",
+        "hazeremoval", "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop", "graduatednd",
+        "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous", "sharpen", "colorharmonizer",
+        "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat", "grain", "vignette", "borders",
     )
+    /** v30_jpg_order: like v3.0 except that agx runs before sigmoid. */
+    private val V30_JPG_OPS = V30_OPS.toMutableList().apply {
+        val sigmoid = indexOf("sigmoid")
+        set(sigmoid, "agx")
+        set(sigmoid + 1, "sigmoid")
+    }.toList()
 
     /** The operations of the built-in order [version] (1..5), first processed first; `null` for any other value. */
     fun builtIn(version: Int): List<String>? = when (version) {
         LEGACY -> LEGACY_OPS
-        V30, V30_JPG, V50, V50_JPG -> V30_OPS
+        V30, V50, V50_JPG -> V30_OPS
+        V30_JPG -> V30_JPG_OPS
         else -> null
     }
 
     /**
      * darktable's `_ioppr_get_default_iop_order_version`: legacy for the display-referred workflow, v5.0 otherwise
-     * (its JPG check tests `DT_IMAGE_HDR`, so a JPEG also gets v5.0; both give the app's modules the same order).
+     * (its JPG check tests `DT_IMAGE_HDR`, so a JPEG also gets v5.0; v5.0 and v5.0 JPG give the app's modules the same order).
      */
     fun defaultVersion(displayReferred: Boolean): Int = if (displayReferred) LEGACY else V50
 
