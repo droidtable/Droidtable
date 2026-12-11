@@ -220,6 +220,63 @@ object SidecarModules {
         return XmpCanonical.serialize(document)
     }
 
+    /**
+     * Deletes one module instance like darktable's "delete" in the multi-instance menu (imageop.c
+     * `_gui_delete_callback` -> `dt_dev_module_remove`): every history item of ([operation], [priority]) is removed
+     * together with the masks snapshots those items wrote (`mask_num`), the stack is renumbered and `history_end`
+     * shrinks by the removed active items. When the base instance (priority 0) is deleted, instance [newBase] — the
+     * first remaining one in the history — becomes priority 0 in its items and in the order list, as darktable does;
+     * `null` when no other instance is in the history, then the order list keeps the base slot for a later instance.
+     * The `iop_order_list` drops the deleted instance's entry. Returns `null` when the instance has no history item.
+     */
+    fun removeInstance(sidecar: ByteArray, operation: String, priority: Int, newBase: Int? = null): ByteArray? {
+        val document = XmpCanonical.parse(sidecar)
+        val dt = XmpCanonical.DT_NS
+        val description = XmpCanonical.versionedDescription(document)
+        val seq = childSeq(description, "history") ?: return null
+        val items = elements(seq)
+        fun op(li: Element) = li.getAttributeNS(dt, "operation")
+        fun prio(li: Element) = li.getAttributeNS(dt, "multi_priority").toIntOrNull() ?: 0
+        fun itemNum(li: Element, index: Int) = li.getAttributeNS(dt, "num").toIntOrNull() ?: index
+        val removed = items.withIndex().filter { (_, li) -> op(li) == operation && prio(li) == priority }
+        if (removed.isEmpty()) return null
+        val end = description.getAttributeNS(dt, "history_end").toIntOrNull() ?: items.size
+        val removedNums = removed.map { (i, li) -> itemNum(li, i) }.toSet()
+        for ((_, li) in removed) seq.removeChild(li)
+        // renumber the remaining items in stack order; history_end loses the removed active items
+        val renumbered = HashMap<Int, Int>()
+        items.withIndex().filter { (_, li) -> removed.none { it.value === li } }.forEachIndexed { newNum, (i, li) ->
+            renumbered[itemNum(li, i)] = newNum
+            li.setAttributeNS(dt, "darktable:num", newNum.toString())
+            if (newBase != null && priority == 0 && op(li) == operation && prio(li) == newBase) {
+                li.setAttributeNS(dt, "darktable:multi_priority", "0")
+            }
+        }
+        description.setAttributeNS(dt, "darktable:history_end", (end - removedNums.count { it < end }).toString())
+        childSeq(description, "masks_history")?.let { masks ->
+            for (li in elements(masks)) {
+                val maskNum = li.getAttributeNS(dt, "mask_num").toIntOrNull() ?: continue
+                if (maskNum in removedNums) masks.removeChild(li)
+                else renumbered[maskNum]?.let { li.setAttributeNS(dt, "darktable:mask_num", it.toString()) }
+            }
+        }
+        val list = description.getAttributeNS(dt, "iop_order_list")
+        if (list.isNotEmpty()) {
+            val pairs = list.split(',').chunked(2).filter { it.size == 2 }.map { it[0] to it[1] }
+            val keepBaseSlot = priority == 0 && newBase == null
+            val out = pairs.mapNotNull { (o, p) ->
+                when {
+                    o != operation -> o to p
+                    p.toIntOrNull() == priority -> if (keepBaseSlot) o to p else null
+                    priority == 0 && newBase != null && p.toIntOrNull() == newBase -> o to "0"
+                    else -> o to p
+                }
+            }
+            description.setAttributeNS(dt, "darktable:iop_order_list", out.joinToString(",") { "${it.first},${it.second}" })
+        }
+        return XmpCanonical.serialize(document)
+    }
+
     /** darktable's default blend blob (blendop v14) with colorspace "none", as the mask manager carries it. */
     private fun maskManagerBlendHex(): String {
         val bytes = XmpCanonical.decodeBlob(ModuleLayouts.DEFAULT_BLEND_HEX)

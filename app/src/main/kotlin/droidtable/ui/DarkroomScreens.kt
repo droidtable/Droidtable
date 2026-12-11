@@ -1109,8 +1109,27 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                     if (panel.edited) IconButton(onClick = { model.resetModule(panel.id) }, modifier = Modifier.size(32.dp)) {
                         Icon(painterResource(R.drawable.ic_reset), "Reset ${panel.title}", Modifier.size(20.dp))
                     }
-                    IconButton(onClick = { model.addModuleInstance(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
-                        Icon(painterResource(R.drawable.ic_add_instance), "Add another instance of ${panel.title}", Modifier.size(20.dp))
+                    // darktable's multi-instance menu: new (defaults), duplicate (copy of this instance), delete
+                    Box {
+                        var instanceMenu by remember(panel.id) { mutableStateOf(false) }
+                        IconButton(onClick = { instanceMenu = true }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
+                            Icon(painterResource(R.drawable.ic_add_instance), "Instances of ${panel.title}", Modifier.size(20.dp))
+                        }
+                        DropdownMenu(expanded = instanceMenu, onDismissRequest = { instanceMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("New instance") },
+                                onClick = { instanceMenu = false; model.addModuleInstance(panel.id, copy = false) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Duplicate instance") },
+                                onClick = { instanceMenu = false; model.addModuleInstance(panel.id, copy = true) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete instance") },
+                                onClick = { instanceMenu = false; model.deleteModuleInstance(panel.id) },
+                                enabled = panel.instanceCount > 1,
+                            )
+                        }
                     }
                     IconButton(onClick = { model.openLabelEditor(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
                         Icon(painterResource(R.drawable.ic_edit), "Rename ${panel.title}", Modifier.size(20.dp))

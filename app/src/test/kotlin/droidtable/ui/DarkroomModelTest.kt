@@ -732,4 +732,44 @@ class DarkroomModelTest {
         // the first instance is untouched
         assertTrue(m.session.edits.none { it.priority == 0 })
     }
+
+    @Test
+    fun duplicateInstanceCopiesTheBlendAndSharesTheDrawnShapesThroughANewGroup() {
+        val blend = BlendParams.parse(XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("exposure", sceneReferred = true))).apply {
+            maskId = 5
+            maskMode = MaskMode.ENABLED or MaskMode.MASK
+            opacity = 60f
+        }
+        val xmp = TestXmp.build(
+            items = listOf(TestXmp.Item("exposure", 0, TestXmp.floatBlob(28, 8, 0.5f), modversion = 7, blend = XmpCanonical.hex(blend.toByteArray()))),
+            maskEntries = listOf(
+                TestXmp.MaskEntry(0, 6, MaskType.CIRCLE, points = XmpCanonical.hex(CirclePoint(0.5f, 0.5f, 0.1f, 0.05f).encode())),
+                TestXmp.MaskEntry(0, 5, MaskType.GROUP, points = XmpCanonical.hex(GroupPoint(6, 5, 3, 1f).encode())),
+            ),
+        )
+        val m = DarkroomModel(EditSession(openedOf(xmp)))
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure", copy = true))
+        val edit = m.session.edits.single { it.priority == 1 }
+        val copied = BlendParams.parse(edit.blend!!)
+        assertEquals(60f, copied.opacity, 0f)
+        assertEquals(MaskMode.ENABLED or MaskMode.MASK, copied.maskMode)
+        assertEquals(7, copied.maskId) // a group of its own
+        val forms = edit.masks!!
+        assertEquals(listOf(5, 6, 7), forms.map { it.formid }.sorted()) // the image's forms are kept
+        val group = forms.single { it.formid == 7 }
+        assertEquals(MaskType.GROUP, group.shape)
+        assertEquals(listOf(GroupPoint(6, 7, 3, 1f)), group.points) // the same circle, parented to the new group
+        // the source instance keeps its mask, and the "+" menu can delete one of the two now
+        assertTrue(m.session.edits.none { it.priority == 0 })
+        assertEquals(listOf(2, 2), m.panels().filter { it.operation == "exposure" }.map { it.instanceCount })
+        // a new instance starts with darktable's default blend, sent explicitly: the engine's duplicate would take the
+        // base instance's blend (and its mask)
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure", copy = false, defaults = TestXmp.floatBlob(28, 8, 0.7f).let(XmpCanonical::decodeBlob)))
+        val fresh = m.session.edits.single { it.priority == 2 }
+        assertArrayEquals(m.session.defaultBlend("exposure"), fresh.blend)
+        assertEquals(null, fresh.masks)
+        // duplicating an instance without a mask sends its own blend too, not the base's
+        assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure#2", copy = true))
+        assertArrayEquals(m.session.defaultBlend("exposure"), m.session.edits.single { it.priority == 3 }.blend)
+    }
 }

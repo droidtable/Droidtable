@@ -1482,10 +1482,65 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** The add-instance button next to a card's on/off switch: the module gets another card of its own. */
-    fun addModuleInstance(panelId: String) {
+    /**
+     * The "+" menu's "New instance" ([copy] false) and "Duplicate instance" ([copy] true). A new instance starts from
+     * darktable's defaults for this photo, which the engine computes (dd_host_module_defaults, like
+     * `dt_iop_reload_defaults`: exposure's scene-referred RAW default for instance); without an engine answer the
+     * app's image-independent defaults are used where there are any.
+     */
+    fun addModuleInstance(panelId: String, copy: Boolean = true) {
         val m = model ?: return
-        val outcome = m.addModuleInstance(panelId)
-        message = if (outcome == EditOutcome.APPLIED) null else "Another instance cannot be added ($outcome)."
+        if (copy) {
+            finishAddInstance(m, m.addModuleInstance(panelId, copy = true), copy = true)
+            return
+        }
+        val operation = m.operationOf(panelId)
+        viewModelScope.launch {
+            val defaults = fetchModuleDefaults(m, operation)
+            if (model !== m) return@launch
+            finishAddInstance(m, m.addModuleInstance(panelId, copy = false, defaults = defaults), copy = false)
+        }
+    }
+
+    private fun finishAddInstance(m: DarkroomModel, outcome: EditOutcome, copy: Boolean) {
+        message = if (outcome == EditOutcome.APPLIED) m.takeNotice()
+        else if (!copy && outcome == EditOutcome.NO_SUCH_INSTANCE) "The defaults of this module could not be determined; use Duplicate instance."
+        else "Another instance cannot be added ($outcome)."
+        showPanels(m)
+        scheduler.request()
+    }
+
+    /** The engine's default params of [operation] for the open photo (dd_host_module_defaults), or null on any failure. */
+    private suspend fun fetchModuleDefaults(m: DarkroomModel, operation: String): ByteArray? {
+        val photo = current ?: return null
+        val app = getApplication<Application>()
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val request = try {
+            SafRequests.createInfo(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                sessionKey = photo.key, workflow = photoWorkflow.value, defaultsOperation = operation,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            return null
+        }
+        return try {
+            val result = await(client.sessionInfo(request))
+            result.moduleDefaults?.takeIf { result.outcome == EngineOutcome.SUCCESS && it.isNotEmpty() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            SafRequests.closeInfo(request)
+            baselineFile.delete()
+        }
+    }
+
+    /** The "+" menu's "Delete instance". */
+    fun deleteModuleInstance(panelId: String) {
+        val m = model ?: return
+        val outcome = m.deleteModuleInstance(panelId)
+        message = if (outcome == EditOutcome.APPLIED) null else "The instance cannot be deleted ($outcome)."
         showPanels(m)
         scheduler.request()
     }

@@ -113,6 +113,12 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     ) {
         val enabled: Boolean get() = explicit ?: (!params.contentEquals(baseline) || baselineEnabled)
 
+        /** This instance's state moved to [p] (the base instance was deleted and this one became priority 0). */
+        fun withPriority(p: Int) = Target(
+            operation, p, baseline, baselineEnabled, params, explicit, inHistory, baselineLabel, label,
+            baselineBlend, baselineForms, blend, masks,
+        )
+
         fun toEdit(): SidecarEdit? {
             val labelChanged = label != null && label != baselineLabel
             val blendChanged = blend != null && (baselineBlend == null || !blend.contentEquals(baselineBlend))
@@ -666,25 +672,89 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         return try { baselineOf(parsedOf(effectiveBytes), operation, priority).label } catch (e: XmpFormatException) { "" }
     }
 
+    /** The priority [addInstance] gives the next instance of [operation], or null when it has none to start from. */
+    fun nextInstancePriority(operation: String): Int? = instancePriorities(operation).maxOrNull()?.plus(1)
+
     /**
-     * Adds another instance of [operation] (darktable's "multiple instances"): the new instance starts with a
-     * copy of the currently active instance's params, switched on, as one pending edit at the next free priority.
+     * Adds another instance of [operation], switched on, as one pending edit at the next free priority — darktable's
+     * multi-instance menu: [copy] = "duplicate instance" starts from instance [source]'s current params (its pending
+     * state), otherwise "new instance" starts from the module's defaults: [defaults] (the engine's
+     * `dt_iop_reload_defaults` for this photo, darktable's new-instance params), else [absentDefaults] or
+     * [ModuleLayouts.defaultParams]; without any (image-dependent defaults on a RAW) no new instance is made.
      */
-    fun addInstance(operation: String): EditOutcome {
+    fun addInstance(operation: String, source: Int? = null, copy: Boolean = true, defaults: ByteArray? = null): EditOutcome {
         val field = representative(operation)
         val existing = instancePriorities(operation)
         if (existing.isEmpty()) return EditOutcome.NO_SUCH_INSTANCE
         val priority = existing.max() + 1
         if (targets.containsKey(operation to priority)) return EditOutcome.NO_SUCH_INSTANCE
-        val base = existing.firstNotNullOfOrNull { p -> (resolve(field, p) as? Resolved.Found)?.target }
-            ?: return EditOutcome.NO_SUCH_INSTANCE
+        val params = if (copy) {
+            val from = source ?: existing.first()
+            if (from !in existing) return EditOutcome.NO_SUCH_INSTANCE
+            (targets[operation to from] ?: (resolve(field, from) as? Resolved.Found)?.target)?.params?.copyOf()
+                ?: return EditOutcome.NO_SUCH_INSTANCE
+        } else {
+            (defaults ?: absentDefaults[operation] ?: ModuleLayouts.defaultParams(operation, raw, sceneReferred))
+                ?.takeIf { it.size == field.size }?.copyOf() ?: return EditOutcome.NO_SUCH_INSTANCE
+        }
         if (edits.size >= EngineProtocol.MAX_EDITS) return EditOutcome.TOO_MANY_EDITS
         targets[operation to priority] =
-            Target(operation, priority, base.params, false, base.params.copyOf(), explicit = true, inHistory = false,
+            Target(operation, priority, params, false, params.copyOf(), explicit = true, inHistory = false,
                 baselineLabel = "")
         onNewBranch()
         return EditOutcome.APPLIED
     }
+
+    /** True once an instance of the opened history was deleted in this session (a change even without edits). */
+    var instancesDeleted = false
+        private set
+
+    /** The sidecar as read from the file (before any deletion was folded into [opened]), for [reset]. */
+    private var fileSidecar: OpenedSidecar = opened
+
+    /**
+     * Deletes instance [priority] of [operation] like darktable's multi-instance "delete": only while another
+     * instance remains. An instance added in this session simply disappears; one of the opened history is removed
+     * from the baseline ([SidecarModules.removeInstance]: its history items and masks snapshots, the stack
+     * renumbered), folded into [opened] like a rewind on the next edit — published by the next save, undone by
+     * [reset]. Deleting the base instance makes the first remaining one priority 0, its pending edit included.
+     */
+    fun deleteInstance(operation: String, priority: Int): EditOutcome {
+        val all = instancePriorities(operation)
+        if (priority !in all || all.size < 2) return EditOutcome.NO_SUCH_INSTANCE
+        val inHistory = try {
+            historyOf(parsedOf(effectiveBytes)).items.any { it.operation == operation && it.priority == priority }
+        } catch (e: XmpFormatException) {
+            return EditOutcome.MALFORMED_SIDECAR
+        }
+        if (!inHistory) {
+            targets.remove(operation to priority)
+            undone.clear()
+            return EditOutcome.APPLIED
+        }
+        val historyOrder = historyOf(parsedOf(effectiveBytes)).items
+            .filter { it.operation == operation && it.priority != priority }.map { it.priority }.distinct()
+        // darktable: deleting priority 0 makes the first remaining instance in the history the base
+        val newBase = if (priority == 0) historyOrder.firstOrNull() else null
+        val bytes = SidecarModules.removeInstance(effectiveBytes, operation, priority, newBase)
+            ?: return EditOutcome.NO_SUCH_INSTANCE
+        opened = OpenedSidecar(bytes, opened.stat, opened.sha256)
+        savedCursor = savedEnd
+        compressed = false
+        compCache = null
+        truncCache = null
+        undone.clear()
+        targets.remove(operation to priority)
+        // the base was deleted: the new base (a history instance, else the first instance added in this session)
+        // continues at priority 0 with its pending edit
+        val promoted = if (priority == 0) newBase ?: all.firstOrNull { it != 0 } else null
+        if (promoted != null) targets.remove(operation to promoted)?.let { targets[operation to 0] = it.withPriority(0) }
+        instancesDeleted = true
+        return EditOutcome.APPLIED
+    }
+
+    /** Whether the baseline differs from the sidecar file: a rewind, a pending compression or a deleted instance. */
+    val baselineChanged: Boolean get() = rewound || compressed || instancesDeleted
 
     /** Drops the pending edit of one module instance (its sliders return to the opened values). */
     fun discard(operation: String, priority: Int = 0) {
@@ -692,9 +762,17 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
         undone.removeAll { it.operation == operation && it.priority == priority }
     }
 
-    /** Drops all pending edits, a saved-step selection and a pending compression: back to the opened sidecar. */
+    /**
+     * Drops all pending edits, a saved-step selection, a pending compression and deleted instances: back to the
+     * sidecar file.
+     */
     fun reset() {
         clearCompress()
+        if (instancesDeleted) {
+            opened = fileSidecar
+            instancesDeleted = false
+            truncCache = null
+        }
         selectSavedStep(savedEnd)
     }
 
@@ -773,6 +851,8 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     /** Continues from the sidecar that a verified save just published; the pending edits are now part of it. */
     fun rebase(published: OpenedSidecar) {
         opened = published
+        fileSidecar = published
+        instancesDeleted = false
         targets.clear()
         undone.clear()
         savedCursor = savedEnd

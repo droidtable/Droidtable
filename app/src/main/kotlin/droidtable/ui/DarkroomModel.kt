@@ -8,6 +8,7 @@ import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditSession
 import droidtable.storage.GroupPoint
+import droidtable.storage.MaskPoints
 import droidtable.storage.InstanceState
 import droidtable.storage.MaskForm
 import droidtable.storage.MaskMode
@@ -97,6 +98,8 @@ class ModulePanel(
     val mask: MaskSummary? = null,
     /** The module's own name ([title] without the instance label or number); empty: [title] is all name. */
     val name: String = "",
+    /** How many instances the module has; "Delete instance" needs another one to remain (darktable's rule). */
+    val instanceCount: Int = 1,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
@@ -183,9 +186,59 @@ class DarkroomModel(val session: EditSession) {
     fun instanceOf(panelId: String) = panelId.substringAfter('#', "0").toIntOrNull() ?: 0
 
     /** "Add instance" on a module card: another instance of the module gets its own card, like darktable's multiple instances. */
-    fun addModuleInstance(panelId: String): EditOutcome {
+    /**
+     * The card's "+" menu (darktable's multi-instance menu): [copy] = "duplicate instance" copies this card's
+     * instance — its params and its blend, a drawn mask as a new group over the same shapes like
+     * `dt_masks_iop_use_same_as` — otherwise "new instance" starts from the module's defaults and default blend.
+     */
+    fun addModuleInstance(panelId: String, copy: Boolean = true, defaults: ByteArray? = null): EditOutcome {
         val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
-        return session.addInstance(module.operation)
+        val source = instanceOf(panelId)
+        val priority = session.nextInstancePriority(module.operation) ?: return EditOutcome.NO_SUCH_INSTANCE
+        val outcome = session.addInstance(module.operation, source, copy, defaults)
+        if (outcome != EditOutcome.APPLIED) return outcome
+        // the engine's duplicate takes the blend of the module's lowest instance, so the blend is always explicit
+        if (blendable(module.operation)) {
+            if (copy) copyBlend(module.operation, source, priority)
+            else session.setMask(module.operation, priority, session.defaultBlend(module.operation), null)
+        }
+        return outcome
+    }
+
+    private fun blendable(operation: String) =
+        operation in blendingOps && operation !in ModuleLayouts.DEPRECATED_OPERATIONS && operation != RETOUCH
+
+    /** Gives new instance [to] the blend of instance [from]; a drawn mask is shared through a new group (use_same_as). */
+    private fun copyBlend(operation: String, from: Int, to: Int) {
+        val state = maskStateOf(operation, from)
+        val blend = BlendParams.parse(state?.blend?.toByteArray() ?: session.defaultBlend(operation))
+        val group = state?.group
+        if (group == null) {
+            // no drawn group to share: the blend without a drawn-mask reference, no forms involved
+            if (blend.maskId != 0) {
+                blend.maskId = 0
+                blend.maskMode = blend.maskMode and MaskMode.MASK.inv()
+            }
+            session.setMask(operation, to, blend.toByteArray(), null)
+            return
+        }
+        val forms = session.pendingEdit(operation, from)?.masks ?: session.effectiveForms()
+        val id = (forms.maxOfOrNull { it.formid } ?: 0) + 1
+        // the same shapes, each child pointing at the new group (dt_masks_group_add_form sets parentid)
+        val points = group.points.filterIsInstance<GroupPoint>().map { it.copy(parentId = id) }
+        val copyGroup = MaskForm(0, id, group.type, "group `$operation'", group.version, group.source.copyOf(),
+            MaskPoints.encode(points), points.size)
+        blend.maskId = id
+        // one drawn-mask edit per save: when another instance already has one pending, the copy keeps no mask
+        if (session.setMask(operation, to, blend.toByteArray(), forms + copyGroup) == EditOutcome.MASK_SAVE_LIMIT) {
+            notice = "The copy has no mask: another instance's drawn mask is waiting for Save XMP."
+        }
+    }
+
+    /** The card's "delete instance" (only while another instance remains). */
+    fun deleteModuleInstance(panelId: String): EditOutcome {
+        val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        return session.deleteInstance(module.operation, instanceOf(panelId))
     }
 
     /** The pencil button on a card: renames the instance (multi_name), like darktable's rename action. */
@@ -363,6 +416,7 @@ class DarkroomModel(val session: EditSession) {
                         sliders.firstOrNull { it.field == ModuleLayouts.DN_WAVELET_COLOR_MODE }?.visible == true,
                     mask = if (EngineProtocol.MASKS_SUPPORTED) maskSummary(m.operation, instance) else null,
                     name = m.title,
+                    instanceCount = instances.size,
                 )
             }
         }
@@ -1368,7 +1422,7 @@ ull for any other card. */
     }
 
     /** Whether a save would write something: pending edits, a rewound (truncated) or a compressed history. */
-    val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.rewound || session.isCompressed
+    val hasChanges: Boolean get() = session.edits.isNotEmpty() || session.baselineChanged
 
     /**
      * Whether the history panel's compress button has something to do: no compression pending, no rewind

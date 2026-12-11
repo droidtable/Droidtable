@@ -192,4 +192,43 @@ class SidecarHistoryTest {
         assertTrue(diffs.isNotEmpty())
         assertTrue(diffs.all { it.contains("history") || it.contains("masks_history") })
     }
-}
+
+    private fun attr(xmp: ByteArray, name: String): String =
+        XmpCanonical.versionedDescription(XmpCanonical.parse(xmp)).getAttributeNS(XmpCanonical.DT_NS, name)
+
+    private fun maskNums(xmp: ByteArray): List<Pair<Int, Int>> {
+        val rows = XmpCanonical.parse(xmp).getElementsByTagNameNS(XmpCanonical.RDF_NS, "li")
+        return (0 until rows.length).map { rows.item(it) as org.w3c.dom.Element }
+            .filter { it.hasAttributeNS(XmpCanonical.DT_NS, "mask_num") }
+            .map { it.getAttributeNS(XmpCanonical.DT_NS, "mask_num").toInt() to it.getAttributeNS(XmpCanonical.DT_NS, "mask_id").toInt() }
+    }
+
+    @Test
+    fun removeInstanceDropsItsItemsAndMasksAndRenumbersLikeDarktable() {
+        // exposure 0, bilat, exposure 1 (masks snapshot 22 at its item 2), bilat; history_end 3 (the last item is undone)
+        val xmp = TestXmp.build(
+            items = items, historyEnd = 3, masks = listOf(0 to 11, 2 to 22, 3 to 33),
+            orderList = "rawprepare,0,exposure,0,exposure,1,bilat,0",
+        )
+        val out = SidecarModules.removeInstance(xmp, "exposure", 1)!!
+        val h = SidecarModules.history(out)
+        assertEquals(listOf("exposure" to 0, "bilat" to 0, "bilat" to 0), h.items.map { it.operation to it.priority })
+        assertEquals(listOf(0, 1, 2), h.items.map { it.num })
+        assertEquals(2, h.end) // one active item removed
+        assertEquals(listOf(0 to 11, 2 to 33), maskNums(out)) // its snapshot is gone, the later one renumbered
+        assertEquals("rawprepare,0,exposure,0,bilat,0", attr(out, "iop_order_list"))
+        assertNull(SidecarModules.removeInstance(xmp, "exposure", 5))
+    }
+
+    @Test
+    fun deletingTheBaseInstanceMakesTheNextOneBaseOrKeepsTheSlot() {
+        val xmp = TestXmp.build(items = items, orderList = "rawprepare,0,exposure,0,exposure,1,bilat,0")
+        val out = SidecarModules.removeInstance(xmp, "exposure", 0, newBase = 1)!!
+        val h = SidecarModules.history(out)
+        assertEquals(listOf("bilat" to 0, "exposure" to 0, "bilat" to 0), h.items.map { it.operation to it.priority })
+        assertEquals("second", h.items[1].name)
+        assertEquals("rawprepare,0,exposure,0,bilat,0", attr(out, "iop_order_list")) // the former 1 at its own place
+        // no other instance in the history: the base slot of the order list stays for a session instance
+        val kept = SidecarModules.removeInstance(xmp, "exposure", 0)!!
+        assertEquals("rawprepare,0,exposure,0,exposure,1,bilat,0", attr(kept, "iop_order_list"))
+    }}
