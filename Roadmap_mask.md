@@ -855,3 +855,14 @@ each mirrored mask edit equals a desktop render), `MaskOverlayTest`, phone
 - Mask preview: the engine returns the mask, the app tints it over an unchanged
   preview, and the engine keeps its preview pipe with targeted cache
   invalidation. See "M5 — Mask preview design decisions" before changing it.
+
+### Mask mode buttons (2026-12-11)
+
+The mask panel's raster and parametric switches are replaced by darktable's mask mode buttons (blend_gui.c
+`masks_modes`): off, uniformly, drawn mask, parametric mask, drawn & parametric mask and raster mask, one exclusive
+mode each with desktop's icons ported from dtgtk/paint.c (`MaskModeIcons.kt`). A button sets exactly its
+`mask_mode`; tapping the selected one switches masking off. The shape tools show only in the drawn modes, the blend
+controls whenever masking is on, the raster and parametric sections in their modes; the parametric modes need a Lab
+or RGB blend colorspace. Drawn forms, ranges and the raster source stay stored across mode changes. So a raster mask
+and drawn shapes can no longer be on together (blend.c would use the raster mask only). `MaskEditor.Mode`/`setMode`,
+`MaskEditorTest`; pending the owner's phone check.

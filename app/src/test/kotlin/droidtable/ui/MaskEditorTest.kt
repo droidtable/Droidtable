@@ -505,4 +505,55 @@ class MaskEditorTest {
         assertEquals(60f, saved.opacity, 0f)
         assertTrue(saved.maskMode != MaskMode.DISABLED)
     }
-}
+
+    @Test
+    fun theModeButtonsSetDarktablesExactMaskModeAndTheSelectedOneSwitchesOff() {
+        val e = editor(blendBytes { maskMode = MaskMode.DISABLED; blendCst = BlendColorspace.RGB_SCENE })
+        assertEquals(MaskEditor.Mode.OFF, e.mode)
+        assertEquals(MaskEditor.Mode.entries, e.modes())
+        e.setMode(MaskEditor.Mode.RASTER)
+        assertEquals(MaskMode.ENABLED or MaskMode.RASTER, e.blend.maskMode)
+        // drawn & parametric replaces raster: never two of them at once (blend.c would use the raster only)
+        e.setMode(MaskEditor.Mode.BOTH)
+        assertEquals(MaskMode.ENABLED or MaskMode.MASK or MaskMode.CONDITIONAL, e.blend.maskMode)
+        assertTrue(e.blend.blendif and 0xFFFF != 0) // a parametric mode starts from the default channel ranges
+        // the selected button again: masking off
+        e.setMode(MaskEditor.Mode.BOTH)
+        assertEquals(MaskEditor.Mode.OFF, e.mode)
+        assertEquals(MaskMode.DISABLED, e.blend.maskMode)
+        e.setMode(MaskEditor.Mode.OFF)
+        assertEquals(MaskEditor.Mode.OFF, e.mode)
+        e.setMode(MaskEditor.Mode.UNIFORM)
+        assertEquals(MaskMode.ENABLED, e.blend.maskMode)
+    }
+
+    @Test
+    fun theModeOfAStoredBlendFollowsBlendCsProcessingOrder() {
+        fun modeOf(bits: Int) = editor(blendBytes { maskMode = bits }).mode
+        assertEquals(MaskEditor.Mode.RASTER, modeOf(MaskMode.ENABLED or MaskMode.RASTER or MaskMode.MASK))
+        assertEquals(MaskEditor.Mode.DRAWN, modeOf(MaskMode.ENABLED or MaskMode.MASK))
+        assertEquals(MaskEditor.Mode.PARAMETRIC, modeOf(MaskMode.ENABLED or MaskMode.CONDITIONAL))
+        assertEquals(MaskEditor.Mode.OFF, modeOf(MaskMode.MASK)) // not enabled
+    }
+
+    @Test
+    fun drawnShapesSurviveAModeChangeAndComeBackWithTheirMode() {
+        val e = editor(blendBytes { blendCst = BlendColorspace.RGB_SCENE })
+        e.setMode(MaskEditor.Mode.DRAWN)
+        e.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f)
+        val group = e.blend.maskId
+        e.setMode(MaskEditor.Mode.RASTER)
+        assertEquals(group, e.blend.maskId)
+        assertNotNull(e.group)
+        e.setMode(MaskEditor.Mode.DRAWN)
+        assertEquals(1, e.children.size)
+    }
+
+    @Test
+    fun aRawBlendColorspaceOffersNoParametricModes() {
+        val e = editor(blendBytes { blendCst = BlendColorspace.RAW })
+        assertEquals(
+            listOf(MaskEditor.Mode.OFF, MaskEditor.Mode.UNIFORM, MaskEditor.Mode.DRAWN, MaskEditor.Mode.RASTER),
+            e.modes(),
+        )
+    }}

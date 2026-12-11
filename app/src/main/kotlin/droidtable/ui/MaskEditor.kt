@@ -283,6 +283,57 @@ class MaskEditor(
      * and, when no channel is active yet, the colorspace's default channel mask so the mask starts
      * as darktable's default full ramp on every channel; off clears CONDITIONAL (and RASTER).
      */
+    /**
+     * darktable's mask mode buttons (blend_gui.c `masks_modes`): one exclusive mode per button, [bits] the exact
+     * `mask_mode` it sets. [label] is desktop's tooltip.
+     */
+    enum class Mode(val bits: Int, val label: String) {
+        OFF(MaskMode.DISABLED, "off"),
+        UNIFORM(MaskMode.ENABLED, "uniformly"),
+        DRAWN(MaskMode.ENABLED or MaskMode.MASK, "drawn mask"),
+        PARAMETRIC(MaskMode.ENABLED or MaskMode.CONDITIONAL, "parametric mask"),
+        BOTH(MaskMode.ENABLED or MaskMode.MASK or MaskMode.CONDITIONAL, "drawn & parametric mask"),
+        RASTER(MaskMode.ENABLED or MaskMode.RASTER, "raster mask");
+
+        val drawn: Boolean get() = bits and MaskMode.MASK != 0
+        val parametric: Boolean get() = bits and MaskMode.CONDITIONAL != 0
+    }
+
+    /** The mode button the blend's `mask_mode` selects; the raster bit wins, as in blend.c's processing order. */
+    val mode: Mode
+        get() {
+            val m = blend.maskMode
+            return when {
+                m and MaskMode.ENABLED == 0 -> Mode.OFF
+                m and MaskMode.RASTER != 0 -> Mode.RASTER
+                m and MaskMode.MASK != 0 && m and MaskMode.CONDITIONAL != 0 -> Mode.BOTH
+                m and MaskMode.MASK != 0 -> Mode.DRAWN
+                m and MaskMode.CONDITIONAL != 0 -> Mode.PARAMETRIC
+                else -> Mode.UNIFORM
+            }
+        }
+
+    /**
+     * The buttons this module shows: blend_gui.c offers the parametric ones only in a Lab or RGB blend colorspace
+     * (`blendif_support`); drawn and raster masks need no IOP_FLAGS_NO_MASKS, which no maskable module has.
+     */
+    fun modes(): List<Mode> {
+        val blendif = blend.blendCst == BlendColorspace.LAB || blend.blendCst == BlendColorspace.RGB_DISPLAY ||
+            blend.blendCst == BlendColorspace.RGB_SCENE
+        return Mode.entries.filter { blendif || !it.parametric }
+    }
+
+    /**
+     * A mode button (blend_gui.c `_blendop_masks_modes_toggle`): the mask mode becomes exactly [mode]; tapping the
+     * selected button switches masking off. Drawn forms, the parametric ranges and the raster source stay stored,
+     * like on desktop, and come back with their mode. A parametric mode without any channel range starts from the
+     * colorspace's default ranges.
+     */
+    fun setMode(mode: Mode) {
+        blend.maskMode = if (mode == this.mode && mode != Mode.OFF) MaskMode.DISABLED else mode.bits
+        if (this.mode.parametric && blend.blendif and 0xFFFF == 0) blend.blendif = Blendif.defaultMask(blend.blendCst)
+    }
+
     fun setParametric(on: Boolean) {
         if (on) {
             blend.maskMode = (blend.maskMode and MaskMode.RASTER.inv()) or MaskMode.ENABLED or MaskMode.CONDITIONAL

@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -389,9 +390,32 @@ private fun MaskControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         check(revision >= 0)
+        // darktable's mask mode buttons (blend_gui.c): one exclusive mode, tapping the selected one switches off
+        val mode = editor.mode
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+            editor.modes().forEach { m ->
+                val selected = m == mode
+                IconToggleButton(
+                    checked = selected,
+                    onCheckedChange = {
+                        editor.change { editor.setMode(m) }
+                        if (!editor.mode.drawn) onShapeTool(null)
+                        onChanged()
+                    },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    colors = IconButtonDefaults.iconToggleButtonColors(
+                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                ) {
+                    MaskModeIcon(m, if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color(0.8f, 0.8f, 0.8f), Modifier.size(22.dp))
+                }
+            }
+        }
+        Text(mode.label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        // the drawn mask section (shape buttons, forms) only in the drawn modes, like desktop's masks box;
         // while a form is selected, the add-shape buttons stay hidden: the canvas tap outside any form
         // (or the selected child chip) deselects first
-        if (editor.selectedId == null) {
+        if (mode.drawn && editor.selectedId == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SHAPE_BUTTONS.forEach { (shape, icon, label) ->
                     FilterChip(
@@ -402,14 +426,11 @@ private fun MaskControls(
                 }
             }
         }
-        PathBrushToolBar(editor, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
-        BlendControls(editor, revision, onChanged)
-        // the raster mask (blend_gui.c's raster box): mode switch, source combo, polarity — no drawn forms
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Raster mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Switch(checked = editor.blend.raster, onCheckedChange = { editor.change { editor.setRaster(it) }; onChanged() })
-        }
-        if (editor.blend.raster) {
+        if (mode.drawn) PathBrushToolBar(editor, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
+        // the blend box (opacity, blend mode, colorspace) whenever masking is on, uniformly included
+        if (mode != MaskEditor.Mode.OFF) BlendControls(editor, revision, onChanged)
+        // the raster mask (blend_gui.c's raster box): source combo, polarity — no drawn forms
+        if (mode == MaskEditor.Mode.RASTER) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Source", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 var open by remember { mutableStateOf(false) }
@@ -440,16 +461,11 @@ private fun MaskControls(
                 Switch(checked = editor.blend.rasterMaskInvert != 0, onCheckedChange = { editor.change { editor.setRasterInvert(it) }; onChanged() })
             }
         }
-        // the parametric mask (blend_gui.c's blendif box, Roadmap_mask.md M4): mode switch, then the
-        // colorspace/channel/blend controls — no drawn forms involved
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Parametric mask", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Switch(checked = editor.blend.parametric, onCheckedChange = { editor.change { editor.setParametric(it) }; onChanged() })
-        }
-        if (editor.blend.parametric) {
+        // the parametric mask (blend_gui.c's blendif box, Roadmap_mask.md M4): the channel/range controls
+        if (mode.parametric) {
             ParametricControls(editor, revision, onChanged, channelBits, onChannelPreview)
         }
-        val children = editor.children
+        val children = if (mode.drawn) editor.children else emptyList()
         if (children.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 children.forEach { (point, form) ->
