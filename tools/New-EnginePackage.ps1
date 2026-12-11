@@ -86,7 +86,11 @@ Copy-Item (Join-Path $source 'LICENSE') (Join-Path $licenses 'darktable')
 Copy-Item (Join-Path $root 'COPYING') (Join-Path $licenses 'droidtable')
 $depShare = Join-Path (Split-Path -Parent $deps) 'share'
 $vcpkgInfo = Join-Path (Split-Path -Parent (Split-Path -Parent $deps)) 'vcpkg\info'
-foreach ($list in Get-ChildItem $vcpkgInfo -Filter '*_arm64-android-droidtable.list') {
+# the install's lists carry the triplet name it was built with (arm64-android-darkdroid before the project rename);
+# an empty match must fail, or the package silently ships without the dependency licenses
+$lists = @(Get-ChildItem $vcpkgInfo -Filter '*_arm64-android-*.list')
+if (-not $lists.Count) { throw "No arm64-android vcpkg package lists in $vcpkgInfo" }
+foreach ($list in $lists) {
     $port = ($list.BaseName -split '_')[0]
     $copyright = Join-Path $depShare "$port\copyright"
     if (Test-Path -LiteralPath $copyright) {

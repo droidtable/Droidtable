@@ -138,6 +138,7 @@ fun DroidtableApp(model: DarkroomViewModel) {
         Box(Modifier.safeDrawingPadding()) {
             when {
                 model.backlightCheck -> BacklightCheckScreen(model)
+                model.aboutOpen -> AboutScreen(model::closeAbout)
                 model.cropEditing != null -> CropEditorScreen(model)
                 model.rotateEditing != null -> RotateEditorScreen(model)
                 model.perspectiveEditing != null -> PerspectiveEditorScreen(model)
@@ -204,6 +205,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
     if (model.settingsOpen) SettingsDialog(
         model.workflow, model::chooseWorkflow,
         onCheckBacklight = { model.dismissSettings(); model.openBacklightCheck() },
+        onAbout = model::openAbout,
         brushPressure = model.brushPressure, onBrushPressure = model::chooseBrushPressure,
         brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
         onDismiss = model::dismissSettings,

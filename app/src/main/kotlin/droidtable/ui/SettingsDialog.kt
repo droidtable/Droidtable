@@ -48,6 +48,7 @@ fun SettingsDialog(
     onBrushPressure: (BrushPressure) -> Unit = {},
     brushSmoothing: BrushSmoothing = BrushSmoothing.DEFAULT,
     onBrushSmoothing: (BrushSmoothing) -> Unit = {},
+    onAbout: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -102,6 +103,8 @@ fun SettingsDialog(
                         SettingsRadio(option.value, option == brushSmoothing) { onBrushSmoothing(option) }
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                FilledTonalButton(onAbout, Modifier.fillMaxWidth()) { Text("About Droidtable and licenses") }
             }
         },
     )

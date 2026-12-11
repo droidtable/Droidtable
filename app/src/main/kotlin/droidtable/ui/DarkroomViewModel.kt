@@ -616,6 +616,19 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         backlightCheck = false
     }
 
+    /** The About screen (versions, licenses, corresponding source), opened from the settings. */
+    var aboutOpen by mutableStateOf(false)
+        private set
+
+    fun openAbout() {
+        settingsOpen = false
+        aboutOpen = true
+    }
+
+    fun closeAbout() {
+        aboutOpen = false
+    }
+
     /** The view's slider, live: the draft becomes the app window's backlight while the view is open. */
     fun updateBacklightDraft(brightness: Float) {
         backlightDraft = DisplayBacklight.clamp(brightness)

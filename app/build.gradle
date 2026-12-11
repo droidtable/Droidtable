@@ -98,6 +98,18 @@ def generateEngineLayout = tasks.register('generateEngineLayout') {
     }
 }
 
+// The About screen's license texts for the app's own Java/Kotlin dependencies (AndroidX, Compose, Kotlin: Apache-2.0)
+// and its icons (CC0-1.0), from the repository's LICENSES; the engine's texts come with the engine package.
+def aboutRoot = layout.buildDirectory.dir('about')
+def prepareAbout = tasks.register('prepareAbout', Sync) {
+    description = 'Copies the license texts the About screen shows for the app itself.'
+    into aboutRoot
+    from(rootProject.file('LICENSES')) {
+        include 'Apache-2.0.txt', 'CC0-1.0.txt'
+        into 'assets/about'
+    }
+}
+
 android {
     namespace 'droidtable'
     compileSdk 35
@@ -139,6 +151,7 @@ android {
             jniLibs.srcDir engineRoot.get().dir('jniLibs').asFile
             assets.srcDir engineRoot.get().dir('assets').asFile
             assets.srcDir engineLayoutRoot.get().dir('assets').asFile
+            assets.srcDir aboutRoot.get().dir('assets').asFile
         }
     }
 }
@@ -165,5 +178,5 @@ dependencies {
 }
 
 tasks.matching { it.name == 'preBuild' }.configureEach {
-    dependsOn prepareEngine, generateEngineLayout
+    dependsOn prepareEngine, generateEngineLayout, prepareAbout
 }

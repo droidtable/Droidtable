@@ -81,6 +81,14 @@ Product (Step 5):
      so `detectTapGestures(onDoubleTap)` in the first one never fires; detect the double-tap in the drag handler.
   3. Preview logic: the image shows the preview from when the view was opened; it should follow the curve being
      edited (render on finger up, like the other graphs' edit-on-release), so the effect is visible before ✓.
+- Release preparation: the About screen is done 2026-12-11 (Settings > "About Droidtable and licenses": app and engine
+  versions, the GPL notice, the engine package's SOURCES.md as "Corresponding source", and every component with its
+  license text — Droidtable, darktable, the Lensfun database, the 32 engine dependencies, the NDK runtime, AndroidX/
+  Compose/Kotlin (Apache-2.0) and the icons (CC0-1.0); `AboutLoader`/`AboutTest`, pending the owner's phone check).
+  Fixed with it: `New-EnginePackage.ps1` collected no dependency copyright files since the vcpkg triplet rename (it
+  looked for `*_arm64-android-droidtable.list`, the install has `-darkdroid`); it now matches any arm64-android list,
+  fails when there is none, and the package carries all 36 license files again. Still open: a release build type and
+  signing, and mirroring the dependency source archives before distributing an APK.
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
 - Rotate and perspective: the open differences to desktop (EXIF lens defaults, saved drawn lines, structure on the
   linear buffer, rotation sign/units, log sliders, original-format crop drag, ...) are listed under the module's
