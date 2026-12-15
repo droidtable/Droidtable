@@ -3788,6 +3788,26 @@ dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, co
   return status;
 }
 
+dd_status dd_host_preview_full_size(dd_image_handle image, float out[2], dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the full size");
+  else if(!out)
+    status = result(error, DD_INVALID_ARGUMENT, "The full size needs an output");
+  else if(!preview.ready || preview.pipe.processed_width <= 0 || preview.pipe.processed_height <= 0)
+    status = result(error, DD_INVALID_STATE, "No preview has been rendered yet");
+  else
+  {
+    /* process_preview's dt_dev_pixelpipe_get_dimensions at the full-resolution input: the processed image at 1:1 */
+    out[0] = (float)preview.pipe.processed_width;
+    out[1] = (float)preview.pipe.processed_height;
+    status = result(error, DD_OK, "Full size of the processed image");
+  }
+  G_UNLOCK(engine);
+  return status;
+}
 /* retouch.c v3 params size and the offset of preview_levels[3] (after rt_forms[300], algorithm, num_scales,
  * curr_scale and merge_from_scale), as ModuleLayouts.RETOUCH mirrors it. */
 #define DD_RETOUCH_PARAMS_SIZE 13260

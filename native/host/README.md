@@ -970,3 +970,12 @@ invalidated before and the preview freed after (like the filmic highlight mask).
 piece params (`preview_levels`, offset 13216). JNI `renderRetouchScale` -> `NativeFloatsResult`; probe option
 `DD_PROBE_RETOUCH_SCALE=priority[:auto]` (renders `retouch-scale-*.png`, prints `retouch-levels`, then a normal
 preview that must equal the first one).
+
+## Preview full size (dd_host_preview_full_size, dd.52, protocol 20, 2026-12-15)
+
+`dd_host_preview_full_size(image, out[2])`: the processed image's full-resolution width and height as of the last
+preview render (the export-style preview pipe's `processed_width`/`processed_height` at its full-resolution input,
+so a crop or a lens/perspective correction changes it). The app measures its zoom limit (desktop's 1600 %) and
+double-tap's 100 % against it. The worker asks after every normal preview (not for mask previews) and returns it as
+`EngineResult.fullSize`; a failure only drops the value. JNI `previewFullSize` -> `NativeFloatsResult`. It reads
+state only, so the Windows host needs no proof beyond the build; checked on the phone (double-tap shows 100 %).

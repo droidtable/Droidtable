@@ -17,6 +17,16 @@ class PreviewStatusTest {
     }
 
     @Test
+    fun aKnownOneToOneWidthShowsDesktopsPercent() {
+        assertEquals(
+            "1024 x 579 px, 2 s, 100 % (double-tap to fit)",
+            PreviewStatus.label(false, false, 1024, 579, 2400, true, false, 5.86f, 99.7f),
+        )
+        // not zoomed: the hint, whatever the percent
+        assertEquals("1024 x 579 px, 2 s, pinch or double-tap to zoom", PreviewStatus.label(false, false, 1024, 579, 2400, false, false, 1f, 17f))
+    }
+
+    @Test
     fun aPreviewRenderOrAPendingZoomedRenderShowsUpdating() {
         assertEquals("Updating... 1024 x 579 px, 2 s, pinch or double-tap to zoom", label(rendering = true))
         assertTrue(label(zoomUpdating = true, zoomed = true).startsWith("Updating... 1024 x 579 px"))

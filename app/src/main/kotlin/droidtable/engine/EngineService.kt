@@ -115,6 +115,7 @@ class EngineService : Service() {
                     focusFrame = result.focusFrame
                     regionRect = result.regionRect
                     retouchLevels = result.retouchLevels
+                    fullSize = result.fullSize
                 },
             )
         } catch (e: Exception) {

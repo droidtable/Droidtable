@@ -187,6 +187,9 @@ interface NativeBridge {
      */
     fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int): NativeFloatsResult
 
+    /** Protocol 20: the processed image's full-resolution width and height after a preview render (dd_host_preview_full_size). */
+    fun previewFullSize(handle: Long): NativeFloatsResult
+
     /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
@@ -262,6 +265,7 @@ object NativeLibrary {
     @JvmStatic external fun renderRetouchScale(
         handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int,
     ): NativeFloatsResult
+    @JvmStatic external fun previewFullSize(handle: Long): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -322,6 +326,7 @@ object NativeEngine : NativeBridge {
         NativeLibrary.renderRegion(handle, output, previewMaxDimension, rect[0], rect[1], rect[2], rect[3], width)
     override fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int) =
         NativeLibrary.renderRetouchScale(handle, priority, autoLevels, output, maxDimension)
+    override fun previewFullSize(handle: Long) = NativeLibrary.previewFullSize(handle)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

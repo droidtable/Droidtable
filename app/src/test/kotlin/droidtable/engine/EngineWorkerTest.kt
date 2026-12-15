@@ -150,6 +150,16 @@ class EngineWorkerTest {
             return NativeFloatsResult(0, 0, 0, "", if (autoLevels) floatArrayOf(-0.5f, 0.1f, 0.9f) else floatArrayOf(-3f, 0f, 3f))
         }
 
+        var fullSizeStatus = 0
+        // counted, not in [calls]: it follows every normal preview and would clutter the call sequences
+        var fullSizeQueries = 0
+
+        override fun previewFullSize(handle: Long): NativeFloatsResult {
+            fullSizeQueries++
+            if (fullSizeStatus != 0) return NativeFloatsResult(fullSizeStatus, 7, 0, "no size", FloatArray(0))
+            return NativeFloatsResult(0, 0, 0, "", floatArrayOf(6000f, 4000f))
+        }
+
         override fun renderFilmicMask(handle: Long, priority: Int, output: String, maxDimension: Int): NativeResult {
             calls += "renderFilmicMask:$priority:$maxDimension"
             File(output).writeText("FILMIC-MASK-DATA")
@@ -1245,6 +1255,22 @@ class EngineWorkerTest {
         assertEquals("FILMIC-MASK-DATA", out.toString())
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-2", session = "s1", maskOperation = "exposure", highlightMask = true)).outcome)
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-3", session = "s1", highlightMask = true)).outcome)
+    }
+
+    @Test
+    fun aNormalPreviewReturnsTheFullSizeButMaskPreviewsDoNot() {
+        val preview = worker.handle(request(id = "fs-1", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, preview.outcome)
+        assertEquals(listOf(6000f, 4000f), preview.fullSize!!.toList())
+        assertEquals(1, bridge.fullSizeQueries)
+        val mask = worker.handle(request(id = "fs-2", session = "s1", maskOperation = "filmicrgb", highlightMask = true))
+        assertNull(mask.fullSize)
+        assertEquals(1, bridge.fullSizeQueries)
+        // a failed size query keeps the preview: the app falls back to its 8x limit
+        bridge.fullSizeStatus = 3
+        val noSize = worker.handle(request(id = "fs-3", session = "s1"))
+        assertEquals(EngineOutcome.SUCCESS, noSize.outcome)
+        assertNull(noSize.fullSize)
     }
 
     @Test

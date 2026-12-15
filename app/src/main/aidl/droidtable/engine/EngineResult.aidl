@@ -58,4 +58,9 @@ parcelable EngineResult {
     float[] regionRect;
     /** Protocol 20: with RenderRequest.retouchScale, the three preview levels the scale was shown with. Null otherwise. */
     float[] retouchLevels;
+    /**
+     * Protocol 20: after a normal preview render, the processed image's full-resolution width and height (its 1:1
+     * size, dd_host_preview_full_size); the zoom limit (desktop's 1600 %) and double-tap 100 % use it. Null otherwise.
+     */
+    float[] fullSize;
 }

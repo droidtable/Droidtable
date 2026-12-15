@@ -114,6 +114,8 @@ class WorkResult(
     val regionRect: FloatArray? = null,
     /** Protocol 20: with [WorkRequest.retouchScale], the three preview levels the scale was shown with. */
     val retouchLevels: FloatArray? = null,
+    /** Protocol 20: after a normal preview render, the processed image's 1:1 width and height (dd_host_preview_full_size). */
+    val fullSize: FloatArray? = null,
 )
 
 /**
@@ -503,7 +505,11 @@ class EngineWorker(
                 return nativeError(id, produced)
             }
             faults.at("deliver")
-            return deliver(id, png, request.output, current.blendingOps)
+            val delivered = deliver(id, png, request.output, current.blendingOps)
+            if (request.maskOperation != null || delivered.outcome != EngineOutcome.SUCCESS) return delivered
+            // the zoom limit and double-tap 100 % need the 1:1 size; without it the app keeps its fallback
+            val full = bridge.previewFullSize(current.handle).takeIf { it.ok }?.values?.takeIf { it.size == 2 }
+            return WorkResult(id, EngineOutcome.SUCCESS, blendingOps = current.blendingOps, fullSize = full)
         } finally {
             png.delete()
         }

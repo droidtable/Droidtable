@@ -95,6 +95,10 @@ Product (Step 5):
   the has-shapes bottom line —, labels, desktop's "max scale is N for this image size", only the current scale's shapes
   drawn and editable, cut/paste of a scale's shapes; `RetouchScales` (dwt.c `_get_max_scale`/`_first_scale_visible`
   golden-tested) and `RetouchEditor`, `RetouchScalesTest`/`RetouchTest`. Phase 2 done 2026-12-15: "display wavelet scale" with the "preview single scale" levels slider and auto levels (automatic on the first display of a detail scale with default levels, like desktop) through `dd_host_render_retouch_scale` and a retouch.c engine guard — fork dd.52 (local tag), protocol 20, `docs/native-engine.md` "Retouch wavelet scales"; agent phone check passed; both phases pending the owner's phone check.
+- Zoom limit like desktop (decided with the owner 2026-12-15): 1600 % of the image's pixels instead of 8x the fit, double-tap
+  to 100 % and back, the zoom shown in percent; the 1:1 width comes with each preview (`dd_host_preview_full_size`, in the
+  dd.52 package, protocol 20). `ViewTransformTest`, `PreviewStatusTest`, `EngineWorkerTest`; agent phone check passed
+  (double-tap shows a sharp 100 %); pending the owner's phone check (pinch up to 1600 %). `docs/native-engine.md` "Zoom limit and double-tap".
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
 - Rotate and perspective: the open differences to desktop (EXIF lens defaults, saved drawn lines, structure on the
   linear buffer, rotation sign/units, log sliders, original-format crop drag, ...) are listed under the module's

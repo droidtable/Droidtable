@@ -568,8 +568,30 @@ static jobject native_focus_frame(JNIEnv *env, jclass type, jlong handle)
   return result;
 }
 
-/* dd_host_render_region as a floats result (protocol 19): the rendered rectangle (x0, y0, x1, y1), preview w, h. */
-static jobject native_render_retouch_scale(JNIEnv *env, jclass type, jlong handle, jint priority, jboolean auto_levels,
+/* dd_host_preview_full_size as a floats result (protocol 20): the processed full-resolution width and height. */
+static jobject native_preview_full_size(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  dd_error error = { 0 };
+  float values[2] = { 0 };
+  const dd_status status = dd_host_preview_full_size((dd_image_handle)handle, values, &error);
+  const jsize length = status == DD_OK ? 2 : 0;
+  jobject result = NULL;
+  jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
+  jfloatArray array = (*env)->NewFloatArray(env, length);
+  if(message && array)
+  {
+    if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, values);
+    result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                                (jint)(status == DD_OK ? DD_STAGE_NONE : error.stage),
+                                (jint)(status == DD_OK ? 0 : error.native_code), message, array);
+  }
+  if(message) (*env)->DeleteLocalRef(env, message);
+  if(array) (*env)->DeleteLocalRef(env, array);
+  return result;
+}
+
+/* dd_host_render_region as a floats result (protocol 19): the rendered rectangle (x0, y0, x1, y1), preview w, h. */static jobject native_render_retouch_scale(JNIEnv *env, jclass type, jlong handle, jint priority, jboolean auto_levels,
                                            jstring output, jint max_dimension)
 {
   (void)type;
@@ -934,7 +956,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       module_geometry_signature[160], render_mask_signature[200], blending_ops_signature[160],
       agx_pick_signature[160], effective_exposure_signature[160], module_defaults_signature[160],
       pick_stats_signature[160], render_filmic_mask_signature[160], set_focus_signature[160],
-      focus_frame_signature[160], render_region_signature[160], render_retouch_scale_signature[160];
+      focus_frame_signature[160], render_region_signature[160], render_retouch_scale_signature[160], preview_full_size_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -977,6 +999,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
            DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(render_retouch_scale_signature, sizeof(render_retouch_scale_signature), "(JIZLjava/lang/String;I)L%s;",
            DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(preview_full_size_signature, sizeof(preview_full_size_signature), "(J)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -1003,6 +1026,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "focusFrame", focus_frame_signature, (void *)native_focus_frame },
     { "renderRegion", render_region_signature, (void *)native_render_region },
     { "renderRetouchScale", render_retouch_scale_signature, (void *)native_render_retouch_scale },
+    { "previewFullSize", preview_full_size_signature, (void *)native_preview_full_size },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

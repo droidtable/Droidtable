@@ -240,6 +240,9 @@ DD_API dd_status dd_host_pick_stats(dd_image_handle image, const char *operation
  * threshold and feathering) as sRGB-encoded gray, like desktop's display_mask through the output profile. */
 DD_API dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, const char *output,
                                             uint32_t max_dimension, dd_error *error);
+/* The processed image's full-resolution width and height (protocol 20) as of the last preview render: its 1:1 size,
+ * which the app's zoom limit (desktop's 1600 %) and double-tap 100 % are measured against. */
+DD_API dd_status dd_host_preview_full_size(dd_image_handle image, float out[2], dd_error *error);
 /* Retouch's "display wavelet scale" as a preview PNG (protocol 20): the retouch instance [priority] returns its current
  * wavelet scale with its preview levels — on [auto_levels] desktop's auto levels — and the modules after it run without
  * blending, like the desktop's full pipe (retouch.c engine guard). [levels_out] receives the three levels used. */

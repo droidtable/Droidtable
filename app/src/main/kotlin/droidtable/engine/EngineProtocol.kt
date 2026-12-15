@@ -51,7 +51,8 @@ object EngineProtocol {
      * like desktop's full pipe; EngineResult.regionRect is the rectangle the PNG shows.
      * 20 adds retouch's "display wavelet scale" (RenderRequest.retouchScale, dd_host_render_retouch_scale, engine dd.52
      * with a retouch.c engine guard): the current scale with its preview levels or desktop's auto levels;
-     * EngineResult.retouchLevels returns the levels used.
+     * EngineResult.retouchLevels returns the levels used. A normal preview render also returns the processed image's
+     * 1:1 size (EngineResult.fullSize, dd_host_preview_full_size) for the zoom limit and double-tap 100 %.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
     const val VERSION = 20

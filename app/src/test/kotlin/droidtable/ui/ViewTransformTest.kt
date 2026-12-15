@@ -50,6 +50,45 @@ class ViewTransformTest {
     }
 
     @Test
+    fun aKnownFullWidthLimitsTheZoomToDesktops1600Percent() {
+        // a 6000 px wide image fitted to 1000 view px: 1:1 is scale 6, desktop's 1600 % is scale 96
+        assertEquals(6f, ViewTransform.oneToOneScale(6000f, fit)!!, 1e-4f)
+        assertEquals(96f, ViewTransform.maxScale(6000f, fit), 1e-3f)
+        assertEquals(96f, ViewTransform().zoomedBy(1000f, 500f, 400f, w, h, fit, ViewTransform.maxScale(6000f, fit)).scale, 1e-3f)
+        assertEquals(1600f, ViewTransform.percent(96f, 6000f, fit)!!, 0.1f)
+        // unknown: the 8x fallback and no percent
+        assertEquals(ViewTransform.MAX_SCALE, ViewTransform.maxScale(Float.POSITIVE_INFINITY, fit), 0f)
+        assertEquals(null, ViewTransform.oneToOneScale(0f, fit))
+        assertEquals(null, ViewTransform.percent(2f, Float.NaN, fit))
+        // a tiny image (1:1 smaller than the fit) can still be zoomed up to 16 of its pixels per view pixel, never below the fit
+        assertEquals(1.6f, ViewTransform.maxScale(100f, fit), 1e-4f)
+        assertEquals(ViewTransform.MIN_SCALE, ViewTransform.maxScale(10f, fit), 0f)
+    }
+
+    @Test
+    fun aViewAboveTheLimitIsNotPushedBackByAPinch() {
+        val far = ViewTransform(40f)
+        assertEquals(40f, far.zoomedBy(1.5f, 500f, 400f, w, h, fit).scale, 1e-3f)
+        assertEquals(20f, far.zoomedBy(0.5f, 500f, 400f, w, h, fit).scale, 1e-3f)
+    }
+
+    @Test
+    fun doubleTapGoesToOneToOneWhenTheWidthIsKnown() {
+        val tap = ViewTransform.doubleTapScale(6000f, fit)
+        assertEquals(6f, tap, 1e-4f)
+        val oneToOne = ViewTransform().doubleTapped(750f, 400f, w, h, fit, tap)
+        assertEquals(6f, oneToOne.scale, 1e-4f)
+        // the tapped point stays under the finger
+        assertEquals(750f, w / 2 + oneToOne.offsetX + oneToOne.scale * (750f - w / 2), 0.01f)
+        assertEquals(100f, ViewTransform.percent(oneToOne.scale, 6000f, fit)!!, 0.01f)
+        // and back to the fit
+        assertEquals(1f, oneToOne.doubleTapped(750f, 400f, w, h, fit, tap).scale, 0f)
+        // unknown or an image not larger than the view at 1:1: the old 2.5x
+        assertEquals(ViewTransform.DOUBLE_TAP_SCALE, ViewTransform.doubleTapScale(Float.POSITIVE_INFINITY, fit), 0f)
+        assertEquals(ViewTransform.DOUBLE_TAP_SCALE, ViewTransform.doubleTapScale(800f, fit), 0f)
+    }
+
+    @Test
     fun panningCanPushTheImageFullyOffScreen() {
         val t = ViewTransform(2f)
         // at 2x the image is 2000 wide in a 1000 wide viewport: it can move until it lies fully outside:

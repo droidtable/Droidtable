@@ -2293,6 +2293,19 @@ quarter of the preview each way, 859 x 1287 at 1:1): first zoomed render 1251 ms
 magnified (contrast equalizer, zoomed render first) 1035 ms against 766 ms for the whole-image preview of the same edit,
 the zoomed render after that preview 788 ms; a 1:1 render of a tenth of the preview each way 574 ms.
 
+### Zoom limit and double-tap (protocol 20, dd.52, 2026-12-15)
+
+With real 1:1 renders the old limit of 8x the fitted preview made no sense: on a 6000 px photo in a 1000 px view 8x is
+only 133 %. Decided with the owner: **like desktop**, the limit is 1600 % of the image's pixels (`_zoom_constraint_bounds`,
+`tscaletop` 16; `ViewTransform.maxScale`, `MAX_PIXEL_ZOOM`), and **double-tap goes to 100 %** (one image pixel per
+screen pixel, `ViewTransform.doubleTapScale`) and back to the fit. The status line shows the zoom in percent of the
+image's pixels like desktop's zoom label. The 1:1 width comes with every normal preview render
+(`dd_host_preview_full_size`, `EngineResult.fullSize`: the export-style preview pipe's `processed_width` at full input,
+so a crop changes it) and sets `zoomMaxResolution`; until it is known (an older engine, a failed query) the old 8x and
+2.5x stay as the fallback, and an image not larger than the view at 1:1 keeps the 2.5x double-tap. Above 100 % the
+zoomed render stays at 1:1 and is scaled, as on desktop. The snapshot comparison uses the same limits on its frame;
+the full-screen editors show only the preview and keep 8x.
+
 The geometry (`ZoomDetail`: visible rectangle, anticipate_move, cover test, 1:1 cap, placement) is JVM-tested in
 `ZoomDetailTest`, the protocol in `EngineWorkerTest`. The scheduling lives in `DarkroomViewModel` (`zoomChanged`,
 `renderZoom`, the zoomed-first order in `renderLatest`) and the drawing in `ZoomableImage`; they need the engine

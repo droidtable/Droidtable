@@ -690,6 +690,7 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                 val compare = model.comparingId?.let { id -> model.snapshotBitmap(id)?.let { bmp -> id to bmp } }
                 BackHandler(enabled = compare != null) { model.exitCompare() }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    var viewSize by remember { mutableStateOf(IntSize.Zero) }
                     if (compare != null) {
                         // entering/switching a comparison restarts the divider on the left at the middle
                         var side by remember(compare.first, model.current?.raw?.uri) { mutableStateOf(SnapshotSide.LEFT) }
@@ -697,11 +698,11 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                         SplitComparisonView(
                             p.bitmap, compare.second, transform, { transform = it },
                             side, { side = it }, fraction, { fraction = it },
-                            Modifier.weight(1f).fillMaxWidth(),
+                            Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewSize = it }, model.zoomMaxResolution,
                         )
                     } else {
                         ZoomableImage(
-                            p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth(),
+                            p.bitmap, transform, { transform = it }, Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewSize = it },
                             // filmic's highlight mask replaces the image: no zoomed view of the photo over it
                             zoomed = model.zoomedView.takeIf { model.filmicMaskPanel == null },
                             maxResolution = model.zoomMaxResolution, onZoom = model::zoomChanged,
@@ -709,10 +710,15 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
                     }
                     // the split comparison draws previews only: no zoomed view is wanted meanwhile
                     LaunchedEffect(compare != null) { if (compare != null) model.zoomChanged(null) }
+                    // desktop's zoom label: percent of the image's pixels, measured against the fitted preview
+                    val percent = ViewTransform.percent(
+                        transform.scale, model.zoomMaxResolution,
+                        ViewTransform.fit(viewSize.width.toFloat(), viewSize.height.toFloat(), p.bitmap.width, p.bitmap.height),
+                    )
                     Text(
                         PreviewStatus.label(
                             model.rendering, model.zoomUpdating && compare == null, p.bitmap.width, p.bitmap.height,
-                            p.millis, transform.zoomed, transform.panned, transform.scale,
+                            p.millis, transform.zoomed, transform.panned, transform.scale, percent,
                         ),
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -726,7 +732,8 @@ private fun PreviewArea(model: DarkroomViewModel, modifier: Modifier) {
 /**
  * The preview with pinch zoom, drag pan and double-tap; the math is in [ViewTransform]. While magnified it reports the
  * visible rectangle ([onZoom], [ZoomDetail.request]) and draws the [zoomed] render of it over the scaled preview, at
- * the place [ZoomDetail.placement] computes (desktop's full pipe over its preview).
+ * the place [ZoomDetail.placement] computes (desktop's full pipe over its preview). [maxResolution] is the image's 1:1
+ * width: zooming stops at desktop's 1600 % of it and double-tap shows it at 100 % ([ViewTransform.maxScale]).
  */
 @Composable
 private fun ZoomableImage(
@@ -737,6 +744,8 @@ private fun ZoomableImage(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val current by rememberUpdatedState(transform)
     val zoom by rememberUpdatedState(onZoom)
+    // the 1:1 width: the zoom limit (desktop's 1600 %) and double-tap's 100 % are measured against it
+    val fullWidth by rememberUpdatedState(maxResolution)
     fun fit() = ViewTransform.fit(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
     LaunchedEffect(transform, size, bitmap.width, bitmap.height, maxResolution) {
         zoom(ZoomDetail.request(transform, size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height, maxResolution))
@@ -749,12 +758,14 @@ private fun ZoomableImage(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
-                    onTransform(current.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                    val f = fit()
+                    onTransform(current.zoomedBy(zoom, centroid.x, centroid.y, w, h, f, ViewTransform.maxScale(fullWidth, f)).pannedBy(pan.x, pan.y, w, h, f))
                 }
             }
             .pointerInput(bitmap.width, bitmap.height) {
                 detectTapGestures(onDoubleTap = { at ->
-                    onTransform(current.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), fit()))
+                    val f = fit()
+                    onTransform(current.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), f, ViewTransform.doubleTapScale(fullWidth, f)))
                 })
             },
         contentAlignment = Alignment.Center,
@@ -801,16 +812,19 @@ private fun ZoomableImage(
 private fun SplitComparisonView(
     current: Bitmap, snapshot: Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
     side: SnapshotSide, onSide: (SnapshotSide) -> Unit, fraction: Float, onFraction: (Float) -> Unit,
-    modifier: Modifier,
+    modifier: Modifier, fullWidth: Float = Float.POSITIVE_INFINITY,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val transformState by rememberUpdatedState(transform)
+    val fullWidthState by rememberUpdatedState(fullWidth)
     val fractionState by rememberUpdatedState(fraction)
     val currentImage = remember(current) { current.asImageBitmap() }
     val snapshotImage = remember(snapshot) { snapshot.asImageBitmap() }
     val frameW = maxOf(current.width, snapshot.width)
     val frameH = maxOf(current.height, snapshot.height)
     fun fit() = ViewTransform.fit(size.width.toFloat(), size.height.toFloat(), frameW, frameH)
+    // the frame in the current image's 1:1 pixels, so the limits match the Darkroom view's
+    fun frameFullWidth() = fullWidthState * frameW / current.width
     Box(
         modifier
             .clipToBounds()
@@ -819,12 +833,14 @@ private fun SplitComparisonView(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
-                    onTransform(transformState.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                    val f = fit()
+                    onTransform(transformState.zoomedBy(zoom, centroid.x, centroid.y, w, h, f, ViewTransform.maxScale(frameFullWidth(), f)).pannedBy(pan.x, pan.y, w, h, f))
                 }
             }
             .pointerInput(frameW, frameH) {
                 detectTapGestures(onDoubleTap = { at ->
-                    onTransform(transformState.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), fit()))
+                    val f = fit()
+                    onTransform(transformState.doubleTapped(at.x, at.y, size.width.toFloat(), size.height.toFloat(), f, ViewTransform.doubleTapScale(frameFullWidth(), f)))
                 })
             },
         contentAlignment = Alignment.Center,

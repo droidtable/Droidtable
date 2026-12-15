@@ -302,8 +302,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      */
     var zoomUpdating by mutableStateOf(false)
         private set
-    /** The open photo's 1:1 resolution once a zoomed render came back capped there ([ZoomDetail.capped]). */
-    var zoomMaxResolution = Float.POSITIVE_INFINITY
+    /**
+     * The open photo's 1:1 width: from each normal preview render (protocol 20, EngineResult.fullSize), else learned
+     * when a zoomed render came back capped there ([ZoomDetail.capped]). It limits the zoomed renders and the zoom
+     * (desktop's 1600 %) and is double-tap's 100 %.
+     */
+    var zoomMaxResolution by mutableStateOf(Float.POSITIVE_INFINITY)
         private set
 
     /**
@@ -2782,6 +2786,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 m.blendingOps = ops.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
+            // the 1:1 width of what this preview shows (a crop changes it); mask previews return none
+            result.fullSize?.takeIf { it.size == 2 && it[0].isFinite() && it[0] > 0f }?.let { full ->
+                withContext(Dispatchers.Main) { if (model === m) zoomMaxResolution = full[0] }
+            }
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
             return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height))

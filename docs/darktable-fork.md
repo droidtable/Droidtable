@@ -407,4 +407,5 @@ the additional OUTPUT bit, leaving them in the piece params for the host. Deskto
 is not guarded (no OpenCL in the engine). Host call `dd_host_render_retouch_scale`, app protocol 20. The Windows host
 links pristine desktop darktable, so it can only check the call path (levels returned, the next preview
 pixel-identical); the display itself is checked on the phone with the dd.52 package. Push the tag and pin it after
-the owner's phone check.
+the owner's phone check. The dd.52 package also carries the adapter's `dd_host_preview_full_size` (zoom limit,
+protocol 20; adapter only, no fork change).
