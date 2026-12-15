@@ -83,6 +83,73 @@ class RetouchEditor(
 
     fun numScales(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_NUM_SCALES, params))
 
+    /** The scale from which the detail scales are merged (0 = no merging). */
+    fun mergeFrom(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_MERGE_FROM, params))
+
+    private fun write(field: ModuleLayouts.Field, value: Int) {
+        params = ModuleLayouts.write(field, params, value.toFloat())
+    }
+
+    /**
+     * Gives every form drawn in this session its rt_forms entry now, so it keeps the scale it was drawn on when the
+     * current scale changes (an entry is otherwise only made on [params], with the current scale at that time).
+     */
+    private fun syncForms() {
+        params = params()
+    }
+
+    /** The decompose bar's bottom slider (rt_num_scales_update): merge from follows down to the new number. */
+    fun setNumScales(n: Int) {
+        val num = RetouchScales.clampNumScales(n)
+        write(ModuleLayouts.RT_NUM_SCALES, num)
+        if (mergeFrom() > num) write(ModuleLayouts.RT_MERGE_FROM, num)
+    }
+
+    /** The decompose bar's top slider (rt_merge_from_scale_update). */
+    fun setMergeFrom(m: Int) = write(ModuleLayouts.RT_MERGE_FROM, RetouchScales.clampMergeFrom(m, numScales()))
+
+    /**
+     * A box of the decompose bar (rt_curr_scale_update): the scale new forms go to, and the only one whose forms are
+     * shown and editable (rt_show_forms_for_current_scale) — a selected form of another scale is deselected.
+     */
+    fun setCurrScale(c: Int) {
+        syncForms()
+        write(ModuleLayouts.RT_CURR_SCALE, RetouchScales.clampCurrScale(c))
+        mask.selectedId?.let { if (!isShown(it)) mask.select(null) }
+    }
+
+    /** A form's wavelet scale: its rt_forms entry, the current scale while it has none yet. */
+    fun formScale(formId: Int): Int = retouchFormOf(formId)?.scale ?: currScale()
+
+    /** Whether a form is on the current scale: only those are drawn and can be picked, like desktop. */
+    fun isShown(formId: Int): Boolean = formScale(formId) == currScale()
+
+    /** The scales that carry forms (the bar's bottom line, rt_scale_has_shapes). */
+    fun scalesWithShapes(): Set<Int> = mask.children.map { formScale(it.first.formId) }.toSet()
+
+    /** The scale whose forms were cut (desktop's cut button), or -1. */
+    var cutScale: Int = -1
+        private set
+
+    /** The cut button (rt_copypaste_scale_callback): marks the current scale's forms; again cancels. */
+    fun cut() {
+        cutScale = if (cutScale >= 0 || currScale() !in scalesWithShapes()) -1 else currScale()
+    }
+
+    /** The paste button (rt_paste_forms_from_scale): the cut scale's forms move to the current scale. */
+    fun paste() {
+        val from = cutScale
+        cutScale = -1
+        val to = currScale()
+        if (from < 0 || from == to) return
+        syncForms()
+        for ((point, _) in mask.children) if (formScale(point.formId) == from) setFormScale(point.formId, to)
+    }
+
+    init {
+        mask.childFilter = { id -> isShown(id) }
+    }
+
     private fun blurType(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_BLUR_TYPE, params))
     private fun blurRadius(): Float = ModuleLayouts.read(ModuleLayouts.RT_BLUR_RADIUS, params)
     private fun fillMode(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_FILL_MODE, params))

@@ -1725,19 +1725,23 @@ object ModuleLayouts {
         offset: Int, id: String, label: String, min: Float, max: Float, neutral: Float,
         choices: List<String>? = null, integer: Boolean = false, mode: Int? = null, decimals: Int = 2,
         displayScale: Float = 1f, unselectable: Set<Int> = emptySet(),
+        shownWhen: (((Field) -> Float) -> Boolean)? = null,
     ) = Field(
         RT, 3, RETOUCH_SIZE, offset, id = id, label = label, min = min, max = max, neutral = neutral,
         choices = choices, integer = integer, mode = mode, decimals = decimals, displayScale = displayScale,
-        unselectable = unselectable,
+        unselectable = unselectable, shownWhen = shownWhen,
     )
+
+    /** The wavelet scale fields are set on the "Edit retouch" view's decompose bar; the card shows a summary note. */
+    private val RT_ON_BAR: ((Field) -> Float) -> Boolean = { false }
 
     val RT_ALGORITHM = rt(
         13200, "rtAlgorithm", "Algorithm", 0f, 4f, RT_ALGORITHM_HEAL.toFloat(),
         choices = listOf("unused", "clone", "heal", "blur", "fill"), unselectable = setOf(RT_ALGORITHM_NONE), decimals = 0,
     )
-    val RT_NUM_SCALES = rt(13204, "rtNumScales", "Number of scales", 0f, RETOUCH_MAX_SCALES.toFloat(), 0f, integer = true, decimals = 0)
-    val RT_CURR_SCALE = rt(13208, "rtCurrScale", "Current scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0)
-    val RT_MERGE_FROM = rt(13212, "rtMergeFrom", "Merge from scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0)
+    val RT_NUM_SCALES = rt(13204, "rtNumScales", "Number of scales", 0f, RETOUCH_MAX_SCALES.toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
+    val RT_CURR_SCALE = rt(13208, "rtCurrScale", "Current scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
+    val RT_MERGE_FROM = rt(13212, "rtMergeFrom", "Merge from scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
     val RT_BLUR_TYPE = rt(
         13228, "rtBlurType", "Blur type", 0f, 1f, 0f, choices = listOf("gaussian", "bilateral"), mode = RT_ALGORITHM_BLUR, decimals = 0,
     )

@@ -395,4 +395,65 @@ class RetouchTest {
         assertEquals(MaskType.BRUSH or MaskType.NON_CLONE, out.first { it.formid == 92 }.type) // blur -> NON_CLONE
         assertTrue(Masks.formsEqual(out, listOf(group, cloneBrush, blurBrush)))
     }
-}
+
+    @Test
+    fun theDecomposeBarSetsTheScalesAndShowsOnlyTheCurrentScalesShapes() {
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = droidtable.ui.RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        // number of scales (bottom slider) and merge from (top slider), clamped like rt_*_update
+        editor.setNumScales(5)
+        editor.setMergeFrom(9)
+        assertEquals(5, editor.numScales())
+        assertEquals(5, editor.mergeFrom())
+        editor.setNumScales(3) // merge from follows down
+        assertEquals(3, editor.mergeFrom())
+        editor.setNumScales(40)
+        assertEquals(15, editor.numScales())
+        editor.setNumScales(5)
+        // a shape drawn on scale 0 stays there when the current scale changes, and is hidden on scale 2
+        val onOriginal = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.2f, 0.2f, 0.3f, 0.2f)
+        editor.setCurrScale(2)
+        assertEquals(2, editor.currScale())
+        assertEquals(0, editor.formScale(onOriginal))
+        assertNull(editor.mask.selectedId) // the selected shape is not on scale 2
+        assertTrue(editor.mask.shownChildren.isEmpty())
+        val onTwo = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.6f, 0.6f, 0.7f, 0.6f)
+        assertEquals(listOf(onTwo), editor.mask.shownChildren.map { it.first.formId })
+        assertEquals(setOf(0, 2), editor.scalesWithShapes())
+        assertEquals(2, editor.mask.children.size) // the hidden shape is kept
+        // the saved params carry each shape's scale and the bar's values
+        val params = editor.params()
+        assertEquals(0, RetouchForms.get(params, onOriginal)!!.scale)
+        assertEquals(2, RetouchForms.get(params, onTwo)!!.scale)
+        assertEquals(5, intAt(params, ModuleLayouts.RT_NUM_SCALES.offset))
+        assertEquals(2, intAt(params, ModuleLayouts.RT_CURR_SCALE.offset))
+        assertEquals(3, intAt(params, ModuleLayouts.RT_MERGE_FROM.offset))
+        editor.setCurrScale(99)
+        assertEquals(16, editor.currScale())
+    }
+
+    @Test
+    fun cutAndPasteMoveTheShapesOfOneScaleToAnother() {
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = droidtable.ui.RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        editor.setNumScales(4)
+        editor.setCurrScale(1)
+        val a = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.2f, 0.2f, 0.3f, 0.2f)
+        val b = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.6f, 0.6f, 0.7f, 0.6f)
+        editor.setCurrScale(3)
+        editor.cut() // nothing on scale 3: no cut
+        assertEquals(-1, editor.cutScale)
+        editor.setCurrScale(1)
+        editor.cut()
+        assertEquals(1, editor.cutScale)
+        editor.cut() // again: cancelled
+        assertEquals(-1, editor.cutScale)
+        editor.cut()
+        editor.setCurrScale(3)
+        editor.paste()
+        assertEquals(-1, editor.cutScale)
+        assertEquals(3, editor.formScale(a))
+        assertEquals(3, editor.formScale(b))
+        assertEquals(setOf(a, b), editor.mask.shownChildren.map { it.first.formId }.toSet())
+        assertEquals(setOf(3), editor.scalesWithShapes())
+    }}

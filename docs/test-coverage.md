@@ -177,7 +177,7 @@ old sidecars.
 | Retouch | clone | — | — | not exercised yet |
 | Retouch | blur | — | — | not exercised yet |
 | Retouch | fill | — | — | not exercised yet |
-| Retouch | wavelet scales | ? | — | not decoded yet |
+| Retouch | wavelet scales | ✅ (app) | `RetouchScalesTest`, `RetouchTest` | 2026-12-15: desktop's decompose bar in "Edit retouch" — number of scales, current, merge from, shapes shown per scale, cut/paste; dwt.c rules golden-tested; display-single-scale preview pending (engine phase 2) |
 | Instances | multiple instances of one module | ✅ | IMG_7894.CR2 (3), IMG_8136.CR2 (4) | exposure |
 | Instances | adding another instance from the darkroom UI (dd.20) | ✅ | all fixtures via the dd.20 host proof | plus button duplicates the module at the next free priority; XMP oracle + pixel-identical desktop reloads (`host-instances` run), on-device dd.20 PASS; per-instance editing in `EditSessionTest`/`DarkroomModelTest` |
 | Instances | renaming an instance label (multi_name) from the darkroom UI (dd.21) | ✅ | all fixtures via the dd.21 host proof | pencil button per card; label rides with the edit (protocol v7), merged rename folds in place and changes no pixels; XMP oracle + desktop reloads (`host-label` run), on-device dd.21 PASS; label shown as the card title |

@@ -57,6 +57,16 @@ import droidtable.R
 import droidtable.storage.BrushPoint
 import droidtable.storage.CirclePoint
 import droidtable.storage.EllipsePoint
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.layout.height
 import droidtable.storage.GradientPoint
 import droidtable.storage.MaskType
 import droidtable.storage.ModuleLayouts
@@ -89,6 +99,7 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     // the path/brush options shared with the mask editor (Roadmap_mask.md M3b)
     var tools by remember(editor) { mutableStateOf(MaskTools()) }
     var transform by remember(editor) { mutableStateOf(ViewTransform()) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // the preview toggle: while on, the photo is re-rendered with the retouch effect as drawn now (debounced)
     var showPreview by remember(editor) { mutableStateOf(false) }
     LaunchedEffect(editor, showPreview, revision) {
@@ -135,7 +146,7 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     }
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
         // clipped: a zoomed photo must not paint over the menu bar or the controls
-        Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        Box(modifier.clipToBounds().onSizeChanged { canvasSize = it }, contentAlignment = Alignment.Center) {
             MaskCanvas(
                 editor.mask, editing.mapping, model.retouchPreview ?: editing.bitmap, transform, { transform = it }, null,
                 shapeTool, { shapeTool = it }, revision, { changed() },
@@ -152,8 +163,15 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
             )
         }
     }
+    // the shown photo's pixels per full-resolution pixel: dwt.c's preview_scale for the "visible at this zoom" marks
+    val shownBitmap = model.retouchPreview ?: editing.bitmap
+    val previewScale = run {
+        val space = editor.mask.space
+        val fit = ViewTransform.fit(canvasSize.width.toFloat(), canvasSize.height.toFloat(), shownBitmap.width, shownBitmap.height)
+        if (space.width > 1f && fit.width > 0f) transform.scale * fit.width / space.width else 1f
+    }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier, tools) { tools = it }
+        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier, tools, { tools = it }, previewScale)
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
@@ -239,6 +257,7 @@ private fun RetouchControls(
     revision: Int, onChanged: () -> Unit,
     modifier: Modifier = Modifier,
     tools: MaskTools = MaskTools(), onTools: (MaskTools) -> Unit = {},
+    previewScale: Float = 1f,
 ) {
     val scroll = rememberScrollState()
     val mask = editor.mask
@@ -247,6 +266,8 @@ private fun RetouchControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         check(revision >= 0)
+        WaveletDecompose(editor, previewScale, revision, onChanged)
+        HorizontalDivider()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SHAPE_BUTTONS.forEach { (shape, icon, label) ->
                 FilterChip(
@@ -261,7 +282,8 @@ private fun RetouchControls(
             color = Color.White, style = MaterialTheme.typography.labelMedium,
         )
         PathBrushToolBar(mask, shapeTool, onShapeTool, tools, onTools, revision, onChanged)
-        val children = mask.children
+        // only the current scale's forms, like desktop (the others are kept, shown on their scale)
+        val children = mask.shownChildren
         if (children.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 children.forEach { (point, form) ->
@@ -296,11 +318,16 @@ private fun RetouchControls(
                 "Algorithm", RT_ALGO_LABELS[(algo - 1).coerceIn(0, 3)],
                 RT_ALGO_LABELS.mapIndexed { i, l -> i + 1 to l },
             ) { editor.setFormAlgorithm(point.formId, it); onChanged() }
-            val scales = (0..editor.numScales() + 1).map { it to (if (it == 0) "original" else if (it > editor.numScales()) "residual" else "scale $it") }
+            // move the shape to another scale; it then shows on that scale only
+            val scales = (0..editor.numScales() + 1).map { it to RetouchScales.scaleName(it, editor.numScales()) }
             RetouchDropdown(
-                "Wavelet scale", scales.firstOrNull { it.first == (rt?.scale ?: editor.currScale()) }?.second ?: "original",
+                "Wavelet scale", RetouchScales.scaleName(editor.formScale(point.formId), editor.numScales()),
                 scales,
-            ) { editor.setFormScale(point.formId, it); onChanged() }
+            ) {
+                editor.setFormScale(point.formId, it)
+                if (!editor.isShown(point.formId)) mask.select(null)
+                onChanged()
+            }
             if (algo == ModuleLayouts.RT_ALGORITHM_BLUR) {
                 RetouchDropdown(
                     "Blur type", if (rt?.blurType == 1) "bilateral" else "gaussian",
@@ -412,4 +439,102 @@ private fun borderOf(p: droidtable.storage.MaskPoint?): Float = when (p) {
     is PathPoint -> p.borderX
     is BrushPoint -> p.borderX
     else -> 0.02f
+}
+
+/**
+ * desktop's "wavelet decompose" section (retouch.c): the decompose bar — 17 boxes for the original, the detail scales
+ * and the residual; drag the top band to set where merging starts, the bottom band for the number of scales, tap a box
+ * for the current scale (whose shapes are shown and edited); a top line marks the scales visible at the current zoom,
+ * an orange bottom line the scales that carry shapes — its labels, desktop's size limit and the cut/paste buttons. The
+ * rules are in [RetouchScales] and [RetouchEditor] (JVM-tested); this is drawing and wiring, checked on the phone.
+ */
+@Composable
+private fun WaveletDecompose(editor: RetouchEditor, previewScale: Float, revision: Int, onChanged: () -> Unit) {
+    check(revision >= 0)
+    val num = editor.numScales()
+    val merge = editor.mergeFrom()
+    val curr = editor.currScale()
+    val withShapes = editor.scalesWithShapes()
+    val space = editor.mask.space
+    val firstVisible = RetouchScales.firstScaleVisible(num, previewScale)
+    Text("wavelet decompose", color = Color.White, style = MaterialTheme.typography.titleSmall)
+    val density = LocalDensity.current
+    val lw = with(density) { 1.dp.toPx() }
+    Canvas(
+        Modifier.fillMaxWidth().height(48.dp).pointerInput(editor) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val w = size.width.toFloat()
+                val h = size.height.toFloat()
+                fun apply(t: RetouchScales.Target) = when (t) {
+                    is RetouchScales.Target.MergeFrom -> editor.setMergeFrom(t.scale)
+                    is RetouchScales.Target.NumScales -> editor.setNumScales(t.scale)
+                    is RetouchScales.Target.Scale -> editor.setCurrScale(t.scale)
+                }
+                // the band is chosen on touch down; a drag follows along it (desktop drags the slider arrows)
+                val first = RetouchScales.target(down.position.x, down.position.y, w, h, lw)
+                apply(first)
+                onChanged()
+                down.consume()
+                drag(down.id) { change ->
+                    change.consume()
+                    val y = when (first) {
+                        is RetouchScales.Target.MergeFrom -> 0f
+                        is RetouchScales.Target.NumScales -> h
+                        is RetouchScales.Target.Scale -> h / 2
+                    }
+                    val t = RetouchScales.target(change.position.x, y, w, h, lw)
+                    if (t != first || t is RetouchScales.Target.Scale) { apply(t); onChanged() }
+                }
+            }
+        },
+    ) {
+        val inset = Math.round(RetouchScales.INSET * size.height).toFloat()
+        val sh = 3f * lw + inset
+        val boxW = (size.width - 2f * inset) / RetouchScales.BOXES
+        val boxH = size.height - 2f * sh
+        drawRect(Color(0.15f, 0.15f, 0.15f))
+        for (i in 0 until RetouchScales.BOXES) {
+            val g = RetouchScales.box(i, num, merge).grey
+            drawRect(Color(g, g, g), Offset(boxW * i + inset, sh), Size(boxW, boxH))
+            if (RetouchScales.visibleAtZoom(i, num, firstVisible)) {
+                drawRect(Color(0.5f, 0.5f, 0.5f), Offset(boxW * i + inset, lw), Size(boxW, 2f * lw))
+            }
+            if (i in withShapes) {
+                drawRect(Color(0.75f, 0.5f, 0f), Offset(boxW * i + inset + lw / 2, size.height - sh), Size(boxW - lw, 2f * lw))
+            }
+            drawRect(Color(0.066f, 0.066f, 0.066f), Offset(boxW * i + inset, sh), Size(boxW, boxH), style = Stroke(lw))
+        }
+        val dot = RetouchScales.dotGrey(curr, num, merge)
+        drawCircle(Color(dot, dot, dot), 0.5f * inset, Offset(boxW * (0.5f + curr) + inset, 0.5f * boxH + sh))
+        fun triangle(cx: Float, tipY: Float, baseY: Float) {
+            val p = Path().apply {
+                moveTo(cx, tipY); lineTo(cx - inset, baseY); lineTo(cx + inset, baseY); close()
+            }
+            drawPath(p, Color(0.67f, 0.67f, 0.67f))
+        }
+        // bottom arrow: the number of scales; top arrow: merge from
+        triangle(boxW * (0.5f + num) + inset, size.height - sh, size.height)
+        triangle(boxW * (0.5f + merge) + inset, sh, 0f)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("scales: $num", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text("current: $curr", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text("merge from: $merge", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    }
+    // desktop's "max scale is %i for this image size" (dwt_get_max_scale at the current zoom)
+    if (space.width > 1f && space.height > 1f) {
+        val max = RetouchScales.maxScale(space.width.toInt(), space.height.toInt(), previewScale.coerceAtMost(1f))
+        if (num > max) Text("max scale is $max for this image size", color = Color(0xFFFFB300), style = MaterialTheme.typography.labelMedium)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cutting = editor.cutScale >= 0
+        FilterChip(
+            selected = cutting, onClick = { editor.cut(); onChanged() }, enabled = cutting || curr in withShapes,
+            label = { Text("Cut shapes") },
+        )
+        OutlinedButton({ editor.paste(); onChanged() }, enabled = cutting && editor.cutScale != curr) {
+            Text("Paste to current")
+        }
+    }
 }

@@ -1048,9 +1048,9 @@ internal fun MaskCanvas(
                         }
                         else -> {
                             // select / grab an existing shape: the selected one first, then any other child
-                            val hitId = editor.children.firstOrNull { it.first.formId == editor.selectedId }
+                            val hitId = editor.shownChildren.firstOrNull { it.first.formId == editor.selectedId }
                                 ?.let { if (editor.hitAt(mx, my, tol) != MaskEditor.Hit.NONE) it.first.formId else null }
-                                ?: editor.children.firstOrNull { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+                                ?: editor.shownChildren.firstOrNull { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
                                     ?.first?.formId
                             if (hitId != null) {
                                 editor.select(hitId)
@@ -1195,7 +1195,7 @@ internal fun MaskCanvas(
                     val (mx, my) = mapping.toModule(fx, fy)
                     val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
                     val hit = editor.pointHitAt(mx, my, tol) != null ||
-                        editor.children.any { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+                        editor.shownChildren.any { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
                     if (!hit && editor.selectedId != null) {
                         editor.select(null)
                         onChanged()
@@ -1222,7 +1222,7 @@ internal fun MaskCanvas(
                 drawImage(ov.asImageBitmap(), dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
             }
             // every child form of the instance's group, in module coordinates mapped back to preview px
-            for ((point, form) in editor.children) {
+            for ((point, form) in editor.shownChildren) {
                 if (form == null) continue
                 val isSel = form.formid == editor.selectedId
                 drawForm(

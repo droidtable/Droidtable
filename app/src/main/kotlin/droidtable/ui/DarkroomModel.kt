@@ -239,6 +239,14 @@ class DarkroomModel(val session: EditSession) {
         }
     }
 
+    /** The retouch card's summary of the wavelet scales, which "Edit retouch" sets on its decompose bar. */
+    private fun retouchScalesNote(instance: Int): String {
+        fun read(f: ModuleLayouts.Field) = Math.round(session.value(f, instance) ?: 0f)
+        val num = read(ModuleLayouts.RT_NUM_SCALES)
+        return "Wavelet scales: $num, current: ${RetouchScales.scaleName(read(ModuleLayouts.RT_CURR_SCALE), num)}, " +
+            "merge from: ${read(ModuleLayouts.RT_MERGE_FROM)} (set in Edit retouch)"
+    }
+
     /** The card's "delete instance" (only while another instance remains). */
     fun deleteModuleInstance(panelId: String): EditOutcome {
         val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
@@ -406,6 +414,7 @@ class DarkroomModel(val session: EditSession) {
                         val file = session.stringValue(ModuleLayouts.RF_FILE, instance).orEmpty()
                         listOf(if (file.isEmpty()) "No raster file picked yet." else "File: $file")
                     }
+                    m.id == RETOUCH -> listOf(retouchScalesNote(instance))
                     else -> emptyList()
                 }
                 ModulePanel(

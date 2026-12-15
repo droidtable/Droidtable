@@ -89,6 +89,14 @@ Product (Step 5):
   looked for `*_arm64-android-droidtable.list`, the install has `-darkdroid`); it now matches any arm64-android list,
   fails when there is none, and the package carries all 36 license files again. Still open: a release build type and
   signing, and mirroring the dependency source archives before distributing an APK.
+- Retouch wavelet scales like desktop (retouch.c "wavelet decompose", decided 2026-12-15: the decompose bar lives in the
+  "Edit retouch" view, the card shows a one-line summary). Phase 1 done 2026-12-15 (app only): the bar — 17 boxes, bottom
+  band = number of scales, top band = merge from, tap = current scale, desktop's colours, the visible-at-zoom top line and
+  the has-shapes bottom line —, labels, desktop's "max scale is N for this image size", only the current scale's shapes
+  drawn and editable, cut/paste of a scale's shapes; `RetouchScales` (dwt.c `_get_max_scale`/`_first_scale_visible`
+  golden-tested) and `RetouchEditor`, `RetouchScalesTest`/`RetouchTest`; pending the owner's phone check. Phase 2 open:
+  "display wavelet scale" with the preview levels slider and auto levels — desktop renders it only in the GUI's full pipe,
+  so it needs a host adapter call like the filmic highlight mask (new engine tag, protocol bump, host proof).
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
 - Rotate and perspective: the open differences to desktop (EXIF lens defaults, saved drawn lines, structure on the
   linear buffer, rotation sign/units, log sliders, original-format crop drag, ...) are listed under the module's

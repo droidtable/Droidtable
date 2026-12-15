@@ -78,6 +78,16 @@ class MaskEditor(
         get() = group?.points.orEmpty().filterIsInstance<GroupPoint>()
             .map { it to forms.firstOrNull { f -> f.formid == it.formId } }
 
+    /**
+     * Which children the canvas draws and lets the user pick (the retouch editor shows only the current wavelet
+     * scale's forms, like desktop's rt_show_forms_for_current_scale); `null` shows all.
+     */
+    var childFilter: ((Int) -> Boolean)? = null
+
+    /** The [children] the canvas draws and hit-tests. */
+    val shownChildren: List<Pair<GroupPoint, MaskForm?>>
+        get() = childFilter?.let { f -> children.filter { f(it.first.formId) } } ?: children
+
     /** The complete resulting form list (what the engine snapshots on accept). */
     fun forms(): List<MaskForm> = forms.toList()
 
