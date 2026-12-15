@@ -399,13 +399,13 @@ in `compatibility/darktable-target.json`.
 
 ## Retouch display wavelet scale (dd.52, 2026-12-15)
 
-Fork commit `1ffa33afc4` on `droidtable/5.6.2` (local tag `droidtable-5.6.2-dd.52`, not pushed): an engine guard in
+Fork commit `1ffa33afc4` on `droidtable/5.6.2` (tag `droidtable-5.6.2-dd.52`, pushed and pinned 2026-12-15): an engine guard in
 `src/iop/retouch.c`, like dd.37's in blend.c. Desktop's `display_wavelet_scale` comes from the GUI (gui_data, module
 focus, full pipe) and can never be set headless; engine builds take it from `request_mask_display` PASSTHRU
 (darktable's "show module's output") and compute desktop's auto levels (`rt_process_stats` + `rt_clamp_minmax`) on
 the additional OUTPUT bit, leaving them in the piece params for the host. Desktop is unchanged (`#else`); `process_cl`
 is not guarded (no OpenCL in the engine). Host call `dd_host_render_retouch_scale`, app protocol 20. The Windows host
 links pristine desktop darktable, so it can only check the call path (levels returned, the next preview
-pixel-identical); the display itself is checked on the phone with the dd.52 package. Push the tag and pin it after
-the owner's phone check. The dd.52 package also carries the adapter's `dd_host_preview_full_size` (zoom limit,
+pixel-identical); the display itself is checked on the phone with the dd.52 package. The owner's phone check passed
+(2026-12-15); the tag (annotated) is pushed to the fork and pinned in `compatibility/darktable-target.json`. The dd.52 package also carries the adapter's `dd_host_preview_full_size` (zoom limit,
 protocol 20; adapter only, no fork change).
