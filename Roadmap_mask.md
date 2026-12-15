@@ -865,4 +865,4 @@ mode each with desktop's icons ported from dtgtk/paint.c (`MaskModeIcons.kt`). A
 controls whenever masking is on, the raster and parametric sections in their modes; the parametric modes need a Lab
 or RGB blend colorspace. Drawn forms, ranges and the raster source stay stored across mode changes. So a raster mask
 and drawn shapes can no longer be on together (blend.c would use the raster mask only). `MaskEditor.Mode`/`setMode`,
-`MaskEditorTest`; pending the owner's phone check.
+`MaskEditorTest`; the owner's phone check passed 2026-12-15.
