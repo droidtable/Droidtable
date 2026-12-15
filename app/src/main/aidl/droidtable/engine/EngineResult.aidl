@@ -56,4 +56,6 @@ parcelable EngineResult {
      * fractions refer to (an edit such as crop changes it). Null otherwise.
      */
     float[] regionRect;
+    /** Protocol 20: with RenderRequest.retouchScale, the three preview levels the scale was shown with. Null otherwise. */
+    float[] retouchLevels;
 }

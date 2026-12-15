@@ -67,6 +67,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
 import droidtable.storage.GradientPoint
 import droidtable.storage.MaskType
 import droidtable.storage.ModuleLayouts
@@ -102,9 +103,19 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // the preview toggle: while on, the photo is re-rendered with the retouch effect as drawn now (debounced)
     var showPreview by remember(editor) { mutableStateOf(false) }
-    LaunchedEffect(editor, showPreview, revision) {
-        if (showPreview) delay(400) // debounce drags: the effect restarts on every revision change
-        model.refreshRetouchPreview(showPreview)
+    // desktop's "display wavelet scale": the photo shows the current scale (engine render, protocol 20); auto levels on
+    // the first display of a detail scale with default levels, or on the auto levels button
+    var displayScale by remember(editor) { mutableStateOf(false) }
+    var autoRequest by remember(editor) { mutableStateOf(false) }
+    var levelsTick by remember(editor) { mutableIntStateOf(0) }
+    LaunchedEffect(editor, showPreview, displayScale, autoRequest, revision) {
+        if (showPreview || displayScale) delay(400) // debounce drags: the effect restarts on every revision change
+        val auto = displayScale && (autoRequest || editor.takeFirstDisplayAutoLevels())
+        model.refreshRetouchPreview(showPreview || displayScale, if (!displayScale) 0 else if (auto) 2 else 1)
+        if (auto) {
+            autoRequest = false
+            levelsTick++
+        }
     }
     BackHandler { model.cancelRetouchEditor() }
     val mode = LayoutMode.forWidth(LocalConfiguration.current.screenWidthDp)
@@ -171,7 +182,10 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
         if (space.width > 1f && fit.width > 0f) transform.scale * fit.width / space.width else 1f
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        RetouchControls(editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier, tools, { tools = it }, previewScale)
+        RetouchControls(
+            editor, shapeTool, { shapeTool = it }, revision, { changed() }, modifier, tools, { tools = it }, previewScale,
+            ScaleDisplay(displayScale, { displayScale = it }, { editor.autoLevelsDone = true; autoRequest = true }, levelsTick),
+        )
     }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(Color.Black)) {
@@ -258,6 +272,7 @@ private fun RetouchControls(
     modifier: Modifier = Modifier,
     tools: MaskTools = MaskTools(), onTools: (MaskTools) -> Unit = {},
     previewScale: Float = 1f,
+    scaleDisplay: ScaleDisplay = ScaleDisplay(),
 ) {
     val scroll = rememberScrollState()
     val mask = editor.mask
@@ -266,7 +281,7 @@ private fun RetouchControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         check(revision >= 0)
-        WaveletDecompose(editor, previewScale, revision, onChanged)
+        WaveletDecompose(editor, previewScale, revision, onChanged, scaleDisplay)
         HorizontalDivider()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SHAPE_BUTTONS.forEach { (shape, icon, label) ->
@@ -448,8 +463,19 @@ private fun borderOf(p: droidtable.storage.MaskPoint?): Float = when (p) {
  * an orange bottom line the scales that carry shapes — its labels, desktop's size limit and the cut/paste buttons. The
  * rules are in [RetouchScales] and [RetouchEditor] (JVM-tested); this is drawing and wiring, checked on the phone.
  */
+/** The "display wavelet scale" toggle's state and the auto levels button, owned by the editor screen. */
+internal class ScaleDisplay(
+    val on: Boolean = false,
+    val onToggle: (Boolean) -> Unit = {},
+    val onAutoLevels: () -> Unit = {},
+    /** Bumped when the engine's auto levels were stored, so the levels slider redraws. */
+    val levelsTick: Int = 0,
+)
+
 @Composable
-private fun WaveletDecompose(editor: RetouchEditor, previewScale: Float, revision: Int, onChanged: () -> Unit) {
+private fun WaveletDecompose(
+    editor: RetouchEditor, previewScale: Float, revision: Int, onChanged: () -> Unit, display: ScaleDisplay = ScaleDisplay(),
+) {
     check(revision >= 0)
     val num = editor.numScales()
     val merge = editor.mergeFrom()
@@ -535,6 +561,66 @@ private fun WaveletDecompose(editor: RetouchEditor, previewScale: Float, revisio
         )
         OutlinedButton({ editor.paste(); onChanged() }, enabled = cutting && editor.cutScale != curr) {
             Text("Paste to current")
+        }
+    }
+    // desktop's "display wavelet scale" button and, while on, its "preview single scale" section
+    FilterChip(
+        selected = display.on, onClick = { display.onToggle(!display.on) },
+        label = { Text("Display wavelet scale") },
+    )
+    if (display.on) {
+        Text("preview single scale", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PreviewLevelsSlider(editor, revision, display.levelsTick, onChanged, Modifier.weight(1f))
+            OutlinedButton(display.onAutoLevels) { Text("Auto levels") }
+        }
+    }
+}
+
+/**
+ * desktop's levels gradient slider (retouch.c gui_init: black to neutral gray, three markers — black, gray, white —
+ * with proportional markers and a 0.05 spacing, RetouchScales.moveMarker); the levels are stored on release.
+ */
+@Composable
+private fun PreviewLevelsSlider(editor: RetouchEditor, revision: Int, levelsTick: Int, onChanged: () -> Unit, modifier: Modifier) {
+    check(revision >= 0)
+    var positions by remember(editor, levelsTick, revision) {
+        mutableStateOf(editor.previewLevels().map { RetouchScales.levelPosition(it) }.toDoubleArray())
+    }
+    val density = LocalDensity.current
+    val markerPx = with(density) { 9.dp.toPx() }
+    Canvas(
+        modifier.height(36.dp).pointerInput(editor) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val w = size.width.toFloat() - 2 * markerPx
+                fun pos(x: Float) = ((x - markerPx) / w).toDouble()
+                val start = positions
+                val k = start.indices.minByOrNull { kotlin.math.abs(start[it] - pos(down.position.x)) } ?: return@awaitEachGesture
+                down.consume()
+                drag(down.id) { change ->
+                    change.consume()
+                    positions = RetouchScales.moveMarker(positions, k, pos(change.position.x))
+                }
+                editor.setPreviewLevels(positions.map { RetouchScales.positionLevel(it) }.toFloatArray())
+                onChanged()
+            }
+        },
+    ) {
+        val w = size.width - 2 * markerPx
+        val barTop = size.height * 0.15f
+        val barH = size.height * 0.4f
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color(0.5f, 0.5f, 0.5f)), startX = markerPx, endX = markerPx + w),
+            Offset(markerPx, barTop), Size(w, barH),
+        )
+        positions.forEachIndexed { i, p ->
+            val x = markerPx + (p * w).toFloat()
+            val path = Path().apply {
+                moveTo(x, barTop + barH); lineTo(x - markerPx, size.height); lineTo(x + markerPx, size.height); close()
+            }
+            // the gray marker filled, black and white open, like GRADIENT_SLIDER_MARKER_LOWER_FILLED/OPEN_BIG
+            if (i == 1) drawPath(path, Color(0.8f, 0.8f, 0.8f)) else drawPath(path, Color(0.8f, 0.8f, 0.8f), style = Stroke(1.5f))
         }
     }
 }

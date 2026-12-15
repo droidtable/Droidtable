@@ -76,4 +76,10 @@ parcelable RenderRequest {
     float[] regionRect;
     /** Protocol 19: the output width the zoomed rectangle is rendered at (1..EngineProtocol.MAX_REGION_SIDE). */
     int regionWidth;
+    /**
+     * Protocol 20: with maskOperation `retouch`, render that instance's "display wavelet scale" (desktop's retouch
+     * button, dd_host_render_retouch_scale) instead of a mask: 1 with its preview levels, 2 with desktop's auto levels;
+     * EngineResult.retouchLevels returns the levels used. 0: no scale display.
+     */
+    int retouchScale;
 }

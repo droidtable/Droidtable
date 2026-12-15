@@ -182,6 +182,12 @@ interface NativeBridge {
     fun renderRegion(handle: Long, output: String, previewMaxDimension: Int, rect: FloatArray, width: Int): NativeFloatsResult
 
     /**
+     * Protocol 20: retouch instance [priority]'s "display wavelet scale" as the preview PNG (dd_host_render_retouch_scale),
+     * with desktop's auto levels on [autoLevels]; the values are the three preview levels used.
+     */
+    fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int): NativeFloatsResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -253,6 +259,9 @@ object NativeLibrary {
     @JvmStatic external fun renderRegion(
         handle: Long, output: String, previewMaxDimension: Int, x0: Float, y0: Float, x1: Float, y1: Float, width: Int,
     ): NativeFloatsResult
+    @JvmStatic external fun renderRetouchScale(
+        handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int,
+    ): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -311,6 +320,8 @@ object NativeEngine : NativeBridge {
     override fun focusFrame(handle: Long) = NativeLibrary.focusFrame(handle)
     override fun renderRegion(handle: Long, output: String, previewMaxDimension: Int, rect: FloatArray, width: Int) =
         NativeLibrary.renderRegion(handle, output, previewMaxDimension, rect[0], rect[1], rect[2], rect[3], width)
+    override fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int) =
+        NativeLibrary.renderRetouchScale(handle, priority, autoLevels, output, maxDimension)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

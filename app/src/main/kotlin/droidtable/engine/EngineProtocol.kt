@@ -49,9 +49,12 @@ object EngineProtocol {
      * 19 adds the zoomed view (RenderRequest.regionRect + regionWidth, dd_host_render_region): a preview render of only
      * the visible rectangle at screen resolution (at most 1:1), on a second cached engine pipe beside the preview's,
      * like desktop's full pipe; EngineResult.regionRect is the rectangle the PNG shows.
+     * 20 adds retouch's "display wavelet scale" (RenderRequest.retouchScale, dd_host_render_retouch_scale, engine dd.52
+     * with a retouch.c engine guard): the current scale with its preview levels or desktop's auto levels;
+     * EngineResult.retouchLevels returns the levels used.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 19
+    const val VERSION = 20
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

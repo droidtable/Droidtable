@@ -958,3 +958,15 @@ cache invalidation), and the part the app shows after a zoom (the inner 1/1.2) l
 full-resolution render (a 1-pixel shift compares clearly worse); the remaining value differences are recorded. The
 phone check is
 `tools\Test-AndroidRegion.ps1` (EngineDebugActivity option `region=X0:Y0:X1:Y1:WIDTH`).
+
+## Retouch display wavelet scale (dd_host_render_retouch_scale, dd.52, protocol 20, 2026-12-15)
+
+`dd_host_render_retouch_scale(image, priority, auto_levels, output, max, levels_out[3])`: desktop retouch's "display
+wavelet scale". It sets the instance's `request_mask_display` to PASSTHRU (plus OUTPUT for auto levels), which the
+retouch.c engine guard of dd.52 turns into the GUI's display: `dt_dwt_init` returns the current scale, the preview
+levels (or desktop's auto levels) are applied, and the modules after retouch run without blending
+(`pipe->mask_display` PASSTHRU). The display state is not in the cache hash, so the cache lines from retouch on are
+invalidated before and the preview freed after (like the filmic highlight mask). `levels_out` is read from the
+piece params (`preview_levels`, offset 13216). JNI `renderRetouchScale` -> `NativeFloatsResult`; probe option
+`DD_PROBE_RETOUCH_SCALE=priority[:auto]` (renders `retouch-scale-*.png`, prints `retouch-levels`, then a normal
+preview that must equal the first one).

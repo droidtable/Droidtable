@@ -75,6 +75,8 @@ class RetouchTest {
         assertTrue(RetouchForms.all(params).isEmpty())
         assertEquals(ModuleLayouts.RT_ALGORITHM_HEAL, intAt(params, 13200))
         assertEquals(0, intAt(params, 13204))
+        // retouch.c init(): the preview levels RETOUCH_PREVIEW_LVL_MIN, 0, RETOUCH_PREVIEW_LVL_MAX
+        assertEquals(listOf(-3f, 0f, 3f), (0..2).map { floatAt(params, 13216 + 4 * it) })
         assertEquals(0, intAt(params, 13228))
         assertEquals(10f, floatAt(params, 13232), 0f)
         assertEquals(0, intAt(params, 13236))
@@ -456,4 +458,24 @@ class RetouchTest {
         assertEquals(3, editor.formScale(b))
         assertEquals(setOf(a, b), editor.mask.shownChildren.map { it.first.formId }.toSet())
         assertEquals(setOf(3), editor.scalesWithShapes())
+    }
+
+    @Test
+    fun thePreviewLevelsAreStoredAndAutoLevelsRunOnceOnTheFirstDetailScaleDisplay() {
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = droidtable.ui.RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        assertArrayEquals(floatArrayOf(-3f, 0f, 3f), editor.previewLevels(), 0f)
+        // the original scale: no automatic auto levels
+        assertFalse(editor.takeFirstDisplayAutoLevels())
+        editor.setNumScales(4)
+        editor.setCurrScale(2)
+        assertTrue(editor.takeFirstDisplayAutoLevels())
+        assertFalse(editor.takeFirstDisplayAutoLevels()) // once per editor, like desktop's displayed_wavelet_scale
+        editor.setPreviewLevels(floatArrayOf(-0.5f, 0.1f, 0.9f))
+        assertArrayEquals(floatArrayOf(-0.5f, 0.1f, 0.9f), editor.previewLevels(), 0f)
+        val params = editor.params()
+        assertEquals(listOf(-0.5f, 0.1f, 0.9f), (0..2).map { floatAt(params, 13216 + 4 * it) })
+        // stored levels other than the defaults never trigger it in a new editor either
+        val again = droidtable.ui.RetouchEditor("retouch", 0, blend, emptyList(), params)
+        assertFalse(again.takeFirstDisplayAutoLevels())
     }}

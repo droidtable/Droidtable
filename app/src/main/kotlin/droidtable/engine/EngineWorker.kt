@@ -68,6 +68,11 @@ class WorkRequest(
     val regionRect: FloatArray? = null,
     /** Protocol 19: the output width of [regionRect] (1..[EngineProtocol.MAX_REGION_SIDE]); never above 1:1. */
     val regionWidth: Int = 0,
+    /**
+     * Protocol 20: with [maskOperation] retouch, its "display wavelet scale" (dd_host_render_retouch_scale): 1 with its
+     * preview levels, 2 with desktop's auto levels; 0 = none.
+     */
+    val retouchScale: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -107,6 +112,8 @@ class WorkResult(
     val focusFrame: FloatArray? = null,
     /** Protocol 19: with [WorkRequest.regionRect], the rectangle the delivered PNG shows (same fractions), then the preview width and height. */
     val regionRect: FloatArray? = null,
+    /** Protocol 20: with [WorkRequest.retouchScale], the three preview levels the scale was shown with. */
+    val retouchLevels: FloatArray? = null,
 )
 
 /**
@@ -469,6 +476,20 @@ class EngineWorker(
                 return if (delivered.outcome != EngineOutcome.SUCCESS) delivered
                 else WorkResult(id, EngineOutcome.SUCCESS, blendingOps = current.blendingOps, regionRect = region.values)
             }
+            // protocol 20: retouch's "display wavelet scale" (dd_host_render_retouch_scale), the levels come back
+            if (request.maskOperation != null && request.retouchScale != 0) {
+                val scale = bridge.renderRetouchScale(
+                    current.handle, request.maskPriority, request.retouchScale == 2, png.path, request.maxDimension,
+                )
+                if (!scale.ok) {
+                    closeSession()
+                    return WorkResult(id, EngineOutcome.NATIVE_ERROR, scale.status, scale.stage, scale.nativeCode, scale.message)
+                }
+                faults.at("deliver")
+                val delivered = deliver(id, png, request.output, current.blendingOps)
+                return if (delivered.outcome != EngineOutcome.SUCCESS) delivered
+                else WorkResult(id, EngineOutcome.SUCCESS, blendingOps = current.blendingOps, retouchLevels = scale.values)
+            }
             // protocol 10: a mask preview renders the module's mask (dd_host_render_mask) as the PNG
             val produced = if (request.maskOperation != null && request.highlightMask)
                 bridge.renderFilmicMask(current.handle, request.maskPriority, png.path, request.maxDimension)
@@ -654,7 +675,10 @@ class EngineWorker(
             invalidRegion(request)?.let { return it }
             val maskOp = request.maskOperation
             when {
-                maskOp == null -> if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"
+                maskOp == null -> {
+                    if (request.highlightMask) return "A highlight mask preview needs its filmicrgb instance"
+                    if (request.retouchScale != 0) return "A wavelet scale display needs its retouch instance"
+                }
                 maskOp.isEmpty() -> return "An empty mask operation is not a mask preview"
                 request.sessionKey.isEmpty() -> return "A mask preview is a preview render and needs a session key"
                 // no EDITABLE_OPERATIONS check: the mask button appears for every blending-capable module the
@@ -662,6 +686,10 @@ class EngineWorker(
                 // a module without IOP_FLAGS_SUPPORTS_BLENDING
                 request.maskPriority < 0 -> return "Negative mask instance priority"
                 request.highlightMask && maskOp != "filmicrgb" -> return "A highlight mask preview needs filmicrgb"
+                request.retouchScale !in 0..2 -> return "Unknown wavelet scale display mode"
+                request.retouchScale != 0 && maskOp != "retouch" -> return "A wavelet scale display needs retouch"
+                request.retouchScale != 0 && (request.highlightMask || request.maskDisplay != 0 || request.regionRect != null) ->
+                    return "A wavelet scale display is a whole-preview render of its own"
             }
         }
         return validateCommon(request, writesSidecar)

@@ -3788,6 +3788,62 @@ dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, co
   return status;
 }
 
+/* retouch.c v3 params size and the offset of preview_levels[3] (after rt_forms[300], algorithm, num_scales,
+ * curr_scale and merge_from_scale), as ModuleLayouts.RETOUCH mirrors it. */
+#define DD_RETOUCH_PARAMS_SIZE 13260
+#define DD_RETOUCH_PREVIEW_LEVELS_OFFSET 13216
+
+dd_status dd_host_render_retouch_scale(dd_image_handle image, int32_t priority, int32_t auto_levels,
+                                       const char *output, uint32_t max_dimension, float levels_out[3],
+                                       dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = check_render_request(image, output, max_dimension, error);
+  dt_iop_module_t *module = NULL;
+  if(status == DD_OK && (priority < 0 || !levels_out))
+    status = result(error, DD_INVALID_ARGUMENT, "The retouch scale needs a priority >= 0 and a levels output");
+  else if(status == DD_OK && !preview.ready)
+    status = ensure_preview(error);
+  if(status == DD_OK)
+  {
+    for(GList *entry = preview.dev.iop; entry && !module; entry = entry->next)
+    {
+      dt_iop_module_t *candidate = entry->data;
+      if(!strcmp(candidate->op, "retouch") && candidate->multi_priority == priority) module = candidate;
+    }
+    if(!module)
+      status = result(error, DD_UNSUPPORTED_EDIT, "No such retouch instance in the preview pipe");
+    else if(module->params_size != DD_RETOUCH_PARAMS_SIZE)
+      status = result(error, DD_UNSUPPORTED_MODULE_VERSION, "Unsupported retouch params size");
+  }
+  if(status == DD_OK)
+  {
+    /* desktop's "display wavelet scale": the retouch.c engine guard returns the current scale through
+       request_mask_display PASSTHRU (the modules after it run without blending, like the GUI's full pipe) and
+       computes desktop's auto levels on the OUTPUT bit. The display state is not part of the cache hash, so the
+       lines from retouch on are dropped before, and the whole preview after (like the filmic highlight mask). */
+    module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU
+                                   | (auto_levels ? DT_DEV_PIXELPIPE_DISPLAY_OUTPUT : 0);
+    dt_dev_pixelpipe_cache_invalidate_later(&preview.pipe, module->iop_order, "retouch scale on: ");
+    status = render_preview_png(image, output, max_dimension, NULL, 0, error);
+    module->request_mask_display = DT_DEV_PIXELPIPE_DISPLAY_NONE;
+    if(status == DD_OK)
+    {
+      /* the levels the render used: the instance's committed preview_levels, or the auto levels the engine
+         guard computed into the piece's params */
+      const dt_dev_pixelpipe_iop_t *piece = NULL;
+      for(GList *node = preview.pipe.nodes; node && !piece; node = node->next)
+        if(((dt_dev_pixelpipe_iop_t *)node->data)->module == module) piece = node->data;
+      if(piece && piece->data)
+        memcpy(levels_out, (const uint8_t *)piece->data + DD_RETOUCH_PREVIEW_LEVELS_OFFSET, 3 * sizeof(float));
+      else
+        status = result(error, DD_EXPORT_FAILED, "The retouch instance is not in the preview pipe");
+    }
+    free_preview();
+  }
+  G_UNLOCK(engine);
+  return status;
+}
 dd_status dd_host_close(dd_image_handle image, dd_error *error)
 {
   G_LOCK(engine);

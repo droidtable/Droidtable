@@ -268,4 +268,123 @@ class RetouchScalesTest {
         assertEquals("scale 2", RetouchScales.scaleName(2, 4))
         assertEquals("residual", RetouchScales.scaleName(5, 4))
     }
+
+    // retouch.c rt_clamp_minmax(old, new) on the first six floats, the result compiled from the C source
+    private val clampGolden = listOf(
+            floatArrayOf(-3f,0f,3f, -3f,0f,3f) to floatArrayOf(-3f, 0f, 3f),
+            floatArrayOf(-3f,0f,3f, -1f,0f,3f) to floatArrayOf(-1f, 1f, 3f),
+            floatArrayOf(-3f,0f,3f, 0f,0f,0f) to floatArrayOf(-1.5f, 0f, 1.5f),
+            floatArrayOf(-1f,0.5f,2f, -1f,0.5f,2.05f) to floatArrayOf(-1f, 0.524999976f, 2.04999995f),
+            floatArrayOf(-0.2f,0.1f,0.9f, -0.2f,0.1f,0.9f) to floatArrayOf(-0.200000003f, 0.100000009f, 0.899999976f),
+            floatArrayOf(-3f,0f,3f, -4f,0f,5f) to floatArrayOf(-3f, 0f, 3f),
+            floatArrayOf(-1f,-0.5f,1f, -1f,-0.99f,1f) to floatArrayOf(-1f, -0.949999988f, 1f),
+            floatArrayOf(0.5f,1f,1.5f, 0.5f,1f,0.52f) to floatArrayOf(0.5f, 0.550000012f, 0.600000024f),
+            floatArrayOf(-2f,0f,2f, -2.5f,0f,2f) to floatArrayOf(-2.5f, -0.25f, 2f),
+            floatArrayOf(1f,2f,3f, 1f,2.98f,3f) to floatArrayOf(1f, 2.95000005f, 3f),
+    )
+
+    // gradientslider.c _slider_move (PROPORTIONAL_MARKERS, min_spacing 0.05): start positions, marker to target, result
+    private val moveGolden = listOf(
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to -0.2, doubleArrayOf(0.0, 0.5, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.0, doubleArrayOf(0.0, 0.5, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.15, doubleArrayOf(0.15, 0.575, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.4, doubleArrayOf(0.4, 0.7, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.5, doubleArrayOf(0.5, 0.75, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.85, doubleArrayOf(0.85, 0.925, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 0.95, doubleArrayOf(0.9, 0.95, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 0 to 1.2, doubleArrayOf(0.9, 0.95, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to -0.2, doubleArrayOf(0.0, 0.05, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.0, doubleArrayOf(0.0, 0.05, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.15, doubleArrayOf(0.0, 0.15, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.4, doubleArrayOf(0.0, 0.4, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.5, doubleArrayOf(0.0, 0.5, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.85, doubleArrayOf(0.0, 0.85, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 0.95, doubleArrayOf(0.0, 0.95, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 1 to 1.2, doubleArrayOf(0.0, 0.95, 1.0)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to -0.2, doubleArrayOf(0.0, 0.05, 0.1)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.0, doubleArrayOf(0.0, 0.05, 0.1)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.15, doubleArrayOf(0.0, 0.075, 0.15)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.4, doubleArrayOf(0.0, 0.2, 0.4)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.5, doubleArrayOf(0.0, 0.25, 0.5)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.85, doubleArrayOf(0.0, 0.425, 0.85)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 0.95, doubleArrayOf(0.0, 0.475, 0.95)),
+            Triple(doubleArrayOf(0.0, 0.5, 1.0), 2 to 1.2, doubleArrayOf(0.0, 0.5, 1.0)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to -0.2, doubleArrayOf(0.0, 0.128571429, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.0, doubleArrayOf(0.0, 0.128571429, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.15, doubleArrayOf(0.15, 0.257142857, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.4, doubleArrayOf(0.4, 0.471428571, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.5, doubleArrayOf(0.5, 0.557142857, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.85, doubleArrayOf(0.8, 0.814285714, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 0.95, doubleArrayOf(0.8, 0.814285714, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 0 to 1.2, doubleArrayOf(0.8, 0.814285714, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to -0.2, doubleArrayOf(0.2, 0.25, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.0, doubleArrayOf(0.2, 0.25, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.15, doubleArrayOf(0.2, 0.25, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.4, doubleArrayOf(0.2, 0.4, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.5, doubleArrayOf(0.2, 0.5, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.85, doubleArrayOf(0.2, 0.85, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 0.95, doubleArrayOf(0.2, 0.85, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 1 to 1.2, doubleArrayOf(0.2, 0.85, 0.9)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to -0.2, doubleArrayOf(0.2, 0.214285714, 0.3)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.0, doubleArrayOf(0.2, 0.214285714, 0.3)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.15, doubleArrayOf(0.2, 0.214285714, 0.3)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.4, doubleArrayOf(0.2, 0.228571429, 0.4)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.5, doubleArrayOf(0.2, 0.242857143, 0.5)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.85, doubleArrayOf(0.2, 0.292857143, 0.85)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 0.95, doubleArrayOf(0.2, 0.307142857, 0.95)),
+            Triple(doubleArrayOf(0.2, 0.3, 0.9), 2 to 1.2, doubleArrayOf(0.2, 0.314285714, 1.0)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to -0.2, doubleArrayOf(0.0, 0.685714286, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.0, doubleArrayOf(0.0, 0.685714286, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.15, doubleArrayOf(0.15, 0.707142857, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.4, doubleArrayOf(0.4, 0.742857143, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.5, doubleArrayOf(0.5, 0.757142857, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.85, doubleArrayOf(0.7, 0.785714286, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 0.95, doubleArrayOf(0.7, 0.785714286, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 0 to 1.2, doubleArrayOf(0.7, 0.785714286, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to -0.2, doubleArrayOf(0.1, 0.15, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.0, doubleArrayOf(0.1, 0.15, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.15, doubleArrayOf(0.1, 0.15, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.4, doubleArrayOf(0.1, 0.4, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.5, doubleArrayOf(0.1, 0.5, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.85, doubleArrayOf(0.1, 0.75, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 0.95, doubleArrayOf(0.1, 0.75, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 1 to 1.2, doubleArrayOf(0.1, 0.75, 0.8)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to -0.2, doubleArrayOf(0.1, 0.185714286, 0.2)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.0, doubleArrayOf(0.1, 0.185714286, 0.2)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.15, doubleArrayOf(0.1, 0.185714286, 0.2)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.4, doubleArrayOf(0.1, 0.357142857, 0.4)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.5, doubleArrayOf(0.1, 0.442857143, 0.5)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.85, doubleArrayOf(0.1, 0.742857143, 0.85)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 0.95, doubleArrayOf(0.1, 0.828571429, 0.95)),
+            Triple(doubleArrayOf(0.1, 0.7, 0.8), 2 to 1.2, doubleArrayOf(0.1, 0.871428571, 1.0)),
+    )
+
+    @Test
+    fun theLevelsClampLikeRtClampMinmax() {
+        clampGolden.forEach { (input, expected) ->
+            val new = input.copyOfRange(3, 6)
+            RetouchScales.clampMinMax(input.copyOfRange(0, 3), new)
+            org.junit.Assert.assertArrayEquals(input.joinToString(), expected, new, 0f)
+        }
+    }
+
+    @Test
+    fun theLevelsMarkersMoveLikeTheProportionalGradientSlider() {
+        moveGolden.forEach { (start, move, expected) ->
+            val got = RetouchScales.moveMarker(start, move.first, move.second)
+            org.junit.Assert.assertArrayEquals("${start.joinToString()} $move", expected, got, 1e-9)
+        }
+        assertEquals(0.0, RetouchScales.levelPosition(-3f), 0.0)
+        assertEquals(1.0, RetouchScales.levelPosition(3f), 0.0)
+        assertEquals(0.5f, RetouchScales.positionLevel(7.0 / 12), 1e-6f)
+    }
+
+    @Test
+    fun autoLevelsOnTheFirstDisplayOfADetailScaleWithDefaultLevels() {
+        val defaults = floatArrayOf(-3f, 0f, 3f)
+        assertEquals(true, RetouchScales.wantsAutoLevels(defaults, 2, 4))
+        assertEquals(false, RetouchScales.wantsAutoLevels(defaults, 0, 4)) // the original
+        assertEquals(false, RetouchScales.wantsAutoLevels(defaults, 5, 4)) // the residual
+        assertEquals(false, RetouchScales.wantsAutoLevels(floatArrayOf(-1f, 0f, 3f), 2, 4))
+    }
 }

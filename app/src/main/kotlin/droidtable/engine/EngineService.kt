@@ -114,6 +114,7 @@ class EngineService : Service() {
                     pickStats = result.pickStats
                     focusFrame = result.focusFrame
                     regionRect = result.regionRect
+                    retouchLevels = result.retouchLevels
                 },
             )
         } catch (e: Exception) {
@@ -183,6 +184,7 @@ class EngineService : Service() {
             focusPriority = (request as? RenderRequest)?.focusPriority ?: 0,
             regionRect = (request as? RenderRequest)?.regionRect,
             regionWidth = (request as? RenderRequest)?.regionWidth ?: 0,
+            retouchScale = (request as? RenderRequest)?.retouchScale ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)

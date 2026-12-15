@@ -403,6 +403,22 @@ static int run(int argc, char **argv)
     if(!report("filmic-mask", dd_host_render_filmic_mask(image, priority, path, (uint32_t)dimension, &error), &error))
       goto close;
   }
+  /* DD_PROBE_RETOUCH_SCALE=priority[:auto]: retouch's "display wavelet scale", then a normal preview again (the
+     display state must not leak into the cache) */
+  const char *retouch_scale = getenv("DD_PROBE_RETOUCH_SCALE");
+  if(retouch_scale && *retouch_scale)
+  {
+    char path[4200];
+    const int priority = atoi(retouch_scale);
+    const int auto_levels = strstr(retouch_scale, ":auto") != NULL;
+    float levels[3] = { 0 };
+    snprintf(path, sizeof(path), "%s/retouch-scale-%d%s.png", argv[3], priority, auto_levels ? "-auto" : "");
+    if(!report("retouch-scale", dd_host_render_retouch_scale(image, priority, auto_levels, path, (uint32_t)dimension,
+                                                             levels, &error), &error))
+      goto close;
+    printf("retouch-levels %.9g %.9g %.9g\n", levels[0], levels[1], levels[2]);
+    if(!preview_step(image, argv[3], "after-scale", dimension, 0, &error)) goto close;
+  }
   if(focus_env && *focus_env && previews)
   {
     /* the focus cleared again: the next preview must be exactly the normal one (no focused cache lines left) */

@@ -150,6 +150,28 @@ class RetouchEditor(
         mask.childFilter = { id -> isShown(id) }
     }
 
+    /** The "preview single scale" levels (preview_levels: black, gray, white in -3..3). */
+    fun previewLevels(): FloatArray = ModuleLayouts.RT_PREVIEW_LEVELS.map { ModuleLayouts.read(it, params) }.toFloatArray()
+
+    /** Stores levels — from the slider (rt_gslider_changed) or the engine's auto levels. */
+    fun setPreviewLevels(levels: FloatArray) {
+        require(levels.size == 3) { "three levels" }
+        ModuleLayouts.RT_PREVIEW_LEVELS.forEachIndexed { i, f -> params = ModuleLayouts.write(f, params, levels[i]) }
+    }
+
+    /** Desktop's displayed_wavelet_scale: the automatic auto levels of the first display happen once per editor. */
+    var autoLevelsDone = false
+
+    /**
+     * The levels render mode for a scale display: auto levels on the first display of a detail scale with the default
+     * levels, like desktop (rt_display_wavelet_scale_callback / rt_curr_scale_update), else the stored levels.
+     */
+    fun takeFirstDisplayAutoLevels(): Boolean {
+        if (autoLevelsDone || !RetouchScales.wantsAutoLevels(previewLevels(), currScale(), numScales())) return false
+        autoLevelsDone = true
+        return true
+    }
+
     private fun blurType(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_BLUR_TYPE, params))
     private fun blurRadius(): Float = ModuleLayouts.read(ModuleLayouts.RT_BLUR_RADIUS, params)
     private fun fillMode(): Int = Math.round(ModuleLayouts.read(ModuleLayouts.RT_FILL_MODE, params))

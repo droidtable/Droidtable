@@ -240,7 +240,12 @@ DD_API dd_status dd_host_pick_stats(dd_image_handle image, const char *operation
  * threshold and feathering) as sRGB-encoded gray, like desktop's display_mask through the output profile. */
 DD_API dd_status dd_host_render_filmic_mask(dd_image_handle image, int32_t priority, const char *output,
                                             uint32_t max_dimension, dd_error *error);
-/* Grid sizes and output length of dd_host_mask_geometry. */
+/* Retouch's "display wavelet scale" as a preview PNG (protocol 20): the retouch instance [priority] returns its current
+ * wavelet scale with its preview levels — on [auto_levels] desktop's auto levels — and the modules after it run without
+ * blending, like the desktop's full pipe (retouch.c engine guard). [levels_out] receives the three levels used. */
+DD_API dd_status dd_host_render_retouch_scale(dd_image_handle image, int32_t priority, int32_t auto_levels,
+                                              const char *output, uint32_t max_dimension, float levels_out[3],
+                                              dd_error *error);/* Grid sizes and output length of dd_host_mask_geometry. */
 #define DD_MASK_GRID_MIN 2
 #define DD_MASK_GRID_MAX 129
 #define DD_MASK_GEOMETRY_COUNT(grid) (4u + 4u * (uint32_t)(grid) * (uint32_t)(grid))

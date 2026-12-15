@@ -119,4 +119,74 @@ object RetouchScales {
         scale > numScales -> "residual"
         else -> "scale $scale"
     }
+
+    /** RETOUCH_PREVIEW_LVL_MIN / MAX: the "preview single scale" levels range; the defaults are -3, 0, 3. */
+    const val LEVEL_MIN = -3f
+    const val LEVEL_MAX = 3f
+
+    /** The levels gradient slider's min_spacing (retouch.c gui_init), in its 0..1 positions. */
+    const val LEVEL_SPACING = 0.05
+
+    /** Whether [levels] are the defaults (desktop then computes auto levels on the first scale display). */
+    fun defaultLevels(levels: FloatArray) = levels[0] == LEVEL_MIN && levels[1] == 0f && levels[2] == LEVEL_MAX
+
+    /**
+     * Desktop's "display wavelet scale" button and current-scale change compute auto levels once: on the first display,
+     * with the default levels and a detail scale shown (rt_display_wavelet_scale_callback, rt_curr_scale_update).
+     */
+    fun wantsAutoLevels(levels: FloatArray, currScale: Int, numScales: Int) =
+        defaultLevels(levels) && currScale > 0 && currScale <= numScales
+
+    /** retouch.c rt_clamp_minmax: [new] adjusted (in place) against [old], as the auto levels are stored. */
+    fun clampMinMax(old: FloatArray, new: FloatArray) {
+        if ((old[0] != new[0] || old[2] != new[2]) && old[1] == new[1]) {
+            if (old[2] != old[0]) {
+                val left = maxOf(new[0], LEVEL_MIN)
+                val right = minOf(new[2], LEVEL_MAX)
+                val percentage = (old[1] - old[0]) / (old[2] - old[0])
+                new[1] = left + (right - left) * percentage
+                new[0] = left
+                new[2] = right
+            }
+        }
+        if (new[0] == 0f && new[1] == 0f && new[2] == 0f) {
+            new[0] = -1.5f
+            new[1] = 0f
+            new[2] = 1.5f
+        }
+        if (new[2] < new[0] + 0.05f * 2f) new[2] = new[0] + 0.05f * 2f
+        if (new[1] < new[0] + 0.05f) new[1] = new[0] + 0.05f
+        if (new[1] > new[2] - 0.05f) new[1] = new[2] - 0.05f
+        val left = maxOf(new[0], LEVEL_MIN)
+        val right = minOf(new[2], LEVEL_MAX)
+        val percentage = (new[1] - new[0]) / (new[2] - new[0])
+        new[1] = left + (right - left) * percentage
+        new[0] = left
+        new[2] = right
+    }
+
+    /** The slider position (0..1) of a level, retouch.c rt_gslider_scale_callback. */
+    fun levelPosition(level: Float): Double = ((level - LEVEL_MIN) / (LEVEL_MAX - LEVEL_MIN)).toDouble()
+
+    /** The level of a slider position. */
+    fun positionLevel(position: Double): Float = ((LEVEL_MAX - LEVEL_MIN) * position + LEVEL_MIN).toFloat()
+
+    /**
+     * gradientslider.c `_slider_move` with PROPORTIONAL_MARKERS for the three markers at [positions] (0..1): marker [k]
+     * goes to [value] within its neighbours and the spacing; the markers on the far side keep their proportions.
+     */
+    fun moveMarker(positions: DoubleArray, k: Int, value: Double, spacing: Double = LEVEL_SPACING): DoubleArray {
+        val p = positions.copyOf()
+        val last = p.size - 1
+        val ms = maxOf(spacing, 1.0e-6)
+        val vmin = if (k == 0) 0.0 else p[0]
+        val vmax = if (k == last) 1.0 else p[last]
+        val nv = value.coerceIn(vmin + ms * k, vmax - ms * (last - k))
+        val rl = (nv - p[0]) / (p[k] - p[0])
+        val rh = (p[last] - nv) / (p[last] - p[k])
+        for (i in 1 until k) p[i] = rl * (p[i] - p[0]) + p[0]
+        for (i in k + 1..last) p[i] = p[last] - rh * (p[last] - p[i])
+        p[k] = nv
+        return p
+    }
 }

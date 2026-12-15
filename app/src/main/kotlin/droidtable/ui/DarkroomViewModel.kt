@@ -2307,8 +2307,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      * plus the retouch instance's forms and params as drawn now (DarkroomModel.retouchPreviewEdits) into
      * [retouchPreview], shown under the drawn shapes. Nothing is applied; the check button still applies the
      * retouch. Off clears the preview.
+     *
+     * [scale] 1/2 (protocol 20): instead, retouch's "display wavelet scale" — the instance's current scale with its
+     * preview levels, 2 with desktop's auto levels, which are then stored into the editor's levels.
      */
-    suspend fun refreshRetouchPreview(on: Boolean) {
+    suspend fun refreshRetouchPreview(on: Boolean, scale: Int = 0) {
         if (!on) {
             retouchPreview = null
             return
@@ -2329,6 +2332,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
                     // the editor's whole-image frame (protocol 18): the same focus as when it opened
                     focusOperation = m.operationOf(editing.panelId), focusPriority = m.instanceOf(editing.panelId),
+                    maskOperation = if (scale != 0) m.operationOf(editing.panelId) else null,
+                    maskPriority = m.instanceOf(editing.panelId), retouchScale = scale,
                 )
             } catch (e: Exception) {
                 message = "The preview cannot be requested: ${e.message}"
@@ -2343,6 +2348,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     return
                 }
                 retouchPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+                // desktop's auto levels land in the params, like its GUI stores them after the pipe finished
+                if (scale == 2) result.retouchLevels?.takeIf { it.size == 3 }?.let { editing.editor.setPreviewLevels(it) }
             } finally {
                 SafRequests.close(request)
             }

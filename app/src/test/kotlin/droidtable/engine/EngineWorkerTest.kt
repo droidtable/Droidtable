@@ -141,6 +141,15 @@ class EngineWorkerTest {
             return NativeFloatsResult(0, 0, 0, "", FloatArray(10) { it * 0.1f })
         }
 
+        var retouchScaleStatus = 0
+
+        override fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int): NativeFloatsResult {
+            calls += "retouchScale:$priority:$autoLevels:$maxDimension"
+            if (retouchScaleStatus != 0) return NativeFloatsResult(retouchScaleStatus, 7, 0, "scale failure", FloatArray(0))
+            File(output).writeText("SCALE-DATA")
+            return NativeFloatsResult(0, 0, 0, "", if (autoLevels) floatArrayOf(-0.5f, 0.1f, 0.9f) else floatArrayOf(-3f, 0f, 3f))
+        }
+
         override fun renderFilmicMask(handle: Long, priority: Int, output: String, maxDimension: Int): NativeResult {
             calls += "renderFilmicMask:$priority:$maxDimension"
             File(output).writeText("FILMIC-MASK-DATA")
@@ -283,6 +292,7 @@ class EngineWorkerTest {
         focusPriority: Int = 0,
         regionRect: FloatArray? = null,
         regionWidth: Int = 0,
+        retouchScale: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -291,6 +301,7 @@ class EngineWorkerTest {
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, highlightMask = highlightMask,
         focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
+        retouchScale = retouchScale,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1234,6 +1245,32 @@ class EngineWorkerTest {
         assertEquals("FILMIC-MASK-DATA", out.toString())
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-2", session = "s1", maskOperation = "exposure", highlightMask = true)).outcome)
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handle(request(id = "hm-3", session = "s1", highlightMask = true)).outcome)
+    }
+
+    @Test
+    fun retouchsWaveletScaleDisplayRendersThroughItsOwnCallAndReturnsTheLevels() {
+        val out = ByteArrayOutputStream()
+        val shown = worker.handle(request(id = "ws-1", session = "s1", output = out, max = 1024, maskOperation = "retouch", maskPriority = 1, retouchScale = 1))
+        assertEquals(EngineOutcome.SUCCESS, shown.outcome)
+        assertEquals("SCALE-DATA", out.toString())
+        assertEquals(listOf(-3f, 0f, 3f), shown.retouchLevels!!.toList())
+        assertTrue(bridge.calls.contains("retouchScale:1:false:1024"))
+        val auto = worker.handle(request(id = "ws-2", session = "s1", maskOperation = "retouch", retouchScale = 2))
+        assertEquals(listOf(-0.5f, 0.1f, 0.9f), auto.retouchLevels!!.toList())
+        assertTrue(bridge.calls.any { it.startsWith("retouchScale:0:true") })
+        // a normal preview has no levels
+        assertNull(worker.handle(request(id = "ws-3", session = "s1")).retouchLevels)
+        listOf(
+            request(id = "wv-1", session = "s1", retouchScale = 1), // no retouch instance
+            request(id = "wv-2", session = "s1", maskOperation = "exposure", retouchScale = 1),
+            request(id = "wv-3", session = "s1", maskOperation = "retouch", retouchScale = 3),
+            request(id = "wv-4", session = "s1", maskOperation = "retouch", retouchScale = 1, highlightMask = true),
+            request(id = "wv-5", session = "s1", max = 1024, maskOperation = "retouch", retouchScale = 1,
+                regionRect = floatArrayOf(0.1f, 0.1f, 0.4f, 0.3f), regionWidth = 800),
+        ).forEach { assertEquals(it.requestId, EngineOutcome.INVALID_REQUEST, worker.handle(it).outcome) }
+        // a native failure closes the session like the other renders
+        bridge.retouchScaleStatus = 5
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request(id = "ws-4", session = "s1", maskOperation = "retouch", retouchScale = 1)).outcome)
     }
 
     @Test

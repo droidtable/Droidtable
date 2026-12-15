@@ -1742,6 +1742,13 @@ object ModuleLayouts {
     val RT_NUM_SCALES = rt(13204, "rtNumScales", "Number of scales", 0f, RETOUCH_MAX_SCALES.toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
     val RT_CURR_SCALE = rt(13208, "rtCurrScale", "Current scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
     val RT_MERGE_FROM = rt(13212, "rtMergeFrom", "Merge from scale", 0f, (RETOUCH_MAX_SCALES + 1).toFloat(), 0f, integer = true, decimals = 0, shownWhen = RT_ON_BAR)
+    /**
+     * The "preview single scale" levels (preview_levels[3], RETOUCH_PREVIEW_LVL_MIN..MAX = -3..3, defaults -3, 0, 3), set
+     * in "Edit retouch" while a wavelet scale is displayed; not card controls, so not in [RETOUCH].
+     */
+    val RT_PREVIEW_LEVELS = listOf("Levels black", "Levels gray", "Levels white").mapIndexed { i, label ->
+        rt(13216 + 4 * i, "rtPreviewLevel$i", label, -3f, 3f, listOf(-3f, 0f, 3f)[i], shownWhen = RT_ON_BAR)
+    }
     val RT_BLUR_TYPE = rt(
         13228, "rtBlurType", "Blur type", 0f, 1f, 0f, choices = listOf("gaussian", "bilateral"), mode = RT_ALGORITHM_BLUR, decimals = 0,
     )
@@ -2000,6 +2007,8 @@ object ModuleLayouts {
         // (image-independent)
         "retouch" -> ByteBuffer.allocate(RETOUCH_SIZE).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(13200, RT_ALGORITHM_HEAL)
+            // retouch.c init(): preview_levels RETOUCH_PREVIEW_LVL_MIN, 0, RETOUCH_PREVIEW_LVL_MAX
+            .putFloat(13216, -3f).putFloat(13220, 0f).putFloat(13224, 3f)
             .putInt(13228, 0)
             .putFloat(13232, 10f)
             .putInt(13236, 0)

@@ -38,6 +38,7 @@ object SafRequests {
         focusPriority: Int = 0,
         regionRect: FloatArray? = null,
         regionWidth: Int = 0,
+        retouchScale: Int = 0,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -66,6 +67,7 @@ object SafRequests {
                 this.focusPriority = focusPriority
                 this.regionRect = regionRect
                 this.regionWidth = regionWidth
+                this.retouchScale = retouchScale
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

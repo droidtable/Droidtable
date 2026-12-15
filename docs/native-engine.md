@@ -2297,3 +2297,16 @@ The geometry (`ZoomDetail`: visible rectangle, anticipate_move, cover test, 1:1 
 `ZoomDetailTest`, the protocol in `EngineWorkerTest`. The scheduling lives in `DarkroomViewModel` (`zoomChanged`,
 `renderZoom`, the zoomed-first order in `renderLatest`) and the drawing in `ZoomableImage`; they need the engine
 service and Compose, so they are checked on the phone.
+
+## Retouch wavelet scales (dd.52, protocol 20, 2026-12-15)
+
+Desktop's retouch "wavelet decompose" section in the app. Phase 1 (app only): the decompose bar in "Edit retouch"
+(`RetouchScales`, `RetouchEditor`; dwt.c `_get_max_scale`/`_first_scale_visible` golden-tested), only the current
+scale's shapes shown and editable, cut/paste. Phase 2: "display wavelet scale" with the "preview single scale" levels
+slider (gradientslider.c proportional markers and retouch.c `rt_clamp_minmax`, golden-tested) and auto levels — the
+first display of a detail scale with default levels computes them automatically, like desktop. The engine renders
+the scale through `dd_host_render_retouch_scale` and a retouch.c engine guard (fork dd.52, see
+`docs/darktable-fork.md`); `RenderRequest.retouchScale` 1/2 and `EngineResult.retouchLevels`. The app's retouch
+default params now carry desktop's `init()` preview levels -3, 0, 3. Phone check by the agent on the Fairphone 6
+(2026-12-15): scale 2 of 5 displayed as its detail layer, the white marker re-renders it, switching off restores the
+photo exactly; pending the owner's phone check.
