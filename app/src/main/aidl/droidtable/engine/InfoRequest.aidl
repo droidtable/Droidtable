@@ -69,6 +69,11 @@ parcelable InfoRequest {
      */
     String defaultsOperation;
     /**
+     * Protocol 21: the instance the defaults are for: 0 the first instance's, a higher multi_priority those desktop's
+     * "new instance" gets (exposure's +0.7 EV and compensations belong to the first instance only).
+     */
+    int defaultsPriority;
+    /**
      * Protocol 18: the module in focus (see RenderRequest.focusOperation) for the maskGeometryGrid answer: the
      * geometry then maps into the focused preview, and EngineResult.focusFrame carries the normal preview's border
      * in it (dd_host_focus_frame). Empty: no module in focus.

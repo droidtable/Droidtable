@@ -223,9 +223,11 @@ DD_API dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_ou
 /* The default params desktop gives [operation] for the open image: the module's reload_defaults with the image's
  * EXIF and the current workflow (e.g. filmic rgb's exposure-dependent scene-referred black/white and hardness), at the
  * engine's module version. [out] receives at most [out_size] bytes; [size_out] the params size, [modversion_out] the
- * module version. */
-DD_API dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, uint8_t *out, uint32_t out_size,
-                                         uint32_t *size_out, uint32_t *modversion_out, dd_error *error);
+ * module version. [priority] 0 gives the first instance's defaults; a higher one those desktop gives a new instance
+ * with that multi_priority (protocol 21; e.g. exposure's +0.7 EV and compensations only belong to the first). */
+DD_API dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, int32_t priority, uint8_t *out,
+                                         uint32_t out_size, uint32_t *size_out, uint32_t *modversion_out,
+                                         dd_error *error);
 /* Number of floats dd_host_pick_stats writes. */
 #define DD_PICK_STATS_COUNT 10
 /* Desktop's area color picker on the input of the module instance [operation]/[priority] (dt_color_picker_helper with

@@ -100,6 +100,7 @@ object SafRequests {
         defaultsOperation: String? = null,
         focusOperation: String? = null,
         focusPriority: Int = 0,
+        defaultsPriority: Int = 0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -126,6 +127,7 @@ object SafRequests {
                 this.pickPriority = pickPriority
                 this.pickOperation = pickOperation ?: ""
                 this.defaultsOperation = defaultsOperation ?: ""
+                this.defaultsPriority = defaultsPriority
                 this.focusOperation = focusOperation ?: ""
                 this.focusPriority = focusPriority
             }

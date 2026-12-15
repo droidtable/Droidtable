@@ -229,6 +229,7 @@ class EngineService : Service() {
             pickPriority = request.pickPriority,
             pickOperation = request.pickOperation?.takeUnless { it.isEmpty() },
             defaultsOperation = request.defaultsOperation?.takeUnless { it.isEmpty() },
+            defaultsPriority = request.defaultsPriority,
             focusOperation = request.focusOperation?.takeUnless { it.isEmpty() },
             focusPriority = request.focusPriority,
             edits = request.edits?.map {

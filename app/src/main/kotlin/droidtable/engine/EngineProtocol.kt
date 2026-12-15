@@ -53,9 +53,11 @@ object EngineProtocol {
      * with a retouch.c engine guard): the current scale with its preview levels or desktop's auto levels;
      * EngineResult.retouchLevels returns the levels used. A normal preview render also returns the processed image's
      * 1:1 size (EngineResult.fullSize, dd_host_preview_full_size) for the zoom limit and double-tap 100 %.
+     * 21 adds the instance of module defaults (InfoRequest.defaultsPriority, dd_host_module_defaults' priority): a new
+     * instance gets the defaults desktop's "new instance" computes (exposure: 0 EV instead of the first instance's +0.7).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 20
+    const val VERSION = 21
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

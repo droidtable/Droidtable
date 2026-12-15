@@ -397,6 +397,14 @@ session), so the threshold slider had no effect on the mask. No new calls, app p
 by hand on the Fairphone 6. The owner's phone check passed (2026-12-11); the tag (annotated) is pushed to the fork and pinned
 in `compatibility/darktable-target.json`.
 
+## Instance-aware module defaults (dd.53, 2026-12-15)
+
+Adapter-only change (local tag `droidtable-5.6.2-dd.53` on `1ffa33afc4`; the fork is unchanged): `dd_host_module_defaults`
+takes the instance's priority (protocol 21), so a new instance gets desktop's new-instance defaults (exposure 0 EV
+instead of the first instance's +0.7). Host proof `tools/Test-HostInstanceDefaults.ps1` ALL PASS (sample1, 8136: the
+first instance +0.7 EV / black -0.000244 / both compensations, a new instance 0 / 0 / none, filmic rgb identical for
+both); phone check by the agent. Push the tag and pin it after the owner's phone check.
+
 ## Retouch display wavelet scale (dd.52, 2026-12-15)
 
 Fork commit `1ffa33afc4` on `droidtable/5.6.2` (tag `droidtable-5.6.2-dd.52`, pushed and pinned 2026-12-15): an engine guard in

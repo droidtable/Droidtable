@@ -131,8 +131,8 @@ class EngineWorkerTest {
 
         var effectiveExposureEv = 0.7
 
-        override fun moduleDefaults(handle: Long, operation: String): NativeLensResult {
-            calls += "moduleDefaults:$operation"
+        override fun moduleDefaults(handle: Long, operation: String, priority: Int): NativeLensResult {
+            calls += if (priority == 0) "moduleDefaults:$operation" else "moduleDefaults:$operation:$priority"
             return NativeLensResult(0, 0, 0, "", true, ByteArray(116) { 7 })
         }
 
@@ -297,6 +297,7 @@ class EngineWorkerTest {
         pickPriority: Int = 0,
         pickOperation: String? = null,
         defaultsOperation: String? = null,
+        defaultsPriority: Int = 0,
         highlightMask: Boolean = false,
         focusOperation: String? = null,
         focusPriority: Int = 0,
@@ -309,7 +310,7 @@ class EngineWorkerTest {
         sessionKey = session, export = export, workflow = workflow, pickBox = pickBox, pickTarget = pickTarget,
         targetLightness = targetL, maskGeometryGrid = maskGeometryGrid, maskOperation = maskOperation, maskPriority = maskPriority,
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
-        pickOperation = pickOperation, defaultsOperation = defaultsOperation, highlightMask = highlightMask,
+        pickOperation = pickOperation, defaultsOperation = defaultsOperation, defaultsPriority = defaultsPriority, highlightMask = highlightMask,
         focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
         retouchScale = retouchScale,
     )
@@ -1235,6 +1236,10 @@ class EngineWorkerTest {
         assertTrue(bridge.calls.contains("moduleDefaults:filmicrgb"))
         // only editable modules, and no mix with a pick
         assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(request(id = "fd-2", session = "s1", defaultsOperation = "liquify")).outcome)
+        // protocol 21: a new instance's defaults pass its multi_priority; a negative one is invalid
+        assertEquals(EngineOutcome.SUCCESS, worker.handleSessionInfo(request(id = "fd-3", session = "s1", defaultsOperation = "exposure", defaultsPriority = 2)).outcome)
+        assertTrue(bridge.calls.contains("moduleDefaults:exposure:2"))
+        assertEquals(EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(request(id = "fd-4", session = "s1", defaultsOperation = "exposure", defaultsPriority = -1)).outcome)
         val box = doubleArrayOf(0.1, 0.2, 0.3, 0.4)
         val stats = worker.handleSessionInfo(
             request(id = "ps-1", session = "s1", pickBox = box, pickTarget = EngineProtocol.PICK_STATS, pickOperation = "filmicrgb", pickPriority = 1),

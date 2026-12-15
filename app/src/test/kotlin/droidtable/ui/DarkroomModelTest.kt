@@ -787,5 +787,9 @@ class DarkroomModelTest {
         // duplicating an instance without a mask sends its own blend too, not the base's
         assertEquals(EditOutcome.APPLIED, m.addModuleInstance("exposure#2", copy = true))
         assertArrayEquals(m.session.defaultBlend("exposure"), m.session.edits.single { it.priority == 3 }.blend)
+        // their explicit default blends are no mask: the mask button is not highlighted; the copied mask still is
+        assertFalse(m.maskSummary("exposure", 2)!!.active)
+        assertFalse(m.maskSummary("exposure", 3)!!.active)
+        assertTrue(m.maskSummary("exposure", 1)!!.active)
     }
 }

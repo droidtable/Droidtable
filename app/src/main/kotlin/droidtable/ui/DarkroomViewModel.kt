@@ -1568,8 +1568,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The add-instance button next to a card's on/off switch: the module gets another card of its own. */
     /**
      * The "+" menu's "New instance" ([copy] false) and "Duplicate instance" ([copy] true). A new instance starts from
-     * darktable's defaults for this photo, which the engine computes (dd_host_module_defaults, like
-     * `dt_iop_reload_defaults`: exposure's scene-referred RAW default for instance); without an engine answer the
+     * darktable's defaults for this photo, which the engine computes for the new instance (dd_host_module_defaults with its
+     * multi_priority, like desktop's new instance: exposure 0 EV, the +0.7 only belongs to the first); without an engine answer the
      * app's image-independent defaults are used where there are any.
      */
     fun addModuleInstance(panelId: String, copy: Boolean = true) {
@@ -1580,7 +1580,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
         val operation = m.operationOf(panelId)
         viewModelScope.launch {
-            val defaults = fetchModuleDefaults(m, operation)
+            // the defaults of the instance being added: desktop's reload_defaults sees a later, not-first instance
+            val defaults = fetchModuleDefaults(m, operation, m.session.nextInstancePriority(operation) ?: 0)
             if (model !== m) return@launch
             finishAddInstance(m, m.addModuleInstance(panelId, copy = false, defaults = defaults), copy = false)
         }
@@ -1594,8 +1595,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         scheduler.request()
     }
 
-    /** The engine's default params of [operation] for the open photo (dd_host_module_defaults), or null on any failure. */
-    private suspend fun fetchModuleDefaults(m: DarkroomModel, operation: String): ByteArray? {
+    /**
+     * The engine's default params of [operation]'s instance [priority] for the open photo (dd_host_module_defaults), or
+     * null on any failure.
+     */
+    private suspend fun fetchModuleDefaults(m: DarkroomModel, operation: String, priority: Int = 0): ByteArray? {
         val photo = current ?: return null
         val app = getApplication<Application>()
         val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
@@ -1604,6 +1608,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             SafRequests.createInfo(
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
                 sessionKey = photo.key, workflow = photoWorkflow.value, defaultsOperation = operation,
+                defaultsPriority = priority,
             )
         } catch (e: Exception) {
             baselineFile.delete()

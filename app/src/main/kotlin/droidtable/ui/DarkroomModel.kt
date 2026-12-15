@@ -1007,7 +1007,8 @@ class DarkroomModel(val session: EditSession) {
         // an instance without a blend blob in the opened history cannot take a mask edit (setMask: NO_SUCH_INSTANCE)
         if (state.blend == null) return null
         val pending = session.pendingEdit(operation, priority)
-        val edited = pending != null && (pending.blend != null || pending.masks != null)
+        // a new instance always carries its (default or copied) blend as a pending edit: only its mask state counts
+        val edited = pending != null && (pending.blend != null || pending.masks != null) && !session.isNewInstance(operation, priority)
         return MaskSummary(state.drawn, state.parametric, state.children.size, edited, state.raster)
     }
 

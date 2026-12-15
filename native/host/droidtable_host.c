@@ -1762,15 +1762,15 @@ dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_out, dd_e
   return status;
 }
 
-dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, uint8_t *out, uint32_t out_size,
-                                  uint32_t *size_out, uint32_t *modversion_out, dd_error *error)
+dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, int32_t priority, uint8_t *out,
+                                  uint32_t out_size, uint32_t *size_out, uint32_t *modversion_out, dd_error *error)
 {
   G_LOCK(engine);
   dd_status status;
   if(lifecycle != READY || !active_id || !image || image != active_handle)
     status = result(error, DD_INVALID_STATE, "Open image handle required for module defaults");
-  else if(!operation || !*operation || !out || !size_out || !modversion_out)
-    status = result(error, DD_INVALID_ARGUMENT, "Operation and outputs are required for module defaults");
+  else if(!operation || !*operation || !out || !size_out || !modversion_out || priority < 0)
+    status = result(error, DD_INVALID_ARGUMENT, "Operation, a priority >= 0 and outputs are required for module defaults");
   else if(!supported_edit_operation(operation))
     status = result(error, DD_UNSUPPORTED_EDIT, "Defaults are only reported for editable modules");
   else
@@ -1794,13 +1794,39 @@ dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, 
         status = result(error, DD_MISSING_MODULE, "The %s module is not loaded", operation);
       else if((uint32_t)module->params_size > out_size)
         status = result(error, DD_INVALID_ARGUMENT, "The defaults output buffer is too small");
-      else
+      else if(priority == 0)
       {
         dt_iop_reload_defaults(module);
         memcpy(out, module->default_params, module->params_size);
         *size_out = (uint32_t)module->params_size;
         *modversion_out = (uint32_t)module->so->version();
         status = result(error, DD_OK, "Module defaults computed");
+      }
+      else
+      {
+        /* desktop's "new instance" (dt_iop_gui_duplicate -> dt_dev_module_duplicate, then dt_iop_gui_init ->
+         * reload_defaults): a module of the same .so with its multi_priority, placed right after the base instance
+         * (dt_ioppr_move_iop_after), so reload_defaults sees a later, not-first instance (exposure: no +0.7 EV, no
+         * bias or highlight preservation compensation). The temporary module leaves the develop again. */
+        dt_iop_module_t *added = calloc(1, sizeof(dt_iop_module_t));
+        /* dt_iop_load_module frees the module itself when it fails */
+        if(!added || dt_iop_load_module(added, module->so, &active_develop))
+          status = result(error, DD_MISSING_MODULE, "The %s module could not be instantiated", operation);
+        else
+        {
+          added->instance = module->instance;
+          added->multi_priority = priority;
+          GList *base_link = g_list_find(active_develop.iop, module);
+          active_develop.iop = g_list_insert_before(active_develop.iop, base_link ? base_link->next : NULL, added);
+          dt_iop_reload_defaults(added);
+          memcpy(out, added->default_params, added->params_size);
+          *size_out = (uint32_t)added->params_size;
+          *modversion_out = (uint32_t)added->so->version();
+          active_develop.iop = g_list_remove(active_develop.iop, added);
+          dt_iop_cleanup_module(added);
+          free(added);
+          status = result(error, DD_OK, "Module defaults of a new instance computed");
+        }
       }
     }
   }

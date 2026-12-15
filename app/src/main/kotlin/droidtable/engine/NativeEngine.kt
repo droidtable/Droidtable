@@ -144,7 +144,7 @@ interface NativeBridge {
     fun effectiveExposure(handle: Long): NativeValueResult
 
     /** Protocol 15: [operation]'s default params for the open image (dd_host_module_defaults); found = success. */
-    fun moduleDefaults(handle: Long, operation: String): NativeLensResult
+    fun moduleDefaults(handle: Long, operation: String, priority: Int): NativeLensResult
 
     /** Protocol 15: desktop's area picker statistics at an instance's input (dd_host_pick_stats), 10 floats. */
     fun pickStats(handle: Long, operation: String, priority: Int, box: DoubleArray): NativeFloatsResult
@@ -252,7 +252,7 @@ object NativeLibrary {
     @JvmStatic external fun hueAuto(handle: Long, box: DoubleArray): NativeValueResult
     @JvmStatic external fun agxPick(handle: Long, box: DoubleArray, priority: Int, stat: Int): NativeValueResult
     @JvmStatic external fun effectiveExposure(handle: Long): NativeValueResult
-    @JvmStatic external fun moduleDefaults(handle: Long, operation: String): NativeLensResult
+    @JvmStatic external fun moduleDefaults(handle: Long, operation: String, priority: Int): NativeLensResult
     @JvmStatic external fun pickStats(handle: Long, operation: String, priority: Int, box: DoubleArray): NativeFloatsResult
     @JvmStatic external fun renderFilmicMask(handle: Long, priority: Int, output: String, maxDimension: Int): NativeResult
     @JvmStatic external fun maskGeometry(handle: Long, grid: Int): NativeFloatsResult
@@ -308,7 +308,7 @@ object NativeEngine : NativeBridge {
 
     override fun effectiveExposure(handle: Long) = NativeLibrary.effectiveExposure(handle)
 
-    override fun moduleDefaults(handle: Long, operation: String) = NativeLibrary.moduleDefaults(handle, operation)
+    override fun moduleDefaults(handle: Long, operation: String, priority: Int) = NativeLibrary.moduleDefaults(handle, operation, priority)
 
     override fun pickStats(handle: Long, operation: String, priority: Int, box: DoubleArray) =
         NativeLibrary.pickStats(handle, operation, priority, box)

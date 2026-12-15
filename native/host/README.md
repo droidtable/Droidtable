@@ -878,10 +878,15 @@ the history report gains `editable_modules_ext`; filmic rgb is `DD_EDIT_CAPABILI
 
 Three new calls (app protocol 15):
 
-- `dd_host_module_defaults(image, op, ...)`: any editable module's default params for the open image — its
+- `dd_host_module_defaults(image, op, priority, ...)`: any editable module's default params for the open image — its
   `reload_defaults` with the image's EXIF and the current workflow, like `dd_host_lens_defaults` but generic. Filmic rgb's
   defaults depend on the camera's exposure bias and the workflow (black/white moved by the exposure, hardness computed),
-  so the app asks for them when the module is switched on for a RAW that lacks it.
+  so the app asks for them when the module is switched on for a RAW that lacks it. Since dd.53 (protocol 21) `priority`
+  selects the instance: 0 the first instance's defaults; a higher one those desktop's "new instance" computes — a
+  temporary module of the same `.so` with that `multi_priority`, placed right after the base in `dev->iop` like
+  `dt_dev_module_duplicate` + `dt_ioppr_move_iop_after`, `dt_iop_reload_defaults`, then removed and freed. Exposure's
+  +0.7 EV, black offset and both compensations belong to the first instance only (exposure.c `reload_defaults`), so a new
+  exposure instance gets 0 EV. Probe: `DD_PROBE_DEFAULTS_PRIORITY`; proof `tools/Test-HostInstanceDefaults.ps1`.
 - `dd_host_pick_stats(image, op, priority, box, out[10])`: desktop's area picker (denoised) at the input of any module
   instance: mean, min and max RGB and the mean's work-profile luminance. Filmic's four pickers use it.
 - `dd_host_render_filmic_mask(image, priority, output, max)`: "display highlight reconstruction mask". Desktop's display

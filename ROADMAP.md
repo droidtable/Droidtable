@@ -95,6 +95,11 @@ Product (Step 5):
   the has-shapes bottom line —, labels, desktop's "max scale is N for this image size", only the current scale's shapes
   drawn and editable, cut/paste of a scale's shapes; `RetouchScales` (dwt.c `_get_max_scale`/`_first_scale_visible`
   golden-tested) and `RetouchEditor`, `RetouchScalesTest`/`RetouchTest`. Phase 2 done 2026-12-15: "display wavelet scale" with the "preview single scale" levels slider and auto levels (automatic on the first display of a detail scale with default levels, like desktop) through `dd_host_render_retouch_scale` and a retouch.c engine guard — fork dd.52 (pushed and pinned 2026-12-15), protocol 20, `docs/native-engine.md` "Retouch wavelet scales"; owner's phone check of both phases passed 2026-12-15.
+- New instances get desktop's new-instance defaults (2026-12-15, owner's report: exposure +0.7 EV instead of 0): the engine
+  computes the defaults for the new instance's multi_priority (`dd_host_module_defaults` priority, protocol 21, dd.53 local
+  tag, adapter-only); `tools/Test-HostInstanceDefaults.ps1` ALL PASS; `EngineWorkerTest`. Also fixed: a new or duplicated
+  instance without a mask showed its mask button as active (its explicit default blend counted as a mask edit).
+  Agent phone check passed (Exposure 2: 0 EV, mask button not highlighted); pending the owner's phone check.
 - Zoom limit like desktop (decided with the owner 2026-12-15): 1600 % of the image's pixels instead of 8x the fit, double-tap
   to 100 % and back, the zoom shown in percent; the 1:1 width comes with each preview (`dd_host_preview_full_size`, in the
   dd.52 package, protocol 20). `ViewTransformTest`, `PreviewStatusTest`, `EngineWorkerTest`; agent phone check passed

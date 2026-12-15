@@ -688,7 +688,7 @@ static jobject native_set_focus(JNIEnv *env, jclass type, jlong handle, jstring 
 }
 
 /* dd_host_module_defaults as a lens-style result: found = success, params = the module's default params. */
-static jobject native_module_defaults(JNIEnv *env, jclass type, jlong handle, jstring operation)
+static jobject native_module_defaults(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority)
 {
   (void)type;
   char *op = copy_string(env, operation);
@@ -701,8 +701,8 @@ static jobject native_module_defaults(JNIEnv *env, jclass type, jlong handle, js
       dd_error error = { 0 };
       uint8_t buffer[16384];
       uint32_t size = 0, modversion = 0;
-      dd_status status = dd_host_module_defaults((dd_image_handle)handle, op, buffer, sizeof(buffer), &size,
-                                                 &modversion, &error);
+      dd_status status = dd_host_module_defaults((dd_image_handle)handle, op, (int32_t)priority, buffer, sizeof(buffer),
+                                                 &size, &modversion, &error);
       if(status != DD_OK) size = 0;
       jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error.message);
       jbyteArray params = (*env)->NewByteArray(env, (jsize)size);
@@ -982,7 +982,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(effective_exposure_signature, sizeof(effective_exposure_signature),
            "(J)L%s;", DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
   snprintf(module_defaults_signature, sizeof(module_defaults_signature),
-           "(JLjava/lang/String;)L%s;", DROIDTABLE_NATIVE_LENS_RESULT_CLASS);
+           "(JLjava/lang/String;I)L%s;", DROIDTABLE_NATIVE_LENS_RESULT_CLASS);
   snprintf(pick_stats_signature, sizeof(pick_stats_signature),
            "(JLjava/lang/String;I[D)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(render_filmic_mask_signature, sizeof(render_filmic_mask_signature), "(JILjava/lang/String;I)%s", result);

@@ -193,8 +193,11 @@ static int run(int argc, char **argv)
   {
     uint8_t buffer[16384];
     uint32_t size = 0, modversion = 0;
-    if(!report("module-defaults", dd_host_module_defaults(image, defaults_op, buffer, sizeof(buffer), &size, &modversion,
-                                                          &error), &error)) goto close;
+    const char *defaults_priority = getenv("DD_PROBE_DEFAULTS_PRIORITY");
+    const int32_t priority = defaults_priority ? (int32_t)atoi(defaults_priority) : 0;
+    if(!report("module-defaults", dd_host_module_defaults(image, defaults_op, priority, buffer, sizeof(buffer), &size,
+                                                          &modversion, &error), &error)) goto close;
+    printf("module-defaults-priority=%d\n", priority);
     printf("module-defaults op=%s modversion=%u size=%u hex=", defaults_op, modversion, size);
     for(uint32_t i = 0; i < size; i++) printf("%02x", buffer[i]);
     printf("\n");

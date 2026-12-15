@@ -54,6 +54,8 @@ class WorkRequest(
     val pickOperation: String? = null,
     /** Protocol 15: asks for this module's default params for the open image (dd_host_module_defaults). */
     val defaultsOperation: String? = null,
+    /** Protocol 21: the instance of [defaultsOperation]: 0 the first, higher a new instance with that multi_priority. */
+    val defaultsPriority: Int = 0,
     /**
      * Protocol 18: preview renders and session info only: the module in focus (dd_host_set_focus, desktop's
      * dev->gui_module), whose operation_tags_filter() hides later modules (retouch: crop, framing, ...); null = none.
@@ -249,10 +251,12 @@ class EngineWorker(
                 applyFocus(current, request)?.let { return it }
                 request.defaultsOperation?.let { op ->
                     // protocol 15: a module's defaults for the open image (its reload_defaults)
-                    if (op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickTarget != null || request.pickBox != null) {
+                    if (op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickTarget != null || request.pickBox != null ||
+                        request.defaultsPriority < 0
+                    ) {
                         return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid module defaults request")
                     }
-                    val defaults = bridge.moduleDefaults(current.handle, op)
+                    val defaults = bridge.moduleDefaults(current.handle, op, request.defaultsPriority)
                     return if (!defaults.ok) {
                         WorkResult(id, EngineOutcome.NATIVE_ERROR, defaults.status, defaults.stage, defaults.nativeCode, defaults.message)
                     } else {
