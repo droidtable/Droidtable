@@ -252,7 +252,8 @@ fun PerspectiveEditorScreen(model: DarkroomViewModel) {
     val onStructure: (PerspectiveEditor.Method, Int) -> Unit = { m, enhance -> model.selectPerspectiveMethod(m, enhance); changed() }
     val onFit: (Int) -> Unit = { dir -> model.fitPerspectiveEditor(dir); changed() }
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+        // clipped: a zoomed photo must not paint over the menu bar or the controls
+        Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val image = editing.image
             if (image != null && editor != null) {
                 PerspectiveCanvas(editor, image, tick, zoomMode, transform, { transform = it }, changed)

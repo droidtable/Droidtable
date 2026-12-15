@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -161,7 +162,8 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
     val landscape = mode != LayoutMode.COMPACT ||
         LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+        // clipped: a zoomed photo must not paint over the menu bar or the controls
+        Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             MaskCanvas(
                 editing.editor, editing.mapping, editing.bitmap, transform, { transform = it }, model.maskOverlay,
                 shapeTool, { shapeTool = it }, revision, { revision++ }, tools = canvasTools,

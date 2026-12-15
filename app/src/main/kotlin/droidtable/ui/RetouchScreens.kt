@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -133,7 +134,8 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
         }
     }
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+        // clipped: a zoomed photo must not paint over the menu bar or the controls
+        Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             MaskCanvas(
                 editor.mask, editing.mapping, model.retouchPreview ?: editing.bitmap, transform, { transform = it }, null,
                 shapeTool, { shapeTool = it }, revision, { changed() },

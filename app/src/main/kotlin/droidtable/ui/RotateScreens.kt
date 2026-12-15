@@ -103,7 +103,8 @@ fun RotateEditorScreen(model: DarkroomViewModel) {
     val landscape = mode != LayoutMode.COMPACT ||
         LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+        // clipped: a zoomed photo must not paint over the menu bar or the controls
+        Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val image = editing.image
             if (image == null) {
                 CircularProgressIndicator()
