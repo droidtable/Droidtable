@@ -62,17 +62,57 @@ object ZoomDetail {
         if (fit.width <= 0f || fit.height <= 0f) return null
         val shownW = t.scale * fit.width
         val shownH = t.scale * fit.height
-        if (shownW / previewWidth < MIN_MAGNIFICATION) return null
         val left = viewWidth / 2 + t.offsetX - shownW / 2
         val top = viewHeight / 2 + t.offsetY - shownH / 2
-        val x0 = (-left / shownW).coerceIn(0f, 1f)
-        val x1 = ((viewWidth - left) / shownW).coerceIn(0f, 1f)
-        val y0 = (-top / shownH).coerceIn(0f, 1f)
-        val y1 = ((viewHeight - top) / shownH).coerceIn(0f, 1f)
+        val visible = floatArrayOf(-left / shownW, -top / shownH, (viewWidth - left) / shownW, (viewHeight - top) / shownH)
+        return requestFor(visible, shownW / previewWidth, previewWidth, maxResolution)
+    }
+
+    /**
+     * The request for any view of a [previewWidth] wide preview (the full-screen editors draw it fitted with an inset,
+     * rotated or warped): [visible] is the bounding box of the preview fractions on screen (x0, y0, x1, y1; clipped to
+     * the preview here) and [magnification] the screen pixels per preview pixel. Null when too little is magnified,
+     * nothing is visible, or the engine could not render it sharper than the preview.
+     */
+    fun requestFor(visible: FloatArray?, magnification: Float, previewWidth: Int, maxResolution: Float = Float.POSITIVE_INFINITY): Request? {
+        if (visible == null || visible.size != 4 || visible.any { it.isNaN() } || previewWidth < 1) return null
+        if (!(magnification >= MIN_MAGNIFICATION) || !magnification.isFinite()) return null
+        val x0 = visible[0].coerceIn(0f, 1f)
+        val y0 = visible[1].coerceIn(0f, 1f)
+        val x1 = visible[2].coerceIn(0f, 1f)
+        val y1 = visible[3].coerceIn(0f, 1f)
         if (x1 - x0 < EPSILON || y1 - y0 < EPSILON) return null
-        val width = minOf((x1 - x0) * shownW, maxResolution * (x1 - x0))
+        val width = minOf((x1 - x0) * previewWidth * magnification, maxResolution * (x1 - x0))
         if (width < (x1 - x0) * previewWidth * MIN_MAGNIFICATION) return null
         return Request(x0, y0, x1, y1, width.roundToInt().coerceIn(1, EngineProtocol.MAX_REGION_SIDE))
+    }
+
+    /** The bounding box (x0, y0, x1, y1) of [points] (x, y pairs, preview fractions); null without a finite point. */
+    fun bounds(points: List<Pair<Float, Float>>): FloatArray? {
+        val finite = points.filter { it.first.isFinite() && it.second.isFinite() }
+        if (finite.isEmpty()) return null
+        return floatArrayOf(finite.minOf { it.first }, finite.minOf { it.second }, finite.maxOf { it.first }, finite.maxOf { it.second })
+    }
+
+    /**
+     * The view's visible part of an image drawn through a mapping whose inverse is [toImage] (view pixels to image
+     * fractions; a rotation or a projective warp): the bounds of the image points under a [steps] x [steps] grid over
+     * the [viewWidth] x [viewHeight] view plus the image corners [cornersOnView] (view pixels) that lie in the view.
+     * Grid points outside the image are dropped, so a warp's far side (behind its horizon) cannot spoil the box.
+     */
+    fun visibleThrough(
+        viewWidth: Float, viewHeight: Float, cornersOnView: List<Pair<Float, Float>>,
+        steps: Int = 16, toImage: (Float, Float) -> Pair<Float, Float>?,
+    ): FloatArray? {
+        if (viewWidth <= 0f || viewHeight <= 0f) return null
+        val inside = ArrayList<Pair<Float, Float>>()
+        for (j in 0..steps) for (i in 0..steps) {
+            val p = toImage(viewWidth * i / steps, viewHeight * j / steps) ?: continue
+            if (p.first in -EPSILON..1f + EPSILON && p.second in -EPSILON..1f + EPSILON) inside += p
+        }
+        val corners = listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f)
+        cornersOnView.forEachIndexed { k, (x, y) -> if (k < 4 && x in 0f..viewWidth && y in 0f..viewHeight) inside += corners[k] }
+        return bounds(inside)
     }
 
     /**

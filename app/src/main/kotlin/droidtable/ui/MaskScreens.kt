@@ -167,7 +167,10 @@ fun MaskEditorScreen(model: DarkroomViewModel) {
             MaskCanvas(
                 editing.editor, editing.mapping, editing.bitmap, transform, { transform = it }, model.maskOverlay,
                 shapeTool, { shapeTool = it }, revision, { revision++ }, tools = canvasTools,
+                fullWidth = model.editorFullWidth(editing.bitmap) ?: Float.POSITIVE_INFINITY, zoomed = model.editorZoomed,
+                onZoomView = { r, p -> model.editorZoomView(editing.bitmap, r, p) },
             )
+            EditorZoomDisposal(model)
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
@@ -213,8 +216,8 @@ private fun MaskMenuBar(
             ) else IconButtonDefaults.iconButtonColors(),
         ) { Icon(painterResource(R.drawable.ic_mask_show), if (showMask) "Hide the mask overlay" else "Show the mask overlay", Modifier.size(20.dp)) }
         if (transform.zoomed) {
-            Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
         IconButton(model::acceptMaskEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
     }
@@ -246,7 +249,7 @@ private fun MaskSideMenuBar(
         undoRedo()
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
     }
 }
@@ -873,8 +876,15 @@ internal fun MaskCanvas(
     sourceOfSelected: (() -> Pair<Float, Float>?)? = null, onPlaceSource: ((Float, Float) -> Unit)? = null,
     extraDraw: (DrawScope.(CropViewport) -> Unit)? = null,
     tools: MaskTools = MaskTools(),
+    // the zoom like the darkroom's: [fullWidth] is the photo's 1:1 width (1600 % limit, double-tap 100 %), [zoomed]
+    // its sharp render of the visible part, [onZoomView] reports the visible request and the percent
+    fullWidth: Float = Float.POSITIVE_INFINITY,
+    zoomed: EditorZoomed? = null,
+    onZoomView: (ZoomDetail.Request?, Float?) -> Unit = { _, _ -> },
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val zoomedImage = remember(zoomed) { zoomed?.bitmap?.asImageBitmap() }
+    val currentFullWidth by rememberUpdatedState(fullWidth)
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val insetPx = with(density) { 24.dp.toPx() }
@@ -918,6 +928,15 @@ internal fun MaskCanvas(
     // the scale-1 fit keeps the inset margin; pan is free against the full canvas, like ViewTransform (the image can be moved off-screen)
     fun fit() = ViewTransform.fit((viewW() - 2 * insetPx).coerceAtLeast(0f), (viewH() - 2 * insetPx).coerceAtLeast(0f), bitmap.width, bitmap.height)
     fun viewport(t: ViewTransform) = CropViewport(viewW(), viewH(), bitmap.width, bitmap.height, insetPx, t.scale, t.offsetX, t.offsetY)
+    // the visible part of the photo (the canvas, which a controls panel may have shortened) and the zoom percent
+    LaunchedEffect(transform, canvasSize, refSize, bitmap, fullWidth) {
+        val v = viewport(transform)
+        val request = if (!v.usable) null else ZoomDetail.requestFor(
+            floatArrayOf(v.fractionX(0f), v.fractionY(0f), v.fractionX(canvasSize.width.toFloat()), v.fractionY(canvasSize.height.toFloat())),
+            v.width / bitmap.width, bitmap.width, fullWidth,
+        )
+        onZoomView(request, ViewTransform.percent(transform.scale, fullWidth, fit()))
+    }
 
     confirmDelete?.let { id ->
         val brush = editor.forms().firstOrNull { it.formid == id }?.shape == MaskType.BRUSH
@@ -1091,7 +1110,9 @@ internal fun MaskCanvas(
                             val c = centroid(downs)
                             val span = span(downs)
                             var t = currentTransform
-                            if (lastSpan > 0f && span > 0f) t = t.zoomedBy(span / lastSpan, c.x, c.y, viewW(), viewH(), fit())
+                            if (lastSpan > 0f && span > 0f) {
+                                t = t.zoomedBy(span / lastSpan, c.x, c.y, viewW(), viewH(), fit(), ViewTransform.maxScale(currentFullWidth, fit()))
+                            }
                             onTransform(t.pannedBy(c.x - lastCentroid.x, c.y - lastCentroid.y, viewW(), viewH(), fit()))
                             lastCentroid = c
                             if (span > 0f) lastSpan = span
@@ -1203,7 +1224,7 @@ internal fun MaskCanvas(
                 },
                 // double tap: zoom in at the tap, or back to the fit when already zoomed
                 onDoubleTap = { at ->
-                    onTransform(currentTransform.doubleTapped(at.x, at.y, viewW(), viewH(), fit()))
+                    onTransform(currentTransform.doubleTapped(at.x, at.y, viewW(), viewH(), fit(), ViewTransform.doubleTapScale(currentFullWidth, fit())))
                 },
             )
         },
@@ -1216,6 +1237,8 @@ internal fun MaskCanvas(
         // the photo, the mask overlay and every drawn form; [k] is the loupe's magnification (line widths stay)
         fun DrawScope.scene(k: Float) {
             drawImage(image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
+            // the sharp render of the visible part while zoomed in (the overlay stays the preview-sized mask)
+            drawEditorZoomed(zoomed, zoomedImage, bitmap, v.left, v.top, v.width, v.height)
             // the "show mask" overlay: yellow with the mask as alpha over the photo (the channel view is an
             // opaque false-color image), following the zoom
             overlay?.let { ov ->

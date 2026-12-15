@@ -158,8 +158,9 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
         // clipped: a zoomed photo must not paint over the menu bar or the controls
         Box(modifier.clipToBounds().onSizeChanged { canvasSize = it }, contentAlignment = Alignment.Center) {
+            val shown = model.retouchPreview ?: editing.bitmap
             MaskCanvas(
-                editor.mask, editing.mapping, model.retouchPreview ?: editing.bitmap, transform, { transform = it }, null,
+                editor.mask, editing.mapping, shown, transform, { transform = it }, null,
                 shapeTool, { shapeTool = it }, revision, { changed() },
                 sourceOfSelected = {
                     val form = editor.mask.selectedId?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
@@ -171,7 +172,11 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
                 },
                 extraDraw = extraDraw,
                 tools = tools.copy(pressure = model.brushPressure, smoothing = model.brushSmoothing),
+                // the wavelet scale display keeps the photo's 1:1 width
+                fullWidth = (model.editorFullWidth(shown) ?: model.editorFullWidth(editing.bitmap)) ?: Float.POSITIVE_INFINITY,
+                zoomed = model.editorZoomed, onZoomView = { r, p -> model.editorZoomView(shown, r, p) },
             )
+            EditorZoomDisposal(model)
         }
     }
     // the shown photo's pixels per full-resolution pixel: dwt.c's preview_scale for the "visible at this zoom" marks
@@ -232,8 +237,8 @@ private fun RetouchMenuBar(
         Text("Retouch", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
         PreviewToggle(model, showPreview, onShowPreview)
         if (transform.zoomed) {
-            Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
         IconButton(model::acceptRetouchEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
     }
@@ -254,7 +259,7 @@ private fun RetouchSideMenuBar(
         PreviewToggle(model, showPreview, onShowPreview)
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
     }
 }

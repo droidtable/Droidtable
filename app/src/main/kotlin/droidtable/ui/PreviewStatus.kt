@@ -16,10 +16,12 @@ object PreviewStatus {
         (if (rendering || zoomUpdating) "Updating... " else "") +
             "$width x $height px, ${millis / 1000} s" +
             when {
-                // desktop's zoom label: percent of the image's pixels, once the 1:1 width is known
-                zoomed && percent != null -> ", %d %% (double-tap to fit)".format(percent.roundToInt())
-                zoomed -> ", %.1fx (double-tap to fit)".format(scale)
+                zoomed -> ", ${zoomLabel(scale, percent)} (double-tap to fit)"
                 panned -> ", moved (double-tap to center)"
                 else -> ", pinch or double-tap to zoom"
             }
+
+    /** desktop's zoom label: the zoom in percent of the image's pixels once its 1:1 width is known, else the magnification. */
+    fun zoomLabel(scale: Float, percent: Float?): String =
+        if (percent != null && percent.isFinite()) "%d %%".format(percent.roundToInt()) else "%.1fx".format(scale)
 }

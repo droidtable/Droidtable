@@ -99,6 +99,10 @@ Product (Step 5):
   to 100 % and back, the zoom shown in percent; the 1:1 width comes with each preview (`dd_host_preview_full_size`, in the
   dd.52 package, protocol 20). `ViewTransformTest`, `PreviewStatusTest`, `EngineWorkerTest`; agent phone check passed
   (double-tap shows a sharp 100 %); pending the owner's phone check (pinch up to 1600 %). `docs/native-engine.md` "Zoom limit and double-tap".
+  The full-screen editors (masks, retouch, graduated density, rotate, perspective) got the same limits, the percent
+  label and sharp zoomed renders of their photo with the same edits and focus (`EditorZoom`, `editorZoomChanged`);
+  their "1:1" fit button is now "Fit". `EditorZoomTest`, `ZoomDetailTest`, `PreviewStatusTest`; agent phone check
+  passed (retouch, rotate, perspective sharp at 100 %); pending the owner's phone check.
 - Tablet/large-screen layout and a real-folder run on a tablet; unsaved Darkroom edits are not part of an export.
 - Rotate and perspective: the open differences to desktop (EXIF lens defaults, saved drawn lines, structure on the
   linear buffer, rotation sign/units, log sliders, original-format crop drag, ...) are listed under the module's

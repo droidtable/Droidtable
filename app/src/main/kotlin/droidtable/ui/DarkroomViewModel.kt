@@ -64,6 +64,8 @@ import droidtable.storage.ThumbnailLoader
 import droidtable.storage.ThumbnailStore
 import java.io.File
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +80,8 @@ import kotlinx.coroutines.withContext
 sealed interface DarkroomPreview {
     data object None : DarkroomPreview
     data object Rendering : DarkroomPreview
-    class Ready(val bitmap: Bitmap, val millis: Long, val scopes: Scopes) : DarkroomPreview
+    /** [fullWidth]: the processed image's 1:1 width (protocol 20), infinite when the engine returned none. */
+    class Ready(val bitmap: Bitmap, val millis: Long, val scopes: Scopes, val fullWidth: Float = Float.POSITIVE_INFINITY) : DarkroomPreview
     class Failed(val message: String) : DarkroomPreview
 }
 
@@ -89,6 +92,19 @@ sealed interface DarkroomPreview {
 class ZoomedView(
     val bitmap: Bitmap, val rendered: ZoomDetail.Rendered, val edits: List<SidecarEdit>, val baseline: ByteArray,
 )
+
+/**
+ * What a full-screen editor's photo was rendered from: [edits] on [baseline] with the module in focus (protocol 18), so
+ * its zoomed view renders exactly that pipe; [edits] null for an image the zoomed view cannot repeat (retouch's wavelet
+ * scale display). [fullWidth] is the render's 1:1 width (the zoom limit and double-tap's 100 %), infinite when unknown.
+ */
+class EditorRender(
+    val edits: List<SidecarEdit>?, val baseline: ByteArray, val focusOperation: String?, val focusPriority: Int,
+    val fullWidth: Float,
+)
+
+/** A full-screen editor's zoomed view: [bitmap] shows [rendered]'s rectangle of the editor's photo [source]. */
+class EditorZoomed(val source: Bitmap, val bitmap: Bitmap, val rendered: ZoomDetail.Rendered)
 
 /** The open full-screen crop editor: its state and the whole image it is drawn on (`null` while that renders). */
 class CropEditing(val editor: CropEditor, val image: Bitmap?)
@@ -382,8 +398,72 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * The renders behind the editors' photos, by bitmap identity (Bitmap keeps Object's equals), weak so a dropped
+     * photo frees its entry; registered by every render an editor can show ([registerEditorRender]).
+     */
+    private val editorRenders: MutableMap<Bitmap, EditorRender> = Collections.synchronizedMap(WeakHashMap())
+
+    private fun registerEditorRender(bitmap: Bitmap, render: EditorRender) {
+        editorRenders[bitmap] = render
+    }
+
+    /** The 1:1 width of the render behind an editor's photo [bitmap]; null when it is not known. */
+    fun editorFullWidth(bitmap: Bitmap): Float? = editorRenders[bitmap]?.fullWidth?.takeIf { it.isFinite() }
+
+    /**
+     * The full-screen editors' zoomed view (masks, retouch, graduated density, rotate, perspective): like the
+     * darkroom's, the visible rectangle of the editor's photo rendered at screen resolution (at most 1:1) from the
+     * same edits and focus, drawn over the scaled photo. Null when none or zoomed out.
+     */
+    var editorZoomed by mutableStateOf<EditorZoomed?>(null)
+        private set
+    /** The open editor's zoom in percent of its photo's pixels (desktop's zoom label); null when not known. */
+    var editorZoomPercent by mutableStateOf<Float?>(null)
+        private set
+
+    /** An editor's canvas reports what it shows: [percent] for the menu bar, [request] for the zoomed render. */
+    fun editorZoomView(source: Bitmap?, request: ZoomDetail.Request?, percent: Float?) {
+        editorZoomPercent = percent
+        editorZoomChanged(source, request)
+    }
+    private var editorZoomWanted: Pair<Bitmap, ZoomDetail.Request>? = null
+    private var editorZoomJob: Job? = null
+
+    /**
+     * An editor shows [source] and wants [request] of it (null: not magnified, or the editor closed). After the view
+     * settles for [ZOOM_SETTLE_MILLIS] and no darkroom preview runs, the engine renders 1.2x the visible rectangle
+     * (anticipate_move) unless the zoomed view already covers it.
+     */
+    fun editorZoomChanged(source: Bitmap?, request: ZoomDetail.Request?) {
+        val render = source?.let { editorRenders[it] }?.takeIf { it.edits != null }
+        val wanted = if (source != null && request != null && render != null) source to request else null
+        if (wanted == editorZoomWanted) return
+        editorZoomWanted = wanted
+        editorZoomJob?.cancel()
+        editorZoomJob = null
+        val have = editorZoomed
+        if (have != null && (wanted == null || have.source !== source)) editorZoomed = null
+        if (wanted == null || render == null) return
+        if (have != null && have.source === source && ZoomDetail.covers(have.rendered, wanted.second)) return
+        val photo = current ?: return
+        val m = model ?: return
+        editorZoomJob = viewModelScope.launch {
+            delay(ZOOM_SETTLE_MILLIS)
+            while (scheduler.active || rendering) delay(ZOOM_POLL_MILLIS)
+            val view = withContext(Dispatchers.IO) {
+                renderRegion(photo, render.baseline, render.edits!!, ZoomDetail.expanded(wanted.second), render.focusOperation, render.focusPriority)
+            } ?: return@launch
+            if (model === m && editorZoomWanted?.first === wanted.first) editorZoomed = EditorZoomed(wanted.first, view.bitmap, view.rendered)
+        }
+    }
+
     /** Clears the zoomed view of the closed photo. */
     private fun clearZoom() {
+        editorZoomJob?.cancel()
+        editorZoomJob = null
+        editorZoomWanted = null
+        editorZoomed = null
         zoomJob?.cancel()
         zoomJob = null
         zoomWanted = null
@@ -2150,7 +2230,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = "The preview failed: ${result.outcome}: ${result.message}"
                     return null
                 }
-                return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+                val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) } ?: return null
+                registerEditorRender(bitmap, EditorRender(edits, m.session.baseline.bytes, focusOperation, focusPriority, fullWidthOf(result)))
+                return bitmap
             } finally {
                 SafRequests.close(request)
             }
@@ -2294,7 +2376,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = "The preview failed: ${result.outcome}: ${result.message}"
                     return
                 }
-                graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+                graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
+                    registerEditorRender(it, EditorRender(edits, m.session.baseline.bytes, null, 0, fullWidthOf(result)))
+                }
             } finally {
                 SafRequests.close(request)
             }
@@ -2351,7 +2435,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = "The preview failed: ${result.outcome}: ${result.message}"
                     return
                 }
-                retouchPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }
+                retouchPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
+                    // the wavelet scale display cannot be repeated for a rectangle: its zoom keeps the photo's 1:1 only
+                    registerEditorRender(it, EditorRender(
+                        edits.takeIf { scale == 0 }, m.session.baseline.bytes, m.operationOf(editing.panelId),
+                        m.instanceOf(editing.panelId), editorFullWidth(editing.bitmap) ?: Float.POSITIVE_INFINITY,
+                    ))
+                }
                 // desktop's auto levels land in the params, like its GUI stores them after the pipe finished
                 if (scale == 2) result.retouchLevels?.takeIf { it.size == 3 }?.let { editing.editor.setPreviewLevels(it) }
             } finally {
@@ -2635,6 +2725,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 preview = result
                 if (result is DarkroomPreview.Ready) {
                     lastRenderedEdits = edits
+                    if (maskPanel == null && result.fullWidth.isFinite()) zoomMaxResolution = result.fullWidth
                     // a zoomed view of other edits than the preview's and the session's would show a stale image
                     zoomedView?.let { z ->
                         if (!zoomShows(z, m, edits) && !zoomShows(z, m, m.session.edits)) zoomedView = null
@@ -2787,12 +2878,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             // the 1:1 width of what this preview shows (a crop changes it); mask previews return none
-            result.fullSize?.takeIf { it.size == 2 && it[0].isFinite() && it[0] > 0f }?.let { full ->
-                withContext(Dispatchers.Main) { if (model === m) zoomMaxResolution = full[0] }
-            }
+            val fullWidth = fullWidthOf(result)
+            // the darkroom preview is also the mask and graduated density editors' photo; the rotate and perspective
+            // editors open on such renders of their own edits
+            if (filmicMask == null) registerEditorRender(bitmap, EditorRender(edits, m.session.baseline.bytes, null, 0, fullWidth))
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height))
+            return DarkroomPreview.Ready(bitmap, (System.nanoTime() - started) / 1_000_000, Scopes.of(pixels, bitmap.width, bitmap.height), fullWidth)
         } finally {
             SafRequests.close(request)
             baselineFile.delete()
@@ -2806,6 +2898,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
      */
     private suspend fun renderRegion(
         photo: PhotoItem, baseline: ByteArray, edits: List<SidecarEdit>, want: ZoomDetail.Request,
+        focusOperation: String? = null, focusPriority: Int = 0,
     ): ZoomedView? {
         val app = getApplication<Application>()
         val regionFile = File.createTempFile("zoomed", ".png", previewDirectory)
@@ -2816,6 +2909,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(regionFile),
                 PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
                 regionRect = want.rect, regionWidth = want.width,
+                focusOperation = focusOperation, focusPriority = focusPriority,
             )
         } catch (e: Exception) {
             baselineFile.delete()
@@ -2834,6 +2928,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             regionFile.delete()
         }
     }
+
+    /** A preview result's 1:1 width (protocol 20, EngineResult.fullSize); infinite when the engine returned none. */
+    private fun fullWidthOf(result: EngineResult): Float =
+        result.fullSize?.takeIf { it.size == 2 && it[0].isFinite() && it[0] > 0f }?.get(0) ?: Float.POSITIVE_INFINITY
 
     /**
      * Cancelling only stops waiting: the engine finishes the request (the client's timeout still applies), because

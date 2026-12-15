@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,7 +110,12 @@ fun RotateEditorScreen(model: DarkroomViewModel) {
             if (image == null) {
                 CircularProgressIndicator()
             } else {
-                RotateCanvas(editor, image, revision, zoomMode, transform, { transform = it }, { w, h -> shown = w to h }) { revision++ }
+                RotateCanvas(
+                    editor, image, revision, zoomMode, transform, { transform = it }, { w, h -> shown = w to h },
+                    model.editorFullWidth(image) ?: Float.POSITIVE_INFINITY, model.editorZoomed,
+                    { r, p -> model.editorZoomView(image, r, p) },
+                ) { revision++ }
+                EditorZoomDisposal(model)
             }
             if (landscape) {
                 // the side bar has no room for a title: the angle and the hint overlay the canvas edges
@@ -159,8 +165,8 @@ private fun RotateMenuBar(
         )
         ZoomToggle(zoomMode, onZoomMode)
         if (transform.zoomed) {
-            Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
         PreviewToggle(editor.rotatedPreview, imageReady) { editor.togglePreview(); onChanged() }
         IconButton(onAccept, enabled = imageReady) {
@@ -193,7 +199,7 @@ private fun RotateSideMenuBar(
         PreviewToggle(editor.rotatedPreview, imageReady) { editor.togglePreview(); onChanged() }
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
     }
 }
@@ -240,9 +246,14 @@ private fun RotateCanvas(
     transform: ViewTransform,
     onTransform: (ViewTransform) -> Unit,
     onShown: (Float, Float) -> Unit,
+    fullWidth: Float,
+    zoomed: EditorZoomed?,
+    onZoomView: (ZoomDetail.Request?, Float?) -> Unit,
     onChanged: () -> Unit,
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val zoomedImage = remember(zoomed) { zoomed?.bitmap?.asImageBitmap() }
+    val currentFullWidth by rememberUpdatedState(fullWidth)
     val density = LocalDensity.current
     val insetPx = with(density) { 24.dp.toPx() }
     val touchPx = with(density) { 24.dp.toPx() }
@@ -266,6 +277,15 @@ private fun RotateCanvas(
         canvasSize.width.toFloat(), canvasSize.height.toFloat(), bitmap.width, bitmap.height, insetPx,
         t.scale, t.offsetX, t.offsetY,
     )
+    // the visible part of the (possibly turned) photo for its sharp render, and the zoom percent
+    LaunchedEffect(transform, canvasSize, bitmap, fullWidth, revision) {
+        val v = viewport(transform)
+        val request = if (!v.usable) null else EditorZoom.rotatedRequest(
+            canvasSize.width.toFloat(), canvasSize.height.toFloat(), v.left, v.top, v.width, v.height,
+            editor.displayTurn(v.width, v.height), bitmap.width, fullWidth,
+        )
+        onZoomView(request, ViewTransform.percent(transform.scale, fullWidth, fit()))
+    }
     Canvas(
         // clipped to the canvas: a zoomed image must not draw over the menu bar and the hint
         Modifier.fillMaxSize().clipToBounds().onSizeChanged { size ->
@@ -283,7 +303,7 @@ private fun RotateCanvas(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val w = canvasSize.width.toFloat()
                     val h = canvasSize.height.toFloat()
-                    onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                    onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit(), ViewTransform.maxScale(currentFullWidth, fit())).pannedBy(pan.x, pan.y, w, h, fit()))
                     onChanged()
                 }
             } else {
@@ -310,7 +330,7 @@ private fun RotateCanvas(
         }.pointerInput(editor, bitmap, zoomMode) {
             // zoom mode only: double tap zooms in at the tap, or back to the fit when already zoomed
             if (zoomMode) detectTapGestures(onDoubleTap = { at ->
-                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), fit()))
+                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), fit(), ViewTransform.doubleTapScale(currentFullWidth, fit())))
                 onChanged()
             })
         },
@@ -328,6 +348,7 @@ private fun RotateCanvas(
                         image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()),
                         dstSize = IntSize(v.width.toInt(), v.height.toInt()),
                     )
+                    drawEditorZoomed(zoomed, zoomedImage, bitmap, v.left, v.top, v.width, v.height)
                 }
             }
             val grid = Color.White.copy(alpha = 0.35f)

@@ -137,4 +137,35 @@ class ZoomDetailTest {
         assertNull(ZoomDetail.Rendered.of(floatArrayOf(0.1f, Float.NaN, 0.3f, 0.4f, 1024f, 683f), 500, 400))
         assertNull(ZoomDetail.Rendered.of(floatArrayOf(0.1f, 0.2f, 0.3f, 0.4f, 1024f, 683f), 0, 400))
     }
+
+    @Test
+    fun anyViewsRequestClipsTheVisibleBoxAndKeepsTheRules() {
+        // the editors: a box partly outside the photo, 3 screen px per preview px
+        val r = ZoomDetail.requestFor(floatArrayOf(-0.2f, 0.1f, 0.3f, 1.4f), 3f, 1000)!!
+        assertEquals(0f, r.x0, 0f)
+        assertEquals(1f, r.y1, 0f)
+        assertEquals(900, r.width)
+        assertEquals(600, ZoomDetail.requestFor(floatArrayOf(0f, 0f, 0.3f, 1f), 3f, 1000, 2000f)!!.width)
+        assertNull(ZoomDetail.requestFor(floatArrayOf(0f, 0f, 0.3f, 1f), 1.2f, 1000))
+        assertNull(ZoomDetail.requestFor(floatArrayOf(1.2f, 0f, 1.5f, 1f), 3f, 1000))
+        assertNull(ZoomDetail.requestFor(null, 3f, 1000))
+        assertNull(ZoomDetail.requestFor(floatArrayOf(0f, Float.NaN, 0.3f, 1f), 3f, 1000))
+        // the 1:1 is no sharper than the preview: none
+        assertNull(ZoomDetail.requestFor(floatArrayOf(0f, 0f, 0.3f, 1f), 3f, 1000, 1100f))
+    }
+
+    @Test
+    fun theVisiblePartThroughAMappingDropsPointsOutsideThePhoto() {
+        // the identity over a 100 x 100 view of a photo filling its middle 50 x 50 (25..75)
+        val toPhoto = { x: Float, y: Float -> (x - 25f) / 50f to (y - 25f) / 50f }
+        val corners = listOf(25f to 25f, 75f to 25f, 75f to 75f, 25f to 75f)
+        assertArrayEquals(floatArrayOf(0f, 0f, 1f, 1f), ZoomDetail.visibleThrough(100f, 100f, corners, 16, toPhoto), 1e-4f)
+        // zoomed in: the view shows the photo's middle 50 % (no corner on screen)
+        val zoomedIn = { x: Float, y: Float -> 0.25f + x / 200f to 0.25f + y / 200f }
+        val far = listOf(-50f to -50f, 150f to -50f, 150f to 150f, -50f to 150f)
+        assertArrayEquals(floatArrayOf(0.25f, 0.25f, 0.75f, 0.75f), ZoomDetail.visibleThrough(100f, 100f, far, 16, zoomedIn), 1e-4f)
+        // a mapping that fails everywhere (behind a warp's horizon): nothing
+        assertNull(ZoomDetail.visibleThrough(100f, 100f, far, 16) { _, _ -> null })
+        assertNull(ZoomDetail.bounds(listOf(Float.NaN to 1f)))
+    }
 }

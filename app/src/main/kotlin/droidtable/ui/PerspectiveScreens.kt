@@ -3,6 +3,7 @@ package droidtable.ui
 
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
@@ -42,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -256,7 +258,11 @@ fun PerspectiveEditorScreen(model: DarkroomViewModel) {
         Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val image = editing.image
             if (image != null && editor != null) {
-                PerspectiveCanvas(editor, image, tick, zoomMode, transform, { transform = it }, changed)
+                PerspectiveCanvas(
+                    editor, image, tick, zoomMode, transform, { transform = it }, changed,
+                    model.editorFullWidth(image) ?: Float.POSITIVE_INFINITY, model.editorZoomed,
+                ) { r, p -> model.editorZoomView(image, r, p) }
+                EditorZoomDisposal(model)
             }
             if (!ready) CircularProgressIndicator()
             if (landscape) {
@@ -280,7 +286,10 @@ fun PerspectiveEditorScreen(model: DarkroomViewModel) {
                     IconButton(model::cancelPerspectiveEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
                     Spacer(Modifier.weight(1f))
                     EditorZoomToggle(zoomMode) { zoomMode = !zoomMode }
-                    if (transform.zoomed) IconButton({ transform = ViewTransform() }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+                    if (transform.zoomed) {
+                    Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    IconButton({ transform = ViewTransform() }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
+                }
                     IconButton(model::acceptPerspectiveEditor, enabled = ready) {
                         Text("\u2713", color = if (ready) Color.White else Color.Gray, fontSize = 24.sp)
                     }
@@ -297,7 +306,10 @@ fun PerspectiveEditorScreen(model: DarkroomViewModel) {
                 IconButton(model::cancelPerspectiveEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
                 Text("Perspective", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
                 EditorZoomToggle(zoomMode) { zoomMode = !zoomMode }
-                if (transform.zoomed) IconButton({ transform = ViewTransform() }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+                if (transform.zoomed) {
+                    Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    IconButton({ transform = ViewTransform() }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
+                }
                 IconButton(model::acceptPerspectiveEditor, enabled = ready) {
                     Text("\u2713", color = if (ready) Color.White else Color.Gray, fontSize = 24.sp)
                 }
@@ -356,7 +368,13 @@ private fun PerspectiveCanvas(
     transform: ViewTransform,
     onTransform: (ViewTransform) -> Unit,
     onChanged: () -> Unit,
+    // the zoom like the darkroom's, measured against the input photo's 1:1 width as warped on screen
+    fullWidth: Float,
+    zoomed: EditorZoomed?,
+    onZoomView: (ZoomDetail.Request?, Float?) -> Unit,
 ) {
+    val zoomedBitmap = zoomed?.takeIf { it.shows(bitmap) }
+    val currentFullWidth by rememberUpdatedState(fullWidth)
     val density = LocalDensity.current
     val insetPx = with(density) { 24.dp.toPx() }
     val touchPx = with(density) { 20.dp.toPx() }
@@ -380,6 +398,38 @@ private fun PerspectiveCanvas(
         val (w, h) = shownSize()
         return CropViewport(canvasSize.width.toFloat(), canvasSize.height.toFloat(), w, h, insetPx, t.scale, t.offsetX, t.offsetY)
     }
+    // the input photo's corners on screen under [t] (top left, top right, bottom right, bottom left)
+    fun photoCorners(t: ViewTransform): FloatArray {
+        val v = viewport(t)
+        val out = FloatArray(8)
+        editor.bitmapCorners().forEachIndexed { i, c ->
+            out[2 * i] = v.pixelX(c.x)
+            out[2 * i + 1] = v.pixelY(c.y)
+        }
+        return out
+    }
+    // the photo's size on screen at scale 1: the zoom limit and double-tap's 100 % are measured against it
+    fun photoFit() = EditorZoom.photoFit(EditorZoom.quadMagnification(photoCorners(ViewTransform()), bitmap.width, bitmap.height), bitmap.width, bitmap.height)
+    LaunchedEffect(transform, canvasSize, bitmap, fullWidth, tick) {
+        if (canvasSize == IntSize.Zero) return@LaunchedEffect
+        val dst = photoCorners(transform)
+        val src = floatArrayOf(0f, 0f, bitmap.width.toFloat(), 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), 0f, bitmap.height.toFloat())
+        val toScreen = Matrix()
+        val toPhoto = Matrix()
+        val request = if (!toScreen.setPolyToPoly(src, 0, dst, 0, 4) || !toScreen.invert(toPhoto)) null else {
+            val point = FloatArray(2)
+            val visible = ZoomDetail.visibleThrough(
+                canvasSize.width.toFloat(), canvasSize.height.toFloat(), (0 until 4).map { dst[2 * it] to dst[2 * it + 1] },
+            ) { x, y ->
+                point[0] = x
+                point[1] = y
+                toPhoto.mapPoints(point)
+                point[0] / bitmap.width to point[1] / bitmap.height
+            }
+            ZoomDetail.requestFor(visible, EditorZoom.quadMagnification(dst, bitmap.width, bitmap.height), bitmap.width, fullWidth)
+        }
+        onZoomView(request, ViewTransform.percent(transform.scale, fullWidth, photoFit()))
+    }
     Canvas(
         Modifier.fillMaxSize().clipToBounds().onSizeChanged { size ->
             val old = canvasSize
@@ -392,7 +442,7 @@ private fun PerspectiveCanvas(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val w = canvasSize.width.toFloat()
                     val h = canvasSize.height.toFloat()
-                    onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit()).pannedBy(pan.x, pan.y, w, h, fit()))
+                    onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, fit(), ViewTransform.maxScale(currentFullWidth, photoFit())).pannedBy(pan.x, pan.y, w, h, fit()))
                 }
             } else {
                 awaitEachGesture {
@@ -443,7 +493,7 @@ private fun PerspectiveCanvas(
             }
         }.pointerInput(editor, zoomMode) {
             if (zoomMode) detectTapGestures(onDoubleTap = { at ->
-                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), fit()))
+                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), fit(), ViewTransform.doubleTapScale(currentFullWidth, photoFit())))
             })
         },
     ) {
@@ -466,6 +516,14 @@ private fun PerspectiveCanvas(
                     canvas.nativeCanvas.save()
                     canvas.nativeCanvas.concat(matrix)
                     canvas.nativeCanvas.drawBitmap(bitmap, 0f, 0f, paint)
+                    // the sharp render of the visible part, warped with the photo
+                    zoomedBitmap?.let { z ->
+                        val r = z.rendered
+                        canvas.nativeCanvas.drawBitmap(
+                            z.bitmap, null,
+                            RectF(r.x0 * bitmap.width, r.y0 * bitmap.height, r.x1 * bitmap.width, r.y1 * bitmap.height), paint,
+                        )
+                    }
                     canvas.nativeCanvas.restore()
                 }
             }

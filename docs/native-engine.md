@@ -2303,8 +2303,21 @@ image's pixels like desktop's zoom label. The 1:1 width comes with every normal 
 (`dd_host_preview_full_size`, `EngineResult.fullSize`: the export-style preview pipe's `processed_width` at full input,
 so a crop changes it) and sets `zoomMaxResolution`; until it is known (an older engine, a failed query) the old 8x and
 2.5x stay as the fallback, and an image not larger than the view at 1:1 keeps the 2.5x double-tap. Above 100 % the
-zoomed render stays at 1:1 and is scaled, as on desktop. The snapshot comparison uses the same limits on its frame;
-the full-screen editors show only the preview and keep 8x.
+zoomed render stays at 1:1 and is scaled, as on desktop. The snapshot comparison uses the same limits on its frame.
+
+**Full-screen editors** (masks, retouch, graduated density, rotate, perspective; decided with the owner 2026-12-15:
+the same as the darkroom, including sharp renders): the same 1600 % limit, double-tap 100 %, the zoom in percent in
+the menu bar (the former "1:1" button, which returns to the fit, is now labelled "Fit"), and a zoomed view of the
+editor's photo. The view model remembers for each photo an editor can show the render behind it (`EditorRender`:
+edits, baseline, module focus, 1:1 width; weakly by bitmap identity), so the zoomed view renders exactly that pipe
+for the visible rectangle (`editorZoomChanged`, `dd_host_render_region` with the same protocol 18 focus; the region
+pipe applies the focus skip like the preview). The canvases report the visible part of the photo: the fitted
+rectangle for masks, retouch and graduated density; for rotate the box of the view turned back by the display turn;
+for perspective the view mapped through the inverse warp on a 16 x 16 grid, keeping only points inside the photo
+(`EditorZoom`, `ZoomDetail.requestFor`/`visibleThrough`). The sharp render is drawn inside the same turn or warp.
+Perspective's limits are measured against the warped photo's mean scale (square root of the area ratio). Not
+sharpened: the mask overlay (preview-sized), retouch's wavelet scale display (a whole-preview render of its own; its
+zoom keeps the photo's 1:1 limits). Crop, vignette and the pickers do not zoom.
 
 The geometry (`ZoomDetail`: visible rectangle, anticipate_move, cover test, 1:1 cap, placement) is JVM-tested in
 `ZoomDetailTest`, the protocol in `EngineWorkerTest`. The scheduling lives in `DarkroomViewModel` (`zoomChanged`,

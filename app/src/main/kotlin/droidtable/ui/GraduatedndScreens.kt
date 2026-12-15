@@ -76,10 +76,14 @@ fun GraduatedndEditorScreen(model: DarkroomViewModel) {
     val canvas: @Composable (Modifier) -> Unit = { modifier ->
         // clipped: a zoomed photo must not paint over the menu bar or the controls
         Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+            val shown = model.graduatedndPreview ?: editing.bitmap
             MaskCanvas(
-                editor.mask, editing.mapping, model.graduatedndPreview ?: editing.bitmap, transform, { transform = it }, null,
+                editor.mask, editing.mapping, shown, transform, { transform = it }, null,
                 shapeTool, { shapeTool = it }, revision, onChanged,
+                fullWidth = (model.editorFullWidth(shown) ?: model.editorFullWidth(editing.bitmap)) ?: Float.POSITIVE_INFINITY,
+                zoomed = model.editorZoomed, onZoomView = { r, p -> model.editorZoomView(shown, r, p) },
             )
+            EditorZoomDisposal(model)
         }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
@@ -129,8 +133,8 @@ private fun GraduatedndMenuBar(
         Text("Graduated density", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
         PreviewToggle(model, showPreview, onShowPreview)
         if (transform.zoomed) {
-            Text("%.1fx".format(transform.scale), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
         IconButton(model::acceptGraduatedndEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
     }
@@ -151,7 +155,7 @@ private fun GraduatedndSideMenuBar(
         PreviewToggle(model, showPreview, onShowPreview)
         Spacer(Modifier.weight(1f))
         if (transform.zoomed) {
-            IconButton({ onResetTransform(ViewTransform()) }) { Text("1:1", color = Color.White, fontSize = 14.sp) }
+            IconButton({ onResetTransform(ViewTransform()) }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
         }
     }
 }

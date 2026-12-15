@@ -27,6 +27,13 @@ class PreviewStatusTest {
     }
 
     @Test
+    fun theZoomLabelIsDesktopsPercentOnceKnownElseTheMagnification() {
+        assertEquals("1600 %", PreviewStatus.zoomLabel(96f, 1600.2f))
+        assertTrue(PreviewStatus.zoomLabel(2.5f, null).matches(Regex("2[.,]5x")))
+        assertTrue(PreviewStatus.zoomLabel(2.5f, Float.POSITIVE_INFINITY).matches(Regex("2[.,]5x")))
+    }
+
+    @Test
     fun aPreviewRenderOrAPendingZoomedRenderShowsUpdating() {
         assertEquals("Updating... 1024 x 579 px, 2 s, pinch or double-tap to zoom", label(rendering = true))
         assertTrue(label(zoomUpdating = true, zoomed = true).startsWith("Updating... 1024 x 579 px"))
