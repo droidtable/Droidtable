@@ -100,6 +100,9 @@ Product (Step 5):
   and pinned, adapter-only); `tools/Test-HostInstanceDefaults.ps1` ALL PASS; `EngineWorkerTest`. Also fixed: a new or duplicated
   instance without a mask showed its mask button as active (its explicit default blend counted as a mask edit).
   Agent phone check passed (Exposure 2: 0 EV, mask button not highlighted); owner's phone check passed 2026-12-15.
+- Fixed 2026-12-11 (owner's report): in portrait a zoomed photo in the retouch editor painted over the menu bar; the canvas
+  of the retouch, mask, graduated density, perspective and rotate editors is clipped to its bounds (`clipToBounds`).
+  The owner's phone check passed 2026-12-15.
 - Zoom limit like desktop (decided with the owner 2026-12-15): 1600 % of the image's pixels instead of 8x the fit, double-tap
   to 100 % and back, the zoom shown in percent; the 1:1 width comes with each preview (`dd_host_preview_full_size`, in the
   dd.52 package, protocol 20). `ViewTransformTest`, `PreviewStatusTest`, `EngineWorkerTest`; agent phone check passed
