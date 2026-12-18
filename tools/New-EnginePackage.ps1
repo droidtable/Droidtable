@@ -108,9 +108,10 @@ Set-Content -LiteralPath (Join-Path $licenses 'lensfun-database.txt') -Encoding 
     'https://creativecommons.org/licenses/by-sa/3.0/  Source: https://github.com/lensfun/lensfun (data/db).')
 $droidtableCommit = (Invoke-Git $root @('rev-parse', 'HEAD')) -join ''
 $vcpkgCommit = (Invoke-Git (Join-Path $HostRoot 'vcpkg') @('rev-parse', 'HEAD')) -join ''
-# The Droidtable repository is private, so the Droidtable parts of the corresponding
-# source (host adapter, vcpkg manifest/triplet/overlay ports, build scripts) ship as
-# a source archive next to the package, taken from the committed tree.
+# The Droidtable repository is public (github.com/droidtable/Droidtable), so the repo at
+# the packaged commit is the corresponding source; the Droidtable parts (host adapter,
+# vcpkg manifest/triplet/overlay ports, build scripts) additionally ship as a source
+# archive next to the package, taken from the committed tree.
 $sourceZip = Join-Path $out "$name-droidtable-source.zip"
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 & git -C $root archive --format=zip --prefix="droidtable-$($droidtableCommit.Substring(0, 10))/" -o $sourceZip $droidtableCommit -- `
@@ -120,7 +121,7 @@ if ($archiveCode -ne 0) { throw 'git archive of the Droidtable source failed' }
 Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @(
     "# Corresponding source for $name", '',
     "- darktable engine (GPL-3.0-or-later): $($pin.repository)/tree/$($pin.tag) (commit $($pin.commit), based on darktable $($pin.upstreamBaseTag)).",
-    "- Droidtable host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): $name-droidtable-source.zip, published next to this package (Droidtable commit $droidtableCommit).",
+    "- Droidtable host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): https://github.com/droidtable/Droidtable/tree/$droidtableCommit, with $name-droidtable-source.zip published next to this package as a pinned archive of the same commit.",
     "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds.",
     "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
     '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',

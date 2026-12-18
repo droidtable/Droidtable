@@ -887,10 +887,11 @@ tag, pinning, packaging and upstream-update process is in
   Compared with the Step 2f build, only libjpeg, libturbojpeg and libexiv2
   differ (same sizes, embedded build strings); device renders are unchanged.
 - **Licenses and source.** The package carries `licenses/` (36 files; 2026-12-11: packages built after the vcpkg triplet rename lacked the 32 dependency copyright files until `New-EnginePackage.ps1` matched the install's `arm64-android-darkdroid` lists again — it now fails when it finds none) and
-  `SOURCES.md`. The Droidtable repository is private, so a `git archive` of the
-  Droidtable build inputs (`native/`, the build and package scripts, `COPYING`)
-  is published next to each package as its corresponding source. Before
-  distributing an APK, also mirror the dependency source archives.
+  `SOURCES.md`. The Droidtable repository is public (github.com/droidtable/Droidtable,
+  verified 2026-12-18), so the repo at the packaged commit is the corresponding source;
+  a `git archive` of the Droidtable build inputs (`native/`, the build and package
+  scripts, `COPYING`) is additionally published next to each package as a pinned
+  snapshot. Before distributing an APK, also mirror the dependency source archives.
 
 ### Unused dependency libraries removed (2026-10-24)
 

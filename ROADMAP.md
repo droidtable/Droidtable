@@ -498,8 +498,10 @@ is defined in `docs/darktable-fork.md`.
   on the device with unchanged metrics.
 - [x] Decide package publishing and upstream proposal (the user delegated both
   decisions). Packages are published as pre-releases on the fork tag with
-  license texts, `SOURCES.md` and a Droidtable source archive, because the
-  Droidtable repository is private (`tools\Publish-EnginePackage.ps1`). The
+  license texts, `SOURCES.md` and a Droidtable source archive (the Droidtable
+  repository is public — github.com/droidtable/Droidtable, verified 2026-12-18 —
+  so the repo at the packaged commit is the corresponding source; the archive is
+  kept as a pinned snapshot) (`tools\Publish-EnginePackage.ps1`). The
   engine target is proposed upstream in stages after Step 2i and one upstream
   release adoption. Rationale in `docs/darktable-fork.md`.
 

@@ -101,11 +101,12 @@ The Android build produces one versioned, self-contained engine package:
   of every dependency that ships a library, the NDK toolchain notice (libc++,
   libomp), and the Lensfun database license (CC BY-SA 3.0);
 - `SOURCES.md`: where the corresponding source of every part is: the fork tag,
-  the vcpkg commit, the NDK version, and
+  the public Droidtable repository (github.com/droidtable/Droidtable) at the packaged
+  commit, the vcpkg commit, the NDK version, and
   `<package>-droidtable-source.zip`. That archive is a `git archive` of the
   Droidtable parts used for the build (host adapter, vcpkg manifest, triplet and
-  overlay ports, build scripts) and is published next to the package, because
-  the Droidtable repository itself is private.
+  overlay ports, build scripts) and is still published next to the package as a
+  pinned snapshot of the build inputs.
 
 The script refuses to package unless the checkout is the pinned, tagged,
 clean commit and the build embeds that commit's version. Every ELF file must be
