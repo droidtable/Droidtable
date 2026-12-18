@@ -1,0 +1,121 @@
+# Release checklist — GPL-compliant distribution
+
+How to ship a Droidtable release. The APK natively links the GPL-3.0-or-later
+darktable engine and Droidtable's own GPL code, so every distribution must carry
+the license texts and notices and offer the corresponding source of everything
+linked into the binary. The rules exist in `ROADMAP.md` (Step 2g/2h, Step 6
+"GPL distribution compliance"), `docs/darktable-fork.md` (fork, tags, packages)
+and `docs/native-engine.md` (package layout); this file is the single repeatable
+checklist. Run it top to bottom for every release.
+
+Status 2026-12-18: notices and engine-side source are in place (About screen,
+engine package `licenses/` + `SOURCES.md`, public repos). **Open:** the release
+build type and signing (item 1.1) and mirroring the dependency source archives
+(item 4.3).
+
+## 0. Decide the channel (once per release line)
+
+- [ ] Sideload APK, or Google Play (AAB, Play App Signing, 200 MB base limit —
+      see ROADMAP Step 6 "Reduce download and install size"). The choice decides
+      the signing setup in 1.1 and the artifact in 4.1. Either way the source
+      offer in item 4 is required; Android has no tivoization problem because
+      users can install modified builds alongside.
+
+## 1. Code preconditions
+
+- [ ] **1.1 Release build type and signing (open).** Add a `release` buildType to
+      `app/build.gradle` (minify/R8 decision with keep rules for JNI and AIDL,
+      resource shrinking) and a `signingConfig` (local keystore for sideload, Play
+      App Signing for Play). Only the debug build exists today.
+- [ ] 1.2 Bump `versionCode`/`versionName` in `app/build.gradle` (currently
+      `1` / `1.0`).
+- [ ] 1.3 `.\gradlew.bat testDebugUnitTest` green (1161 tests, 2026-12-18).
+- [ ] 1.4 The 16 `tools\Test-Android*.ps1` phone suites pass on the Fairphone 6
+      against a debug build of the same commit, and the owner's phone check passed.
+- [ ] 1.5 Engine pin is published: `compatibility\darktable-target.json`
+      `engineSource.status` == `"published"` and the tag
+      `droidtable-5.6.2-dd.NN` exists on the fork `droidtable/darktable` at the
+      pinned commit (`New-EnginePackage.ps1` refuses anything else).
+
+## 2. Tag and build from the tag
+
+- [ ] 2.1 Commit everything, `git status` clean.
+- [ ] 2.2 Tag the release commit on the public repo and push the tag:
+      `git tag -a vX.Y.Z <commit> -m "Droidtable vX.Y.Z"` + `git push origin vX.Y.Z`.
+      The public repo `github.com/droidtable/Droidtable` is itself corresponding
+      source at this tag.
+- [ ] 2.3 Build from a clean checkout/worktree of the tag (never from a dirty
+      tree): `git worktree add <dir> vX.Y.Z`, set `droidtable.enginePackage` in
+      `local.properties` to the published engine zip, then
+      `.\gradlew.bat assembleRelease` (or `bundleRelease` for Play).
+- [ ] 2.4 Record the artifact's SHA-256 (`Get-FileHash`).
+
+## 3. Verify the license/notice payload inside the built APK
+
+The build packs these assets (`app/build.gradle` `prepareEngine` /
+`generateEngineLayout` / `prepareAbout`):
+
+- `assets/droidtable-engine/licenses/**` — 36 files: `darktable/LICENSE`,
+  `droidtable/COPYING`, `dependencies/<port>/` copyright files (the packaging
+  fails closed when none are found), `android-ndk/NOTICE.toolchain`,
+  `lensfun-database.txt` (CC BY-SA 3.0)
+- `assets/droidtable-engine/SOURCES.md`, `manifest.json`, `layout.json`, `share/**`
+- `assets/about/Apache-2.0.txt`, `assets/about/CC0-1.0.txt`
+
+- [ ] 3.1 List the APK's assets and check every group above is present:
+
+  ```powershell
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::OpenRead((Resolve-Path app\build\outputs\apk\release\app-release.apk)).Entries |
+    Where-Object { $_.FullName -like 'assets/*' } | Select-Object -ExpandProperty FullName
+  ```
+
+  (`unzip -l <apk>` works too.)
+- [ ] 3.2 Open the app on the phone: Settings > "About Droidtable and licenses"
+      shows the GPL notice, app and engine versions, `SOURCES.md` as
+      "Corresponding source", and every component's license text
+      (`AboutLoader`/`AboutTest` cover the loading; the phone check covers the UI).
+- [ ] 3.3 The packaged `SOURCES.md` points at the Droidtable repo tree URL and
+      the source archive for the packaged commit, the fork tag for the engine,
+      the vcpkg commit and the NDK version (since 2026-12-18 the repo URL is
+      included).
+
+## 4. Publish the release with its corresponding source
+
+- [ ] 4.1 Create the GitHub release on `droidtable/Droidtable` at tag `vX.Y.Z`
+      and attach the artifact: `app-release.apk` (or `app-release.aab`) + its
+      `.sha256`. GitHub's automatic source zip of the tag is the app source.
+- [ ] 4.2 Attach (or link) the engine package release on the fork tag
+      `droidtable-5.6.2-dd.NN`: the zip + `.sha256` + `manifest.json` +
+      `SOURCES.md` + `<package>-droidtable-source.zip` — already published as a
+      pre-release by `tools\Publish-EnginePackage.ps1` when the pin was published.
+- [ ] 4.3 **Mirror the dependency source archives (open).** The shipped `.so`s
+      link the ~32 vcpkg dependencies, so their exact sources belong to the
+      corresponding source. Build a sources bundle from the pinned vcpkg commit's
+      port tree (`droidtable-build\vcpkg`) plus each port's upstream source
+      archive (with hashes), or publish a written offer valid for three years.
+      Until then, do not distribute the APK.
+- [ ] 4.4 Set the GitHub repository's license metadata to GPL-3.0-or-later
+      (Settings > General > License; it currently shows "Other" because `LICENSE`
+      is a custom file name).
+
+## 5. GPL compliance review (before announcing)
+
+- [ ] 5.1 License text and copyright notices ship with the distribution: `COPYING`
+      in the repo and in the APK assets, About screen reachable.
+- [ ] 5.2 Corresponding source covers every linked component: app
+      (repo@tag), engine (fork tag), host adapter/build scripts/source zip,
+      dependencies (item 4.3), C++ runtime/OpenMP (NDK version + toolchain notice),
+      Lensfun database (CC BY-SA note + source URL).
+- [ ] 5.3 No further restrictions are imposed on recipients; the build is
+      modifiable and reinstallable on device.
+- [ ] 5.4 Dependency license list re-checked if the engine package changed:
+      `New-EnginePackage.ps1` collects the copyright files fail-closed;
+      `compatibility\engine-excluded-libraries.json` stays current.
+
+## 6. Post-release bookkeeping
+
+- [ ] 6.1 Update the "Release preparation" item in `ROADMAP.md` with the evidence:
+      tag, release URL, artifact hashes, evidence directories.
+- [ ] 6.2 Treat checklist items as complete only when the stated evidence exists
+      (standing ROADMAP rule).

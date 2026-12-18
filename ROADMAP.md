@@ -91,7 +91,9 @@ Product (Step 5):
   Fixed with it: `New-EnginePackage.ps1` collected no dependency copyright files since the vcpkg triplet rename (it
   looked for `*_arm64-android-droidtable.list`, the install has `-darkdroid`); it now matches any arm64-android list,
   fails when there is none, and the package carries all 36 license files again. Still open: a release build type and
-  signing, and mirroring the dependency source archives before distributing an APK.
+  signing, and mirroring the dependency source archives before distributing an APK. The repeatable release-compliance
+  checklist (tag, build from the tag, license-payload verification, release assets with corresponding source) is
+  `docs/release.md` (added 2026-12-18).
 - Retouch wavelet scales like desktop (retouch.c "wavelet decompose", decided 2026-12-15: the decompose bar lives in the
   "Edit retouch" view, the card shows a one-line summary). Phase 1 done 2026-12-15 (app only): the bar — 17 boxes, bottom
   band = number of scales, top band = merge from, tap = current scale, desktop's colours, the visible-at-zoom top line and
