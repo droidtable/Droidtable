@@ -168,6 +168,22 @@ class EditSessionTest {
         assertArrayEquals(TestXmp.sharpenParams(3f, 0.8f, 0.5f), s.edit!!.params)
     }
 
+    @Test
+    fun aWholeParamsPreviewEditSwapsTheBlobWithoutApplyingIt() {
+        val s = absent()
+        // the unchanged defaults of an absent module are no edit
+        assertNull(s.paramsPreviewEdit("sharpen", 0, ModuleLayouts.defaultParams("sharpen")!!))
+        // a changed blob yields the wire edit, switched on like a real edit, and the session stays untouched
+        val changed = TestXmp.sharpenParams(2f, 0.8f, 0.5f)
+        val preview = s.paramsPreviewEdit("sharpen", 0, changed)!!
+        assertEquals("sharpen", preview.operation)
+        assertTrue(preview.enabled)
+        assertArrayEquals(changed, preview.params)
+        assertTrue(s.edits.isEmpty())
+        // an instance that cannot be resolved yields null
+        assertNull(s.paramsPreviewEdit("sharpen", 3, changed))
+    }
+
     private fun withDisabledLocalContrast() = EditSession(
         openedOf(
             TestXmp.build(

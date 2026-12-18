@@ -139,4 +139,24 @@ class DenoiseprofileTest {
         val staged = TestXmp.build(items = items, currentHash = TestXmp.HASH_B)
         assertEquals(SidecarValidation.Accepted, SidecarValidator.validate(TestXmp.build(items = listOf(TestXmp.exposureItem(0.5f))), staged, edits))
     }
+
+    @Test
+    fun thePreviewRendersTheEditedCurveWithoutApplyingIt() {
+        val m = model()
+        assertEquals(EditOutcome.APPLIED, m.set("dnMode", 1f)) // the editor opens only in a wavelet mode
+        val before = m.session.edits.map { it.operation to it.params.toList() }
+        val editor = m.openDenoiseEditor(DarkroomModel.DENOISEPROFILE)!!
+        // unchanged curve: the preview renders exactly the pending edits
+        assertEquals(before, m.denoisePreviewEdits(editor).map { it.operation to it.params.toList() })
+        // a drag paints the curve with the gaussian brush
+        editor.press(0.5f, 0.5f)
+        editor.drag(0.5f, 0.9f)
+        editor.release()
+        val edits = m.denoisePreviewEdits(editor)
+        val dn = edits.single { it.operation == "denoiseprofile" }
+        assertTrue(dn.enabled)
+        assertArrayEquals(editor.params(), dn.params)
+        // nothing reached the session: its edits are unchanged
+        assertEquals(before, m.session.edits.map { it.operation to it.params.toList() })
+    }
 }

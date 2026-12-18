@@ -606,6 +606,27 @@ class EditSession(opened: OpenedSidecar, val raw: Boolean = true) {
     }
 
     /**
+     * The wire edit of (operation, priority) with the whole params blob [params] swapped in, without applying it —
+     * the whole-params counterpart of [paramsPreviewEdit], for rendering a preview of an in-progress editor state
+     * that edits the blob as a whole (the denoise wavelet curve editor's x/y arrays, like retouch's `rt_forms`).
+     * The pending state is untouched. `null` when the instance cannot be resolved or the result is no edit.
+     */
+    fun paramsPreviewEdit(operation: String, priority: Int, params: ByteArray): SidecarEdit? {
+        require(params.size == representative(operation).size) { "unexpected parameter size" }
+        val key = operation to priority
+        val target = targets[key] ?: (resolve(representative(operation), priority) as? Resolved.Found)?.target ?: return null
+        val explicit = if (params.contentEquals(target.params) || target.explicit == true) target.explicit else null
+        val savedParams = target.params
+        val savedExplicit = target.explicit
+        target.params = params.copyOf()
+        target.explicit = explicit
+        val edit = target.toEdit()
+        target.params = savedParams
+        target.explicit = savedExplicit
+        return edit
+    }
+
+    /**
      * The wire edit the mask state ([blend], [masks]) of (operation, priority) would produce, without applying
      * it — for rendering a mask preview of the in-progress editor state. `null` when the instance cannot be
      * masked or the state equals the opened one (then no mask edit is needed for the preview).

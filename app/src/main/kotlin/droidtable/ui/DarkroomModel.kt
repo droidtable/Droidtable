@@ -1271,6 +1271,15 @@ ull for any other card. */
         session.setParams(editor.operation, editor.priority, editor.params())
 
     /**
+     * The edits the denoise editor's photo renders while the curve is being edited: the pending edits with the
+     * instance's params as drawn now ([editor]) in place of its pending edit — nothing is applied to the session.
+     */
+    fun denoisePreviewEdits(editor: DenoiseEditor): List<SidecarEdit> {
+        val preview = session.paramsPreviewEdit(editor.operation, editor.priority, editor.params())
+        return session.edits.filter { it.operation != editor.operation || it.priority != editor.priority } + listOfNotNull(preview)
+    }
+
+    /**
      * "Pick raster file" on the external raster masks card: stores the picked file's directory and name in the
      * instance's params (rasterfile v1 `path[2048]`/`file[2048]`, which the engine joins at process time) as one
      * whole-params edit, like the retouch and denoise editors. The caller has already copied the file into the

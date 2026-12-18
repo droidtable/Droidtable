@@ -277,6 +277,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The open full-screen "Edit denoise" wavelet curve editor, or null. */
     var denoiseEditing by mutableStateOf<DenoiseEditing?>(null)
         private set
+    /** The denoise editor's photo re-rendered with the curve as drawn now (not applied), or null. */
+    var denoisePreview by mutableStateOf<Bitmap?>(null)
+        private set
+    /** True while the denoise editor's photo renders. */
+    var denoisePreviewing by mutableStateOf(false)
+        private set
     /** True while the retouch editor waits for the engine's mask geometry. */
     private var retouchOpening = false
         private set
@@ -1163,6 +1169,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         graduatedndEditing = null
         graduatedndPreview = null
         denoiseEditing = null
+        denoisePreview = null
         preview = DarkroomPreview.None
         createsSidecar = false
         lensSearched = false
@@ -2395,6 +2402,53 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * The denoise editor's photo follows the curve being edited: after each change (finger up, debounced by the
+     * caller) this renders the photo with the pending edits plus the denoise instance's params as drawn now
+     * (DarkroomModel.denoisePreviewEdits) into [denoisePreview], shown instead of the plain preview. Nothing is
+     * applied; the check button still applies the curve.
+     */
+    suspend fun refreshDenoisePreview() {
+        val m = model ?: return
+        val photo = current ?: return
+        val editing = denoiseEditing ?: return
+        val edits = m.denoisePreviewEdits(editing.editor)
+        val app = getApplication<Application>()
+        denoisePreviewing = true
+        val pngFile = File.createTempFile("denoise", ".png", previewDirectory)
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.create(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(pngFile),
+                    PREVIEW_MAX_DIMENSION, edits, sessionKey = photo.key, workflow = photoWorkflow.value,
+                )
+            } catch (e: Exception) {
+                message = "The preview cannot be requested: ${e.message}"
+                return
+            }
+            try {
+                val result = await(client.render(request))
+                currentCoroutineContext().ensureActive() // the curve changed meanwhile
+                if (denoiseEditing !== editing) return
+                if (result.outcome != EngineOutcome.SUCCESS) {
+                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    return
+                }
+                denoisePreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
+                    registerEditorRender(it, EditorRender(edits, m.session.baseline.bytes, null, 0, fullWidthOf(result)))
+                }
+            } finally {
+                SafRequests.close(request)
+            }
+        } finally {
+            baselineFile.delete()
+            pngFile.delete()
+            denoisePreviewing = false
+        }
+    }
+
+    /**
      * The retouch editor's preview toggle (menu bar, the mask preview's icon): while on, the screen calls this
      * after each change (debounced, like the graduated density view); it renders the photo with the pending edits
      * plus the retouch instance's forms and params as drawn now (DarkroomModel.retouchPreviewEdits) into
@@ -2471,6 +2525,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             ?: run { message = "The wavelet curves can be edited in a wavelet mode (wavelets / wavelets auto)."; return }
         val ready = preview as? DarkroomPreview.Ready
             ?: run { message = "The denoise editor needs the preview first."; return }
+        denoisePreview = null
         denoiseEditing = DenoiseEditing(panelId, editor, ready.bitmap)
     }
 
@@ -2479,6 +2534,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val m = model ?: return
         val editing = denoiseEditing ?: return
         denoiseEditing = null
+        denoisePreview = null
         val outcome = m.acceptDenoiseEditor(editing.editor)
         message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The denoise curves cannot be changed for this photo ($outcome)."
         showPanels(m)
@@ -2488,6 +2544,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The denoise editor's X button and the back gesture: nothing changes. */
     fun cancelDenoiseEditor() {
         denoiseEditing = null
+        denoisePreview = null
     }
 
     /**

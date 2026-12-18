@@ -9,7 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,19 +19,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /*
  * The full-screen "Edit denoise" wavelet curve editor of the denoise (profiled) card, drawn like desktop darktable
@@ -90,24 +97,41 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
     val editor = editing.editor
     val bitmap = editing.bitmap
     var revision by remember(editor) { mutableIntStateOf(0) }
+    // zoom/pan of the photo, the same ViewTransform as the darkroom preview and the other full-screen editors
+    var transform by remember(editor) { mutableStateOf(ViewTransform()) }
+    // the photo follows the curve being edited: after each change (finger up) it is re-rendered with the curve as
+    // drawn now, debounced like the retouch and graduated density previews; nothing is applied until the check
+    var renderedParams by remember(editor) { mutableStateOf(editor.params()) }
+    LaunchedEffect(editor, revision) {
+        val params = editor.params()
+        if (params.contentEquals(renderedParams)) return@LaunchedEffect
+        delay(400) // debounce drags: the effect restarts on every revision change
+        model.refreshDenoisePreview()
+        renderedParams = params
+    }
     BackHandler { model.cancelDenoiseEditor() }
-    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(model::cancelDenoiseEditor) { Text("\u2715", color = Color.White, fontSize = 22.sp) }
             Text("Edit denoise", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium)
+            if (model.denoisePreviewing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (transform.zoomed) {
+                Text(PreviewStatus.zoomLabel(transform.scale, model.editorZoomPercent), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                IconButton({ transform = ViewTransform() }) { Text("Fit", color = Color.White, fontSize = 14.sp) }
+            }
             IconButton(model::acceptDenoiseEditor) { Text("\u2713", color = Color.White, fontSize = 24.sp) }
         }
-        // the current preview, fitted like the other full-screen editors (crop/vignette/masks)
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val fit = ViewTransform.fit(size.width, size.height, bitmap.width, bitmap.height)
-                drawImage(
-                    imageBitmap,
-                    dstOffset = IntOffset(((size.width - fit.width) / 2f).toInt(), ((size.height - fit.height) / 2f).toInt()),
-                    dstSize = IntSize(fit.width.toInt(), fit.height.toInt()),
-                )
-            }
+        // the photo with the curve's effect as drawn now (re-rendered after each change), else the plain preview;
+        // clipped so a zoomed photo cannot paint over the menu bar
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
+            val shown = model.denoisePreview ?: editing.bitmap
+            DenoisePhotoCanvas(
+                shown, transform, { transform = it },
+                (model.editorFullWidth(shown) ?: model.editorFullWidth(editing.bitmap)) ?: Float.POSITIVE_INFINITY,
+                model.editorZoomed,
+                { r, p -> model.editorZoomView(shown, r, p) },
+            )
+            EditorZoomDisposal(model)
         }
         // portrait: the controls below take at most half of the screen height and scroll internally, so the other half
         // always stays free for the image (the graph's drag gesture consumes its drags, so it still paints)
@@ -143,6 +167,68 @@ fun DenoiseEditorScreen(model: DarkroomViewModel) {
     }
 }
 
+/**
+ * The denoise editor's photo: the current preview with the same zoom and pan as the other full-screen editors —
+ * [ViewTransform] (pinch zoom, drag pan, double-tap to 100 % or back to the fit, desktop's 1600 % limit measured
+ * against [fullWidth], the photo's 1:1 width). While magnified it reports the visible rectangle and the zoom
+ * percent through [onZoomView] ([DarkroomViewModel.editorZoomView]) and draws the engine's sharp render of the
+ * visible part over the photo ([drawEditorZoomed]). At scale 1 the photo is drawn fitted with no inset, exactly
+ * as before ([CropViewport] at the default transform is the same centered fit).
+ */
+@Composable
+private fun DenoisePhotoCanvas(
+    bitmap: android.graphics.Bitmap, transform: ViewTransform, onTransform: (ViewTransform) -> Unit,
+    fullWidth: Float, zoomed: EditorZoomed?, onZoomView: (ZoomDetail.Request?, Float?) -> Unit,
+) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val zoomedImage = remember(zoomed) { zoomed?.bitmap?.asImageBitmap() }
+    var canvasSize by remember(bitmap) { mutableStateOf(IntSize.Zero) }
+    // read live in the gesture handlers (the pointerInput keys do not include them)
+    val currentTransform by rememberUpdatedState(transform)
+    val currentFullWidth by rememberUpdatedState(fullWidth)
+    fun fit() = ViewTransform.fit(canvasSize.width.toFloat(), canvasSize.height.toFloat(), bitmap.width, bitmap.height)
+    fun viewport(t: ViewTransform) = CropViewport(
+        canvasSize.width.toFloat(), canvasSize.height.toFloat(), bitmap.width, bitmap.height, 0f, t.scale, t.offsetX, t.offsetY,
+    )
+    // the visible part of the photo for its sharp render, and the zoom percent, like the other editors
+    LaunchedEffect(transform, canvasSize, bitmap, fullWidth) {
+        val v = viewport(transform)
+        val request = if (!v.usable) null else EditorZoom.rotatedRequest(
+            canvasSize.width.toFloat(), canvasSize.height.toFloat(), v.left, v.top, v.width, v.height,
+            0f, bitmap.width, fullWidth,
+        )
+        onZoomView(request, ViewTransform.percent(transform.scale, fullWidth, fit()))
+    }
+    Canvas(
+        Modifier.fillMaxSize().onSizeChanged { size ->
+            val old = canvasSize
+            canvasSize = size
+            if (old != IntSize.Zero && old != size) {
+                // the layout changed (device rotated): keep the image centre where it was, re-clamped for the new size
+                onTransform(currentTransform.resizedTo(old.width.toFloat(), old.height.toFloat(), size.width.toFloat(), size.height.toFloat(), fit()))
+            }
+        }.pointerInput(bitmap) {
+            detectTransformGestures { centroid, pan, zoom, _ ->
+                val w = canvasSize.width.toFloat()
+                val h = canvasSize.height.toFloat()
+                val f = fit()
+                onTransform(currentTransform.zoomedBy(zoom, centroid.x, centroid.y, w, h, f, ViewTransform.maxScale(currentFullWidth, f)).pannedBy(pan.x, pan.y, w, h, f))
+            }
+        }.pointerInput(bitmap) {
+            detectTapGestures(onDoubleTap = { at ->
+                val f = fit()
+                onTransform(currentTransform.doubleTapped(at.x, at.y, canvasSize.width.toFloat(), canvasSize.height.toFloat(), f, ViewTransform.doubleTapScale(currentFullWidth, f)))
+            })
+        },
+    ) {
+        val v = viewport(transform)
+        if (!v.usable) return@Canvas
+        drawImage(image, dstOffset = IntOffset(v.left.toInt(), v.top.toInt()), dstSize = IntSize(v.width.toInt(), v.height.toInt()))
+        // the sharp render of the visible part while zoomed in
+        drawEditorZoomed(zoomed, zoomedImage, bitmap, v.left, v.top, v.width, v.height)
+    }
+}
+
 @Composable
 private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> Unit) {
     val measurer = rememberTextMeasurer()
@@ -152,12 +238,10 @@ private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> 
         Modifier.fillMaxWidth().height(GRAPH_HEIGHT)
             .semantics { contentDescription = "Denoise wavelet curve graph" }
             .pointerInput(editor) {
-                detectTapGestures(onDoubleTap = {
-                    editor.resetChannel()
-                    onChanged()
-                })
-            }
-            .pointerInput(editor) {
+                // The double-tap reset is detected in this drag handler, like the atrous graph: the down is
+                // consumed here, so a separate detectTapGestures block would never see it (phone check 2026-12-11).
+                var lastUp = -1L
+                var lastUpPos = Offset.Zero
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val pad = INSET.toPx()
@@ -166,14 +250,35 @@ private fun DenoiseGraph(editor: DenoiseEditor, revision: Int, onChanged: () -> 
                     if (w <= 0f || h <= 0f) return@awaitEachGesture
                     fun fx(x: Float) = ((x - pad) / w).coerceIn(0f, 1f)
                     fun fy(y: Float) = (1f - (y - pad) / h).coerceIn(0f, 1f)
-                    editor.press(fx(down.position.x), fy(down.position.y))
-                    pointer = fx(down.position.x) to fy(down.position.y)
                     down.consume()
-                    onChanged()
-                    drag(down.id) { change ->
-                        editor.drag(fx(change.position.x), fy(change.position.y))
-                        pointer = fx(change.position.x) to fy(change.position.y)
-                        change.consume()
+                    val doubleTap = lastUp >= 0 && down.uptimeMillis - lastUp < viewConfiguration.doubleTapTimeoutMillis &&
+                        (down.position - lastUpPos).getDistance() < viewConfiguration.touchSlop * 4
+                    if (doubleTap) {
+                        // desktop's double-tap on the graph resets the channel (denoiseprofile_button_press)
+                        editor.resetChannel()
+                        pointer = null
+                        lastUp = -1L // a third tap must not reset again
+                        onChanged()
+                    } else {
+                        editor.press(fx(down.position.x), fy(down.position.y))
+                        pointer = fx(down.position.x) to fy(down.position.y)
+                        onChanged()
+                    }
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            if (!doubleTap) {
+                                lastUp = event.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis
+                                lastUpPos = event.changes.firstOrNull()?.position ?: down.position
+                            }
+                            break
+                        }
+                        event.changes.forEach { it.consume() }
+                        if (doubleTap) continue
+                        val c = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
+                        editor.drag(fx(c.position.x), fy(c.position.y))
+                        pointer = fx(c.position.x) to fy(c.position.y)
                         onChanged()
                     }
                     editor.release()
