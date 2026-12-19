@@ -1,0 +1,28 @@
+Droidtable
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Except where otherwise indicated, Droidtable project-owned source code is
+licensed under the GNU General Public License, version 3 or (at your option)
+any later version.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+The full GNU General Public License version 3 is included in COPYING.
+See also <https://www.gnu.org/licenses/>.
+
+Existing copyright and attribution notices must be preserved. Third-party
+components retain their respective licenses; this notice does not relicense
+third-party code or documentation.
+
+The former project license text is retained in LICENSES/Apache-2.0.txt for
+historical attribution and material originally provided under Apache-2.0.
+This change does not revoke permissions already granted under that license
+and does not offer newly GPL-licensed project code under Apache-2.0.
