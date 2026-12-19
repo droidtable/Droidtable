@@ -115,7 +115,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
 
 ## 6. Post-release bookkeeping
 
-- [ ] 6.1 Update the "Release preparation" item in `ROADMAP.md` with the evidence:
+- [ ] 6.1 Update the "First public preview" section (items A1-A5) in `ROADMAP.md` with the evidence:
       tag, release URL, artifact hashes, evidence directories.
 - [ ] 6.2 Treat checklist items as complete only when the stated evidence exists
       (standing ROADMAP rule).
