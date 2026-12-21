@@ -19,7 +19,7 @@ param(
 # read, never written (the duplicates are deleted again at the end).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'droidtable.app'
+$package = 'droidtable.app.debug'
 $apk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
 $run = Join-Path $root ('compatibility\local\android-duplicate\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 [void](New-Item -ItemType Directory -Path $run)

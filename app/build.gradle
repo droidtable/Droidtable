@@ -136,6 +136,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs next to the release app (own data, own launcher entry and icon); never published.
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
         release {
             // R8 stays off for the first previews: the app is open source, the engine libraries dominate the size,
             // and JNI/AIDL/reflection keep rules are not worth the risk yet. Revisit with a measured size gain.

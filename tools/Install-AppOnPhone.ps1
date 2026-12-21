@@ -13,7 +13,7 @@ param(
 # on the Fairphone. Emulators and other devices are ignored; the phone is selected with adb -s.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = 'droidtable.app'
+$package = 'droidtable.app.debug'
 $apk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
 
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {

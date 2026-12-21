@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'PhoneE2E.ps1')  # Test-AppCrash: fail fast on a crashed app process
-$package = 'droidtable.app'
+$package = 'droidtable.app.debug'
 $remote = "/sdcard/Android/data/$package/files"
 $local = Join-Path $root 'compatibility\local'
 $inventory = Get-Content (Join-Path $root 'compatibility\fixtures.json') -Raw | ConvertFrom-Json
@@ -43,7 +43,7 @@ if ($Install) {
 Invoke-Adb @('shell', "mkdir -p $remote") | Out-Null
 
 function Get-EnginePeakKiB {
-    $text = (Invoke-Adb @('shell', 'for p in $(pidof droidtable.app:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
+    $text = (Invoke-Adb @('shell', 'for p in $(pidof droidtable.app.debug:engine); do grep VmHWM /proc/$p/status; done')) -join ' '
     if ($text -match 'VmHWM:\s*(\d+)') { [int]$Matches[1] } else { 0 }
 }
 
