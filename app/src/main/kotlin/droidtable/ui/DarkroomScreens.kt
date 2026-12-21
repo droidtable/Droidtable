@@ -120,8 +120,8 @@ import droidtable.storage.PhotoItem
 import droidtable.storage.PhotoFolder
 
 /**
- * Lighttable and Darkroom (Step 5.0). One composition adapts to the window width ([LayoutMode]): on a phone the two are
- * separate screens, on a tablet the Lighttable stays beside the Darkroom.
+ * Lighttable and Darkroom (Step 5.0). Lighttable and Darkroom are separate screens on every screen size; the window
+ * width ([LayoutMode]) only changes the Darkroom's own layout. A tablet shows no side-by-side list (owner, 2026-12-21).
  */
 @Composable
 fun DroidtableApp(model: DarkroomViewModel) {
@@ -148,10 +148,6 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.retouchEditing != null -> RetouchEditorScreen(model)
                 model.graduatedndEditing != null -> GraduatedndEditorScreen(model)
                 model.denoiseEditing != null -> DenoiseEditorScreen(model)
-                mode == LayoutMode.EXPANDED -> Row(Modifier.fillMaxSize()) {
-                    Lighttable(model, onChooseFolder = { model.prepareFolderPick(); pickFolder.launch(null) }, Modifier.width(320.dp).fillMaxHeight())
-                    Box(Modifier.weight(1f).fillMaxHeight()) { DarkroomOrHint(model, mode) }
-                }
                 model.current != null -> {
                     BackHandler { model.closePhoto() }
                     Darkroom(model, mode)
@@ -160,12 +156,6 @@ fun DroidtableApp(model: DarkroomViewModel) {
             }
         }
     }
-}
-
-@Composable
-private fun DarkroomOrHint(model: DarkroomViewModel, mode: LayoutMode) {
-    if (model.current != null) Darkroom(model, mode)
-    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Choose a photo in the folder list.") }
 }
 
 @Composable

@@ -116,7 +116,9 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 ### C. Device coverage (must)
 
-- [ ] **C1 Tablet/large-screen layout** and a real-folder run on a tablet (designed in, never verified).
+- [ ] **C1 Tablet/large-screen layout** and a real-folder run on a tablet (never verified). Owner decision 2026-12-21:
+  no side-by-side Lighttable/Darkroom on tablets; the two stay separate screens at every size (removed from
+  `DarkroomScreens.kt`). Wide windows only widen the Darkroom's own panels.
 - [ ] **C2 A second device** besides the Fairphone 6, or at least an arm64 emulator, including a non-AOSP vendor
   skin (SAF, MediaStore "Open with" and display-filter behavior differ per OEM) (**new** as a plan).
 - [ ] **C3 Platform limits to document** (found 2026-11-21/25): DocumentsUI on the Fairphone 6 refuses to grant the
@@ -224,7 +226,8 @@ Sidecars and saving:
 Product:
 
 - **Views like darktable:** Lighttable (browse, filter, duplicate, export) and Darkroom (develop). **Smartphone first**
-  with a tablet/large-screen mode from window size classes, not device checks; portrait and landscape both supported.
+  with wider Darkroom panels on large screens (window size classes, not device checks), but never the Lighttable beside
+  the Darkroom (owner, 2026-12-21); portrait and landscape both supported.
   In portrait the controls area never exceeds 50 % of the screen height.
 - **Scene-referred workflows only** (owner, 2026-12-06): no touch panels for the display-referred-only modules
   (`basecurve`, `rgbcurve`, `rgblevels`, `shadhi`, `colorcorrection`, `colorzones`, `monochrome`, `velvia`,
