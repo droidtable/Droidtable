@@ -95,9 +95,15 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
       port tree (`droidtable-build\vcpkg`) plus each port's upstream source
       archive (with hashes), or publish a written offer valid for three years.
       Until then, do not distribute the APK.
-- [ ] 4.4 Set the GitHub repository's license metadata to GPL-3.0-or-later
-      (Settings > General > License; it currently shows "Other" because `LICENSE`
-      is a custom file name).
+- [x] 4.4 Set the GitHub repository's license metadata to GPL-3.0-or-later
+      (done 2026-12-19, commit `bde8279`). GitHub has no license settings toggle —
+      it detects the license from the `LICENSE`/`COPYING` file text, and the About
+      sidebar showed "Other" only because the custom short notice in `LICENSE` was
+      not a recognized license text. `LICENSE` now carries the full GPLv3 (identical
+      to `COPYING`); the custom notice is preserved as `LICENSES/NOTICE.txt`.
+      Evidence: repo API license went from `other`/NOASSERTION to "GNU General
+      Public License v3.0"; the text's "or any later version" clause makes it
+      GPL-3.0-or-later.
 
 ## 5. GPL compliance review (before announcing)
 

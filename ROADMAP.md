@@ -347,10 +347,20 @@ Complete (2026-10-26).
 
 ### Open work
 
-- [ ] **Owner checks not yet recorded as passed**: lens correction (and RAW lens defaults), exposure auto from a region,
-  vignette, tone equalizer, sigmoid, orientation rotate/flip sequences and a save with an explicit orientation,
-  and the perspective editor's card layout/auto-detection speed on large previews. The agent's phone suites exist for
-  most; the owner's check is what is missing.
+- [x] **Owner module checks 1-9 passed on 2026-12-21** (auto exposure, lens correction, vignette, tone equalizer, sigmoid,
+  orientation, perspective editor, local contrast/sharpen, WB/calibration/color balance rgb; results table in
+  `docs/manual-checks.md`). Mask M4 passed too. Still open there: the checks beyond modules (backlight/color-shift
+  warning, duplicates, export, background export).
+- [ ] **Color-shift warning misses Bedtime mode grayscale** (owner check 2026-12-21, Fairphone 6): Digital Wellbeing's
+  grayscale is applied through the system's global saturation (`dumpsys color_display`: "Global saturation: Activated:
+  true"), which writes no `Settings` key; with it on, every `DisplayFilter` switch (Night Light, daltonizer,
+  inversion, reduce bright colors) is 0. `ColorDisplayManager.isSaturationActivated` needs a system permission, so a
+  normal app cannot read it. Only indirect traces exist (the "Schlafenszeit" automatic zen rule, a screen capture).
+  Options: a one-time note in the Lighttable/Settings that grayscale modes cannot be detected, a user-set "my display
+  is accurate" check, or accept the limit. **Decision (owner, 2026-12-21): accept the limit for 0.1** and mention it in
+  the release notes/known limits; not a blocker.
+- [ ] **"Open with" is not ready** (owner check 2026-12-21 failed; details not yet recorded). Not a blocker for preview
+    0.1; fix after the first release. Ask the owner for the failing step before starting work.
 - [ ] **Tablet/large-screen layout and a real-folder run on a tablet** (also C1).
 - [ ] **Adding a module to a custom module order** that has no `iop_order_list` entry for it, a module list with
   search, and a generic parameter UI driven by the engine's parameter description (every module so far has
@@ -431,7 +441,8 @@ correctly or trigger an explicit unsupported-edit warning. Never silently omit i
   low-memory killer) or freeze it, so an export started and then backgrounded can fail or stall - verify with the screen
   off and another app on top, and make the failure explicit and retryable; (3) a foreground service would fix both but
   adds a notification and is only needed if (1) and (2) turn out to be real. No foreground service without the owner's
-  decision.
+  decision. Owner check 2026-12-21: a full export survived app switch plus 1 and 3 minutes screen-off on the
+  Fairphone 6 (risk (2) not seen there); the 5-minute timeout (1) is still untested for 50 MP RAWs and heavy histories.
 - [x] Incremental preview (2026-10-30): persistent pixelpipe with cache, edits mirrored into it, reprocessing only from
   the first changed module; non-HQ preview path; coalesced scheduler that never cancels a running render. Edits of an
   early module (white balance) still reprocess almost everything; a details mask invalidates the cache every render.
