@@ -114,6 +114,39 @@ android {
     namespace 'droidtable'
     compileSdk 35
 
+    // Release signing: the properties file (storeFile, storePassword, keyAlias, keyPassword) lives outside the
+    // repository. Override its location with -Pdroidtable.keystoreProperties=<path>; without it the release build stays unsigned.
+    def keystorePropertiesFile = file(
+        findProperty('droidtable.keystoreProperties') ?: 'D:/privat/Programming/droidtable-build/keys/keystore.properties'
+    )
+    def keystoreProperties = new Properties()
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+    }
+
+    signingConfigs {
+        if (keystoreProperties.containsKey('storeFile')) {
+            release {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8 stays off for the first previews: the app is open source, the engine libraries dominate the size,
+            // and JNI/AIDL/reflection keep rules are not worth the risk yet. Revisit with a measured size gain.
+            minifyEnabled false
+            shrinkResources false
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
     defaultConfig {
         applicationId 'droidtable.app'
         minSdk 35

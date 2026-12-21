@@ -77,8 +77,13 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 ### A. Release engineering (must)
 
-- [ ] **A1 Release build type and signing** (R8/minify decision with keep rules for JNI and AIDL, resource shrinking,
-  `signingConfig`). Only the debug build exists. `docs/release.md` item 1.1.
+- [x] **A1 Release build type and signing** (2026-12-21): `release` buildType in `app/build.gradle` signs with the key
+  in `D:\privat\Programming\droidtable-build\keys` (outside the repo, README there; override the properties path with
+  `-Pdroidtable.keystoreProperties=`). R8/resource shrinking stay off for the first previews (open source, engine
+  libraries dominate the 35 MB APK; revisit with a measured gain). `.\gradlew.bat assembleRelease` gives a signed APK
+  with the expected key fingerprint (`apksigner verify`) and 16 KB aligned native libs (`zipalign -c -P 16`). Not yet
+  run on the phone (a release APK has a different signature than the debug install; install it after uninstalling).
+  The owner must back up the key (README in the keys folder). `docs/release.md` item 1.1.
 - [x] **A2 Channel decision (owner, 2026-12-21)**: first a signed APK as a GitHub release, linked from the project
   website; Google Play (AAB, 200 MB base limit, Play App Signing) in a later preview. Rule until then: do nothing that
   blocks Play. Keep the package name and the one release signing key (it can later be registered as the Play app

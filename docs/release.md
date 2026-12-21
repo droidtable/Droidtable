@@ -27,10 +27,11 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 
 ## 1. Code preconditions
 
-- [ ] **1.1 Release build type and signing (open).** Add a `release` buildType to
-      `app/build.gradle` (minify/R8 decision with keep rules for JNI and AIDL,
-      resource shrinking) and a `signingConfig` (local keystore for sideload, Play
-      App Signing for Play). Only the debug build exists today.
+- [x] **1.1 Release build type and signing (done 2026-12-21).** `release` buildType in
+      `app/build.gradle`: R8 and resource shrinking off for the first previews, signed with
+      the key from `keystore.properties` (default `D:\privat\Programming\droidtable-build\keys`,
+      outside the repo; override with `-Pdroidtable.keystoreProperties=<path>`).
+      Verified with `apksigner verify --print-certs` and `zipalign -c -P 16`.
 - [ ] 1.2 Bump `versionCode`/`versionName` in `app/build.gradle` (currently
       `1` / `1.0`).
 - [ ] 1.3 `.\gradlew.bat testDebugUnitTest` green (1161 tests, 2026-12-18).
