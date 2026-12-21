@@ -90,8 +90,8 @@ tests green on the release build, the owner's phone check passed, and the compli
   signing key, so sideloaded installs update in place), keep `versionCode` strictly increasing, keep native libs 16 KB
   page aligned, and keep the build able to produce an AAB. `docs/release.md` item 0.
 - [ ] **A3 Version bump** done: `versionName` 0.1.0 / `versionCode` 1 (owner, 2026-12-21; scheme: 0.MINOR.PATCH, `versionCode`
-  +1 per release, tag `v0.1.0`). Open: the release-notes text, which names the app version, "darktable 5.6.2 engine
-  (dd.53)" and the known limits. `docs/release.md` 1.2.
+  +1 per release, tag `v0.1.0`). Release notes drafted in `docs/release-notes-0.1.0.md` (owner to review; update the
+  limits when items are fixed). `docs/release.md` 1.2.
 - [ ] **A4 GPL compliance**: mirror the dependency source archives, tag the release, build from the tag, verify the
   license payload inside the built APK, publish the corresponding-source offer. `docs/release.md` items 2-4.
   Notices, About screen and engine-package `licenses/` + `SOURCES.md` are done.
