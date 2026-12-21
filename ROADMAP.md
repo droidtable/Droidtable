@@ -79,8 +79,11 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 - [ ] **A1 Release build type and signing** (R8/minify decision with keep rules for JNI and AIDL, resource shrinking,
   `signingConfig`). Only the debug build exists. `docs/release.md` item 1.1.
-- [ ] **A2 Channel decision**: sideload APK first, or Google Play (AAB, 200 MB base limit, Play App Signing).
-  `docs/release.md` item 0. Recommendation: sideload/GitHub release first, Play afterwards.
+- [x] **A2 Channel decision (owner, 2026-12-21)**: first a signed APK as a GitHub release, linked from the project
+  website; Google Play (AAB, 200 MB base limit, Play App Signing) in a later preview. Rule until then: do nothing that
+  blocks Play. Keep the package name and the one release signing key (it can later be registered as the Play app
+  signing key, so sideloaded installs update in place), keep `versionCode` strictly increasing, keep native libs 16 KB
+  page aligned, and keep the build able to produce an AAB. `docs/release.md` item 0.
 - [ ] **A3 Version bump** (`versionCode` 1 / `versionName` 1.0 today) and a release-notes text. `docs/release.md` 1.2.
 - [ ] **A4 GPL compliance**: mirror the dependency source archives, tag the release, build from the tag, verify the
   license payload inside the built APK, publish the corresponding-source offer. `docs/release.md` items 2-4.

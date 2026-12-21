@@ -15,9 +15,13 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 
 ## 0. Decide the channel (once per release line)
 
-- [ ] Sideload APK, or Google Play (AAB, Play App Signing, 200 MB base limit —
-      see ROADMAP Step 6 "Reduce download and install size"). The choice decides
-      the signing setup in 1.1 and the artifact in 4.1. Either way the source
+- [x] **Decided 2026-12-21 (owner):** first a signed APK as a GitHub release,
+      linked from the project website; Google Play (AAB, Play App Signing, 200 MB
+      base limit — see ROADMAP Step 6 "Reduce download and install size") later.
+      Until then do nothing that blocks Play: same package name, one release
+      signing key (later registrable as the Play app signing key so sideloaded
+      installs update in place), strictly increasing `versionCode`, 16 KB aligned
+      native libs, build able to produce an AAB. Either way the source
       offer in item 4 is required; Android has no tivoization problem because
       users can install modified builds alongside.
 
