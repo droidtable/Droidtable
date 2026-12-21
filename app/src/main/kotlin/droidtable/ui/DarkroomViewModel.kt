@@ -49,6 +49,7 @@ import droidtable.storage.PhotoItem
 import droidtable.storage.PrefsFolderStore
 import droidtable.storage.ReadOnlySidecarLocation
 import droidtable.storage.SafExportWriter
+import droidtable.storage.SaveKind
 import droidtable.storage.SafPhotoFolder
 import droidtable.storage.InstanceState
 import droidtable.storage.Masks
@@ -1234,7 +1235,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         uri: Uri,
         storageAuthority: String = ExternalOpen.EXTERNAL_STORAGE_AUTHORITY,
         treeAuthority: String = ExternalOpen.EXTERNAL_STORAGE_AUTHORITY,
-    ) {
+    ) = requestLeave { openExternalNow(uri, storageAuthority, treeAuthority) }
+
+    private fun openExternalNow(uri: Uri, storageAuthority: String, treeAuthority: String) {
         val resolver = getApplication<Application>().contentResolver
         // without a grant (e.g. an adb am start) the query throws SecurityException: fall back to the uri's name
         val name = runCatching {
@@ -2818,7 +2821,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun save() {
+    fun save(after: (() -> Unit)? = null) {
         val m = model ?: return
         val photo = current ?: return
         val chosen = folder ?: return
@@ -2839,7 +2842,40 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             }
             showPanels(m)
             busy = false
+            // a failed save keeps the photo open: the edits must not be lost
+            if (report.published || report.kind == SaveKind.NO_CHANGES) after?.invoke()
         }
+    }
+
+    /** True while the leave dialog asks what to do with unsaved edits. */
+    var leavePrompt by mutableStateOf(false)
+        private set
+
+    private val leaveGuard = LeaveGuard { model?.hasChanges == true }
+
+    /** Runs [action], which would close the open photo, after asking when the photo has unsaved edits. */
+    fun requestLeave(action: () -> Unit) {
+        leavePrompt = !leaveGuard.leave(action)
+    }
+
+    /** The Darkroom's back action. */
+    fun requestClose() = requestLeave(::closePhoto)
+
+    fun leaveWithSaving() {
+        if (busy) return
+        leavePrompt = false
+        val action = leaveGuard.takePending() ?: return
+        save(action)
+    }
+
+    fun leaveWithoutSaving() {
+        leavePrompt = false
+        leaveGuard.discard()
+    }
+
+    fun stayInDarkroom() {
+        leavePrompt = false
+        leaveGuard.cancel()
     }
 
     fun showExport(photo: PhotoItem) {

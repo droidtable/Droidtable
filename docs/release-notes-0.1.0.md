@@ -46,8 +46,6 @@ engine and reads and writes the same XMP sidecar files as desktop darktable.
   Fairphone 6 (8 cores) while the app is on screen; the first preview of a large RAW can take longer. Renders
   and exports run slower, up to six times, when the app is in the background or the screen is off. A phone
   with less than 8 GB of RAM may stop the engine.
-- **Edits not saved yet are not part of an export.** Save first (the Darkroom does not warn you yet when you
-  leave with unsaved edits).
 - Only a few modules are editable as cards. Other darktable modules in a sidecar are kept and rendered, and
   shown as a name-only header, but cannot be changed.
 - No library features such as ratings, labels, tags or batch export yet. English only.

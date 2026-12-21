@@ -149,8 +149,12 @@ fun DroidtableApp(model: DarkroomViewModel) {
                 model.graduatedndEditing != null -> GraduatedndEditorScreen(model)
                 model.denoiseEditing != null -> DenoiseEditorScreen(model)
                 model.current != null -> {
-                    BackHandler { model.closePhoto() }
+                    BackHandler { model.requestClose() }
                     Darkroom(model, mode)
+                    if (model.leavePrompt) LeaveDialog(
+                        saving = model.busy, onSave = model::leaveWithSaving, onDiscard = model::leaveWithoutSaving,
+                        onStay = model::stayInDarkroom,
+                    )
                 }
                 else -> Lighttable(model, onChooseFolder = { model.prepareFolderPick(); pickFolder.launch(null) }, Modifier.fillMaxSize())
             }
@@ -214,6 +218,23 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
             },
         )
     }
+}
+
+/** Asks what to do with unsaved edits when the Darkroom is about to close the photo. */
+@Composable
+private fun LeaveDialog(saving: Boolean, onSave: () -> Unit, onDiscard: () -> Unit, onStay: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onStay,
+        title = { Text("Unsaved edits") },
+        text = { Text("This photo has edits that are not saved to its sidecar yet.") },
+        confirmButton = { TextButton(onClick = onSave, enabled = !saving) { Text("Save") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDiscard) { Text("Discard") }
+                TextButton(onClick = onStay) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 /** Top bar of the Lighttable, like the Darkroom's: the title on the left, the settings on the right. */

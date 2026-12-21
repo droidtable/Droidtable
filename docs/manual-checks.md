@@ -93,6 +93,9 @@ the table at the end and report failures with the step number.
 - Backlight check and display color-shift warning (Settings and Lighttable banner with Night Light on).
 - Duplicate manager: long-press a photo, duplicate image / original, edit each independently.
 - Export: long-press > Export, each format once; check the output file opens.
+- Leaving with unsaved edits (D1): make an edit, press back; a dialog offers Save, Discard, Cancel. Save leaves
+  and keeps the edit, Discard loses it, Cancel stays. Without edits back leaves at once. If a save fails the
+  photo stays open.
 - Background export (planned): start a full export, switch to another app, turn the screen off for a minute, come back.
 
 ## Results

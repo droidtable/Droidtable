@@ -129,7 +129,7 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 ### D. Editor gaps
 
-- [ ] **D1 Unsaved Darkroom edits are not part of an export** (must: either export the pending edits or warn clearly).
+- [x] **D1 Unsaved Darkroom edits** (done: leaving the Darkroom by back or "Open with" asks Save, Discard or Cancel, so an export never misses pending edits; `LeaveGuard`, unit-tested; the Compose dialog is untested, manual check in `docs/manual-checks.md`).
   Also warn when leaving the Darkroom (back/close) with unsaved edits — `closePhoto()` currently discards them silently.
 - [ ] **D2 CR3 and other non-TIFF containers** have no thumbnails and no EXIF orientation (rotate/flip disabled while
   Auto). Canon CR3 is common, so read the CR3 container or say so in the release notes (must for the notes, should
@@ -176,7 +176,7 @@ Each is a candidate for the preview ("should") or for later. None changes behavi
 
 1. Decide scope and channel (A2, the confirmation above).
 2. Release build and signing, version bump (A1, A3) so a signed APK exists early.
-3. Memory guard, diagnostics export, D1 export of pending edits (B1, B4, D1).
+3. Memory guard, diagnostics export (B1, B4; D1 done).
 4. Tablet and second-device pass, close the open owner checks (C1, C2, D3).
 5. F1/F2/F8 polish, release notes with limits (D2, E1, C3).
 6. Compliance checklist, tag, build from tag, publish (A4, A5).
@@ -379,7 +379,7 @@ Complete (2026-10-26).
   search, and a generic parameter UI driven by the engine's parameter description (every module so far has
   hand-written Kotlin layouts).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
-- [ ] **Unsaved Darkroom edits are not part of an export** (D1).
+- [x] **Unsaved Darkroom edits** (D1, done).
 - [ ] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2).
 - [ ] **Sharpen and local contrast verified against desktop on the device** (D7).
 - [ ] **Display-referred cleanup** (Decisions): remove "display-referred (legacy)" from the workflow list.
