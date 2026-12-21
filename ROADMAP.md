@@ -32,6 +32,10 @@ Darktable is primarily C with C++ components. Its CLI can render without a displ
 but the upstream build still depends on desktop infrastructure, including GTK.
 The Android engine is a GTK-free port kept in the public fork `droidtable/darktable`.
 
+Droidtable has no library database: the engine runs on an in-memory library per request, so the folder listing, the
+thumbnail cache and any metadata (ratings, labels, tags — read from and written to the XMP sidecar to stay
+desktop-compatible, see F3) live in the app.
+
 Use `droidtable` as the root Kotlin package and Android namespace, with subpackages
 such as `droidtable.ui`, `droidtable.engine`, `droidtable.storage`, and
 `droidtable.library`. The application ID is `droidtable.app` (a single segment is invalid); changing it
@@ -54,7 +58,7 @@ In a new session also read `docs/development.md` (workspace, commands, machine p
 | 2h-2i Engine in the APK, `:engine` process, Binder contract, on-device validation | Complete (2026-10-24) | `docs/native-engine.md` |
 | 3 Kotlin Android shell | Complete (2026-10-24) | this file |
 | 4 Sidecar round-tripping | Complete (2026-10-26): host proof, safe save, Binder/SAF wiring, phone-verified edit, save, reload and failure injection | this file |
-| 5 Small editor | In progress: Lighttable, Darkroom, ~40 module cards, masks M0-M4, history/undo/compress, snapshots, zoom, export, settings. Remaining: see "Step 5" | this file, `Roadmap_mask.md` |
+| 5 Small editor | In progress: Lighttable, Darkroom, 35 editable module cards (`EDITABLE_OPERATIONS`), masks M0-M4, history/undo/compress, snapshots, zoom, export, settings. Remaining: see "Step 5" | this file, `Roadmap_mask.md` |
 | 6 Optimize and maintain | Mostly open; incremental preview and zoomed view done | this file |
 
 ## First public preview
@@ -89,9 +93,10 @@ tests green on the release build, the owner's phone check passed, and the compli
 - [ ] **B1 Memory**: peak engine memory is 1.5-2.4 GiB per render and is reached at decode. Needs a budget, a
   low-memory guard (refuse or degrade with a clear message instead of an OOM kill) and a minimum-RAM statement.
   Step 6.
-- [ ] **B2 Latency**: full-size renders take about 100 s on the phone, first preview 25-50 s, and the app path is
-  1.5-4x slower than `adb shell` (cause unknown). Measure per stage and fix the cheap causes; state expected
-  times in the release notes. Step 6.
+- [ ] **B2 Latency**: with the app in the foreground the app path equals the shell tool (sample1 full 25 s, preview 7 s,
+  re-measured 2026-12-19; the old "1.5-4x gap" was the locked screen). Open: renders and exports are up to 6x slower
+  when the app is in the background or the screen is off (see Step 6, background robustness item), and the first
+  preview of a large RAW still takes 7-50 s. State expected times in the release notes. Step 6.
 - [ ] **B3 Lifecycle stress**: repeated open/render/close cycles, backgrounding, rotation during render, low-memory
   kills during a save. Step 6.
 - [ ] **B4 Crash and diagnostics export** (**new**): a user-visible way to share the engine log and the last error
@@ -113,6 +118,7 @@ tests green on the release build, the owner's phone check passed, and the compli
 ### D. Editor gaps
 
 - [ ] **D1 Unsaved Darkroom edits are not part of an export** (must: either export the pending edits or warn clearly).
+  Also warn when leaving the Darkroom (back/close) with unsaved edits — `closePhoto()` currently discards them silently.
 - [ ] **D2 CR3 and other non-TIFF containers** have no thumbnails and no EXIF orientation (rotate/flip disabled while
   Auto). Canon CR3 is common, so read the CR3 container or say so in the release notes (must for the notes, should
   for the fix).
@@ -181,6 +187,8 @@ Project and engine:
 - **Numerical policy:** the Android/desktop tolerance in `compatibility/comparison-policy.json` (mean and RMSE at
   most 64, at most 0.01 % of samples off by more than one 8-bit level, 0.001 % by more than four); bitwise equality
   across architectures and thread counts is not expected (libm 1-ulp differences, denoiseprofile thread dependence).
+  Desktop itself is not bit-repeatable under multithreading (renders differ by up to 1/65535 on 0.5 % of samples);
+  thread-dependent fixtures are compared single-threaded on both sides (`desktopRepeatability` in the policy file).
 - **Private fixtures** (RAW and XMP under `docs/`, `compatibility/local/`) are never committed.
 - **Unsupported histories are rejected explicitly** (native 5.6.2 would still export them).
 - **Kotlin testing rule:** every piece of Kotlin app code needs a JVM unit test in the same change
@@ -353,6 +361,16 @@ Complete (2026-10-26).
 - [ ] **Sharpen and local contrast verified against desktop on the device** (D7).
 - [ ] **Display-referred cleanup** (Decisions): remove "display-referred (legacy)" from the workflow list.
 
+### Open design questions (carried over from the previous roadmap's §5.0, still not decided)
+
+- Control panel style in the Darkroom: side panel, bottom sheet or tool strip (the portrait rule — the controls area
+  never exceeds 50 % of the screen height — already binds).
+- Progress indication and a low-quality preview while a full render runs.
+- Dark theme only, or also a light theme.
+- How an unsupported edit is shown (the standing rule: a module without Android controls must still render correctly
+  or trigger an explicit unsupported-edit warning — never silently omit it).
+- Which Lighttable operations ship first (see F3 for ratings/labels/tags).
+
 ### Rotate and perspective: open differences to desktop darktable 5.6.2
 
 The rotation part and the perspective part (manual sliders, structure lines/rectangle/automatic detection, fit buttons,
@@ -396,11 +414,24 @@ correctly or trigger an explicit unsupported-edit warning. Never silently omit i
 
 - [ ] Measure preview/export latency, peak native memory and thermal behavior on named physical devices before setting
   product performance budgets (preview B1/B2/B5).
-- [ ] **Investigate the app-path latency gap** (found in 2i). Renders in the `:engine` service take 1.5-4x as long as the
-  same engine from `adb shell` (full-size sample1: 104 s vs 27 s; preview 28 s vs 8 s; smaller for masked fixtures).
-  Pixels are identical. Suspects, test one at a time: scheduling priority and CPU placement of a background service
-  (foreground service, `Process.setThreadPriority`), OpenMP thread count under app limits (`OMP_NUM_THREADS`), cgroup
-  limits, staging copy of the RAW, first-run effects. Measure each stage inside the engine.
+- [x] **App-path latency gap: not an engine or service problem (re-measured 2026-12-19, dd.53, Fairphone 6).** The 2i
+  gap (1.5-4x) was caused by the test conditions: the harness ran with the phone locked/screen off, which puts the whole
+  app, including `:engine`, in Android's background cgroup (`cpuset:/background`, `cpu:/background`, about 1 busy core
+  instead of 8). With the screen on and the app in the foreground the app path equals the shell tool: sample1 full
+  25.1 s vs 26.0 s (shell), IMG_8136 full 18.1 s (2i: 67 s), IMG_7894 full 42.1 s (shell 43.3 s), sample1 preview 2048 px
+  7.1 s vs 8.6 s. Locked phone:
+  sample1 full 166 s (6x). Remaining consequence, tracked as a new item below: a long render or export is up to 6x
+  slower once the user leaves the app or the screen turns off. Test scripts must run on an unlocked, awake phone
+  ("Stay awake" on); the speed numbers in `docs/native-engine.md` "Step 2i: app-path renders" are screen-off numbers.
+- [ ] **Long renders and exports in the background** (found 2026-12-19; owner, 2026-12-19: slow in the background is
+  acceptable, the user is not working). Speed is therefore not the issue; what remains is robustness: (1) the engine
+  request timeout (default 5 min) must not end a legitimate export that is slow because the app is in the
+  background (sample1 full took 166 s locked; a 50 MP RAW or a heavy history can pass 5 min) - make the timeout
+  progress-based or scale it; (2) Android may kill the cached `:engine` process (about 2 GB RSS, first victim of the
+  low-memory killer) or freeze it, so an export started and then backgrounded can fail or stall - verify with the screen
+  off and another app on top, and make the failure explicit and retryable; (3) a foreground service would fix both but
+  adds a notification and is only needed if (1) and (2) turn out to be real. No foreground service without the owner's
+  decision.
 - [x] Incremental preview (2026-10-30): persistent pixelpipe with cache, edits mirrored into it, reprocessing only from
   the first changed module; non-HQ preview path; coalesced scheduler that never cancels a running render. Edits of an
   early module (white balance) still reprocess almost everything; a details mask invalidates the cache every render.

@@ -1031,6 +1031,12 @@ after every render. Latency is 1.5 to 4 times that of the shell tool
 priority and CPU placement of a service process, OpenMP thread count under the app's
 limits, first-run page-cache effects). To be investigated before any performance budget.
 
+**Resolved 2026-12-19 (dd.53):** the gap came from the test conditions. The harness ran with the phone locked, which
+puts the app and its `:engine` process in the background cgroup (`cpuset:/background`, about one busy core instead of
+eight). With the screen on the app path matches the shell tool: sample1 full 25.1 s (shell 26.0 s), IMG_8136 full
+18.1 s, IMG_7894 full 42.1 s (shell 43.3 s, 1 thread), sample1 preview 7.1 s (shell 8.6 s). Locked phone: sample1 full
+166 s. The times in the table above are therefore screen-off numbers. Run device suites on an unlocked, awake phone.
+
 ### Step 2i: peak memory, Windows vs Android (2026-10-24)
 
 Peak memory, Windows vs Android (same engine, same fixtures, one render per process;
