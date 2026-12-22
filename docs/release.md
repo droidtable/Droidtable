@@ -98,7 +98,13 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
       `droidtable-5.6.2-dd.NN`: the zip + `.sha256` + `manifest.json` +
       `SOURCES.md` + `<package>-droidtable-source.zip` — already published as a
       pre-release by `tools\Publish-EnginePackage.ps1` when the pin was published.
-- [ ] 4.3 **Mirror the dependency source archives (open).** The shipped `.so`s
+- [x] 4.3 **Mirror the dependency source archives (done 2026-12-22).** Owner chose one archive repo
+      over forks (16 of the libraries are not on GitHub). `droidtable/droidtable-dependency-sources`
+      holds a README, `vcpkg.json`, the overlay ports, and release `sources-0.1.0` with 34 unmodified
+      archives (206 MB) plus `SHA256SUMS`. The archives came from `vcpkg install --only-downloads`
+      (SHA512-checked by vcpkg); host-only build tools were left out. Add a new release for each
+      Droidtable version that changes a dependency, and link it from `SOURCES.md` and the release notes.
+      Original text: The shipped `.so`s
       link the ~32 vcpkg dependencies, so their exact sources belong to the
       corresponding source. Build a sources bundle from the pinned vcpkg commit's
       port tree (`droidtable-build\vcpkg`) plus each port's upstream source
