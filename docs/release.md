@@ -94,7 +94,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
 - [ ] 4.1 Create the GitHub release on `droidtable/Droidtable` at tag `vX.Y.Z`
       and attach the artifact: `app-release.apk` (or `app-release.aab`) + its
       `.sha256`. GitHub's automatic source zip of the tag is the app source.
-- [ ] 4.2 Attach (or link) the engine package release on the fork tag
+- [x] 4.2 (done 2026-12-22: https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.53, 4 assets, built from Droidtable commit `7f511ed`) Attach (or link) the engine package release on the fork tag
       `droidtable-5.6.2-dd.NN`: the zip + `.sha256` + `manifest.json` +
       `SOURCES.md` + `<package>-droidtable-source.zip` — already published as a
       pre-release by `tools\Publish-EnginePackage.ps1` when the pin was published.
