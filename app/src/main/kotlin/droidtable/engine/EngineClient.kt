@@ -21,8 +21,9 @@ import java.util.concurrent.TimeUnit
  * engine process dies, hangs or cannot be bound. After a death or a timeout the next request
  * starts a fresh engine process.
  */
-class EngineClient(context: Context) {
+class EngineClient(context: Context, guard: MemoryGuard? = null) {
     private val app = context.applicationContext
+    private val memoryGuard = guard ?: MemoryGuard(::memorySnapshot)
     private val lock = Any()
     private var service: IEngineService? = null
     private var bound = false
@@ -108,6 +109,10 @@ class EngineClient(context: Context) {
         call: (IEngineService) -> Unit,
     ): CompletableFuture<EngineResult> {
         val future = CompletableFuture<EngineResult>()
+        memoryGuard.refusal()?.let {
+            future.complete(failure(requestId, EngineOutcome.LOW_MEMORY, it))
+            return future
+        }
         val connected: IEngineService?
         val send: (IEngineService) -> Unit = { target ->
             try {
@@ -226,6 +231,23 @@ class EngineClient(context: Context) {
 
     private fun failAll(outcome: String, message: String) {
         takePending().forEach { it.value.complete(failure(it.key, outcome, message)) }
+    }
+
+    private fun memorySnapshot(): MemorySnapshot {
+        val info = ActivityManager.MemoryInfo()
+        app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+        return MemorySnapshot(info.availMem, info.threshold, residentBytes(enginePid))
+    }
+
+    private fun residentBytes(pid: Int): Long {
+        if (pid <= 0) return 0
+        return try {
+            java.io.File("/proc/$pid/status").useLines { lines ->
+                lines.firstOrNull { it.startsWith("VmRSS:") }?.filter { it.isDigit() }?.toLongOrNull()?.times(1024) ?: 0
+            }
+        } catch (_: java.io.IOException) {
+            0
+        }
     }
 
     private fun failure(id: String, outcome: String, message: String) = EngineResult().apply {

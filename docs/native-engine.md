@@ -1059,6 +1059,9 @@ more; not yet explained, possibly allocator behaviour or the thread count in the
 denoise modules). Memory is dominated by decode and the pipeline, not by output size,
 on both platforms. The time columns include process start; the Android latency gap is tracked in Step 6.
 
+Memory guard (B1, 2026-12-22): `EngineClient` refuses a request with outcome `low-memory` when
+`availMem - threshold + engine VmRSS` is below 2.7 GB (the 2.36 GiB maximum above plus about 6 percent).
+
 ### Step 2i: failures and repeated lifecycles (2026-10-24)
 
 `tools\Test-AndroidResilience.ps1` (Fairphone 6, app path, preview 1024 px, last run

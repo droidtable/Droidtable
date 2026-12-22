@@ -44,12 +44,13 @@ engine and reads and writes the same XMP sidecar files as desktop darktable.
   Bedtime mode, which apps cannot read. Switch such modes off while editing.
 - **Speed and memory:** a full-size render uses 1.5 to 2.4 GiB of RAM and takes 20 to 45 seconds on the
   Fairphone 6 (8 cores) while the app is on screen; the first preview of a large RAW can take longer. Renders
-  and exports run slower, up to six times, when the app is in the background or the screen is off. A phone
-  with less than 8 GB of RAM may stop the engine.
+  and exports run slower, up to six times, when the app is in the background or the screen is off. On a phone
+  with little free memory the app refuses the photo with a "Not enough free memory" message (it needs about
+  2.7 GB free, counting what the engine already holds); close other apps and try again.
 - Only a few modules are editable as cards. Other darktable modules in a sidecar are kept and rendered, and
   shown as a name-only header, but cannot be changed.
 - No library features such as ratings, labels, tags or batch export yet. English only.
-- Tested on one device (Fairphone 6, Android 15). Tablets and other manufacturers' phones are not verified.
+- Tested on one device (Fairphone 6, 12 GB RAM, Android 17). Tablets and other manufacturers' phones are not verified.
 - The app has no network access and sends nothing anywhere. It writes only the sidecars and the exports you start.
 
 ## Install

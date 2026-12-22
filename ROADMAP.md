@@ -100,9 +100,13 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 ### B. Stability and performance (must unless noted)
 
-- [ ] **B1 Memory**: peak engine memory is 1.5-2.4 GiB per render and is reached at decode. Needs a budget, a
-  low-memory guard (refuse or degrade with a clear message instead of an OOM kill) and a minimum-RAM statement.
-  Step 6.
+- [x] **B1 Memory** (done 2026-12-22): peak engine memory is 1.5-2.4 GiB per render (docs/native-engine.md, step 2i).
+  `MemoryGuard` (unit-tested) runs in `EngineClient.submit` before every engine request: it refuses with outcome
+  `low-memory` and the message "Not enough free memory ... close other apps" when available memory minus the system's
+  low threshold plus the engine's own resident memory is below 2.7 GB (highest measured peak plus about 6 percent).
+  Decision: refuse first, no degraded mode yet. Measured only on the Fairphone 6 (12 GB); the minimum-RAM figure
+  for other phones is the guard itself, not a tested device list. Untested: an actual refusal on a device (no way to
+  force low memory safely); the logic is covered by JVM tests only.
 - [ ] **B2 Latency**: with the app in the foreground the app path equals the shell tool (sample1 full 25 s, preview 7 s,
   re-measured 2026-12-19; the old "1.5-4x gap" was the locked screen). Open: renders and exports are up to 6x slower
   when the app is in the background or the screen is off (see Step 6, background robustness item), and the first

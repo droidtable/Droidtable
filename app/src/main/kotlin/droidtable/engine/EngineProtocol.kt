@@ -187,6 +187,8 @@ object EngineOutcome {
     const val WORKER_DIED = "worker-died"
     /** Client side only: the caller cancelled the request; the engine process was ended. */
     const val CANCELLED = "cancelled"
+    /** Client side only: the phone has too little free memory for a decode; nothing was sent to the engine. */
+    const val LOW_MEMORY = "low-memory"
     /** Client side only: the engine service could not be bound. */
     const val UNAVAILABLE = "unavailable"
 }
