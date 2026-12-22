@@ -113,7 +113,7 @@ tests green on the release build, the owner's phone check passed, and the compli
   preview of a large RAW still takes 7-50 s. State expected times in the release notes. Step 6.
 - [ ] **B3 Lifecycle stress**: repeated open/render/close cycles, backgrounding, rotation during render, low-memory
   kills during a save. Step 6.
-- [x] **B4 Crash and diagnostics export** (done 2026-12-22, owner check pending): Settings > "Share diagnostics" builds
+- [x] **B4 Crash and diagnostics export** (done 2026-12-22, owner check passed on the phone): Settings > "Share diagnostics" builds
   a text file (versions, free memory, recent log) and opens the share sheet through a FileProvider (no permission,
   no upload). `DiagnosticsLog` keeps a rolling 2 x 256 KB log in the app's private files: failed engine requests
   (kind, outcome, stage, message; includes low-memory refusals and engine deaths with the system's exit reason),
