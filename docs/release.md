@@ -38,10 +38,13 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 - [ ] 1.3 `.\gradlew.bat testDebugUnitTest` green (1161 tests, 2026-12-18).
 - [ ] 1.4 The 16 `tools\Test-Android*.ps1` phone suites pass on the Fairphone 6
       against a debug build of the same commit, and the owner's phone check passed.
-- [ ] 1.5 Engine pin is published: `compatibility\darktable-target.json`
-      `engineSource.status` == `"published"` and the tag
-      `droidtable-5.6.2-dd.NN` exists on the fork `droidtable/darktable` at the
-      pinned commit (`New-EnginePackage.ps1` refuses anything else).
+- [x] 1.5 Engine pin is published (verified 2026-12-22): `engineSource.status` is `"published"` and the fork serves
+      the tag `droidtable-5.6.2-dd.53` at the pinned commit `1ffa33a`. **But the fork has a GitHub release only for
+      `dd.40`;** the dd.53 package release (zip, `.sha256`, `manifest.json`, `SOURCES.md`, source zip) is still to be
+      published with `tools\Publish-EnginePackage.ps1` (item 4.2). The dd.53 package built on 2026-12-15 recorded a
+      dirty Droidtable tree and the publisher refuses it; it was repackaged on 2026-12-22 from clean commit `7f511ed`
+      (`New-EnginePackage.ps1 -SkipBuild`, sha256 `6d0bc709...4c13be`, `dirty: false`). Repackage again only if
+      the Droidtable commit that should be named in `SOURCES.md` changes.
 
 ## 2. Tag and build from the tag
 
@@ -101,6 +104,11 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
       port tree (`droidtable-build\vcpkg`) plus each port's upstream source
       archive (with hashes), or publish a written offer valid for three years.
       Until then, do not distribute the APK.
+      Survey 2026-12-22 (`vcpkg\ports` at `67972e9` plus the overlay ports glib, lensfun, potrace, vcpkg-tool-meson):
+      35 target libraries, all from public upstreams (about 13 GitHub, 4 GitLab, 5 GNOME, 3 GNU, 2 SourceForge, others
+      direct). The portfile of each names the archive and its SHA512, so a mirror can be fetched with
+      `vcpkg install --only-downloads` and checked against those hashes. The vcpkg download cache holds only
+      tools, so the source archives must be downloaded again.
 - [x] 4.4 Set the GitHub repository's license metadata to GPL-3.0-or-later
       (done 2026-12-19, commit `bde8279`). GitHub has no license settings toggle —
       it detects the license from the `LICENSE`/`COPYING` file text, and the About
