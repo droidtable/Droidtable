@@ -6,7 +6,10 @@ engine and reads and writes the same XMP sidecar files as desktop darktable.
 - **App version:** 0.1.0 (`versionCode` 1)
 - **Engine:** darktable 5.6.2, Droidtable engine package `5.6.2-dd.53`
 - **Requires:** Android 15 or newer, arm64 phone or tablet
-- **License:** GPL-3.0-or-later. The corresponding source for this release is linked from the release page.
+- **License:** GPL-3.0-or-later. Corresponding source:
+  - App: the source of tag `v0.1.0` in [droidtable/Droidtable](https://github.com/droidtable/Droidtable).
+  - Engine (darktable 5.6.2 fork): [`droidtable-5.6.2-dd.53`](https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.53).
+  - Third-party libraries: [`sources-0.1.0`](https://github.com/droidtable/droidtable-dependency-sources/releases/tag/sources-0.1.0).
 
 ## What it does
 
