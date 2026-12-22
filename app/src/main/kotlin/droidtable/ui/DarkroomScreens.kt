@@ -104,6 +104,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.SpanStyle
@@ -118,6 +119,7 @@ import droidtable.storage.ModulePresets
 import droidtable.storage.OrientationAction
 import droidtable.storage.PhotoItem
 import droidtable.storage.PhotoFolder
+import droidtable.diagnostics.Diagnostics
 
 /**
  * Lighttable and Darkroom (Step 5.0). Lighttable and Darkroom are separate screens on every screen size; the window
@@ -164,6 +166,7 @@ fun DroidtableApp(model: DarkroomViewModel) {
 
 @Composable
 fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
+    val appContext = LocalContext.current
     var filterOpen by remember { mutableStateOf(false) }
     // re-check the phone's blue light filter when the Lighttable is composed and when the app resumes
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -200,6 +203,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         model.workflow, model::chooseWorkflow,
         onCheckBacklight = { model.dismissSettings(); model.openBacklightCheck() },
         onAbout = model::openAbout,
+        onShareDiagnostics = { Diagnostics.share(appContext) },
         brushPressure = model.brushPressure, onBrushPressure = model::chooseBrushPressure,
         brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
         onDismiss = model::dismissSettings,

@@ -10,6 +10,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Process
 import android.os.RemoteException
+import droidtable.diagnostics.Diagnostics
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -79,7 +80,7 @@ class EngineClient(context: Context, guard: MemoryGuard? = null) {
      * process is ended, so a hung engine cannot block later requests.
      */
     fun render(request: RenderRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
-        submit(request.requestId, timeoutMillis) { it.render(request, callback) }
+        submit("render", request.requestId, timeoutMillis) { it.render(request, callback) }
 
     /**
      * Applies the request's edit in the engine and delivers the candidate sidecar into the request's
@@ -87,28 +88,40 @@ class EngineClient(context: Context, guard: MemoryGuard? = null) {
      * the original sidecar.
      */
     fun writeSidecar(request: SidecarRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
-        submit(request.requestId, timeoutMillis) { it.writeSidecar(request, callback) }
+        submit("writeSidecar", request.requestId, timeoutMillis) { it.writeSidecar(request, callback) }
 
     /**
      * Exports the request's RAW into its output descriptor; the result's `outputName` is the expanded file name.
      * Same descriptor, timeout and death rules as [render].
      */
     fun exportImage(request: ExportRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
-        submit(request.requestId, timeoutMillis) { it.exportImage(request, callback) }
+        submit("export", request.requestId, timeoutMillis) { it.exportImage(request, callback) }
 
     /**
      * Session info without an output file: the result's `lensFound`/`lensParams` carry the lens correction
      * defaults of the open image. Same descriptor, timeout and death rules as [render].
      */
     fun sessionInfo(request: InfoRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
-        submit(request.requestId, timeoutMillis) { it.sessionInfo(request, callback) }
+        submit("sessionInfo", request.requestId, timeoutMillis) { it.sessionInfo(request, callback) }
 
     private fun submit(
+        kind: String,
         requestId: String,
         timeoutMillis: Long,
         call: (IEngineService) -> Unit,
     ): CompletableFuture<EngineResult> {
         val future = CompletableFuture<EngineResult>()
+        val startedAt = System.nanoTime()
+        // Only failures are logged; a successful request is routine and would bury them.
+        future.whenComplete { result, _ ->
+            if (result != null && result.outcome != EngineOutcome.SUCCESS && result.outcome != EngineOutcome.NO_CHANGES) {
+                Diagnostics.record(
+                    "request-failed",
+                    "$kind ${result.outcome} after ${(System.nanoTime() - startedAt) / 1_000_000} ms " +
+                        "status=${result.status} stage=${result.stage} code=${result.nativeCode} ${result.message}",
+                )
+            }
+        }
         memoryGuard.refusal()?.let {
             future.complete(failure(requestId, EngineOutcome.LOW_MEMORY, it))
             return future

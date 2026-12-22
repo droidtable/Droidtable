@@ -49,6 +49,7 @@ fun SettingsDialog(
     brushSmoothing: BrushSmoothing = BrushSmoothing.DEFAULT,
     onBrushSmoothing: (BrushSmoothing) -> Unit = {},
     onAbout: () -> Unit = {},
+    onShareDiagnostics: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -103,6 +104,14 @@ fun SettingsDialog(
                         SettingsRadio(option.value, option == brushSmoothing) { onBrushSmoothing(option) }
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Diagnostics", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "The app keeps a short log of failed engine requests and crashes on this phone. Share it " +
+                        "with a bug report. Photo names and paths are removed; nothing is sent unless you choose where.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FilledTonalButton(onShareDiagnostics, Modifier.fillMaxWidth()) { Text("Share diagnostics") }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 FilledTonalButton(onAbout, Modifier.fillMaxWidth()) { Text("About Droidtable and licenses") }
             }

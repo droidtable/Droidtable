@@ -96,6 +96,8 @@ the table at the end and report failures with the step number.
 - Leaving with unsaved edits (D1): make an edit, press back; a dialog offers Save, Discard, Cancel. Save leaves
   and keeps the edit, Discard loses it, Cancel stays. Without edits back leaves at once. If a save fails the
   photo stays open.
+- Diagnostics (B4): Settings > Share diagnostics opens the share sheet with a text file. Save it or mail it to
+  yourself; it should show the app, engine and Android versions, the memory and a log, with no photo names or paths.
 - Background export (planned): start a full export, switch to another app, turn the screen off for a minute, come back.
 
 ## Results

@@ -113,9 +113,13 @@ tests green on the release build, the owner's phone check passed, and the compli
   preview of a large RAW still takes 7-50 s. State expected times in the release notes. Step 6.
 - [ ] **B3 Lifecycle stress**: repeated open/render/close cycles, backgrounding, rotation during render, low-memory
   kills during a save. Step 6.
-- [ ] **B4 Crash and diagnostics export** (**new**): a user-visible way to share the engine log and the last error
-  without adb (settings entry that saves or shares a log bundle; no automatic upload). Needed to support any
-  preview tester.
+- [x] **B4 Crash and diagnostics export** (done 2026-12-22, owner check pending): Settings > "Share diagnostics" builds
+  a text file (versions, free memory, recent log) and opens the share sheet through a FileProvider (no permission,
+  no upload). `DiagnosticsLog` keeps a rolling 2 x 256 KB log in the app's private files: failed engine requests
+  (kind, outcome, stage, message; includes low-memory refusals and engine deaths with the system's exit reason),
+  and UI-process crashes. Only the UI process writes. `Redaction` replaces paths, URIs and photo or sidecar names.
+  Decisions: on by default, no paths or file names, successful requests are not logged. Tested on the JVM:
+  `DiagnosticsTest`; the share sheet and the Application hook are Android code, covered by the manual check.
 - [ ] **B5 Thermal and battery behavior** on long renders (should). Step 6.
 
 ### C. Device coverage (must)

@@ -64,4 +64,7 @@ engine and reads and writes the same XMP sidecar files as desktop darktable.
 ## Feedback
 
 Please report problems and unsupported cameras on the issue tracker of the project's GitHub repository, and
-include the phone model, the Android version, the camera and the step that failed.
+include the phone model, the Android version, the camera and the step that failed. For a crash or a failed
+render, open Settings > Share diagnostics and attach the file: it holds the versions, the free memory and the
+recent failures, with photo names and paths removed. Check it before you send it; nothing leaves the phone unless
+you share it.
