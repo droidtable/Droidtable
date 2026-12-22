@@ -48,16 +48,16 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 
 ## 2. Tag and build from the tag
 
-- [ ] 2.1 Commit everything, `git status` clean.
-- [ ] 2.2 Tag the release commit on the public repo and push the tag:
+- [x] 2.1 Commit everything, `git status` clean.
+- [x] 2.2 Tag the release commit on the public repo and push the tag:
       `git tag -a vX.Y.Z <commit> -m "Droidtable vX.Y.Z"` + `git push origin vX.Y.Z`.
       The public repo `github.com/droidtable/Droidtable` is itself corresponding
       source at this tag.
-- [ ] 2.3 Build from a clean checkout/worktree of the tag (never from a dirty
+- [x] 2.3 Build from a clean checkout/worktree of the tag (never from a dirty
       tree): `git worktree add <dir> vX.Y.Z`, set `droidtable.enginePackage` in
       `local.properties` to the published engine zip, then
       `.\gradlew.bat assembleRelease` (or `bundleRelease` for Play).
-- [ ] 2.4 Record the artifact's SHA-256 (`Get-FileHash`).
+- [x] 2.4 Record the artifact's SHA-256 (`Get-FileHash`).
 
 ## 3. Verify the license/notice payload inside the built APK
 
@@ -71,7 +71,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
 - `assets/droidtable-engine/SOURCES.md`, `manifest.json`, `layout.json`, `share/**`
 - `assets/about/Apache-2.0.txt`, `assets/about/CC0-1.0.txt`
 
-- [ ] 3.1 List the APK's assets and check every group above is present:
+- [x] 3.1 List the APK's assets and check every group above is present:
 
   ```powershell
   Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -84,7 +84,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
       shows the GPL notice, app and engine versions, `SOURCES.md` as
       "Corresponding source", and every component's license text
       (`AboutLoader`/`AboutTest` cover the loading; the phone check covers the UI).
-- [ ] 3.3 The packaged `SOURCES.md` points at the Droidtable repo tree URL and
+- [x] 3.3 The packaged `SOURCES.md` points at the Droidtable repo tree URL and
       the source archive for the packaged commit, the fork tag for the engine,
       the vcpkg commit and the NDK version (since 2026-12-18 the repo URL is
       included).
