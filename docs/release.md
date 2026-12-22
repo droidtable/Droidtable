@@ -80,7 +80,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
   ```
 
   (`unzip -l <apk>` works too.)
-- [ ] 3.2 Open the app on the phone: Settings > "About Droidtable and licenses"
+- [x] 3.2 (owner passed 2026-12-22) Open the app on the phone: Settings > "About Droidtable and licenses"
       shows the GPL notice, app and engine versions, `SOURCES.md` as
       "Corresponding source", and every component's license text
       (`AboutLoader`/`AboutTest` cover the loading; the phone check covers the UI).
@@ -91,7 +91,7 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
 
 ## 4. Publish the release with its corresponding source
 
-- [ ] 4.1 Create the GitHub release on `droidtable/Droidtable` at tag `vX.Y.Z`
+- [x] 4.1 (pre-release published 2026-12-22: https://github.com/droidtable/Droidtable/releases/tag/v0.1.0, assets droidtable-0.1.0.apk + .sha256) Create the GitHub release on `droidtable/Droidtable` at tag `vX.Y.Z`
       and attach the artifact: `app-release.apk` (or `app-release.aab`) + its
       `.sha256`. GitHub's automatic source zip of the tag is the app source.
 - [x] 4.2 (done 2026-12-22: https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.53, 4 assets, built from Droidtable commit `7f511ed`) Attach (or link) the engine package release on the fork tag
