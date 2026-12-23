@@ -165,8 +165,24 @@ absolute path, escaping backslashes as `\\`. No system-wide environment-variable
 changes are required. In IntelliJ, use Java 17 as the Gradle JVM, then reload the
 Gradle project. Build from PowerShell with `.\gradlew.bat assembleDebug`.
 
-The current Java app does not require an emulator, NDK, or CMake. Emulator
-acceleration and device USB drivers may need administrator assistance even though
-the SDK itself does not. The native engine build uses a separate user-local NDK
-and toolchain under `D:\privat\Programming\droidtable-build`; see
+Building the app does not require the NDK or CMake: it packages a prebuilt engine
+package. Emulator acceleration and device USB drivers may need administrator
+assistance even though the SDK itself does not. The native engine build uses a
+separate user-local NDK and toolchain under
+`D:\privat\Programming\droidtable-build`; see
 [docs/native-engine.md](docs/native-engine.md).
+
+### Rebuild and install a modified release
+
+Everything in a release can be rebuilt and modified. The app builds against an
+engine package; set `droidtable.enginePackage` in `local.properties` (or with
+`-P`) to the zip of an [engine release](https://github.com/droidtable/darktable/releases)
+(for `v0.1.0`: `droidtable-5.6.2-dd.53`, the package named in its `SOURCES.md`),
+or to a zip you built from source with `tools\New-EnginePackage.ps1`. Then run
+`.\gradlew.bat assembleRelease` with your own signing key in a properties file
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) passed as
+`-Pdroidtable.keystoreProperties=<path>`; without it the release APK stays
+unsigned. The official release key is private, so a rebuilt APK has a different
+signature: uninstall the official app before installing yours. The corresponding
+source of every component is listed in the engine package's `SOURCES.md` and in
+[docs/release.md](docs/release.md).

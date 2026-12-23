@@ -92,9 +92,7 @@ tests green on the release build, the owner's phone check passed, and the compli
 - [ ] **A3 Version bump** done: `versionName` 0.1.0 / `versionCode` 1 (owner, 2026-12-21; scheme: 0.MINOR.PATCH, `versionCode`
   +1 per release, tag `v0.1.0`). Release notes drafted in `docs/release-notes-0.1.0.md` (owner to review; update the
   limits when items are fixed). `docs/release.md` 1.2.
-- [ ] **A4 GPL compliance**: mirror the dependency source archives, tag the release, build from the tag, verify the
-  license payload inside the built APK, publish the corresponding-source offer. `docs/release.md` items 2-4.
-  Notices, About screen and engine-package `licenses/` + `SOURCES.md` are done.
+- [x] **A4 GPL compliance** (done 2026-12-23): dependency sources mirrored (`droidtable-dependency-sources` release `sources-0.1.0`), tag `v0.1.0`, built from the tag, license payload verified in the APK, source offer published in the pre-release notes; review 5.1-5.4 in `docs/release.md` passed (evidence `droidtable-build\evidence\release-0.1.0-review`). Open follow-up: name the mirror in `SOURCES.md` at the next engine package.
 - [ ] **A5 Test gate on the release build**: JVM tests (1161 green on 2026-12-18), the 16 `tools\Test-Android*.ps1`
   suites on the Fairphone 6 (about 50-55 min), the owner's phone check.
 

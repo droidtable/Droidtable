@@ -127,17 +127,25 @@ The build packs these assets (`app/build.gradle` `prepareEngine` /
 
 ## 5. GPL compliance review (before announcing)
 
-- [ ] 5.1 License text and copyright notices ship with the distribution: `COPYING`
-      in the repo and in the APK assets, About screen reachable.
-- [ ] 5.2 Corresponding source covers every linked component: app
-      (repo@tag), engine (fork tag), host adapter/build scripts/source zip,
-      dependencies (item 4.3), C++ runtime/OpenMP (NDK version + toolchain notice),
-      Lensfun database (CC BY-SA note + source URL).
-- [ ] 5.3 No further restrictions are imposed on recipients; the build is
-      modifiable and reinstallable on device.
-- [ ] 5.4 Dependency license list re-checked if the engine package changed:
-      `New-EnginePackage.ps1` collects the copyright files fail-closed;
-      `compatibility\engine-excluded-libraries.json` stays current.
+- [x] 5.1 (verified 2026-12-23 against the published `droidtable-0.1.0.apk`, sha256 `066adf54...069c5f`, matches the
+      `.sha256` asset) License text and copyright notices ship with the distribution: `COPYING`
+      in the repo and in the APK assets (byte-identical to `v0.1.0:COPYING`), About screen reachable (owner check 3.2),
+      36 files under `assets/droidtable-engine/licenses/`, `assets/about/*`, repo license detected as GPL-3.0.
+- [x] 5.2 (verified 2026-12-23) Corresponding source covers every linked component: app
+      (repo@tag `v0.1.0` = `0ed30f1`), engine (fork tag `droidtable-5.6.2-dd.53`, commit `1ffa33a`), host
+      adapter/build scripts/source zip (Droidtable `7f511ed`, `-droidtable-source.zip` asset), dependencies
+      (item 4.3: 34 archives, all match `SHA256SUMS`; every `.so` in the APK maps to a mirrored archive and a
+      shipped copyright file), C++ runtime/OpenMP (NDK 29.0.14206865 named in `SOURCES.md`, `NOTICE.toolchain` shipped),
+      Lensfun database (`lensfun-database.txt`: CC BY-SA 3.0 + source URL). Known gap, accepted: the packaged
+      `SOURCES.md` does not name the dependency mirror (the engine package is not repackaged for text); the release notes
+      and the mirror README link both ways. Add the mirror link to `SOURCES.md` at the next engine package.
+- [x] 5.3 (done 2026-12-23) No further restrictions are imposed on recipients; the build is
+      modifiable and reinstallable on device: README "Rebuild and install a modified release" explains the engine
+      package, own signing key and uninstall step; no obfuscation (R8 off), no tivoization.
+- [x] 5.4 (verified 2026-12-23) Dependency license list re-checked: the dd.53 package manifest has `elfChecks.closureSatisfied`
+      true over 142 files, no excluded library from `compatibility\engine-excluded-libraries.json` is in the APK, and
+      all 32 license folders cover the shipped libraries. The package has not changed since the 2026-12-22 repackage.
+      Evidence: `droidtable-build\evidence\release-0.1.0-review`.
 
 ## 6. Post-release bookkeeping
 
