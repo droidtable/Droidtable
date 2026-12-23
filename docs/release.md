@@ -35,7 +35,7 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 - [ ] 1.2 `versionCode`/`versionName` in `app/build.gradle` are `1` / `0.1.0`
       (done 2026-12-21, scheme 0.MINOR.PATCH, `versionCode` +1 per release). Still
       open: the release-notes text with the engine/darktable version and limits.
-- [ ] 1.3 `.\gradlew.bat testDebugUnitTest` green (1161 tests, 2026-12-18).
+- [x] 1.3 `.\gradlew.bat testDebugUnitTest` green (1182 tests, 0 failures, 9 skipped, 2026-12-23, commit `90fcf2c`).
 - [ ] 1.4 The 16 `tools\Test-Android*.ps1` phone suites pass on the Fairphone 6
       against a debug build of the same commit, and the owner's phone check passed.
 - [x] 1.5 Engine pin is published (verified 2026-12-22): `engineSource.status` is `"published"` and the fork serves
