@@ -131,8 +131,10 @@ tests green on the release build, the owner's phone check passed, and the compli
   Download folder and the storage root; a file-only "Open with" grant never covers the sibling XMP, so photos in
   Downloads open without their sidecar; a persisted grant on tree X does not cover `tree/X/sub`.
 - [ ] **C4 Android 14+ only** (minSdk 34, arm64-v8a only; lowered from 35 on owner request 2026-12-25 for 0.1.1,
-  engine and dependencies rebuilt for API 34 as `dd.54`). Confirm this is acceptable for the preview audience
-  before announcing.
+  engine and dependencies rebuilt for API 34 as `dd.54`). Android 14 is verified on an emulator only up to the
+  Lighttable: x86_64 emulators cannot run the engine (libomp aborts under ARM translation on every API level, see
+  `docs/native-engine.md` "Minimum Android 14"), so a real Android 14 arm64 device is still needed. Confirm this is
+  acceptable for the preview audience before announcing.
 
 ### D. Editor gaps
 

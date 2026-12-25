@@ -7,7 +7,9 @@ param(
     [switch]$AllowUnpublished,
     # keep debug information and static symbol tables in the packaged libraries
     [switch]$NoStrip,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # the droidtable/droidtable-dependency-sources release that holds the dependency source archives
+    [string]$DependencySources = 'https://github.com/droidtable/droidtable-dependency-sources/releases/tag/sources-0.1.0'
 )
 
 # Step 2g: build the versioned Android engine package from the pinned fork
@@ -122,7 +124,7 @@ Set-Content -LiteralPath (Join-Path $stage 'SOURCES.md') -Encoding UTF8 -Value @
     "# Corresponding source for $name", '',
     "- darktable engine (GPL-3.0-or-later): $($pin.repository)/tree/$($pin.tag) (commit $($pin.commit), based on darktable $($pin.upstreamBaseTag)).",
     "- Droidtable host adapter, build scripts, vcpkg manifest, triplet and overlay ports (GPL-3.0-or-later): https://github.com/droidtable/Droidtable/tree/$droidtableCommit, with $name-droidtable-source.zip published next to this package as a pinned archive of the same commit.",
-    "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds.",
+    "- Dependency build recipes: https://github.com/microsoft/vcpkg/tree/$vcpkgCommit (ports), with the overlay ports above; each recipe names the upstream source archive it builds. The unmodified source archives, with SHA256SUMS, are mirrored at $DependencySources.",
     "- C++ runtime and OpenMP: Android NDK $NdkVersion (LLVM libc++ and libomp).",
     '- darktable data files in share/darktable come from the same darktable source; share/lensfun from Lensfun (see licenses/).',
     '', 'License texts are in licenses/.')

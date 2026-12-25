@@ -2346,3 +2346,24 @@ the scale through `dd_host_render_retouch_scale` and a retouch.c engine guard (f
 default params now carry desktop's `init()` preview levels -3, 0, 3. Phone check by the agent on the Fairphone 6
 (2026-12-15): scale 2 of 5 displayed as its detail layer, the white marker re-renders it, switching off restores the
 photo exactly; pending the owner's phone check.
+
+## Minimum Android 14 (dd.54, 2026-12-25)
+
+Owner request for app 0.1.1: `minSdk` 35 -> 34. The vcpkg triplet (`VCPKG_CMAKE_SYSTEM_VERSION`), the engine build
+(`ANDROID_PLATFORM=android-34`) and the package's NEEDED check now target API 34; the toolchain check defaults to 34.
+Engine package `dd.54` (same fork commit as dd.53, build-only; see `docs/darktable-fork.md`).
+
+- **Dependencies:** cold rebuild of the 51 target packages in 1.2 h (host tools came from the binary cache). The 48
+  installed port versions are identical to the API 35 install (kept as `droidtable-build\android-deps-api35`).
+- **Symbols:** `llvm-nm -D` over all 142 ELF files of dd.54 finds 3272 imported symbols, all defined in the package or
+  the NDK's API 34 system stubs. The old dd.53 (API 35) package also had none missing, so the rebuild is for honest
+  corresponding source, not a known load failure.
+- **Fairphone 6 (Android 16):** `Test-AndroidEngine.ps1 -Package` passes all three fixtures with dd.54, and the
+  decoded device renders are byte-identical to dd.53's (only PNG metadata differs).
+- **App:** lint reports no `NewApi` issue at `minSdk` 34; `testDebugUnitTest` 1182 tests green.
+- **Android 14 emulator** (`droidtable-build\avd\Droidtable_API34`, Google APIs x86_64 image with ARM translation):
+  the APK installs, starts, grants a folder and lists photos. Opening a RAW kills the engine process with
+  `OMP: Error #13: Assertion failure at kmp_affinity.cpp(5010)` inside `libndk_translation`. The same APK on the API 35
+  x86_64 emulator fails identically, so this is the ARM translator (libomp's affinity probe), not the API level;
+  x86_64 emulators cannot run the engine at all. The engine on Android 14 is therefore verified only statically
+  (symbols, NEEDED closure, API 34 build); a real Android 14 arm64 device is still open (ROADMAP C2/C4).
