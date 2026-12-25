@@ -764,7 +764,7 @@ the NDK's single `libomp.so`, alongside `libc++_shared.so`.
 ### Step 2f: engine on Android (2026-10-23)
 
 **Dependencies.** vcpkg builds the engine's 50 third-party shared libraries for
-`arm64-android-droidtable` (API 35, shared linkage) from
+`arm64-android-droidtable` (API 35, shared linkage; API 34 since dd.54, see "Minimum Android 14") from
 `native/android/vcpkg.json`. The command is `tools\Build-AndroidDeps.ps1`;
 it takes about an hour on the first run and is cached afterwards. Host tools
 are built with the MSYS2 MinGW-UCRT compiler, so Visual Studio is not needed.

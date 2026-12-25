@@ -45,7 +45,7 @@ Every SVG is self-contained.
 The Android launcher icon is the adaptive icon in
 `app/src/main/res/mipmap-anydpi/` (background `#0d1117`, foreground and
 themed-icon monochrome layer as vector drawables, mark scaled to 0.54 to stay
-inside the safe zone). Because `minSdk` is 35 the launcher always uses it; the
+inside the safe zone). Because `minSdk` is 34 (adaptive icons need 26) the launcher always uses it; the
 density PNGs in `mipmap-*dpi` are the legacy 48 dp fallback.
 
 ## Regenerating the PNGs

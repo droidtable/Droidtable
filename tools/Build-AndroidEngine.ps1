@@ -9,7 +9,7 @@ param(
 )
 
 # Step 2f: cross-build the GTK-free darktable engine (engine branch worktree)
-# for Android arm64-v8a / API 35 against the vcpkg-built dependencies.
+# for Android arm64-v8a / API 34 against the vcpkg-built dependencies.
 # Builds lib_darktable, all IOP plugins, the export formats (PNG, JPEG, TIFF, PDF, PPM, PFM) and the host smoke tool.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -46,7 +46,7 @@ try {
             "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$(Join-Path $ndk 'build\cmake\android.toolchain.cmake')",
             "-DVCPKG_TARGET_TRIPLET=$triplet", "-DVCPKG_INSTALLED_DIR=$installed", '-DVCPKG_MANIFEST_MODE=OFF',
             "-DVCPKG_OVERLAY_TRIPLETS=$(Join-Path $root 'native\android\triplets')",
-            '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-35', '-DANDROID_STL=c++_shared',
+            '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-34', '-DANDROID_STL=c++_shared',
             '-DCMAKE_BUILD_TYPE=Release', '-DBINARY_PACKAGE_BUILD=ON',
             "-DCMAKE_C_FLAGS=$ExtraFlags", "-DCMAKE_CXX_FLAGS=$ExtraFlags",
             "-DCMAKE_PROJECT_INCLUDE=$(Join-Path $root 'native\host\InjectHost.cmake')",

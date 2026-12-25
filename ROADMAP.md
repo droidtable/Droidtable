@@ -68,7 +68,7 @@ links to the places where each item is tracked; items marked **new** were not tr
 
 ### Proposed preview scope (owner to confirm)
 
-A **preview** release is an editor for darktable RAW (and common image) files on Android 15+ arm64 devices,
+A **preview** release is an editor for darktable RAW (and common image) files on Android 14+ arm64 devices,
 reading and writing darktable-compatible XMP sidecars, scene-referred workflows only, with the known limits listed
 in its release notes. It is not a full Lightroom-style library manager and does not claim broad camera
 compatibility yet (see E). Proposed **exit gate**: all "must" items below done, the 16 phone suites and the JVM
@@ -130,8 +130,9 @@ tests green on the release build, the owner's phone check passed, and the compli
 - [ ] **C3 Platform limits to document** (found 2026-11-21/25): DocumentsUI on the Fairphone 6 refuses to grant the
   Download folder and the storage root; a file-only "Open with" grant never covers the sibling XMP, so photos in
   Downloads open without their sidecar; a persisted grant on tree X does not cover `tree/X/sub`.
-- [ ] **C4 Android 15+ only** (minSdk 35, arm64-v8a only, by decision). Confirm this is acceptable for the preview
-  audience before announcing.
+- [ ] **C4 Android 14+ only** (minSdk 34, arm64-v8a only; lowered from 35 on owner request 2026-12-25 for 0.1.1,
+  engine and dependencies rebuilt for API 34 as `dd.54`). Confirm this is acceptable for the preview audience
+  before announcing.
 
 ### D. Editor gaps
 
@@ -200,7 +201,7 @@ Project and engine:
 - **License:** project source is GPL-3.0-or-later (`COPYING`; the former Apache-2.0 text is in `LICENSES`); approved
   2026-10-19. Packages are published as pre-releases on the fork tag with license texts, `SOURCES.md` and a source
   archive. The engine target is proposed upstream in stages after one upstream release adoption.
-- **Platform:** `arm64-v8a` only, minSdk 35 (Android 15), NDK r29, c++_shared and one shared `libomp.so`, 16 KB
+- **Platform:** `arm64-v8a` only, minSdk 34 (Android 14; 35 until 0.1.0, lowered on owner request 2026-12-25), NDK r29, c++_shared and one shared `libomp.so`, 16 KB
   aligned. Package `droidtable`, application ID `droidtable.app`. Groovy Gradle scripts stay.
 - **Numerical policy:** the Android/desktop tolerance in `compatibility/comparison-policy.json` (mean and RMSE at
   most 64, at most 0.01 % of samples off by more than one 8-bit level, 0.001 % by more than four); bitwise equality

@@ -25,7 +25,7 @@ $out = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $HostRoot 'pa
 $deps = Join-Path $HostRoot 'android-deps\arm64-android-droidtable\lib'
 $prebuilt = Join-Path $HostRoot "android-sdk\ndk\$NdkVersion\toolchains\llvm\prebuilt\windows-x86_64"
 $readelf = Join-Path $prebuilt 'bin\llvm-readelf.exe'
-$apiLevel = 35
+$apiLevel = 34
 $name = "droidtable-engine-$($pin.engineVersion)-arm64-v8a"
 
 function Invoke-Git([string]$Repo, [string[]]$Arguments) {

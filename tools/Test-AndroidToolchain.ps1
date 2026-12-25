@@ -2,7 +2,7 @@ param(
     [string]$HostRoot = 'D:\privat\Programming\droidtable-build',
     [string]$NdkVersion = '29.0.14206865',
     [string]$CMakeVersion = '3.31.6',
-    [int]$ApiLevel = 35,
+    [int]$ApiLevel = 34,
     [string]$Adb = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [switch]$BuildOnly
 )

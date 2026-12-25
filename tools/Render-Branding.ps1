@@ -35,7 +35,7 @@ foreach ($v in 'dark', 'light') {
     Render "droidtable-logo-$v.svg" (Join-Path $png "droidtable-logo-$v-880x224.png") 880 224
 }
 
-# Legacy launcher icons (48 dp). With minSdk 35 the adaptive icon in
+# Legacy launcher icons (48 dp). With minSdk 34 the adaptive icon in
 # mipmap-anydpi is used; these PNGs are the fallback for tools and stores.
 $densities = [ordered]@{ mdpi = 48; hdpi = 72; xhdpi = 96; xxhdpi = 144; xxxhdpi = 192 }
 foreach ($d in $densities.Keys) {

@@ -33,7 +33,7 @@ $repo = ($pin.repository -replace '^https://github.com/', '')
 $api = "https://api.github.com/repos/$repo"
 
 $body = @"
-Prebuilt Android arm64-v8a (API 35) engine for Droidtable: the GTK-free darktable engine from tag ``$($pin.tag)``
+Prebuilt Android arm64-v8a (API 34) engine for Droidtable: the GTK-free darktable engine from tag ``$($pin.tag)``
 (darktable $($pin.upstreamBaseTag) plus the Droidtable patch queue), all 93 processing modules, the PNG format,
 the dependency libraries, and the darktable and Lensfun data files.
 

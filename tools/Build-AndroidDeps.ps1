@@ -8,7 +8,7 @@ param(
 )
 
 # Step 2f: build the engine's third-party libraries for Android with vcpkg.
-# Target: arm64-android-droidtable (shared, API 35). Host tools: MSYS2 MinGW-UCRT
+# Target: arm64-android-droidtable (shared, API 34). Host tools: MSYS2 MinGW-UCRT
 # (no Visual Studio required). Overlay ports in native\android\ports adjust upstream ports
 # (lensfun: upstream marks it '!arm' although its portfile disables SSE on non-x64).
 $ErrorActionPreference = 'Stop'

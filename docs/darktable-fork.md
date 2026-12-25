@@ -111,7 +111,7 @@ The Android build produces one versioned, self-contained engine package:
 The script refuses to package unless the checkout is the pinned, tagged,
 clean commit and the build embeds that commit's version. Every ELF file must be
 AArch64 with 16 KB-aligned segments, and every needed library must be in the
-package or the API 35 system libraries. `tools\Test-AndroidEngine.ps1
+package or the system libraries of the minimum API level (34 since dd.54, 35 before). `tools\Test-AndroidEngine.ps1
 -Package <zip>` renders the fixtures on the device from a package.
 
 The app build (Step 2h) consumes this package: `app/build.gradle` unpacks the zip named by
@@ -418,3 +418,14 @@ links pristine desktop darktable, so it can only check the call path (levels ret
 pixel-identical); the display itself is checked on the phone with the dd.52 package. The owner's phone check passed
 (2026-12-15); the tag (annotated) is pushed to the fork and pinned in `compatibility/darktable-target.json`. The dd.52 package also carries the adapter's `dd_host_preview_full_size` (zoom limit,
 protocol 20; adapter only, no fork change).
+
+
+## Android 14 build (dd.54, 2026-12-25)
+
+Build-only revision: tag `droidtable-5.6.2-dd.54` points at the same fork commit as dd.53 (`1ffa33afc4`); neither the
+patch queue nor the host adapter changed. The vcpkg triplet (`VCPKG_CMAKE_SYSTEM_VERSION`) and the engine's
+`ANDROID_PLATFORM` went from 35 to 34 so the app can lower `minSdk` to 34 (owner request, app 0.1.1), and the
+package checks the NEEDED closure against the API 34 system libraries. Rebuilding is required for honest
+corresponding source (the build scripts at the packaged commit must produce the shipped binaries), although a check
+of the dd.53 package found no imported symbol that API 34's system libraries lack. The 48 dependency port versions
+are identical to the API 35 install, so `sources-0.1.0` in `droidtable-dependency-sources` still applies.

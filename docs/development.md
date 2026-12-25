@@ -27,7 +27,7 @@ Everything outside this repository lives in `D:\privat\Programming\droidtable-bu
 | `engine-stage` | Scratch; can be deleted | — |
 
 The adb used is the user's SDK: `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
-The test phone is a Fairphone 6 (Android 16, API 36; app minimum API 35).
+The test phone is a Fairphone 6 (Android 16, API 36; app minimum API 34).
 
 ### Configuring the x86 engine build (`build-2d`)
 

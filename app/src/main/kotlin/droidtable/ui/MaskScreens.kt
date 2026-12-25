@@ -726,7 +726,7 @@ private fun ParametricControls(editor: MaskEditor, revision: Int, onChanged: () 
  * marker is one undoable change ([MaskEditor.beginChange]/[MaskEditor.commitChange]); the ramp math (marker
  * order clamp, hit test, factor curve) lives in the tested [BlendifRamp]. The slider is excluded from the
  * system back gesture (`systemGestureExclusion`), so on gesture-navigation phones an edge swipe starting
- * on it drags a marker instead of going back; only this row is excluded because Android 15 caps the
+ * on it drags a marker instead of going back; only this row is excluded because Android caps the
  * total excluded area per edge.
  */
 @Composable
