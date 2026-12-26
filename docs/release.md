@@ -13,6 +13,18 @@ engine package `licenses/` + `SOURCES.md`, public repos). **Open:** the release
 build type and signing (item 1.1) and mirroring the dependency source archives
 (item 4.3).
 
+Releases (evidence):
+
+- **0.1.1** (2026-12-25, pre-release): https://github.com/droidtable/Droidtable/releases/tag/v0.1.1. Tag `v0.1.1` =
+  `9d35722`; minimum Android lowered to 14 (API 34). `droidtable-0.1.1.apk` sha256 `59b56ef9...08ac1e`
+  (re-downloaded and matched), `versionCode` 2, built from the `release-worktree` checkout of the tag, signed with the
+  0.1.0 key (certificate SHA-256 `132c25c7...98794c`), `zipalign -c -P 16` OK, 36 license files + `SOURCES.md` in the
+  APK. Engine `dd.54` published (https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.54, zip
+  sha256 `5080ae0b...930cf0`); its `SOURCES.md` now links the dependency mirror (closes the 5.2 gap). Dependencies
+  unchanged, so `sources-0.1.0` still applies. Checks: 1182 JVM tests green; engine fixtures pass on the Fairphone 6
+  and are pixel-identical to dd.53; 0.1.0 -> 0.1.1 upgrade on the phone keeps settings and renders; Android 14
+  emulator only up to the Lighttable (see `docs/native-engine.md`, "Minimum Android 14").
+
 ## 0. Decide the channel (once per release line)
 
 - [x] **Decided 2026-12-21 (owner):** first a signed APK as a GitHub release,
