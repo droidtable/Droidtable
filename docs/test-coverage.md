@@ -434,6 +434,12 @@ unaltered photo showing its embedded preview despite a stored render, an edited 
 duplicate renders and byte-identical copies, and the CFA demosaic stored under its own key without overwriting a
 render. `SafPhotoFolderTest` checks the listing's modification time. The view-model wiring (engine render queue,
 pause while the Darkroom is open, refresh on resume) is Compose/engine glue and is checked on the phone.
+CR3 and other files the app's own parser cannot read (protocol 22, engine dd.55): `ThumbnailLoaderTest` covers the
+engine preview rotated, stored and reused with its orientation by a new loader without asking the engine again, the
+orientation reaching `rawOrientation`, a placeholder plus render request without an engine preview, and a TIFF RAW
+never asking the engine. `EngineWorkerTest` covers the embedded-preview request (JPEG and orientation delivered, no
+image opened, the Darkroom's session kept, a native failure delivering nothing, sidecar/edits/session rejected).
+`tools\Test-HostEmbeddedPreview.ps1` proves the native call on the Windows host against the `exiv2` tool.
 
 The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
 (Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom

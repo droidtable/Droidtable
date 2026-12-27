@@ -984,3 +984,19 @@ so a crop or a lens/perspective correction changes it). The app measures its zoo
 double-tap's 100 % against it. The worker asks after every normal preview (not for mask previews) and returns it as
 `EngineResult.fullSize`; a failure only drops the value. JNI `previewFullSize` -> `NativeFloatsResult`. It reads
 state only, so the Windows host needs no proof beyond the build; checked on the phone (double-tap shows 100 %).
+
+## Embedded preview (dd_host_embedded_preview, dd.55, protocol 22, 2026-12-27)
+
+`dd_host_embedded_preview(raw, output, orientation_out)`: the image file's own preview as darktable's lighttable
+shows it for an unaltered image (issue #5). It is darktable's call (`dt_exif_get_thumbnail`, the largest preview of
+exiv2's `PreviewManager`, as `mipmap_cache.c` `_init_8` uses it), so it also reads CR3 and other non-TIFF containers
+the app's own parser cannot (the engine's exiv2 0.28.9 is built with BMFF). The JPEG is written as it is; a non-JPEG
+preview or none at all is `DD_DECODE_FAILED`. The orientation comes from `droidtable_preview.cc` (C++, exiv2), which
+reads the tags in the order `_exif_decode_exif_data` does (`Exif.Image.Orientation`, else
+`Exif.PanasonicRaw.Orientation`, and `Exif.Thumbnail.Orientation` for a raw-data thumbnail IFD) under darktable's
+exiv2 lock: 1..8, an out-of-range value as 1, 0 without a tag. No image is opened and an open one is untouched, so the
+worker serves it without closing the Darkroom's preview session. JNI `embeddedPreview` -> `NativeValueResult` (the
+orientation); `RenderRequest.embeddedPreview`. Windows proof: `tools\Test-HostEmbeddedPreview.ps1` (probe
+`droidtable_host_preview_probe`): for the two CC0 Canon EOS R6 CR3 samples (RAW and C-RAW, raw.pixls.us) and two
+CR2 fixtures the preview is byte-identical to the largest preview the `exiv2` tool extracts and the orientation equals
+`Exif.Image.Orientation` (1, 1, 8, 1).

@@ -38,6 +38,7 @@ import droidtable.storage.Duplicates
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditState
 import droidtable.storage.EditStateCache
+import droidtable.storage.EnginePreview
 import droidtable.storage.EngineSidecarStager
 import droidtable.storage.ExternalOpen
 import droidtable.storage.FilePrivateBackups
@@ -211,7 +212,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private var folder: SafPhotoFolder? = null
     private val scheduler = PreviewScheduler(viewModelScope) { renderLatest() }
     private val thumbnailStore = ThumbnailStore(File(application.filesDir, "thumbnails"))
-    private val thumbnails = ThumbnailLoader(application.contentResolver, store = thumbnailStore)
+    private val thumbnails = ThumbnailLoader(application.contentResolver, store = thumbnailStore, enginePreview = ::engineEmbeddedPreview)
     /** The Lighttable's edit state per photo (issue #5): which thumbnails need a render, and whether a render is stale. */
     private val editStates = EditStateCache { sidecar ->
         try {
@@ -982,6 +983,34 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             } finally {
                 synchronized(generatingThumbnails) { generatingThumbnails -= job }
             }
+        }
+    }
+
+    /**
+     * The engine's preview of the image file [raw] (protocol 22, dd_host_embedded_preview): exiv2's largest embedded
+     * JPEG and the EXIF orientation, as darktable's lighttable reads them; for files the app's own reader cannot parse
+     * (CR3, ...). Blocking: [ThumbnailLoader] calls it on its IO threads. `null` on any failure.
+     */
+    private fun engineEmbeddedPreview(raw: Uri): EnginePreview? {
+        val output = try {
+            File.createTempFile("embedded", ".jpg", previewDirectory)
+        } catch (_: IOException) {
+            return null
+        }
+        return try {
+            val request = SafRequests.create(
+                getApplication<Application>().contentResolver, raw, null, Uri.fromFile(output), 0, embeddedPreview = true,
+            )
+            try {
+                val result = client.render(request, EMBEDDED_PREVIEW_TIMEOUT_MILLIS).get()
+                if (result.outcome == EngineOutcome.SUCCESS) EnginePreview(output.readBytes(), result.autoValue.toInt()) else null
+            } finally {
+                SafRequests.close(request)
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            output.delete()
         }
     }
 
@@ -3088,6 +3117,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         const val THUMBNAIL_RENDER_MAX_DIMENSION = 512
         /** How often a waiting Lighttable render checks whether the Darkroom has closed. */
         const val THUMBNAIL_RENDER_PAUSE_MS = 300L
+        /** An embedded preview only stages the file and reads its metadata. */
+        const val EMBEDDED_PREVIEW_TIMEOUT_MILLIS = 60_000L
         /** Full-size exports with high quality resampling take far longer than previews. */
         const val EXPORT_TIMEOUT_MILLIS = 15 * 60 * 1000L
     }

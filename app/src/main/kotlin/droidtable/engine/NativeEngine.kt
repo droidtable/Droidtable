@@ -191,6 +191,13 @@ interface NativeBridge {
     fun previewFullSize(handle: Long): NativeFloatsResult
 
     /**
+     * Protocol 22 (issue #5): writes the image file [raw]'s own preview JPEG to [output] (dd_host_embedded_preview, the
+     * preview darktable's lighttable shows for an unaltered image); the value is its EXIF orientation (1..8, 0 = no
+     * tag). Needs no open image and leaves an open one alone.
+     */
+    fun embeddedPreview(raw: String, output: String): NativeValueResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -266,6 +273,7 @@ object NativeLibrary {
         handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int,
     ): NativeFloatsResult
     @JvmStatic external fun previewFullSize(handle: Long): NativeFloatsResult
+    @JvmStatic external fun embeddedPreview(raw: String, output: String): NativeValueResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
@@ -327,6 +335,7 @@ object NativeEngine : NativeBridge {
     override fun renderRetouchScale(handle: Long, priority: Int, autoLevels: Boolean, output: String, maxDimension: Int) =
         NativeLibrary.renderRetouchScale(handle, priority, autoLevels, output, maxDimension)
     override fun previewFullSize(handle: Long) = NativeLibrary.previewFullSize(handle)
+    override fun embeddedPreview(raw: String, output: String) = NativeLibrary.embeddedPreview(raw, output)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)

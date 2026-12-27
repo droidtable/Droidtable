@@ -348,4 +348,48 @@ class ThumbnailLoaderTest {
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
     }
+
+    /** A CR3-like file the app's own reader finds nothing in (ISO BMFF, not TIFF). */
+    private fun cr3() = ByteArray(64).also { "ftypcrx ".toByteArray().copyInto(it, 4) }
+
+    @Test
+    fun aFileTheAppCannotReadGetsTheEnginePreviewRotatedAndStored() {
+        provider.add("IMG_1.CR3", cr3())
+        val uri = uri("IMG_1.CR3")
+        val asked = mutableListOf<String>()
+        val engine = { raw: android.net.Uri -> asked += raw.toString(); EnginePreview(jpeg(400, 200), orientation = 6) }
+        val withEngine = ThumbnailLoader(ApplicationProvider.getApplicationContext<Context>().contentResolver, targetPx = 320, store = store, enginePreview = engine)
+        val loaded = runBlocking { withEngine.load(uri) }
+        assertEquals(200, loaded.bitmap!!.width) // rotated by orientation 6
+        assertEquals(400, loaded.bitmap!!.height)
+        assertFalse(loaded.needsRender)
+        assertEquals(6, withEngine.rawOrientation(android.net.Uri.parse(uri))) // the rotate/flip buttons know it too
+        assertEquals(listOf(uri), asked)
+        // the next run reuses the stored preview and orientation without asking the engine again
+        val again = ThumbnailLoader(ApplicationProvider.getApplicationContext<Context>().contentResolver, targetPx = 320, store = store, enginePreview = engine)
+        assertEquals(160, runBlocking { again.load(uri).bitmap }!!.width) // stored at the tile size (320 px long side)
+        assertEquals(6, again.rawOrientation(android.net.Uri.parse(uri)))
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun withoutAnEnginePreviewAFileTheAppCannotReadAsksForARender() {
+        provider.add("IMG_2.CR3", cr3())
+        val none = ThumbnailLoader(ApplicationProvider.getApplicationContext<Context>().contentResolver, targetPx = 320, store = store, enginePreview = { null })
+        val loaded = runBlocking { none.load(uri("IMG_2.CR3")) }
+        assertNull(loaded.bitmap)
+        assertTrue(loaded.needsRender)
+        assertNull(none.rawOrientation(android.net.Uri.parse(uri("IMG_2.CR3"))))
+    }
+
+    @Test
+    fun aTiffRawWithoutOrientationTagNeverAsksTheEngine() {
+        provider.add("IMG_3.CR2", raw(jpeg(400, 200), orientation = 1))
+        var asked = 0
+        val withEngine = ThumbnailLoader(ApplicationProvider.getApplicationContext<Context>().contentResolver, targetPx = 320, store = store,
+            enginePreview = { asked++; EnginePreview(jpeg(10, 10), 3) })
+        assertEquals(400, runBlocking { withEngine.load(uri("IMG_3.CR2")).bitmap }!!.width)
+        assertEquals(1, withEngine.rawOrientation(android.net.Uri.parse(uri("IMG_3.CR2"))))
+        assertEquals(0, asked)
+    }
 }

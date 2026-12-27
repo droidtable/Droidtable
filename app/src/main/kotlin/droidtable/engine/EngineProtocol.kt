@@ -55,9 +55,11 @@ object EngineProtocol {
      * 1:1 size (EngineResult.fullSize, dd_host_preview_full_size) for the zoom limit and double-tap 100 %.
      * 21 adds the instance of module defaults (InfoRequest.defaultsPriority, dd_host_module_defaults' priority): a new
      * instance gets the defaults desktop's "new instance" computes (exposure: 0 EV instead of the first instance's +0.7).
+     * 22 adds the image file's own preview (RenderRequest.embeddedPreview, dd_host_embedded_preview, issue #5): exiv2's
+     * largest embedded JPEG as darktable's lighttable takes it, also for CR3, with the EXIF orientation in autoValue.
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 21
+    const val VERSION = 22
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the

@@ -75,6 +75,11 @@ class WorkRequest(
      * preview levels, 2 with desktop's auto levels; 0 = none.
      */
     val retouchScale: Int = 0,
+    /**
+     * Protocol 22 (issue #5): deliver the RAW's own preview JPEG (dd_host_embedded_preview) instead of a render;
+     * [WorkResult.autoValue] carries its EXIF orientation. Leaves an open preview session alone.
+     */
+    val embeddedPreview: Boolean = false,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -183,7 +188,56 @@ class EngineWorker(
 
     private enum class Kind { RENDER, SIDECAR, EXPORT, INFO }
 
-    fun handle(request: WorkRequest): WorkResult = serve(request, Kind.RENDER)
+    fun handle(request: WorkRequest): WorkResult =
+        if (request.embeddedPreview) serveEmbeddedPreview(request) else serve(request, Kind.RENDER)
+
+    /**
+     * Protocol 22: stages only the RAW and delivers its own preview JPEG (dd_host_embedded_preview), with the EXIF
+     * orientation in [WorkResult.autoValue]. A Lighttable request that must not cost the Darkroom its open session, so
+     * the session stays as it is; edits, sidecar and render fields must be absent.
+     */
+    @Synchronized
+    private fun serveEmbeddedPreview(request: WorkRequest): WorkResult {
+        val id = request.requestId
+        val invalid = when {
+            request.edits.isNotEmpty() || request.sidecar != null -> "An embedded preview takes no sidecar and no edits"
+            request.sessionKey.isNotEmpty() || request.maskOperation != null || request.regionRect != null ||
+                request.focusOperation != null || request.retouchScale != 0 -> "An embedded preview is not a preview render"
+            else -> validateCommon(request, writesSidecar = false)
+        }
+        if (invalid != null) return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = invalid)
+        if (!request.outputWritable()) {
+            return WorkResult(id, EngineOutcome.IO_ERROR, message = "The output is not writable; nothing was produced")
+        }
+        if (unusable) return WorkResult(id, EngineOutcome.ENGINE_UNUSABLE, message = "The engine is restarting; retry.")
+        if (!initialized) initialize(id)?.let { return it }
+        val directory = File(stagingRoot, id)
+        try {
+            if (!directory.mkdirs()) {
+                return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot create staging directory $directory")
+            }
+            val raw = File(directory, stagedName(request))
+            val jpeg = File(directory, "preview.jpg")
+            faults.at("stage")
+            try {
+                copy(request.raw, raw)
+            } catch (e: IOException) {
+                return WorkResult(id, EngineOutcome.IO_ERROR, message = "Cannot stage the inputs: ${e.message}")
+            }
+            faults.at("render")
+            val preview = bridge.embeddedPreview(raw.path, jpeg.path)
+            if (!preview.ok) {
+                return WorkResult(id, EngineOutcome.NATIVE_ERROR, preview.status, preview.stage, preview.nativeCode, preview.message)
+            }
+            faults.at("deliver")
+            val delivered = deliver(id, jpeg, request.output)
+            return if (delivered.outcome == EngineOutcome.SUCCESS) {
+                WorkResult(id, EngineOutcome.SUCCESS, autoValue = preview.value)
+            } else delivered
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     /** Applies exactly one edit and delivers the verified candidate sidecar to [WorkRequest.output]. */
     fun handleSidecar(request: WorkRequest): WorkResult = serve(request, Kind.SIDECAR)

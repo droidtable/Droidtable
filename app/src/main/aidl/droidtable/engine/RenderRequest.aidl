@@ -82,4 +82,12 @@ parcelable RenderRequest {
      * EngineResult.retouchLevels returns the levels used. 0: no scale display.
      */
     int retouchScale;
+    /**
+     * Protocol 22 (issue #5): instead of a render, deliver the image file's own preview as darktable's lighttable takes
+     * it for an unaltered image (dd_host_embedded_preview: exiv2's largest embedded JPEG, also for CR3 and other
+     * non-TIFF containers). The output receives the JPEG as it is; EngineResult.autoValue carries the EXIF orientation
+     * (1..8, 0 = no tag). No image is opened and an open preview session is kept; sidecar, edits and the render fields
+     * are ignored.
+     */
+    boolean embeddedPreview;
 }

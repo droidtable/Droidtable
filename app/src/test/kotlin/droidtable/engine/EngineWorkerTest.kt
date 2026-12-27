@@ -261,6 +261,16 @@ class EngineWorkerTest {
             return result(workflowStatus, 1)
         }
 
+        var embeddedStatus = 0
+        var embeddedOrientation = 6
+
+        override fun embeddedPreview(raw: String, output: String): NativeValueResult {
+            calls += "embedded:${File(raw).name}:${File(raw).readText()}"
+            if (embeddedStatus != 0) return NativeValueResult(embeddedStatus, 6, 0, "no embedded preview", 0.0)
+            File(output).writeText("JPEG-DATA")
+            return NativeValueResult(0, 0, 0, "", embeddedOrientation.toDouble())
+        }
+
         override fun shutdown() = result(0)
     }
 
@@ -304,6 +314,7 @@ class EngineWorkerTest {
         regionRect: FloatArray? = null,
         regionWidth: Int = 0,
         retouchScale: Int = 0,
+        embeddedPreview: Boolean = false,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -312,7 +323,7 @@ class EngineWorkerTest {
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, defaultsPriority = defaultsPriority, highlightMask = highlightMask,
         focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
-        retouchScale = retouchScale,
+        retouchScale = retouchScale, embeddedPreview = embeddedPreview,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1498,5 +1509,46 @@ class EngineWorkerTest {
         assertEquals(EngineOutcome.NO_CHANGES, result.outcome)
         assertEquals(0, output.size())
         assertFalse(bridge.calls.any { it.startsWith("write") })
+    }
+
+    @Test
+    fun anEmbeddedPreviewDeliversTheJpegAndItsOrientationWithoutOpeningTheImage() {
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output, rawName = "IMG_1.CR3", extension = "CR3", withSidecar = false, max = 0, embeddedPreview = true))
+        assertEquals(EngineOutcome.SUCCESS, result.outcome)
+        assertEquals(6.0, result.autoValue, 0.0)
+        assertEquals("JPEG-DATA", output.toString())
+        assertEquals(listOf("initialize", "embedded:IMG_1.CR3:RAW"), bridge.calls)
+        assertTrue(staging.list()!!.isEmpty())
+    }
+
+    @Test
+    fun anEmbeddedPreviewKeepsTheOpenPreviewSession() {
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(session = "photo-1")).outcome)
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(id = "req-2", withSidecar = false, max = 0, embeddedPreview = true)).outcome)
+        assertFalse(bridge.calls.any { it.startsWith("close") }) // the Darkroom's session is still open
+        assertEquals(EngineOutcome.SUCCESS, worker.handle(request(id = "req-3", session = "photo-1")).outcome)
+        assertEquals(1, bridge.calls.count { it == "open" }) // and reused without reopening
+    }
+
+    @Test
+    fun anEmbeddedPreviewFailureDeliversNothing() {
+        bridge.embeddedStatus = 13
+        val output = ByteArrayOutputStream()
+        val result = worker.handle(request(output = output, withSidecar = false, max = 0, embeddedPreview = true))
+        assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+        assertEquals(13, result.status)
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun anEmbeddedPreviewTakesNoSidecarEditsOrRenderFields() {
+        val withSidecar = worker.handle(request(embeddedPreview = true))
+        assertEquals(EngineOutcome.INVALID_REQUEST, withSidecar.outcome)
+        val withEdits = worker.handle(request(withSidecar = false, edits = listOf(valued("exposure", 1)), embeddedPreview = true))
+        assertEquals(EngineOutcome.INVALID_REQUEST, withEdits.outcome)
+        val inSession = worker.handle(request(withSidecar = false, session = "photo-1", embeddedPreview = true))
+        assertEquals(EngineOutcome.INVALID_REQUEST, inSession.outcome)
+        assertTrue(bridge.calls.isEmpty())
     }
 }

@@ -429,3 +429,11 @@ package checks the NEEDED closure against the API 34 system libraries. Rebuildin
 corresponding source (the build scripts at the packaged commit must produce the shipped binaries), although a check
 of the dd.53 package found no imported symbol that API 34's system libraries lack. The 48 dependency port versions
 are identical to the API 35 install, so `sources-0.1.0` in `droidtable-dependency-sources` still applies.
+
+## Embedded preview (dd.55, 2026-12-27)
+
+Adapter-only revision: tag `droidtable-5.6.2-dd.55` points at the same fork commit as dd.53/dd.54 (`1ffa33afc4`). The
+host adds `dd_host_embedded_preview` (protocol 22, issue #5): darktable's own `dt_exif_get_thumbnail` plus the EXIF
+orientation read like `_exif_decode_exif_data`, so the Lighttable gets CR3 and other non-TIFF previews the way desktop
+does. The host links exiv2 directly (pkg-config `exiv2`) for the orientation lookup in `droidtable_preview.cc`. Built
+for API 34 like dd.54; proof `tools\Test-HostEmbeddedPreview.ps1` on the Windows host.

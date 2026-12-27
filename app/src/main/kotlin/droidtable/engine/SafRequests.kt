@@ -39,6 +39,7 @@ object SafRequests {
         regionRect: FloatArray? = null,
         regionWidth: Int = 0,
         retouchScale: Int = 0,
+        embeddedPreview: Boolean = false,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -68,6 +69,7 @@ object SafRequests {
                 this.regionRect = regionRect
                 this.regionWidth = regionWidth
                 this.retouchScale = retouchScale
+                this.embeddedPreview = embeddedPreview
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

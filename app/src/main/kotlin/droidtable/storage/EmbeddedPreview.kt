@@ -23,8 +23,9 @@ class EmbeddedJpeg(val offset: Long, val length: Int, val width: Int, val height
 /**
  * Finds the preview JPEGs that RAW files carry (Step 5 Lighttable: thumbnails come from the image itself, no engine
  * render). TIFF-based RAWs (CR2, NEF, ARW, DNG, ORF, RW2, PEF, SRW and others) are walked through their IFDs; Fujifilm RAF
- * has the JPEG offset in its header. Other containers (for example CR3) yield no candidate and the caller shows a
- * placeholder. Pure JVM logic; every offset is bounds-checked because the file is untrusted input.
+ * has the JPEG offset in its header. Other containers (for example CR3) yield no candidate; the caller then asks the
+ * engine, whose exiv2 reads them as darktable does (ThumbnailLoader, protocol 22). Pure JVM logic; every offset is
+ * bounds-checked because the file is untrusted input.
  */
 object EmbeddedPreview {
     private const val MAX_JPEG_BYTES = 32 shl 20
@@ -49,6 +50,9 @@ object EmbeddedPreview {
      * An out-of-range tag value (some phones write 9) is reported as 1, like darktable's orientation mapping does.
      */
     fun rawOrientation(source: ByteSource): Int? = Tiff.open(source, 0)?.orientation()
+
+    /** Whether the file is TIFF-based (CR2, NEF, ARW, DNG, ORF, RW2, ...), so [rawOrientation] can read it at all. */
+    fun isTiff(source: ByteSource): Boolean = Tiff.open(source, 0) != null
 
     /** The smallest candidate whose long side reaches [targetPx], else the largest one. */
     fun choose(candidates: List<EmbeddedJpeg>, targetPx: Int): EmbeddedJpeg? =

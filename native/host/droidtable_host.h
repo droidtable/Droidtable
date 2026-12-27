@@ -157,6 +157,13 @@ DD_API dd_status dd_host_initialize(const dd_host_options *options, dd_error *er
  * import gets, and the defaults of some modules, as changing it in darktable's preferences does. Only with no open
  * image. */
 DD_API dd_status dd_host_set_workflow(const char *workflow, dd_error *error);
+/* The image file's own preview, as darktable's lighttable takes it for an unaltered image (protocol 22, issue #5):
+ * dt_exif_get_thumbnail's largest embedded preview (exiv2, so also CR3 and other non-TIFF containers), written to
+ * [output] as the JPEG it is, and [orientation_out] the EXIF orientation (1..8) darktable reads for the image
+ * (_exif_decode_exif_data's tags and order; an out-of-range value counts as 1, 0 means no tag). No image needs to be
+ * open and an open one is not touched. DD_DECODE_FAILED when the file has no JPEG preview. */
+DD_API dd_status dd_host_embedded_preview(const char *raw, const char *output, int32_t *orientation_out,
+                                          dd_error *error);
 /* One image at a time. The selected RAW and sidecar are imported into the isolated in-memory library.
  * `sidecar` may be NULL: the RAW then opens with the default history darktable creates for a fresh import
  * (default modules and auto-applied presets). That history is serialized to an engine-private file that plays the

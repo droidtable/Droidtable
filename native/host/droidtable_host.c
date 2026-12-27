@@ -1176,6 +1176,47 @@ dd_status dd_host_set_workflow(const char *workflow, dd_error *error)
   return status;
 }
 
+int dd_exif_orientation(const char *path); /* droidtable_preview.cc */
+
+dd_status dd_host_embedded_preview(const char *raw, const char *output, int32_t *orientation_out, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status = DD_OK;
+  uint8_t *buffer = NULL;
+  size_t size = 0;
+  char *mime = NULL;
+  if(lifecycle != READY)
+    status = result(error, DD_INVALID_STATE, "Engine must be ready for an embedded preview");
+  else if(!absolute_path(raw) || !absolute_path(output) || !orientation_out)
+    status = result(error, DD_INVALID_ARGUMENT, "Absolute RAW and output paths and an orientation output are required");
+  /* the lighttable's own call for an unaltered image (mipmap_cache.c _init_8 -> dt_imageio_large_thumbnail) */
+  else if(dt_exif_get_thumbnail(raw, &buffer, &size, &mime) || !mime)
+    status = result_at(error, DD_DECODE_FAILED, DD_STAGE_DECODE, 0, "The image has no embedded preview");
+  else if(strcmp(mime, "image/jpeg") != 0)
+    status = result_at(error, DD_DECODE_FAILED, DD_STAGE_DECODE, 0, "The embedded preview is %s, not a JPEG", mime);
+  else
+  {
+    GError *write_error = NULL;
+    if(!g_file_set_contents(output, (const gchar *)buffer, (gssize)size, &write_error))
+    {
+      status = result(error, DD_OUTPUT_FAILED, "Cannot write the embedded preview: %s",
+                      write_error ? write_error->message : "unknown error");
+      g_clear_error(&write_error);
+    }
+    else
+    {
+      dt_pthread_mutex_lock(&darktable.exiv2_threadsafe);
+      *orientation_out = dd_exif_orientation(raw);
+      dt_pthread_mutex_unlock(&darktable.exiv2_threadsafe);
+      status = result(error, DD_OK, "Embedded preview: %zu bytes, orientation %d", size, (int)*orientation_out);
+    }
+  }
+  free(buffer);
+  free(mime);
+  G_UNLOCK(engine);
+  return status;
+}
+
 /* A RAW without a sidecar opens with the history darktable itself creates for a fresh import: default modules
  * and auto-applied presets, merged into the in-memory library by dt_dev_load_image (the same call the export
  * pipeline makes). That history is serialized once to an engine-private file, which then plays the role of the

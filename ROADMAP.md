@@ -142,7 +142,9 @@ tests green on the release build, the owner's phone check passed, and the compli
   Also warn when leaving the Darkroom (back/close) with unsaved edits — `closePhoto()` currently discards them silently.
 - [ ] **D2 CR3 and other non-TIFF containers** have no thumbnails and no EXIF orientation (rotate/flip disabled while
   Auto). Canon CR3 is common, so read the CR3 container or say so in the release notes (must for the notes, should
-  for the fix).
+  for the fix). **Fix implemented 2026-12-27 (issue #5, engine dd.55, protocol 22):** files the app's own parser cannot
+  read get their preview and orientation from the engine's exiv2 (`dd_host_embedded_preview`, darktable's
+  `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s. Open: the phone check with a CR3 folder.
 - [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".
 - [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective".
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
@@ -390,7 +392,7 @@ Complete (2026-10-26).
   hand-written Kotlin layouts).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
-- [ ] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2).
+- [ ] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fix implemented, phone check open).
 - [ ] **Sharpen and local contrast verified against desktop on the device** (D7).
 - [ ] **Display-referred cleanup** (Decisions): remove "display-referred (legacy)" from the workflow list.
 

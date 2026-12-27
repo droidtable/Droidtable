@@ -186,6 +186,7 @@ class EngineService : Service() {
             regionRect = (request as? RenderRequest)?.regionRect,
             regionWidth = (request as? RenderRequest)?.regionWidth ?: 0,
             retouchScale = (request as? RenderRequest)?.retouchScale ?: 0,
+            embeddedPreview = (request as? RenderRequest)?.embeddedPreview ?: false,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
