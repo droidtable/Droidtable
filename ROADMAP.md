@@ -144,7 +144,7 @@ tests green on the release build, the owner's phone check passed, and the compli
   Auto). Canon CR3 is common, so read the CR3 container or say so in the release notes (must for the notes, should
   for the fix). **Fix implemented 2026-12-27 (issue #5, engine dd.55, protocol 22):** files the app's own parser cannot
   read get their preview and orientation from the engine's exiv2 (`dd_host_embedded_preview`, darktable's
-  `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s; phone check passed 2026-12-27 (both CR3s
+  `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s; phone check passed 2026-12-27 (all three CR3s, including the portrait EOS R10 sample with orientation 8,
   show their previews). Owner decision 2026-12-27: no RAW render for small embedded previews and no "use raw file
   instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
 - [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".

@@ -997,6 +997,8 @@ reads the tags in the order `_exif_decode_exif_data` does (`Exif.Image.Orientati
 exiv2 lock: 1..8, an out-of-range value as 1, 0 without a tag. No image is opened and an open one is untouched, so the
 worker serves it without closing the Darkroom's preview session. JNI `embeddedPreview` -> `NativeValueResult` (the
 orientation); `RenderRequest.embeddedPreview`. Windows proof: `tools\Test-HostEmbeddedPreview.ps1` (probe
-`droidtable_host_preview_probe`): for the two CC0 Canon EOS R6 CR3 samples (RAW and C-RAW, raw.pixls.us) and two
-CR2 fixtures the preview is byte-identical to the largest preview the `exiv2` tool extracts and the orientation equals
-`Exif.Image.Orientation` (1, 1, 8, 1).
+`droidtable_host_preview_probe`): for the two CC0 Canon EOS R6 CR3 samples (RAW and C-RAW, raw.pixls.us), the CC0
+portrait Canon EOS R10 CR3 (raw.pixls.us file 5907, orientation 8) and two CR2 fixtures the preview is byte-identical
+to the largest preview the `exiv2` tool extracts and the orientation equals `Exif.Image.Orientation` (1, 1, 8, 8, 1).
+Phone check 2026-12-27: the portrait CR3's tile and stored thumbnail (213x320, `source:engine:8`) are upright, the
+Darkroom preview is 682x1024, and the rotate/flip buttons are enabled while the orientation is Auto.

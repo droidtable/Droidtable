@@ -13,6 +13,7 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $Files.Count) {
     $Files = @(
         (Join-Path $HostRoot 'fixtures-cc0\Canon_EOS_R6_RAW.CR3'), (Join-Path $HostRoot 'fixtures-cc0\Canon_EOS_R6_CRAW.CR3'),
+        (Join-Path $HostRoot 'fixtures-cc0\Canon_EOS_R10_portrait.CR3'),
         (Join-Path $root 'docs\IMG_7894.CR2'), (Join-Path $root 'docs\sample1.cr2')
     )
 }
