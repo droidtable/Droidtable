@@ -12,10 +12,11 @@ import kotlin.math.roundToInt
 
 /**
  * Persisted lighttable thumbnails: the rendered darkroom preview of a photo, stored as a small JPEG in the app's
- * private storage, keyed by the photo's content URI. A saved edit can change the image completely, so the
- * lighttable shows this stored thumbnail instead of the RAW's factory-embedded preview; it is also the only
- * thumbnail a RAW without an embedded preview (some phone DNGs) ever gets. Derived data: losing it falls back to
- * the embedded preview (or the placeholder), never to a broken tile.
+ * private storage, keyed by the photo's content URI. Each thumbnail records the version it was rendered from (see
+ * [EditState.version], or a source-derived tag such as [ThumbnailLoader.CFA_VERSION]) in a `.version` file next to
+ * it; a reader that expects another version treats the thumbnail as stale (issue #5), and a thumbnail without a
+ * version file (stored before versions existed, or interrupted between the two writes) never counts as current.
+ * Derived data: losing it falls back to the embedded preview (or the placeholder), never to a broken tile.
  *
  * The byte-level storage ([saveBytes], [loadBytes], [keyFor]) is pure JVM and unit-tested; the Bitmap layer is a
  * thin compress/decode on top, covered by Robolectric tests.
@@ -29,13 +30,24 @@ class ThumbnailStore(private val directory: File) {
     /** The file [uri]'s thumbnail lives in. */
     fun fileFor(uri: String): File = File(directory, keyFor(uri) + ".jpg")
 
-    /** Writes [bytes] for [uri], replacing any previous thumbnail (partial file + rename, so a crash never leaves a half-written one). */
-    fun saveBytes(uri: String, bytes: ByteArray): Boolean = try {
+    private fun versionFileFor(uri: String): File = File(directory, keyFor(uri) + ".version")
+
+    /**
+     * Writes [bytes] for [uri] as rendered from [version], replacing any previous thumbnail (partial file + rename, so
+     * a crash never leaves a half-written one). The old version is dropped first and the new one written last, so an
+     * interrupted save leaves a thumbnail without a version, which no reader accepts as current.
+     */
+    fun saveBytes(uri: String, bytes: ByteArray, version: String? = null): Boolean = try {
         val target = fileFor(uri)
+        val versionFile = versionFileFor(uri)
+        versionFile.delete()
         val partial = File(directory, target.name + ".partial")
         partial.writeBytes(bytes)
         target.delete() // File.renameTo does not overwrite on every platform
-        if (partial.renameTo(target)) true else {
+        if (partial.renameTo(target)) {
+            if (version != null) versionFile.writeText(version)
+            true
+        } else {
             partial.delete()
             false
         }
@@ -50,9 +62,19 @@ class ThumbnailStore(private val directory: File) {
         null
     }
 
+    /** The version [uri]'s thumbnail was rendered from, `null` when there is no thumbnail or it records none. */
+    fun version(uri: String): String? = try {
+        if (fileFor(uri).isFile) versionFileFor(uri).takeIf { it.isFile }?.readText()?.trim()?.ifEmpty { null } else null
+    } catch (e: IOException) {
+        null
+    }
+
     fun has(uri: String): Boolean = fileFor(uri).isFile
 
-    fun delete(uri: String): Boolean = fileFor(uri).let { if (it.isFile) it.delete() else false }
+    fun delete(uri: String): Boolean {
+        versionFileFor(uri).delete()
+        return fileFor(uri).let { if (it.isFile) it.delete() else false }
+    }
 
     /** Drops every stored thumbnail. */
     fun clear() {
@@ -61,9 +83,10 @@ class ThumbnailStore(private val directory: File) {
 
     /**
      * Compresses [bitmap] as JPEG (capped at [maxLongSide] on the long side, so a 1024 px darkroom preview does not
-     * store more than a lighttable tile can show) and stores it for [uri]. Returns false when nothing was written.
+     * store more than a lighttable tile can show) and stores it for [uri] as rendered from [version]. Returns false
+     * when nothing was written.
      */
-    fun save(uri: String, bitmap: Bitmap, maxLongSide: Int = MAX_LONG_SIDE, quality: Int = JPEG_QUALITY): Boolean {
+    fun save(uri: String, bitmap: Bitmap, version: String?, maxLongSide: Int = MAX_LONG_SIDE, quality: Int = JPEG_QUALITY): Boolean {
         val longSide = max(bitmap.width, bitmap.height)
         val scaled = if (longSide > maxLongSide) {
             val factor = maxLongSide.toFloat() / longSide
@@ -73,8 +96,12 @@ class ThumbnailStore(private val directory: File) {
             if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) return false
         }.toByteArray()
         if (scaled !== bitmap) scaled.recycle()
-        return saveBytes(uri, bytes)
+        return saveBytes(uri, bytes, version)
     }
+
+    /** [load], but only when the thumbnail was rendered from one of [versions]; `null` when it is missing or stale. */
+    fun loadCurrent(uri: String, targetPx: Int, vararg versions: String): Bitmap? =
+        if (version(uri) in versions) load(uri, targetPx) else null
 
     /** The stored thumbnail of [uri] decoded at about [targetPx] on the long side, or `null` when there is none. */
     fun load(uri: String, targetPx: Int): Bitmap? {

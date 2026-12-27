@@ -46,7 +46,7 @@ class ThumbnailStoreTest {
 
     @Test
     fun saveThenLoadRoundTripsTheBitmap() {
-        assertTrue(store.save("uri-a", bitmap(300, 150, Color.RED))) // under the cap, stored as-is
+        assertTrue(store.save("uri-a", bitmap(300, 150, Color.RED), "v1")) // under the cap, stored as-is
         val loaded = store.load("uri-a", targetPx = 320)!!
         assertEquals(300, loaded.width)
         assertEquals(150, loaded.height)
@@ -58,7 +58,7 @@ class ThumbnailStoreTest {
 
     @Test
     fun saveCapsTheLongSideAtTheStoreMaximum() {
-        assertTrue(store.save("uri-b", bitmap(2048, 1024, Color.GREEN)))
+        assertTrue(store.save("uri-b", bitmap(2048, 1024, Color.GREEN), "v1"))
         val loaded = store.load("uri-b", targetPx = 320)!!
         assertEquals(ThumbnailStore.MAX_LONG_SIDE, loaded.width)
         assertEquals(ThumbnailStore.MAX_LONG_SIDE / 2, loaded.height)
@@ -66,7 +66,7 @@ class ThumbnailStoreTest {
 
     @Test
     fun loadSamplesDownToTheTarget() {
-        assertTrue(store.save("uri-c", bitmap(512, 256, Color.BLUE), maxLongSide = 512)) // stored larger on purpose
+        assertTrue(store.save("uri-c", bitmap(512, 256, Color.BLUE), "v1", maxLongSide = 512)) // stored larger on purpose
         val loaded = store.load("uri-c", targetPx = 100)!!
         assertEquals(128, loaded.width) // sample size 4 keeps the long side at or above 100
         assertEquals(64, loaded.height)
@@ -99,5 +99,36 @@ class ThumbnailStoreTest {
         assertTrue(store.has("uri-2"))
         store.clear()
         assertFalse(store.has("uri-2"))
+    }
+
+    @Test
+    fun aThumbnailIsCurrentOnlyForTheVersionItWasRenderedFrom() {
+        assertTrue(store.save("uri-v", bitmap(100, 50, Color.RED), "edit-1"))
+        assertEquals("edit-1", store.version("uri-v"))
+        assertEquals(100, store.loadCurrent("uri-v", 320, "edit-1")!!.width)
+        assertEquals(100, store.loadCurrent("uri-v", 320, "other", "edit-1")!!.width)
+        assertNull(store.loadCurrent("uri-v", 320, "edit-2")) // the sidecar changed since: stale
+        assertTrue(store.save("uri-v", bitmap(80, 40, Color.BLUE), "edit-2"))
+        assertNull(store.loadCurrent("uri-v", 320, "edit-1"))
+        assertEquals(80, store.loadCurrent("uri-v", 320, "edit-2")!!.width)
+    }
+
+    @Test
+    fun aThumbnailWithoutAVersionIsNeverCurrent() {
+        assertTrue(store.saveBytes("uri-old", byteArrayOf(1))) // stored before versions existed
+        assertNull(store.version("uri-old"))
+        assertTrue(store.save("uri-v", bitmap(100, 50, Color.RED), "edit-1"))
+        assertTrue(store.saveBytes("uri-v", byteArrayOf(2))) // overwritten without a version: the old one is dropped
+        assertNull(store.version("uri-v"))
+        assertNull(store.loadCurrent("uri-v", 320, "edit-1"))
+    }
+
+    @Test
+    fun deleteDropsTheVersionToo() {
+        assertTrue(store.save("uri-d", bitmap(100, 50, Color.RED), "edit-1"))
+        assertTrue(store.delete("uri-d"))
+        assertNull(store.version("uri-d"))
+        assertTrue(store.saveBytes("uri-d", byteArrayOf(1)))
+        assertNull(store.version("uri-d"))
     }
 }

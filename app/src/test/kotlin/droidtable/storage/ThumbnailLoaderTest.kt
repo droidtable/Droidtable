@@ -70,7 +70,7 @@ class ThumbnailLoaderTest {
     @Test
     fun decodesTheEmbeddedPreviewAndRotatesItByItsOrientation() {
         provider.add("IMG_1.CR2", raw(jpeg(400, 200), orientation = 6))
-        val bitmap = runBlocking { loader.load(uri("IMG_1.CR2")) }
+        val bitmap = runBlocking { loader.load(uri("IMG_1.CR2")).bitmap }
         assertNotNull(bitmap)
         assertEquals(200, bitmap!!.width)
         assertEquals(400, bitmap.height)
@@ -79,7 +79,7 @@ class ThumbnailLoaderTest {
     @Test
     fun keepsAnUprightPreviewAsIs() {
         provider.add("IMG_2.CR2", raw(jpeg(400, 200), orientation = 1))
-        val bitmap = runBlocking { loader.load(uri("IMG_2.CR2")) }!!
+        val bitmap = runBlocking { loader.load(uri("IMG_2.CR2")).bitmap }!!
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
     }
@@ -87,61 +87,66 @@ class ThumbnailLoaderTest {
     @Test
     fun readsLargePreviewsAtReducedSize() {
         provider.add("IMG_3.CR2", raw(jpeg(1600, 800), orientation = 1))
-        val bitmap = runBlocking { loader.load(uri("IMG_3.CR2")) }!!
+        val bitmap = runBlocking { loader.load(uri("IMG_3.CR2")).bitmap }!!
         assertEquals(400, bitmap.width) // sample size 4 keeps the long side at or above 320
         assertEquals(200, bitmap.height)
     }
 
+    private fun altered(version: String) = EditState(altered = true, version = version)
+
     @Test
-    fun versionsOfOneImageKeepTheirOwnThumbnailsAndFallBackToTheSharedImage() {
+    fun versionsOfOneImageKeepTheirOwnRendersAndShowTheSharedImageUntilRendered() {
         provider.add("IMG_5.CR2", raw(jpeg(400, 200), orientation = 1))
         val image = uri("IMG_5.CR2")
         val duplicate = uri("IMG_5_01.CR2.xmp")
-        // the primary's saved edit
+        // the primary's render of its edit
         val edited = Bitmap.createBitmap(300, 150, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        assertTrue(storeLoader.save(image, edited))
-        // a duplicate without its own thumbnail shows the image's embedded preview, not the primary's edit
-        val fromImage = runBlocking { storeLoader.load(duplicate, source = image) }!!
-        assertEquals(400, fromImage.width)
-        // its own saved edit then wins, and the primary keeps its thumbnail
+        assertTrue(storeLoader.save(image, edited, "primary"))
+        // an edited duplicate without its own render shows the image's embedded preview and asks for a render
+        val pending = runBlocking { storeLoader.load(duplicate, source = image, edit = altered("dup")) }
+        assertEquals(400, pending.bitmap!!.width)
+        assertTrue(pending.needsRender)
+        // its own render then wins, and the primary keeps its thumbnail
         val dupEdit = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
-        assertTrue(storeLoader.save(duplicate, dupEdit))
-        assertEquals(200, runBlocking { storeLoader.load(duplicate, source = image) }!!.width)
-        assertEquals(300, runBlocking { storeLoader.load(image) }!!.width)
-        // a new duplicate with the copied edits starts with the source's thumbnail
+        assertTrue(storeLoader.save(duplicate, dupEdit, "dup"))
+        assertEquals(200, runBlocking { storeLoader.load(duplicate, source = image, edit = altered("dup")).bitmap }!!.width)
+        assertEquals(300, runBlocking { storeLoader.load(image, edit = altered("primary")).bitmap }!!.width)
+        // a new duplicate with a byte-identical sidecar starts with the source's render and its version
         val second = uri("IMG_5_02.CR2.xmp")
         assertTrue(storeLoader.copy(image, second))
-        assertEquals(300, runBlocking { storeLoader.load(second, source = image) }!!.width)
+        val copied = runBlocking { storeLoader.load(second, source = image, edit = altered("primary")) }
+        assertEquals(300, copied.bitmap!!.width)
+        assertFalse(copied.needsRender)
         assertFalse(storeLoader.copy(uri("none.CR2"), uri("x.xmp")))
         assertTrue(storeLoader.invalidate(second))
-        assertEquals(400, runBlocking { storeLoader.load(second, source = image) }!!.width)
+        assertEquals(400, runBlocking { storeLoader.load(second, source = image, edit = altered("primary")).bitmap }!!.width)
     }
 
     @Test
     fun theSecondLoadComesFromTheCache() {
         provider.add("IMG_4.CR2", raw(jpeg(400, 200), orientation = 1))
-        val first = runBlocking { loader.load(uri("IMG_4.CR2")) }
+        val first = runBlocking { loader.load(uri("IMG_4.CR2")).bitmap }
         provider.root.resolve("IMG_4.CR2").delete()
-        assertSame(first, runBlocking { loader.load(uri("IMG_4.CR2")) })
+        assertSame(first, runBlocking { loader.load(uri("IMG_4.CR2")).bitmap })
     }
 
     @Test
     fun filesWithoutAUsablePreviewGiveNothing() {
         provider.add("notes.CR2", ByteArray(2000) { 7 })
         provider.add("cr3.CR3", ByteArray(64).also { "ftypcrx ".toByteArray().copyInto(it, 4) })
-        assertNull(runBlocking { loader.load(uri("notes.CR2")) })
-        assertNull(runBlocking { loader.load(uri("cr3.CR3")) })
-        assertNull(runBlocking { loader.load(uri("missing.CR2")) })
+        assertNull(runBlocking { loader.load(uri("notes.CR2")).bitmap })
+        assertNull(runBlocking { loader.load(uri("cr3.CR3")).bitmap })
+        assertNull(runBlocking { loader.load(uri("missing.CR2")).bitmap })
     }
 
     @Test
     fun decodesNonRawJpegAtReducedSizeAndCachesIt() {
         provider.add("photo.jpg", jpeg(1600, 800))
-        val bitmap = runBlocking { loader.load(uri("photo.jpg"), isRaw = false) }!!
+        val bitmap = runBlocking { loader.load(uri("photo.jpg"), isRaw = false).bitmap }!!
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
         provider.root.resolve("photo.jpg").delete()
-        assertSame(bitmap, runBlocking { loader.load(uri("photo.jpg"), isRaw = false) })
+        assertSame(bitmap, runBlocking { loader.load(uri("photo.jpg"), isRaw = false).bitmap })
     }
 
     @Test
@@ -149,7 +154,7 @@ class ThumbnailLoaderTest {
         val source = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val bytes = ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         provider.add("photo.png", bytes)
-        val bitmap = runBlocking { loader.load(uri("photo.png"), isRaw = false) }!!
+        val bitmap = runBlocking { loader.load(uri("photo.png"), isRaw = false).bitmap }!!
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
         assertEquals(Color.BLUE, bitmap.getPixel(0, 0))
@@ -158,22 +163,57 @@ class ThumbnailLoaderTest {
     @Test
     fun unreadableNonRawImagesGiveAPlaceholder() {
         provider.add("bad.png", byteArrayOf(1, 2, 3))
-        assertNull(runBlocking { loader.load(uri("bad.png"), isRaw = false) })
-        assertNull(runBlocking { loader.load(uri("missing.jpg"), isRaw = false) })
+        assertNull(runBlocking { loader.load(uri("bad.png"), isRaw = false).bitmap })
+        assertNull(runBlocking { loader.load(uri("missing.jpg"), isRaw = false).bitmap })
     }
 
     @Test
-    fun aStoredThumbnailWinsOverTheEmbeddedPreview() {
+    fun anAlteredPhotoShowsItsCurrentRender() {
         provider.add("IMG_5.CR2", raw(jpeg(400, 200), orientation = 1)) // embedded preview is red
         val uri = uri("IMG_5.CR2")
         val edited = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        assertTrue(storeLoader.save(uri, edited))
-        val loaded = runBlocking { storeLoader.load(uri) }!!
-        assertEquals(120, loaded.width)
-        assertEquals(80, loaded.height)
-        val pixel = loaded.getPixel(60, 40)
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
+        val loaded = runBlocking { storeLoader.load(uri, edit = altered("edit-1")) }
+        assertFalse(loaded.needsRender)
+        assertEquals(120, loaded.bitmap!!.width)
+        assertEquals(80, loaded.bitmap!!.height)
+        val pixel = loaded.bitmap!!.getPixel(60, 40)
         assertTrue(Color.blue(pixel) > 200)
         assertTrue(Color.red(pixel) < 60)
+    }
+
+    @Test
+    fun aRenderOfAnOlderSidecarIsStaleAndAsksForANewOne() {
+        provider.add("IMG_9.CR2", raw(jpeg(400, 200), orientation = 1))
+        val uri = uri("IMG_9.CR2")
+        val edited = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
+        // desktop darktable changed the sidecar since: the embedded preview shows until the new render is stored
+        val stale = runBlocking { storeLoader.load(uri, edit = altered("edit-2")) }
+        assertEquals(400, stale.bitmap!!.width)
+        assertTrue(stale.needsRender)
+        assertTrue(storeLoader.save(uri, edited, "edit-2"))
+        assertFalse(runBlocking { storeLoader.load(uri, edit = altered("edit-2")) }.needsRender)
+    }
+
+    @Test
+    fun anUnalteredPhotoShowsTheEmbeddedPreviewLikeDarktable() {
+        provider.add("IMG_10.CR2", raw(jpeg(400, 200), orientation = 1))
+        val uri = uri("IMG_10.CR2")
+        // a render stored while the photo was edited; the edit was reset since (only the auto-applied history)
+        val edited = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
+        val loaded = runBlocking { storeLoader.load(uri, edit = EditState(altered = false, version = "reset")) }
+        assertEquals(400, loaded.bitmap!!.width)
+        assertFalse(loaded.needsRender)
+    }
+
+    @Test
+    fun anEditedJpegAsksForARenderAndShowsTheFileMeanwhile() {
+        provider.add("photo.jpg", jpeg(400, 200))
+        val loaded = runBlocking { storeLoader.load(uri("photo.jpg"), isRaw = false, edit = altered("jpeg-edit")) }
+        assertEquals(400, loaded.bitmap!!.width)
+        assertTrue(loaded.needsRender)
     }
 
     @Test
@@ -181,27 +221,31 @@ class ThumbnailLoaderTest {
         provider.add("IMG_8.CR2", raw(jpeg(400, 200), orientation = 1)) // embedded preview is red
         val uri = uri("IMG_8.CR2")
         val edited = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        assertTrue(storeLoader.save(uri, edited))
-        assertEquals(120, runBlocking { storeLoader.load(uri) }!!.width) // the stored (edited) thumbnail wins
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
+        assertEquals(120, runBlocking { storeLoader.load(uri, edit = altered("edit-1")).bitmap }!!.width) // the render wins
         assertTrue(storeLoader.invalidate(uri))
         assertFalse(store.has(uri))
-        val loaded = runBlocking { storeLoader.load(uri) }!!
-        assertEquals(400, loaded.width) // back to the embedded preview
-        assertEquals(200, loaded.height)
-        assertTrue(Color.red(loaded.getPixel(200, 100)) > 200)
+        val loaded = runBlocking { storeLoader.load(uri, edit = altered("edit-1")) }
+        assertEquals(400, loaded.bitmap!!.width) // back to the embedded preview, and a render is wanted again
+        assertEquals(200, loaded.bitmap!!.height)
+        assertTrue(loaded.needsRender)
+        assertTrue(Color.red(loaded.bitmap!!.getPixel(200, 100)) > 200)
         assertFalse(storeLoader.invalidate(uri)) // nothing stored anymore
     }
 
     @Test
-    fun aRawWithoutAnEmbeddedPreviewGetsItsThumbnailFromTheStore() {
-        provider.add("phone.DNG", ByteArray(2000) { 7 }) // no JPEG inside, like the Fairphone DNGs
+    fun aRawWithoutAnEmbeddedPreviewGetsItsThumbnailFromARender() {
+        provider.add("phone.DNG", ByteArray(2000) { 7 }) // no JPEG inside and no CFA data, like a CR3 today
         val uri = uri("phone.DNG")
-        assertNull(runBlocking { storeLoader.load(uri) }) // placeholder until something is stored
-        val edited = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
-        assertTrue(storeLoader.save(uri, edited))
-        val loaded = runBlocking { storeLoader.load(uri) }!!
-        assertEquals(100, loaded.width)
-        assertEquals(Color.GREEN and 0xF8F8F8, loaded.getPixel(50, 50) and 0xF8F8F8) // JPEG is lossy
+        val first = runBlocking { storeLoader.load(uri) }
+        assertNull(first.bitmap) // placeholder until the engine render is stored
+        assertTrue(first.needsRender)
+        val rendered = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        assertTrue(storeLoader.save(uri, rendered, EditState.NO_SIDECAR))
+        val loaded = runBlocking { storeLoader.load(uri) }
+        assertFalse(loaded.needsRender)
+        assertEquals(100, loaded.bitmap!!.width)
+        assertEquals(Color.GREEN and 0xF8F8F8, loaded.bitmap!!.getPixel(50, 50) and 0xF8F8F8) // JPEG is lossy
     }
 
     @Test
@@ -209,9 +253,9 @@ class ThumbnailLoaderTest {
         provider.add("IMG_6.CR2", raw(jpeg(400, 200), orientation = 1))
         val uri = uri("IMG_6.CR2")
         val edited = Bitmap.createBitmap(90, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
-        assertTrue(storeLoader.save(uri, edited))
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
         provider.root.resolve("IMG_6.CR2").delete() // even with the source gone, the stored thumbnail loads
-        val loaded = runBlocking { storeLoader.load(uri) }!!
+        val loaded = runBlocking { storeLoader.load(uri, edit = altered("edit-1")).bitmap }!!
         assertEquals(90, loaded.width)
         assertEquals(60, loaded.height)
     }
@@ -219,7 +263,7 @@ class ThumbnailLoaderTest {
     @Test
     fun withoutAStoredThumbnailTheEmbeddedPreviewIsStillUsed() {
         provider.add("IMG_7.CR2", raw(jpeg(400, 200), orientation = 1))
-        val bitmap = runBlocking { storeLoader.load(uri("IMG_7.CR2")) }!!
+        val bitmap = runBlocking { storeLoader.load(uri("IMG_7.CR2")).bitmap }!!
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
     }
@@ -278,23 +322,29 @@ class ThumbnailLoaderTest {
     fun aRawWithoutAnEmbeddedJpegIsDemosaicedFromItsCfaAndStored() {
         provider.add("phone.DNG", cfaRaw(16, 12))
         val uri = uri("phone.DNG")
-        val bitmap = runBlocking { storeLoader.load(uri) }!!
+        val bitmap = runBlocking { storeLoader.load(uri).bitmap }!!
         assertEquals(8, bitmap.width) // capped at half the raw size
         assertEquals(6, bitmap.height)
+        // a render of the photo's edit lives under the photo's key; the demosaic must not overwrite it
+        val edited = Bitmap.createBitmap(30, 20, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        assertTrue(storeLoader.save(uri, edited, "edit-1"))
         provider.root.resolve("phone.DNG").delete()
-        assertNotNull(runBlocking { storeLoader.load(uri) }) // the second load comes from the store
+        // a new loader (empty memory cache) still gets both from the store
+        val fresh = ThumbnailLoader(ApplicationProvider.getApplicationContext<Context>().contentResolver, targetPx = 320, store = store)
+        assertNotNull(runBlocking { fresh.load(uri).bitmap })
+        assertEquals(30, runBlocking { fresh.load(uri, edit = altered("edit-1")).bitmap }!!.width)
     }
 
     @Test
     fun aCfaRawDecodesEvenWithoutAStore() {
         provider.add("plain.DNG", cfaRaw(16, 12))
-        assertNotNull(runBlocking { loader.load(uri("plain.DNG")) })
+        assertNotNull(runBlocking { loader.load(uri("plain.DNG")).bitmap })
     }
 
     @Test
     fun theEmbeddedPreviewStillWinsOverTheCfaFallback() {
         provider.add("both.CR2", cfaRaw(16, 12, embeddedJpeg = jpeg(400, 200)))
-        val bitmap = runBlocking { storeLoader.load(uri("both.CR2")) }!!
+        val bitmap = runBlocking { storeLoader.load(uri("both.CR2")).bitmap }!!
         assertEquals(400, bitmap.width)
         assertEquals(200, bitmap.height)
     }

@@ -422,6 +422,19 @@ exact-name sidecar pairing for JPEG/PNG as well as RAW. `DarkroomViewModelFilter
 full cached listing when changing filters and retaining filters while a provider refresh discovers a new sidecar.
 `ThumbnailLoaderTest` covers sampled JPEG decoding, PNG colors, caching and unreadable non-RAW placeholders.
 
+**Lighttable thumbnails follow darktable (issue #5, 2026-12-27).** `EditStateTest` covers darktable's
+`dt_image_altered` rule: current hash against basic and auto-applied hashes, a missing current hash, the
+hash-less fallback (enabled non-default modules below `history_end`, basecurve only in display-referred), an
+unreadable sidecar, and the version as a content fingerprint. `EditStateCacheTest` covers reusing a state while the
+listing's size and modification time are unchanged, re-reading after a change, providers without modification
+times, the workflow as part of the state, and the uncached `fresh` read. `ThumbnailStoreTest` covers stored versions
+(current only for the version rendered from, no version = never current, delete drops it). `ThumbnailLoaderTest`
+covers an altered photo's current render, a stale render showing the source image and asking for a render, an
+unaltered photo showing its embedded preview despite a stored render, an edited JPEG asking for a render, per-version
+duplicate renders and byte-identical copies, and the CFA demosaic stored under its own key without overwriting a
+render. `SafPhotoFolderTest` checks the listing's modification time. The view-model wiring (engine render queue,
+pause while the Darkroom is open, refresh on resume) is Compose/engine glue and is checked on the phone.
+
 The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
 (Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom
 render/save/export are still open. Formats listed: existing RAW extensions plus JPG/JPEG/JPE, PNG, TIF/TIFF,

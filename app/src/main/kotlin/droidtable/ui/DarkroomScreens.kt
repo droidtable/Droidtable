@@ -168,10 +168,16 @@ fun DroidtableApp(model: DarkroomViewModel) {
 fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: Modifier = Modifier) {
     val appContext = LocalContext.current
     var filterOpen by remember { mutableStateOf(false) }
-    // re-check the phone's blue light filter when the Lighttable is composed and when the app resumes
+    // re-check the phone's blue light filter when the Lighttable is composed and when the app resumes; list the
+    // folder again on resume too, so sidecars changed outside the app (desktop, sync) get fresh thumbnails
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.refreshDisplayFilter() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                model.refreshDisplayFilter()
+                model.refresh()
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         model.refreshDisplayFilter()
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -281,9 +287,8 @@ private fun LighttableContent(model: DarkroomViewModel, onChooseFolder: () -> Un
 @Composable
 private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Boolean, onClick: () -> Unit) {
     val thumbnail by produceState<Bitmap?>(null, photo.thumbnailKey, model.thumbnailRevision) {
+        // the view model picks the source image or a render and starts the render a tile still needs (issue #5)
         value = model.thumbnail(photo)
-        // placeholder: a RAW without any decodable preview gets a small engine render stored for next time
-        if (value == null) model.ensureThumbnail(photo)
     }
     val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
     var menu by remember { mutableStateOf(false) }

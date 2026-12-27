@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.storage
 
-/** One entry of a folder listing; [uri] is opaque to this class (a content URI string on Android). */
-data class FolderEntry(val name: String, val uri: String, val size: Long? = null, val isDirectory: Boolean = false)
+/**
+ * One entry of a folder listing; [uri] is opaque to this class (a content URI string on Android). [lastModified]
+ * (milliseconds, `null` when the provider does not report it) lets the Lighttable notice a sidecar that changed
+ * outside the app.
+ */
+data class FolderEntry(
+    val name: String,
+    val uri: String,
+    val size: Long? = null,
+    val isDirectory: Boolean = false,
+    val lastModified: Long? = null,
+)
 
 /** An image and the sidecar next to it, if there is one. [raw] is also used for non-RAW source images. */
 data class PhotoItem(val raw: FolderEntry, val sidecar: FolderEntry?) {

@@ -36,6 +36,8 @@ import droidtable.settings.Workflow
 import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.Duplicates
 import droidtable.storage.EditOutcome
+import droidtable.storage.EditState
+import droidtable.storage.EditStateCache
 import droidtable.storage.EngineSidecarStager
 import droidtable.storage.ExternalOpen
 import droidtable.storage.FilePrivateBackups
@@ -63,6 +65,7 @@ import droidtable.storage.SidecarSaveFlow
 import droidtable.storage.SidecarStore
 import droidtable.storage.ThumbnailLoader
 import droidtable.storage.ThumbnailStore
+import droidtable.storage.XmpCanonical
 import java.io.File
 import java.io.IOException
 import java.util.Collections
@@ -76,6 +79,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 sealed interface DarkroomPreview {
@@ -207,6 +212,16 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private val scheduler = PreviewScheduler(viewModelScope) { renderLatest() }
     private val thumbnailStore = ThumbnailStore(File(application.filesDir, "thumbnails"))
     private val thumbnails = ThumbnailLoader(application.contentResolver, store = thumbnailStore)
+    /** The Lighttable's edit state per photo (issue #5): which thumbnails need a render, and whether a render is stale. */
+    private val editStates = EditStateCache { sidecar ->
+        try {
+            application.contentResolver.openInputStream(Uri.parse(sidecar.uri))?.use { input ->
+                input.readNBytes(XmpCanonical.MAX_SIDECAR_BYTES + 1).takeIf { it.size <= XmpCanonical.MAX_SIDECAR_BYTES }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
     private val folderStore: FolderStore = PrefsFolderStore(application)
     private val exportStore: ExportSettingsStore =
         PreferencesExportSettingsStore(application.getSharedPreferences("export", Application.MODE_PRIVATE))
@@ -906,55 +921,66 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * The Lighttable thumbnail of [photo]: the stored darkroom render when one was saved, else the RAW's embedded
-     * preview; `null` if neither exists. The tiles key their load on [thumbnailRevision], so a freshly stored
-     * thumbnail shows up without any other refresh.
+     * The Lighttable thumbnail of [photo], chosen like darktable (issue #5): the source image (embedded preview,
+     * or the file itself for non-RAWs) while the photo is unaltered, a stored engine render of its current sidecar
+     * once it is altered. When no current render exists yet the source image shows and a render is started; the
+     * tiles key their load on [thumbnailRevision], so the render shows up without any other refresh.
      */
     suspend fun thumbnail(photo: PhotoItem): Bitmap? {
-        val bitmap = thumbnails.load(photo.thumbnailKey, isRaw = PhotoFolder.isRaw(photo.raw.name), source = photo.raw.uri)
-        // a duplicate has its own history: without a stored render of it the image's embedded preview would show
-        // the unedited photo, so it is rendered once with its sidecar (also repairs versions saved while all
-        // versions shared one thumbnail)
-        if (photo.isDuplicate && !thumbnails.hasStored(photo.thumbnailKey)) ensureThumbnail(photo)
-        return bitmap
+        val edit = withContext(Dispatchers.IO) { editStates.stateOf(photo, displayReferred()) }
+        val loaded = thumbnails.load(photo.thumbnailKey, isRaw = PhotoFolder.isRaw(photo.raw.name), source = photo.raw.uri, edit = edit)
+        if (loaded.needsRender) ensureThumbnail(photo, edit)
+        return loaded.bitmap
     }
+
+    private fun displayReferred() = workflow == Workflow.DISPLAY_REFERRED
 
     /** Bumped whenever a new thumbnail is stored; the Lighttable tiles key their load on it. */
     var thumbnailRevision by mutableStateOf(0)
         private set
     /** True when a save is waiting for its render to finish before the thumbnail is stored. */
     private var thumbnailSavePending = false
-    /** RAW URIs whose lighttable thumbnail the engine is currently rendering (the tier-2 fallback). */
+    /** Thumbnail key + sidecar version whose render the engine is currently running. */
     private val generatingThumbnails = HashSet<String>()
-    /** Thumbnail keys whose engine render failed; not retried in this run (every stored thumbnail re-asks all tiles). */
+    /** Thumbnail key + sidecar version whose engine render failed; not retried in this run. */
     private val failedThumbnails = HashSet<String>()
+    /** Lighttable renders run one at a time, so a folder of edited photos never floods the engine. */
+    private val thumbnailRenders = Semaphore(1)
 
     /**
-     * Tier-2 thumbnail for a RAW tile that showed a placeholder (no stored thumbnail, no embedded preview, not an
-     * uncompressed CFA raw): renders a small preview through the engine with the saved sidecar applied, then stores
-     * it, so the tile fills in when [thumbnailRevision] bumps. One render at a time per photo; non-RAWs and
-     * already-running photos are skipped.
+     * Renders [photo] through the engine with its sidecar (or the defaults) applied and stores the result as its
+     * thumbnail for [edit]'s version, so the tile fills in when [thumbnailRevision] bumps. A render whose sidecar
+     * changed while it ran is not stored (the next tile load asks again for the new version). One render at a time
+     * per photo and version; a failed one is not retried in this run.
      */
-    fun ensureThumbnail(photo: PhotoItem) {
-        if (!PhotoFolder.isRaw(photo.raw.name)) return
-        // the render applies this version's sidecar, so it is stored under the version's own key
-        val uri = photo.thumbnailKey
+    private fun ensureThumbnail(photo: PhotoItem, edit: EditState) {
+        val key = photo.thumbnailKey
+        val job = key + "\u0000" + edit.version
         synchronized(generatingThumbnails) {
-            if (uri in generatingThumbnails || uri in failedThumbnails) return
-            generatingThumbnails += uri
+            if (job in generatingThumbnails || job in failedThumbnails) return
+            generatingThumbnails += job
         }
         viewModelScope.launch {
             try {
                 val stored = withContext(Dispatchers.IO) {
-                    val bitmap = renderSmallThumbnail(photo) ?: return@withContext false
-                    thumbnails.save(uri, bitmap)
+                    val bitmap = thumbnailRenders.withPermit {
+                        // the Darkroom's own renders come first: wait while a photo is open
+                        while (current != null) delay(THUMBNAIL_RENDER_PAUSE_MS)
+                        renderSmallThumbnail(photo)
+                    } ?: return@withContext false
+                    if (editStates.fresh(photo, displayReferred()).version != edit.version) return@withContext null
+                    thumbnails.save(key, bitmap, edit.version)
                 }
-                if (stored) thumbnailRevision++ else synchronized(generatingThumbnails) { failedThumbnails += uri }
+                when (stored) {
+                    true -> thumbnailRevision++
+                    false -> synchronized(generatingThumbnails) { failedThumbnails += job }
+                    null -> Unit
+                }
             } catch (_: Exception) {
-                // the placeholder (or the embedded preview) simply stays
-                synchronized(generatingThumbnails) { failedThumbnails += uri }
+                // the source image (or the placeholder) simply stays
+                synchronized(generatingThumbnails) { failedThumbnails += job }
             } finally {
-                synchronized(generatingThumbnails) { generatingThumbnails -= uri }
+                synchronized(generatingThumbnails) { generatingThumbnails -= job }
             }
         }
     }
@@ -1004,8 +1030,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val photo = current ?: return
         val ready = preview as? DarkroomPreview.Ready ?: return
         viewModelScope.launch {
-            // compressing and writing the JPEG must not run on the main thread
-            val stored = withContext(Dispatchers.IO) { thumbnails.save(photo.thumbnailKey, ready.bitmap) }
+            // compressing and writing the JPEG must not run on the main thread; the version is the saved sidecar's
+            val stored = withContext(Dispatchers.IO) {
+                thumbnails.save(photo.thumbnailKey, ready.bitmap, editStates.fresh(photo, displayReferred()).version)
+            }
             if (stored && model != null && current?.key == photo.key) thumbnailRevision++
         }
     }
@@ -1022,6 +1050,8 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             folderPhotos = items
             val openKey = current?.key
             if (openKey != null) items.firstOrNull { it.key == openKey }?.let { current = it }
+            // tiles re-check their edit state: a sidecar changed outside the app gets a new thumbnail (issue #5)
+            thumbnailRevision++
         }.onFailure { message = "Cannot read the folder: ${it.message}" }
     }
 
@@ -2835,10 +2865,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             message = report.message
             if (report.published) {
                 createsSidecar = false
+                // The first save creates the XMP: the open photo must point at it before the next save, and before
+                // the thumbnail below records the version of the sidecar it shows.
+                reloadListing()
                 // the saved edits may change the image completely: store the rendered preview as the thumbnail
                 captureThumbnailAfterSave()
-                // The first save creates the XMP: the open photo must point at it before the next save.
-                reloadListing()
             }
             showPanels(m)
             busy = false
@@ -3053,8 +3084,10 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         /** The zoomed view waits this long after the last pinch or pan before it renders (desktop: on gesture end). */
         const val ZOOM_SETTLE_MILLIS = 200L
         const val ZOOM_POLL_MILLIS = 50L
-        /** Lighttable fallback renders are stored at the tile size, so render no larger than that plus headroom. */
+        /** Lighttable renders are stored at the tile size, so render no larger than that plus headroom. */
         const val THUMBNAIL_RENDER_MAX_DIMENSION = 512
+        /** How often a waiting Lighttable render checks whether the Darkroom has closed. */
+        const val THUMBNAIL_RENDER_PAUSE_MS = 300L
         /** Full-size exports with high quality resampling take far longer than previews. */
         const val EXPORT_TIMEOUT_MILLIS = 15 * 60 * 1000L
     }

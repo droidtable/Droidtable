@@ -46,6 +46,8 @@ class SafPhotoFolderTest {
         val entries = folder.list()
         assertEquals(listOf("IMG_1.CR2", "IMG_1.CR2.xmp", "IMG_2.CR2", "readme.txt"), entries.map { it.name })
         assertEquals(3L, entries.first { it.name == "IMG_1.CR2" }.size)
+        // the modification time lets the Lighttable notice a sidecar changed outside the app (issue #5)
+        assertEquals(provider.root.resolve("IMG_1.CR2.xmp").lastModified(), entries.first { it.name == "IMG_1.CR2.xmp" }.lastModified)
         val items = PhotoFolder.items(entries)
         assertEquals(listOf("IMG_1.CR2", "IMG_2.CR2"), items.map { it.raw.name })
         assertEquals("IMG_1.CR2.xmp", items[0].sidecar?.name)

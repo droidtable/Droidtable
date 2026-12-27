@@ -16,15 +16,19 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+/** A Lighttable tile's image and whether the engine still has to render the photo for it (issue #5). */
+class LoadedThumbnail(val bitmap: Bitmap?, val needsRender: Boolean)
+
 /**
- * Lighttable thumbnails. A thumbnail saved through [save] (the darkroom's Save writes the rendered preview into
- * [store]) wins over everything: saved edits can change the image completely, and a RAW without an embedded
- * preview only ever gets a thumbnail this way. Otherwise RAW files are read from the embedded preview JPEG that
- * [EmbeddedPreview] finds, decoded at a reduced size and rotated by its orientation — no engine render, so a
- * folder of photos shows quickly. A RAW with no embedded JPEG but an uncompressed CFA image (many phone DNGs)
- * is demosaiced directly by [CfaPreview] and stored, so it shows up like any other photo. Decoded thumbnails are
- * kept in memory; a RAW with no usable preview is remembered and shows a placeholder. Non-RAW images use
- * Android's sampled, orientation-aware decoder; formats it cannot decode show a placeholder.
+ * Lighttable thumbnails, chosen like darktable's mipmap cache (`_init_8`): an unaltered photo ([EditState.altered]
+ * false) shows its source image — the embedded preview JPEG that [EmbeddedPreview] finds in a RAW, decoded at a
+ * reduced size and rotated by its orientation, or a non-RAW file through Android's sampled, orientation-aware
+ * decoder — so a folder of photos shows quickly. An altered photo shows an engine render of its edit, stored in
+ * [store] together with the sidecar version it was rendered from; until a current render exists (none yet, or the
+ * sidecar changed since) the tile shows the source image and [LoadedThumbnail.needsRender] asks for a render. An
+ * unaltered RAW without a usable preview uses a stored render as well (the engine renders its defaults). A RAW with
+ * no embedded JPEG but an uncompressed CFA image (many phone DNGs) is demosaiced directly by [CfaPreview] and stored
+ * under its own source key, tagged [CFA_VERSION]. Decoded thumbnails are kept in memory per version.
  * The JPEG selection and orientation rules are JVM-tested in EmbeddedPreviewTest; the Bitmap work is tested with
  * Robolectric in ThumbnailLoaderTest.
  */
@@ -41,27 +45,47 @@ class ThumbnailLoader(
     private val gate = Semaphore(2)
 
     /**
-     * The thumbnail stored under [key] when there is one, else the source's own (decoded from [source], the image
-     * file; it defaults to [key] — a duplicate's key is its sidecar, its source the shared RAW) — or `null` when
-     * neither decodes.
+     * The tile image of the photo stored under [key] whose image file is [source] (it defaults to [key] — a
+     * duplicate's key is its sidecar, its source the shared RAW) in edit state [edit]: see the class comment.
      */
-    suspend fun load(key: String, isRaw: Boolean = true, source: String = key): Bitmap? {
-        cache.get(key)?.let { return it }
-        if (synchronized(withoutPreview) { key in withoutPreview }) return null
-        val decoded = withContext(Dispatchers.IO) { gate.withPermit { store?.load(key, targetPx) ?: decode(Uri.parse(source), isRaw) } }
-        if (decoded != null) cache.put(key, decoded) else synchronized(withoutPreview) { withoutPreview += key }
+    suspend fun load(key: String, isRaw: Boolean = true, source: String = key, edit: EditState = EditState.UNEDITED): LoadedThumbnail {
+        cache.get(renderKey(key, edit.version))?.let { return LoadedThumbnail(it, needsRender = false) }
+        if (edit.altered) {
+            stored(key, edit.version)?.let { return LoadedThumbnail(it, needsRender = false) }
+            return LoadedThumbnail(sourceImage(source, isRaw), needsRender = true)
+        }
+        sourceImage(source, isRaw)?.let { return LoadedThumbnail(it, needsRender = false) }
+        val stored = stored(key, edit.version)
+        return LoadedThumbnail(stored, needsRender = stored == null)
+    }
+
+    /** The current stored render of [key] for [version], cached in memory; `null` when missing or stale. */
+    private suspend fun stored(key: String, version: String): Bitmap? {
+        val store = store ?: return null
+        val bitmap = withContext(Dispatchers.IO) { gate.withPermit { store.loadCurrent(key, targetPx, version) } } ?: return null
+        cache.put(renderKey(key, version), bitmap)
+        return bitmap
+    }
+
+    /** The image file's own thumbnail (embedded preview, CFA demosaic or Android decode), cached; `null` when none. */
+    private suspend fun sourceImage(source: String, isRaw: Boolean): Bitmap? {
+        val cacheKey = SOURCE_PREFIX + source
+        cache.get(cacheKey)?.let { return it }
+        if (synchronized(withoutPreview) { source in withoutPreview }) return null
+        val decoded = withContext(Dispatchers.IO) { gate.withPermit { decode(Uri.parse(source), isRaw) } }
+        if (decoded != null) cache.put(cacheKey, decoded) else synchronized(withoutPreview) { withoutPreview += source }
         return decoded
     }
 
     /**
-     * Persists [bitmap] as [uri]'s thumbnail (called when the darkroom saves the photo, so the lighttable shows the
-     * edited image, not the factory preview) and makes the next [load] return it. False when there is no [store].
+     * Persists [bitmap] as [uri]'s thumbnail rendered from [version] (the darkroom's save and the Lighttable's
+     * engine renders) and makes the next [load] with that version return it. False when there is no [store].
      */
-    fun save(uri: String, bitmap: Bitmap): Boolean {
+    fun save(uri: String, bitmap: Bitmap, version: String): Boolean {
         // store at the size the lighttable decodes anyway; larger would only cost storage
-        val stored = store?.save(uri, bitmap, maxLongSide = targetPx) ?: return false
-        synchronized(withoutPreview) { withoutPreview -= uri }
-        store.load(uri, targetPx)?.let { cache.put(uri, it) }
+        val stored = store?.save(uri, bitmap, version, maxLongSide = targetPx) ?: return false
+        if (!stored) return false
+        store.load(uri, targetPx)?.let { cache.put(renderKey(uri, version), it) }
         return true
     }
 
@@ -70,43 +94,50 @@ class ThumbnailLoader(
      * used when the sidecar holding the saved edit is deleted. True when a stored file was actually removed.
      */
     fun invalidate(uri: String): Boolean {
-        cache.remove(uri)
-        synchronized(withoutPreview) { withoutPreview -= uri }
+        forget(uri)
         return store?.delete(uri) ?: false
     }
 
     fun hasStored(key: String): Boolean = store?.has(key) ?: false
 
     /**
-     * Gives [to] a copy of [from]'s stored thumbnail (a new duplicate that copies the edits starts with their look);
-     * false when [from] has none.
+     * Gives [to] a copy of [from]'s stored thumbnail and its version (a new duplicate that copies the sidecar byte
+     * for byte has the same version, so the copy is current at once); false when [from] has none.
      */
     fun copy(from: String, to: String): Boolean {
         val bytes = store?.loadBytes(from) ?: return false
-        if (!store.saveBytes(to, bytes)) return false
-        cache.remove(to)
-        synchronized(withoutPreview) { withoutPreview -= to }
+        if (!store.saveBytes(to, bytes, store.version(from))) return false
+        forget(to)
         return true
     }
 
+    private fun forget(key: String) {
+        val prefix = renderKey(key, "")
+        cache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) }
+    }
+
+    private fun renderKey(key: String, version: String) = "$key\u0000$version"
+
     internal fun decode(uri: Uri, isRaw: Boolean = true): Bitmap? = try {
+        // a stored CFA demosaic exists only for a RAW without an embedded JPEG: reuse it without parsing the file
+        val cfaKey = CFA_PREFIX + uri
         if (!isRaw) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetSampleSize(EmbeddedPreview.sampleSize(maxOf(info.size.width, info.size.height), targetPx))
             }
-        } else resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+        } else store?.loadCurrent(cfaKey, targetPx, CFA_VERSION) ?: resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).use { stream ->
                 val source = ChannelSource(stream.channel)
                 val jpeg = EmbeddedPreview.choose(EmbeddedPreview.candidates(source), targetPx)
                 if (jpeg != null) {
                     decodeJpeg(source, jpeg)
                 } else {
-                    // no embedded JPEG (some phone DNGs): demosaic the uncompressed CFA raw itself and keep
-                    // the result in the store, so this RAW gets a thumbnail like any other photo
+                    // no embedded JPEG (some phone DNGs): demosaic the uncompressed CFA raw itself and keep the
+                    // result in the store under the image's own CFA key (it depends only on the file, not on edits)
                     CfaPreview.thumbnail(source, targetPx)?.let { image ->
                         val bitmap = cfaBitmap(image)
-                        store?.save(uri.toString(), bitmap, maxLongSide = targetPx)
+                        store?.save(cfaKey, bitmap, CFA_VERSION, maxLongSide = targetPx)
                         bitmap
                     }
                 }
@@ -151,6 +182,13 @@ class ThumbnailLoader(
             if (mirrored) postScale(-1f, 1f)
         }
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    companion object {
+        /** The version tag of a stored CFA demosaic: it depends only on the image file, never on its edits. */
+        const val CFA_VERSION = "source:cfa"
+        private const val CFA_PREFIX = "cfa:"
+        private const val SOURCE_PREFIX = "source\u0000"
     }
 
     private class ChannelSource(private val channel: java.nio.channels.FileChannel) : ByteSource {

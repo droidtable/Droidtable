@@ -24,6 +24,7 @@ class SafPhotoFolder(private val resolver: ContentResolver, val tree: Uri) {
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val out = mutableListOf<FolderEntry>()
         try {
@@ -36,6 +37,7 @@ class SafPhotoFolder(private val resolver: ContentResolver, val tree: Uri) {
                         uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(),
                         size = if (cursor.isNull(3)) null else cursor.getLong(3),
                         isDirectory = cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                        lastModified = if (cursor.isNull(4)) null else cursor.getLong(4),
                     )
                 }
             } ?: throw IOException("The provider returned no listing")

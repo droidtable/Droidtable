@@ -349,8 +349,9 @@ Complete (2026-10-26).
 
 ### What exists (2026-12-19)
 
-- **Lighttable**: SAF folder browsing with remembered folder, RAW/sidecar pairing, embedded-preview thumbnails
-  (per-duplicate thumbnails), filters (non-RAW, with/without XMP), duplicates, export (JPEG, PNG, TIFF, PDF, PPM, PFM with
+- **Lighttable**: SAF folder browsing with remembered folder, RAW/sidecar pairing, thumbnails chosen like darktable
+  (embedded preview while unaltered, a stored engine render of the current sidecar once altered, re-rendered when the
+  sidecar changes, also outside the app; issue #5, 2026-12-27; per-duplicate thumbnails), filters (non-RAW, with/without XMP), duplicates, export (JPEG, PNG, TIFF, PDF, PPM, PFM with
   darktable's options, remembered), Settings (workflow, display backlight check, About with license texts), display
   color-shift warning, "Open with".
 - **Darkroom**: incremental preview with status line, histogram/waveform/vectorscope (harmony guide), zoom/pan up to
