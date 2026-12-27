@@ -140,11 +140,13 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 - [x] **D1 Unsaved Darkroom edits** (done: leaving the Darkroom by back or "Open with" asks Save, Discard or Cancel, so an export never misses pending edits; `LeaveGuard`, unit-tested; the Compose dialog is untested, manual check in `docs/manual-checks.md`).
   Also warn when leaving the Darkroom (back/close) with unsaved edits — `closePhoto()` currently discards them silently.
-- [ ] **D2 CR3 and other non-TIFF containers** have no thumbnails and no EXIF orientation (rotate/flip disabled while
+- [x] **D2 CR3 and other non-TIFF containers** have no thumbnails and no EXIF orientation (rotate/flip disabled while
   Auto). Canon CR3 is common, so read the CR3 container or say so in the release notes (must for the notes, should
   for the fix). **Fix implemented 2026-12-27 (issue #5, engine dd.55, protocol 22):** files the app's own parser cannot
   read get their preview and orientation from the engine's exiv2 (`dd_host_embedded_preview`, darktable's
-  `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s. Open: the phone check with a CR3 folder.
+  `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s; phone check passed 2026-12-27 (both CR3s
+  show their previews). Owner decision 2026-12-27: no RAW render for small embedded previews and no "use raw file
+  instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
 - [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".
 - [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective".
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
@@ -392,7 +394,7 @@ Complete (2026-10-26).
   hand-written Kotlin layouts).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
-- [ ] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fix implemented, phone check open).
+- [x] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fixed for the next release, issue #5).
 - [ ] **Sharpen and local contrast verified against desktop on the device** (D7).
 - [ ] **Display-referred cleanup** (Decisions): remove "display-referred (legacy)" from the workflow list.
 
