@@ -1185,7 +1185,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         Icon(painterResource(R.drawable.ic_reset), "Reset ${panel.title}", Modifier.size(20.dp))
                     }
                     // darktable's multi-instance menu: new (defaults), duplicate (copy of this instance), delete
-                    Box {
+                    if (panel.switchable) Box {
                         var instanceMenu by remember(panel.id) { mutableStateOf(false) }
                         IconButton(onClick = { instanceMenu = true }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
                             Icon(painterResource(R.drawable.ic_add_instance), "Instances of ${panel.title}", Modifier.size(20.dp))
@@ -1206,7 +1206,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                             )
                         }
                     }
-                    IconButton(onClick = { model.openLabelEditor(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
+                    if (panel.switchable) IconButton(onClick = { model.openLabelEditor(panel.id) }, enabled = panel.available, modifier = Modifier.size(32.dp)) {
                         Icon(painterResource(R.drawable.ic_edit), "Rename ${panel.title}", Modifier.size(20.dp))
                     }
                     if (panel.mask != null) {
@@ -1223,7 +1223,7 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         }
                     }
                     // darktable's power button: on = highlighted like an active mask, off = the plain, dimmed icon
-                    IconToggleButton(
+                    if (panel.switchable) IconToggleButton(
                         checked = panel.on, onCheckedChange = { model.setModuleOn(panel.id, it) }, enabled = panel.available,
                         modifier = Modifier.size(32.dp).semantics { stateDescription = if (panel.on) "On" else "Off" },
                         colors = IconButtonDefaults.iconToggleButtonColors(

@@ -80,6 +80,8 @@ class WorkRequest(
      * [WorkResult.autoValue] carries its EXIF orientation. Leaves an open preview session alone.
      */
     val embeddedPreview: Boolean = false,
+    /** Protocol 23: session info only: answer what the always-on RAW modules' GUIs show (dd_host_image_options). */
+    val imageOptions: Boolean = false,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -123,6 +125,8 @@ class WorkResult(
     val retouchLevels: FloatArray? = null,
     /** Protocol 20: after a normal preview render, the processed image's 1:1 width and height (dd_host_preview_full_size). */
     val fullSize: FloatArray? = null,
+    /** Protocol 23: with [WorkRequest.imageOptions], dd_host_image_options' `key=value` lines. */
+    val imageOptions: String? = null,
 )
 
 /**
@@ -303,6 +307,15 @@ class EngineWorker(
                 }
                 // the other answers (picks, defaults, lens) are about the normal preview
                 applyFocus(current, request)?.let { return it }
+                if (request.imageOptions) {
+                    // protocol 23: what the always-on RAW modules' GUIs show for this image
+                    if (request.defaultsOperation != null || request.pickTarget != null || request.pickBox != null) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid image options request")
+                    }
+                    val options = bridge.imageOptions(current.handle)
+                        ?: return WorkResult(id, EngineOutcome.NATIVE_ERROR, message = "The engine could not report the image options")
+                    return WorkResult(id, EngineOutcome.SUCCESS, imageOptions = options, blendingOps = current.blendingOps)
+                }
                 request.defaultsOperation?.let { op ->
                     // protocol 15: a module's defaults for the open image (its reload_defaults)
                     if (op !in EngineProtocol.EDITABLE_OPERATIONS || request.pickTarget != null || request.pickBox != null ||

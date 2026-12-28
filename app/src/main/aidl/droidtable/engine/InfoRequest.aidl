@@ -81,4 +81,9 @@ parcelable InfoRequest {
     String focusOperation;
     /** Protocol 18: the instance priority (multi_priority) of focusOperation. */
     int focusPriority;
+    /**
+     * Protocol 23: true asks what the GUIs of the always-on RAW modules show for the open image
+     * (dd_host_image_options), delivered as EngineResult.imageOptions.
+     */
+    boolean imageOptions;
 }

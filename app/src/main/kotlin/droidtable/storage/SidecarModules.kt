@@ -376,6 +376,8 @@ object ModuleLayouts {
         /** A fixed-length, zero-terminated UTF-8 string of [stringLength] bytes (lens' camera/lens); read-only display. */
         val string: Boolean = false,
         val stringLength: Int = 0,
+        /** An unsigned 16-bit integer (rawprepare's black levels and white point); edits round to 0..65535. */
+        val uint16: Boolean = false,
     ) {
         /** The enum value of choice [index]. */
         fun choiceValue(index: Int): Int = values?.get(index) ?: index
@@ -1268,6 +1270,140 @@ object ModuleLayouts {
     )
 
     /**
+     * Raw black/white point (rawprepare v2, 32 bytes, darktable 5.6.2 rawprepare.c): crop left/top/right/bottom
+     * (int, 0..12), the four black levels (uint16, 16..22), the white point (uint16, 24) and the flat field mode (int,
+     * 28). Desktop shows the black levels and white point (soft max 16384) and the flat field combobox; the crop
+     * sliders exist only with the hidden `plugins/darkroom/rawprepare/allow_editing_crop` preference, so they are not
+     * offered. Which black levels and whether the flat field show depends on the image ([RawModules]). No blending,
+     * one instance, no on/off button.
+     */
+    const val RP_SIZE = 32
+    private fun rp(offset: Int, id: String, label: String) = Field(
+        "rawprepare", 2, RP_SIZE, offset, id = id, label = label, min = 0f, max = 65535f, neutral = 0f,
+        softMax = 16384f, decimals = 0, uint16 = true,
+    )
+    val RP_BLACK = (0 until 4).map { rp(16 + 2 * it, "rpBlack$it", "Black level $it") }
+    val RP_WHITE = rp(24, "rpWhite", "White point")
+    val RP_FLAT_FIELD = Field(
+        "rawprepare", 2, RP_SIZE, 28, id = "rpFlatField", label = "Flat field correction", min = 0f, max = 1f,
+        neutral = 0f, choices = listOf("disabled", "embedded GainMap"), decimals = 0,
+    )
+    val RAWPREPARE = RP_BLACK + RP_WHITE + RP_FLAT_FIELD
+
+    /**
+     * Demosaic (demosaic v6, 48 bytes, darktable 5.6.2 demosaic.c): match greens (int, 0), edge threshold (4), color
+     * smoothing (int, 8), method (int, 12), LMMSE refine (int, 16), dual threshold (20), capture sharpen radius (24),
+     * contrast sensitivity (28), corner boost (32), iterations (int, 36), sharp center (40) and the capture sharpen
+     * toggle (44). [DM_METHOD] holds desktop's whole method enum in its order; the image's sensor decides which
+     * entries the menu shows ([RawModules.hiddenChoices]), like desktop's four sensor-specific comboboxes.
+     */
+    const val DM_SIZE = 48
+    const val DM_SECTION_CAPTURE = "capture sharpen controls"
+    const val DM_PPG = 0
+    const val DM_AMAZE = 1
+    const val DM_VNG4 = 2
+    const val DM_PASSTHROUGH_MONOCHROME = 3
+    const val DM_PASSTHROUGH_COLOR = 4
+    const val DM_RCD = 5
+    const val DM_LMMSE = 6
+    const val DM_MONO = 7
+    const val DM_XTRANS = 1024
+    const val DM_DUAL = 2048
+    const val DM_MARKESTEIJN = DM_XTRANS or 1
+    const val DM_PASSTHR_MONOX = DM_XTRANS or 3
+    const val DM_PASSTHR_COLORX = DM_XTRANS or 5
+    val DM_METHOD = Field(
+        "demosaic", 6, DM_SIZE, 12, id = "dmMethod", label = "Method", min = 0f, max = 3074f, neutral = DM_RCD.toFloat(),
+        choices = listOf(
+            "PPG", "AMaZE", "VNG4", "RCD", "LMMSE", "RCD (dual)", "AMaZE (dual)", "passthrough (monochrome)",
+            "photosite color (debug)", "VNG", "Markesteijn 1-pass", "Markesteijn 3-pass", "frequency domain chroma",
+            "Markesteijn 3-pass (dual)", "passthrough (monochrome)", "photosite color (debug)", "Monochrome",
+        ),
+        values = listOf(
+            DM_PPG, DM_AMAZE, DM_VNG4, DM_RCD, DM_LMMSE, DM_DUAL or DM_RCD, DM_DUAL or DM_AMAZE, DM_PASSTHROUGH_MONOCHROME,
+            DM_PASSTHROUGH_COLOR, DM_XTRANS, DM_MARKESTEIJN, DM_XTRANS or 2, DM_XTRANS or 4, DM_DUAL or DM_XTRANS or 2,
+            DM_PASSTHR_MONOX, DM_PASSTHR_COLORX, DM_MONO,
+        ),
+        // desktop then flags the image monochrome and reloads it (gui_changed), which the engine does not do
+        unselectable = setOf(DM_PASSTHROUGH_MONOCHROME, DM_PASSTHR_MONOX),
+        decimals = 0,
+    )
+    val DM_DUAL_THRESHOLD = Field("demosaic", 6, DM_SIZE, 20, id = "dmDualThreshold", label = "Dual threshold",
+        min = 0f, max = 1f, neutral = 0.2f, decimals = 2)
+    val DM_MEDIAN_THRESHOLD = Field("demosaic", 6, DM_SIZE, 4, id = "dmMedianThreshold", label = "Edge threshold",
+        min = 0f, max = 1f, neutral = 0f, decimals = 3)
+    val DM_LMMSE_REFINE = Field("demosaic", 6, DM_SIZE, 16, id = "dmLmmseRefine", label = "LMMSE refine",
+        min = 0f, max = 4f, neutral = 1f, choices = listOf("basic", "median", "3x median", "refine & medians", "2x refine + medians"),
+        decimals = 0)
+    val DM_COLOR_SMOOTHING = Field("demosaic", 6, DM_SIZE, 8, id = "dmColorSmoothing", label = "Color smoothing",
+        min = 0f, max = 5f, neutral = 0f, choices = listOf("disabled", "once", "twice", "three times", "four times", "five times"),
+        decimals = 0)
+    val DM_GREEN_EQ = Field("demosaic", 6, DM_SIZE, 0, id = "dmGreenEq", label = "Match greens",
+        min = 0f, max = 3f, neutral = 0f, choices = listOf("disabled", "local average", "full average", "full and local average"),
+        decimals = 0)
+    val DM_CS_ENABLED = Field("demosaic", 6, DM_SIZE, 44, id = "dmCaptureSharpen", label = "Capture sharpen",
+        min = 0f, max = 1f, neutral = 0f, toggle = true, decimals = 0)
+    val DM_CS_ITERATIONS = Field("demosaic", 6, DM_SIZE, 36, id = "dmCsIterations", label = "Iterations",
+        min = 1f, max = 25f, neutral = 8f, integer = true, decimals = 0, section = DM_SECTION_CAPTURE)
+    /** 0 is darktable's "calculate automatically": the pipe derives the radius from the raw data on every run. */
+    val DM_CS_RADIUS = Field("demosaic", 6, DM_SIZE, 24, id = "dmCsRadius", label = "Radius (px)",
+        min = 0f, max = 1.5f, neutral = 0f, decimals = 2, section = DM_SECTION_CAPTURE)
+    val DM_CS_THRESHOLD = Field("demosaic", 6, DM_SIZE, 28, id = "dmCsThreshold", label = "Contrast sensitivity",
+        min = 0f, max = 1f, neutral = 0.4f, decimals = 2, section = DM_SECTION_CAPTURE)
+    val DM_CS_BOOST = Field("demosaic", 6, DM_SIZE, 32, id = "dmCsBoost", label = "Corner boost (px)",
+        min = 0f, max = 1.5f, neutral = 0f, decimals = 2, section = DM_SECTION_CAPTURE)
+    /** bauhaus' "%" format with 0 digits: 0..1 shown as 0..100 %. */
+    val DM_CS_CENTER = Field("demosaic", 6, DM_SIZE, 40, id = "dmCsCenter", label = "Sharp center (%)",
+        min = 0f, max = 1f, neutral = 0f, decimals = 0, displayScale = 100f, section = DM_SECTION_CAPTURE)
+    /** Desktop's gui_init order. */
+    val DEMOSAIC = listOf(
+        DM_METHOD, DM_DUAL_THRESHOLD, DM_MEDIAN_THRESHOLD, DM_LMMSE_REFINE, DM_COLOR_SMOOTHING, DM_GREEN_EQ,
+        DM_CS_ENABLED, DM_CS_ITERATIONS, DM_CS_RADIUS, DM_CS_THRESHOLD, DM_CS_BOOST, DM_CS_CENTER,
+    )
+
+    /**
+     * Input color profile (colorin v7, 1044 bytes, darktable 5.6.2 colorin.c): input profile type (int, 0), its ICC file
+     * name (char[512], 4), intent (int, 516), gamut clipping (int, 520), blue mapping (int, 524), working profile type
+     * (int, 528) and its file name (char[512], 532). The profile comboboxes list darktable's profiles in the order of
+     * its profile registry (colorspaces.c) by `dt_colorspaces_color_profile_type_t`; picking one also clears the file
+     * name, like `_profile_changed`. The image-specific input profiles come from the engine ([RawModules]).
+     */
+    const val CI_SIZE = 1044
+    const val CI_FILE_LENGTH = 512
+    val CI_PROFILE = Field(
+        "colorin", 7, CI_SIZE, 0, id = "ciProfile", label = "Input profile", min = 0f, max = 26f, neutral = 12f,
+        choices = ColorProfiles.INPUT.map { it.second }, values = ColorProfiles.INPUT.map { it.first }, decimals = 0,
+    )
+    val CI_FILENAME = Field("colorin", 7, CI_SIZE, 4, id = "ciFilename", label = "Input profile file", string = true,
+        stringLength = CI_FILE_LENGTH)
+    val CI_WORK = Field(
+        "colorin", 7, CI_SIZE, 528, id = "ciWork", label = "Working profile", min = 0f, max = 26f, neutral = 4f,
+        choices = ColorProfiles.WORK.map { it.second }, values = ColorProfiles.WORK.map { it.first }, decimals = 0,
+    )
+    val CI_WORK_FILENAME = Field("colorin", 7, CI_SIZE, 532, id = "ciWorkFilename", label = "Working profile file",
+        string = true, stringLength = CI_FILE_LENGTH)
+    val CI_NORMALIZE = Field(
+        "colorin", 7, CI_SIZE, 520, id = "ciNormalize", label = "Gamut clipping", min = 0f, max = 4f, neutral = 0f,
+        choices = listOf("off", "sRGB", "Adobe RGB (compatible)", "linear Rec709 RGB", "linear Rec2020 RGB"), decimals = 0,
+    )
+    val COLORIN = listOf(CI_PROFILE, CI_WORK, CI_NORMALIZE)
+
+    /**
+     * Output color profile (colorout v5, 520 bytes, darktable 5.6.2 colorout.c): export profile type (int, 0), its ICC
+     * file name (char[512], 4) and the rendering intent (int, 516). The intent combobox shows only with the
+     * `plugins/lighttable/export/force_lcms2` preference (off by default), so it is not offered. The darkroom always
+     * shows the display profile; this profile applies to exports, as on the desktop.
+     */
+    const val CO_SIZE = 520
+    val CO_PROFILE = Field(
+        "colorout", 5, CO_SIZE, 0, id = "coProfile", label = "Export profile", min = 0f, max = 26f, neutral = 1f,
+        choices = ColorProfiles.OUTPUT.map { it.second }, values = ColorProfiles.OUTPUT.map { it.first }, decimals = 0,
+    )
+    val CO_FILENAME = Field("colorout", 5, CO_SIZE, 4, id = "coFilename", label = "Export profile file", string = true,
+        stringLength = CI_FILE_LENGTH)
+    val COLOROUT = listOf(CO_PROFILE)
+
+    /**
      * AgX (agx v7, 144 bytes, darktable 5.6.2 agx.c dt_iop_agx_params_t): 35 four-byte fields in struct order —
      * look (lift, slope, brightness, saturation, preserve hue), the log mapping (black/white relative exposure,
      * dynamic range scaling), the curve (pivot x/y, contrast, toe/shoulder start and power, gamma, auto gamma,
@@ -1880,7 +2016,7 @@ object ModuleLayouts {
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
         FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC +
-        ATROUS + DIFFUSE
+        ATROUS + DIFFUSE + RAWPREPARE + DEMOSAIC + COLORIN + CI_FILENAME + CI_WORK_FILENAME + COLOROUT + CO_FILENAME
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -2103,7 +2239,8 @@ object ModuleLayouts {
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =
-        setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders", "rasterfile")
+        setOf("temperature", "crop", "ashift", "lens", "cacorrect", "enlargecanvas", "borders", "rasterfile",
+            "rawprepare", "demosaic", "colorin", "colorout")
 
     /**
      * darktable 5.6.2's `IOP_FLAGS_DEPRECATED` modules (`src/develop/imageop.h`): desktop hides them from the
@@ -2156,6 +2293,7 @@ object ModuleLayouts {
         return ByteBuffer.wrap(params).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> if (it.getInt(field.offset) != 0) 1f else 0f
+                field.uint16 -> (it.getShort(field.offset).toInt() and 0xFFFF).toFloat()
                 field.floatChoices != null -> it.getFloat(field.offset)
                 field.choices != null || field.integer -> it.getInt(field.offset).toFloat()
                 field.ucsHue -> ColorHarmonizerMath.ucsToRyb(it.getFloat(field.offset)) * 360f
@@ -2172,6 +2310,7 @@ object ModuleLayouts {
         ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN).let {
             when {
                 field.toggle -> it.putInt(field.offset, if (value >= 0.5f) 1 else 0)
+                field.uint16 -> it.putShort(field.offset, Math.round(value).coerceIn(0, 0xFFFF).toShort())
                 field.floatChoices != null -> it.putFloat(field.offset, field.coerceFloatChoice(value))
                 field.choices != null -> it.putInt(field.offset, field.coerceChoice(value))
                 field.integer -> it.putInt(field.offset, Math.round(value))

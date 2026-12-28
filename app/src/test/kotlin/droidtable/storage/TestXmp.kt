@@ -217,6 +217,25 @@ $masksXml$indent</rdf:Description>
 
     fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
+    /**
+     * The always-on RAW modules as darktable 5.6.2 writes them for a Canon EOS R6 import: rawprepare v2 (black 512, white
+     * 14008, crop 72/38), demosaic v6 (RCD), colorin v7 (standard color matrix, linear Rec2020 working profile) and
+     * colorout v5 (sRGB).
+     */
+    fun rawModuleItems(): List<Item> {
+        fun ints(size: Int, vararg values: Pair<Int, Int>): String {
+            val b = java.nio.ByteBuffer.allocate(size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            values.forEach { (offset, v) -> b.putInt(offset, v) }
+            return b.array().joinToString("") { "%02x".format(it) }
+        }
+        return listOf(
+            Item("rawprepare", 0, "480000002600000000000000000000000002000200020002b836000000000000", modversion = 2),
+            Item("demosaic", 0, "0000000000000000000000000500000001000000cdcc4c3e00000000713d8a3e00000000080000000000000000000000", modversion = 6),
+            Item("colorin", 0, ints(1044, 0 to 11, 528 to 4), modversion = 7),
+            Item("colorout", 0, ints(520, 0 to 1), modversion = 5),
+        )
+    }
+
     /** darktable's "gzNN" + base64 deflate encoding of a blob. */
     fun gz(bytes: ByteArray): String {
         val deflater = Deflater()

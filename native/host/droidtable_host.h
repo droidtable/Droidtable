@@ -114,6 +114,11 @@ typedef enum dd_edit_capability
 #define DD_EDIT_CAPABILITY_EXT_FILMICRGB (1u << 0)
 #define DD_EDIT_CAPABILITY_EXT_ATROUS (1u << 1)
 #define DD_EDIT_CAPABILITY_EXT_DIFFUSE (1u << 2)
+/* the always-on modules of every RAW import (raw black/white point, demosaic, input and output color profile) */
+#define DD_EDIT_CAPABILITY_EXT_RAWPREPARE (1u << 3)
+#define DD_EDIT_CAPABILITY_EXT_DEMOSAIC (1u << 4)
+#define DD_EDIT_CAPABILITY_EXT_COLORIN (1u << 5)
+#define DD_EDIT_CAPABILITY_EXT_COLOROUT (1u << 6)
 
 typedef struct dd_history_report
 {
@@ -181,6 +186,22 @@ DD_API dd_status dd_host_get_history_report(dd_image_handle image,
  * [out_size] must be at least 2048. Requires an open image.
  */
 DD_API dd_status dd_host_blending_operations(dd_image_handle image, char *out, size_t out_size, dd_error *error);
+/**
+ * Protocol 23: what desktop darktable's GUIs of the always-on RAW modules show for the open image, as
+ * "key=value" lines (NUL-terminated). Each value is computed like the module's own gui_update/gui_changed or
+ * profile list does it:
+ *   raw=0|1          rawprepare applies (its "raw" page; otherwise the "only works for the sensors that need it" text)
+ *   demosaic=0|1     demosaic applies (otherwise "not applicable")
+ *   sensor=bayer|xtrans|bayer4|mono   which demosaic method list the image gets (demosaic.c gui_changed)
+ *   monochrome=0|1   rawprepare shows one black level (DT_IMAGE_MONOCHROME or DT_IMAGE_MONOCHROME_BAYER)
+ *   sraw=0|1         rawprepare hides the fourth black level (DT_IMAGE_S_RAW)
+ *   gainmaps=0|1     rawprepare shows "flat field correction" (embedded DNG gain maps apply to the image)
+ *   input=9,10,...   colorin's image-specific input profiles (dt_colorspaces_color_profile_type_t, in its order:
+ *                    embedded ICC, embedded matrix, standard, enhanced, vendor, alternate color matrix)
+ *   labout=0|1       darktable's allow_lab_output: colorout also lists linear XYZ and Lab
+ * [out_size] must be at least 256. Requires an open image.
+ */
+DD_API dd_status dd_host_image_options(dd_image_handle image, char *out, size_t out_size, dd_error *error);
 /* The lens correction defaults of the open image (see dd_lens_defaults): runs the module's
  * reload_defaults, so the EXIF data and the Lensfun database search happen exactly like on the desktop.
  * For a photo without any correction source, found is 0. */

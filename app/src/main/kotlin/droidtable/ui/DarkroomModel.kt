@@ -17,6 +17,9 @@ import droidtable.storage.MaskType
 import droidtable.storage.Masks
 import droidtable.storage.ModuleLayouts
 import droidtable.storage.ImageOrientation
+import droidtable.storage.ImageOptions
+import droidtable.storage.ColorProfiles
+import droidtable.storage.RawModules
 import droidtable.storage.OrientationAction
 import droidtable.storage.OpenedSidecar
 import droidtable.storage.PipelineOrder
@@ -100,6 +103,8 @@ class ModulePanel(
     val name: String = "",
     /** How many instances the module has; "Delete instance" needs another one to remain (darktable's rule). */
     val instanceCount: Int = 1,
+    /** `false` for darktable's one-instance modules without an on/off button (rawprepare, demosaic, colorin, colorout). */
+    val switchable: Boolean = true,
 ) {
     /** `false` when the opened history cannot take edits for this module; the controls are shown but disabled. */
     val available: Boolean get() = editable
@@ -160,7 +165,18 @@ class DarkroomModel(val session: EditSession) {
         val operation: String,
         val fields: List<ModuleLayouts.Field>,
         val pages: List<String> = emptyList(),
+        /** IOP_FLAGS_ONE_INSTANCE and hide_enable_button: no instance menu, no rename, no on/off button. */
+        val alwaysOn: Boolean = false,
     )
+
+    /**
+     * Protocol 23: what the GUIs of rawprepare, demosaic and colorin show for the photo (sensor, flags, image
+     * profiles), reported by the engine after the first preview; `null` until then ([RawModules] assumes a Bayer RAW).
+     */
+    var imageOptions: ImageOptions? = null
+
+    /** Whether the view model has asked for [imageOptions] for this photo (once per opened photo). */
+    var imageOptionsRequested: Boolean = false
 
     private val selectedPages = HashMap<String, String>()
     private var ccState: ColorCalibration.GuiState? = null
@@ -197,6 +213,7 @@ class DarkroomModel(val session: EditSession) {
      */
     fun addModuleInstance(panelId: String, copy: Boolean = true, defaults: ByteArray? = null): EditOutcome {
         val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        if (module.alwaysOn) return EditOutcome.NO_SUCH_INSTANCE
         val source = instanceOf(panelId)
         val priority = session.nextInstancePriority(module.operation) ?: return EditOutcome.NO_SUCH_INSTANCE
         val outcome = session.addInstance(module.operation, source, copy, defaults)
@@ -256,6 +273,7 @@ class DarkroomModel(val session: EditSession) {
     /** The pencil button on a card: renames the instance (multi_name), like darktable's rename action. */
     fun renameInstance(panelId: String, label: String): EditOutcome {
         val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        if (module.alwaysOn) return EditOutcome.NO_SUCH_INSTANCE
         return session.setLabel(module.operation, instanceOf(panelId), label.trim())
     }
 
@@ -266,6 +284,8 @@ class DarkroomModel(val session: EditSession) {
         COLOR_EQUALIZER to setOf(CE_OPTIONS_SECTION),
         // agx.c's collapsible sections start closed (expand_curve_graph, expand_curve_advanced, expand_look_params)
         AGX to setOf(ModuleLayouts.AGX_SECTION_GRAPH, ModuleLayouts.AGX_SECTION_ADVANCED, ModuleLayouts.AGX_SECTION_LOOK),
+        // demosaic.c's collapsible "capture sharpen controls" (plugins/darkroom/demosaic/expand_capture, off)
+        DEMOSAIC to setOf(ModuleLayouts.DM_SECTION_CAPTURE),
     )
 
     fun isSectionCollapsed(moduleId: String, section: String): Boolean =
@@ -309,7 +329,9 @@ class DarkroomModel(val session: EditSession) {
      * Enum values darktable's highlights.c `reload_defaults` leaves out of the method menu: a non-raw image only has
      * "clip highlights" (its pipeline always clips), an X-Trans RAW has no guided laplacians.
      */
-    private fun hiddenChoices(f: ModuleLayouts.Field): Set<Int> = when {
+    private fun hiddenChoices(f: ModuleLayouts.Field, instance: Int = 0): Set<Int> = when {
+        f.operation == "demosaic" || f.operation == "colorin" || f.operation == "colorout" ->
+            RawModules.hiddenChoices(f, Math.round(session.value(f, instance) ?: f.neutral), imageOptions)
         f != ModuleLayouts.HIGHLIGHTS_MODE -> emptySet()
         !session.raw -> f.values!!.filter { it != ModuleLayouts.HL_CLIP_MODE }.toSet()
         xTrans -> setOf(ModuleLayouts.HL_LAPLACIAN_MODE)
@@ -394,8 +416,9 @@ class DarkroomModel(val session: EditSession) {
                     val locked = (m.id == WHITE_BALANCE && cat) || (m.id == ASHIFT && ashiftInputAspect == null)
                     val visible = m.id != CROP && (f.mode == null || f.mode == mode) && (f.page == null || f.page == page) &&
                         f.shownWhen?.invoke(::read) != false &&
+                        RawModules.visible(f, { session.value(it, instance) ?: read(it) }, imageOptions) &&
                         (m.id != HIGHLIGHTS || session.raw || f == ModuleLayouts.HIGHLIGHTS_MODE || f == ModuleLayouts.HIGHLIGHTS_CLIP)
-                    SliderModel(f, value, editable && !locked, visible, hiddenChoices(f), instance, sliderLabel(f))
+                    SliderModel(f, value, editable && !locked, visible, hiddenChoices(f, instance), instance, sliderLabel(f))
                 }
                 val editable = m.fields.any { session.canEdit(it, instance) } || (m.id == LENS && lensSearchable) ||
                     (m.id == FILMIC && filmicSearchable)
@@ -415,6 +438,14 @@ class DarkroomModel(val session: EditSession) {
                         listOf(if (file.isEmpty()) "No raster file picked yet." else "File: $file")
                     }
                     m.id == RETOUCH -> listOf(retouchScalesNote(instance))
+                    m.id == RAWPREPARE && imageOptions?.raw == false -> listOf(NOTE_RAWPREPARE_NOT_RAW)
+                    m.id == DEMOSAIC && imageOptions?.demosaic == false -> listOf(NOTE_DEMOSAIC_NOT_RAW)
+                    m.id == DEMOSAIC && sliders.any { it.field == ModuleLayouts.DM_CS_RADIUS && it.visible && it.value == 0f } ->
+                        listOf(NOTE_CAPTURE_RADIUS_AUTO)
+                    m.id == COLORIN -> profileFileNotes(listOf(ModuleLayouts.CI_PROFILE to ModuleLayouts.CI_FILENAME,
+                        ModuleLayouts.CI_WORK to ModuleLayouts.CI_WORK_FILENAME), instance)
+                    m.id == COLOROUT -> listOf(NOTE_COLOROUT) +
+                        profileFileNotes(listOf(ModuleLayouts.CO_PROFILE to ModuleLayouts.CO_FILENAME), instance)
                     else -> emptyList()
                 }
                 ModulePanel(
@@ -430,6 +461,7 @@ class DarkroomModel(val session: EditSession) {
                     mask = if (EngineProtocol.MASKS_SUPPORTED) maskSummary(m.operation, instance) else null,
                     name = m.title,
                     instanceCount = instances.size,
+                    switchable = !m.alwaysOn,
                 )
             }
         }
@@ -513,7 +545,7 @@ class DarkroomModel(val session: EditSession) {
             field.floatChoices != null -> field.coerceFloatChoice(value).coerceIn(field.min, field.max)
             choices != null -> {
                 val v = field.coerceChoice(value)
-                if (v in field.unselectable || v in hiddenChoices(field)) return EditOutcome.OUT_OF_RANGE
+                if (v in field.unselectable || v in hiddenChoices(field, priority)) return EditOutcome.OUT_OF_RANGE
                 v.toFloat()
             }
             else -> value.coerceIn(field.min, field.max)
@@ -550,8 +582,30 @@ class DarkroomModel(val session: EditSession) {
             }
             return EditOutcome.APPLIED
         }
+        if (module.id == RAWPREPARE) {
+            // rawprepare.c gui_changed: a monochrome's first black level sets all, an sRaw's fourth follows the mean
+            val writes = RawModules.rawprepareWrites(field, target, { session.value(it, priority) ?: read(it) }, imageOptions)
+            for ((f, v) in writes) {
+                val outcome = session.set(f, v, priority)
+                if (outcome != EditOutcome.APPLIED) return outcome
+            }
+            return EditOutcome.APPLIED
+        }
+        RawModules.fileNameOf(field)?.let { fileName ->
+            // _profile_changed: the profile's type and its (empty) file name, in one history item
+            val params = session.paramsOf(module.operation, priority) ?: return session.set(field, target, priority)
+            val changed = ModuleLayouts.writeString(fileName, ModuleLayouts.write(field, params, target), "")
+            return session.setParams(module.operation, priority, changed)
+        }
         return setPlain(module, field, target, priority)
     }
+
+    /** A profile combobox set to an ICC file (desktop's color/in and color/out folders), which the app cannot offer. */
+    private fun profileFileNotes(fields: List<Pair<ModuleLayouts.Field, ModuleLayouts.Field>>, instance: Int): List<String> =
+        fields.mapNotNull { (type, file) ->
+            if (session.value(type, instance)?.let { Math.round(it) } != ColorProfiles.FILE) return@mapNotNull null
+            "${type.label}: ICC file \"${session.stringValue(file, instance).orEmpty()}\" (only available in darktable on the desktop)"
+        }
 
     /**
      * The harmony rule combobox. Switching to "custom" seeds the node hues from the previous rule's geometry and
@@ -593,6 +647,7 @@ class DarkroomModel(val session: EditSession) {
     /** Switches a module instance on or off (the on/off button of a darktable module). */
     fun setModuleOn(panelId: String, on: Boolean): EditOutcome {
         val module = moduleOf(panelId) ?: return EditOutcome.NO_SUCH_INSTANCE
+        if (module.alwaysOn) return EditOutcome.OUT_OF_RANGE
         val outcome = session.setEnabled(module.operation, on, instanceOf(panelId))
         if (outcome == EditOutcome.APPLIED && on && module.id == CROP) {
             val (d, n) = cropRatio()
@@ -1520,6 +1575,15 @@ ull for any other card. */
         const val FILMIC = "filmicrgb"
         const val ATROUS = "atrous"
         const val DIFFUSE = "diffuse"
+        const val RAWPREPARE = "rawprepare"
+        const val DEMOSAIC = "demosaic"
+        const val COLORIN = "colorin"
+        const val COLOROUT = "colorout"
+        /** rawprepare.c's and demosaic.c's "non_raw" pages. */
+        const val NOTE_RAWPREPARE_NOT_RAW = "Raw black/white point correction only works for the sensors that need it."
+        const val NOTE_DEMOSAIC_NOT_RAW = "Not applicable: demosaicing is only used for color raw images."
+        const val NOTE_CAPTURE_RADIUS_AUTO = "Radius 0 is calculated from the raw data on every run."
+        const val NOTE_COLOROUT = "The darkroom shows the display profile; the export profile applies to exports."
         const val COLOR_EQUALIZER = "colorEqualizer"
         const val CE_OPTIONS_SECTION = "options"
         const val NOTE_AUTOCROP_FAILED = "Automatic cropping failed."
@@ -1596,6 +1660,11 @@ ull for any other card. */
             Module(FILMIC, "Filmic rgb", "filmicrgb", ModuleLayouts.FILMIC, ModuleLayouts.FILMIC_PAGES),
             Module(ATROUS, "Contrast equalizer", "atrous", ModuleLayouts.ATROUS),
             Module(DIFFUSE, "Diffuse or sharpen", "diffuse", ModuleLayouts.DIFFUSE),
+            // the always-on modules of every RAW import: one instance, no on/off button (hide_enable_button)
+            Module(RAWPREPARE, "Raw black/white point", "rawprepare", ModuleLayouts.RAWPREPARE, alwaysOn = true),
+            Module(DEMOSAIC, "Demosaic", "demosaic", ModuleLayouts.DEMOSAIC, alwaysOn = true),
+            Module(COLORIN, "Input color profile", "colorin", ModuleLayouts.COLORIN, alwaysOn = true),
+            Module(COLOROUT, "Output color profile", "colorout", ModuleLayouts.COLOROUT, alwaysOn = true),
         )
     }
 }

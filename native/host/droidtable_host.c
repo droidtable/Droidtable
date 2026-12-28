@@ -4,6 +4,9 @@
 #include "xmp_semantics.h"
 
 #include "common/colorspaces.h"
+/* the camera matrix tables colorin.c compiles in (it includes this file too): its enhanced, vendor and alternate
+ * color matrix entries exist only for the cameras listed here */
+#include "common/colormatrices.c"
 #include "common/color_picker.h"
 #include "common/darktable.h"
 #include "common/database.h"
@@ -592,7 +595,9 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "retouch") || !strcmp(operation, "denoiseprofile")
                        || !strcmp(operation, "rasterfile") || !strcmp(operation, "graduatednd")
                        || !strcmp(operation, "agx") || !strcmp(operation, "filmicrgb")
-                       || !strcmp(operation, "atrous") || !strcmp(operation, "diffuse"));
+                       || !strcmp(operation, "atrous") || !strcmp(operation, "diffuse")
+                       || !strcmp(operation, "rawprepare") || !strcmp(operation, "demosaic")
+                       || !strcmp(operation, "colorin") || !strcmp(operation, "colorout"));
 }
 
 static dd_status fill_history_report(dd_history_report *report, dd_error *error)
@@ -741,6 +746,14 @@ report_done:
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_ATROUS;
     else if(!strcmp(module->op, "diffuse"))
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_DIFFUSE;
+    else if(!strcmp(module->op, "rawprepare"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_RAWPREPARE;
+    else if(!strcmp(module->op, "demosaic"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_DEMOSAIC;
+    else if(!strcmp(module->op, "colorin"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_COLORIN;
+    else if(!strcmp(module->op, "colorout"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_COLOROUT;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
@@ -1374,6 +1387,110 @@ dd_status dd_host_blending_operations(dd_image_handle image, char *out, size_t o
         out[used] = '\0';
       }
       status = result(error, DD_OK, "ok");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+/* rawprepare.c v2 params: the flat field mode (0 off, 1 embedded GainMap) is the last int of the 32 bytes */
+#define DD_RAWPREPARE_PARAMS_SIZE 32
+#define DD_RAWPREPARE_OFF_FLAT_FIELD 28
+
+static dt_iop_module_t *edit_module(const char *operation)
+{
+  for(GList *entry = active_develop.iop; entry; entry = entry->next)
+    if(!strcmp(((dt_iop_module_t *)entry->data)->op, operation)) return entry->data;
+  return NULL;
+}
+
+static gboolean camera_in(const dt_profiled_colormatrix_t *table, const int count, const char *makermodel,
+                          const gboolean ignore_case)
+{
+  for(int k = 0; k < count; k++)
+    if(ignore_case ? !strcasecmp(makermodel, table[k].makermodel) : !strcmp(makermodel, table[k].makermodel))
+      return TRUE;
+  return FALSE;
+}
+
+dd_status dd_host_image_options(dd_image_handle image, char *out, size_t out_size, dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    status = result(error, DD_INVALID_STATE, "Open image handle required for the image options");
+  else if(!out || out_size < 256)
+    status = result(error, DD_INVALID_ARGUMENT, "The image options buffer is too small");
+  else
+  {
+    dd_history_report report;
+    status = fill_history_report(&report, error);
+    if(status == DD_OK) status = initialize_edit_develop(&report, error);
+    dt_iop_module_t *rawprepare = status == DD_OK ? edit_module("rawprepare") : NULL;
+    dt_iop_module_t *demosaic = status == DD_OK ? edit_module("demosaic") : NULL;
+    dt_iop_module_t *colorin = status == DD_OK ? edit_module("colorin") : NULL;
+    if(status == DD_OK && (!rawprepare || !demosaic || !colorin))
+      status = result(error, DD_MISSING_MODULE, "The rawprepare, demosaic or colorin module is not loaded");
+    if(status == DD_OK)
+    {
+      /* the full image record like _dt_dev_load_raw: the sensor's filters are known once the raw is loaded */
+      dt_mipmap_buffer_t buffer;
+      dt_mipmap_cache_get(&buffer, active_id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+      dt_mipmap_cache_release(&buffer);
+      /* colorin's reload_defaults reads an embedded ICC profile into the image record (img->profile) */
+      const dt_image_t *native_image = dt_image_cache_get(active_id, 'r');
+      if(native_image)
+      {
+        active_develop.image_storage = *native_image;
+        dt_image_cache_read_release(native_image);
+      }
+      dt_iop_reload_defaults(colorin);
+      dt_iop_reload_defaults(rawprepare);
+      dt_iop_reload_defaults(demosaic);
+      gboolean embedded_icc = FALSE;
+      const dt_image_t *cimg = dt_image_cache_get(active_id, 'r');
+      if(cimg)
+      {
+        embedded_icc = cimg->profile != NULL;
+        dt_image_cache_read_release(cimg);
+      }
+      const dt_image_t *img = &active_develop.image_storage;
+
+      /* demosaic.c gui_changed: which method list (Bayer, X-Trans, 4-color Bayer, true monochrome) */
+      const char *sensor = dt_image_is_mono_sraw(img) ? "mono"
+                           : (img->flags & DT_IMAGE_4BAYER) ? "bayer4"
+                           : img->buf_dsc.filters == 9u ? "xtrans" : "bayer";
+      /* rawprepare.c gui_update (monochrome, sRaw) and reload_defaults (embedded gain maps apply by default) */
+      const gboolean monochrome = (img->flags & (DT_IMAGE_MONOCHROME | DT_IMAGE_MONOCHROME_BAYER)) != 0;
+      const gboolean sraw = (img->flags & DT_IMAGE_S_RAW) != 0;
+      int32_t flat_field = 0;
+      if(rawprepare->params_size == DD_RAWPREPARE_PARAMS_SIZE)
+        memcpy(&flat_field, (const uint8_t *)rawprepare->default_params + DD_RAWPREPARE_OFF_FLAT_FIELD, sizeof(flat_field));
+
+      /* colorin.c update_profile_list: the image-specific input profiles, in its order */
+      GString *input = g_string_new(NULL);
+      const dt_colorspaces_color_profile_type_t image_types[6]
+          = { DT_COLORSPACE_EMBEDDED_ICC, DT_COLORSPACE_EMBEDDED_MATRIX, DT_COLORSPACE_STANDARD_MATRIX,
+              DT_COLORSPACE_ENHANCED_MATRIX, DT_COLORSPACE_VENDOR_MATRIX, DT_COLORSPACE_ALTERNATE_MATRIX };
+      const gboolean offered[6]
+          = { embedded_icc, dt_is_valid_colormatrix(img->d65_color_matrix[0]),
+              dt_is_valid_colormatrix(img->adobe_XYZ_to_CAM[0][0]) && !(img->flags & DT_IMAGE_4BAYER),
+              camera_in(dt_profiled_colormatrices, dt_profiled_colormatrix_cnt, img->camera_makermodel, TRUE),
+              camera_in(dt_vendor_colormatrices, dt_vendor_colormatrix_cnt, img->camera_makermodel, FALSE),
+              camera_in(dt_alternate_colormatrices, dt_alternate_colormatrix_cnt, img->camera_makermodel, FALSE) };
+      for(int k = 0; k < 6; k++)
+        if(offered[k]) g_string_append_printf(input, "%s%d", input->len ? "," : "", (int)image_types[k]);
+
+      const int written
+          = snprintf(out, out_size,
+                     "raw=%d\ndemosaic=%d\nsensor=%s\nmonochrome=%d\nsraw=%d\ngainmaps=%d\ninput=%s\nlabout=%d\n",
+                     rawprepare->default_enabled ? 1 : 0, demosaic->default_enabled ? 1 : 0, sensor,
+                     monochrome ? 1 : 0, sraw ? 1 : 0, flat_field == 1 ? 1 : 0, input->str,
+                     dt_conf_get_bool("allow_lab_output") ? 1 : 0);
+      g_string_free(input, TRUE);
+      status = written < 0 || (size_t)written >= out_size
+                   ? result(error, DD_INVALID_ARGUMENT, "The image options buffer is too small")
+                   : result(error, DD_OK, "ok");
     }
   }
   G_UNLOCK(engine);

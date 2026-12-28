@@ -47,6 +47,7 @@ import droidtable.storage.FilePrivateBackups
 import droidtable.storage.FolderEntry
 import droidtable.storage.FolderMemory
 import droidtable.storage.FolderStore
+import droidtable.storage.ImageOptions
 import droidtable.storage.ImageOrientation
 import droidtable.storage.OrientationAction
 import droidtable.storage.PhotoFolder
@@ -1791,6 +1792,39 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Protocol 23: asks the engine what the GUIs of rawprepare, demosaic and colorin show for the open photo
+     * (dd_host_image_options) and redraws the cards; on failure the cards keep their Bayer-RAW assumptions.
+     */
+    private suspend fun fetchImageOptions(m: DarkroomModel) {
+        val photo = current ?: return
+        val app = getApplication<Application>()
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        baselineFile.writeBytes(m.session.baseline.bytes)
+        val request = try {
+            SafRequests.createInfo(
+                app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                sessionKey = photo.key, workflow = photoWorkflow.value, imageOptions = true,
+            )
+        } catch (e: Exception) {
+            baselineFile.delete()
+            return
+        }
+        try {
+            val result = await(client.sessionInfo(request))
+            val options = ImageOptions.parse(result.imageOptions?.takeIf { result.outcome == EngineOutcome.SUCCESS })
+            if (options != null && model === m) {
+                m.imageOptions = options
+                showPanels(m)
+            }
+        } catch (e: Exception) {
+            // the cards keep working without the options
+        } finally {
+            SafRequests.closeInfo(request)
+            baselineFile.delete()
+        }
+    }
+
     /** The "+" menu's "Delete instance". */
     fun deleteModuleInstance(panelId: String) {
         val m = model ?: return
@@ -3130,6 +3164,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             // which drive the mask buttons; null on an older engine keeps the hardcoded fallback
             result.blendingOperations?.let { ops ->
                 m.blendingOps = ops.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            }
+            // protocol 23: once per photo, what the raw modules' GUIs show (sensor, profiles); after this preview
+            if (!m.imageOptionsRequested) {
+                m.imageOptionsRequested = true
+                viewModelScope.launch { fetchImageOptions(m) }
             }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             // the 1:1 width of what this preview shows (a crop changes it); mask previews return none

@@ -816,6 +816,20 @@ static jstring native_blending_ops(JNIEnv *env, jclass type, jlong handle)
   }
   return NULL;
 }
+/* protocol 23: dd_host_image_options' key=value lines, or null when the query failed */
+static jstring native_image_options(JNIEnv *env, jclass type, jlong handle)
+{
+  (void)type;
+  if(!(*env)->ExceptionCheck(env) && handle)
+  {
+    char buffer[1024];
+    dd_error error = { 0 };
+    dd_status status = dd_host_image_options((dd_image_handle)handle, buffer, sizeof(buffer), &error);
+    if(status != DD_OK) return NULL;
+    return (*env)->NewStringUTF(env, buffer);
+  }
+  return NULL;
+}
 static jobject native_set_workflow(JNIEnv *env, jclass type, jstring workflow)
 {
   (void)type;
@@ -1031,6 +1045,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "renderPreview", render_signature, (void *)native_render_preview },
     { "renderMask", render_mask_signature, (void *)native_render_mask },
     { "blendingOps", blending_ops_signature, (void *)native_blending_ops },
+    { "imageOptions", blending_ops_signature, (void *)native_image_options },
     { "setModuleParams", set_params_signature, (void *)native_set_module_params },
     { "setModuleMask", set_mask_signature, (void *)native_set_module_mask },
     { "writeSidecar", write_sidecar_signature, (void *)native_write_sidecar },

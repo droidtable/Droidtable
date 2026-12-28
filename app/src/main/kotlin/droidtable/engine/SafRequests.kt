@@ -103,6 +103,7 @@ object SafRequests {
         focusOperation: String? = null,
         focusPriority: Int = 0,
         defaultsPriority: Int = 0,
+        imageOptions: Boolean = false,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -132,6 +133,7 @@ object SafRequests {
                 this.defaultsPriority = defaultsPriority
                 this.focusOperation = focusOperation ?: ""
                 this.focusPriority = focusPriority
+                this.imageOptions = imageOptions
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

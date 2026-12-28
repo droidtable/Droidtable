@@ -116,6 +116,7 @@ class EngineService : Service() {
                     regionRect = result.regionRect
                     retouchLevels = result.retouchLevels
                     fullSize = result.fullSize
+                    imageOptions = result.imageOptions
                 },
             )
         } catch (e: Exception) {
@@ -233,6 +234,7 @@ class EngineService : Service() {
             defaultsPriority = request.defaultsPriority,
             focusOperation = request.focusOperation?.takeUnless { it.isEmpty() },
             focusPriority = request.focusPriority,
+            imageOptions = request.imageOptions,
             edits = request.edits?.map {
                 WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),

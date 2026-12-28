@@ -216,6 +216,13 @@ class EngineWorkerTest {
             return blendingOpsValue
         }
 
+        var imageOptionsValue: String? = "raw=1\ndemosaic=1\nsensor=xtrans\nmonochrome=0\nsraw=0\ngainmaps=0\ninput=11,12\nlabout=0\n"
+
+        override fun imageOptions(handle: Long): String? {
+            calls += "imageOptions:$handle"
+            return imageOptionsValue
+        }
+
         override fun setModuleParams(handle: Long, operation: String, priority: Int, params: ByteArray, enabled: Boolean, name: String?): NativeResult {
             calls += "edit:$handle:$operation:$priority:${params.size}" + (name?.let { ":$it" } ?: "")
             enabledStates += enabled
@@ -315,6 +322,7 @@ class EngineWorkerTest {
         regionWidth: Int = 0,
         retouchScale: Int = 0,
         embeddedPreview: Boolean = false,
+        imageOptions: Boolean = false,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -323,7 +331,7 @@ class EngineWorkerTest {
         geometryOperation = geometryOperation, geometryPriority = geometryPriority, pickPriority = pickPriority,
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, defaultsPriority = defaultsPriority, highlightMask = highlightMask,
         focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
-        retouchScale = retouchScale, embeddedPreview = embeddedPreview,
+        retouchScale = retouchScale, embeddedPreview = embeddedPreview, imageOptions = imageOptions,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1237,6 +1245,22 @@ class EngineWorkerTest {
         val noBox = worker.handleSessionInfo(request(id = "cb-3", session = "s1", pickTarget = EngineProtocol.PICK_CB_WHITE_FULCRUM))
         assertEquals(EngineOutcome.INVALID_REQUEST, noBox.outcome)
         assertEquals(2, bridge.calls.count { it.startsWith("colorBalanceAuto") })
+    }
+
+    @Test
+    fun protocol23AnswersTheImageOptionsOfTheSession() {
+        val answer = worker.handleSessionInfo(request(id = "io-1", session = "s1", imageOptions = true))
+        assertEquals(EngineOutcome.SUCCESS, answer.outcome)
+        assertEquals(bridge.imageOptionsValue, answer.imageOptions)
+        assertEquals(1, bridge.calls.count { it.startsWith("imageOptions") })
+        // the session stays open: a second question reuses it
+        worker.handleSessionInfo(request(id = "io-2", session = "s1", imageOptions = true))
+        assertEquals(1, bridge.calls.count { it.startsWith("open") })
+        // no mix with defaults or picks
+        assertEquals(EngineOutcome.INVALID_REQUEST,
+            worker.handleSessionInfo(request(id = "io-3", session = "s1", imageOptions = true, defaultsOperation = "exposure")).outcome)
+        bridge.imageOptionsValue = null
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handleSessionInfo(request(id = "io-4", session = "s1", imageOptions = true)).outcome)
     }
 
     @Test

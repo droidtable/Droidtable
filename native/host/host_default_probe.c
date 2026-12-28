@@ -160,6 +160,18 @@ static int run(int argc, char **argv)
       if(ops_file) { fputs(ops, ops_file); fputc('\n', ops_file); fclose(ops_file); }
     }
   }
+  const char *image_options = getenv("DD_PROBE_IMAGE_OPTIONS");
+  if(image_options && !strcmp(image_options, "1"))
+  {
+    char text[1024];
+    if(report("image-options", dd_host_image_options(image, text, sizeof(text), &error), &error))
+    {
+      char options_path[4200];
+      snprintf(options_path, sizeof(options_path), "%s/image-options.txt", argv[3]);
+      FILE *options_file = fopen(options_path, "w");
+      if(options_file) { fputs(text, options_file); fclose(options_file); }
+    }
+  }
   const char *hue_box = getenv("DD_PROBE_HUE_BOX");
   if(hue_box && *hue_box)
   {

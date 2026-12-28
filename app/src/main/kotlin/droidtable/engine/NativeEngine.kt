@@ -203,6 +203,12 @@ interface NativeBridge {
      */
     fun blendingOps(handle: Long): String?
 
+    /**
+     * Protocol 23: what the GUIs of the always-on RAW modules show for the open image (dd_host_image_options), as
+     * `key=value` lines ([droidtable.storage.ImageOptions.parse]). Null on failure.
+     */
+    fun imageOptions(handle: Long): String?
+
     /** Serializes the verified sidecar to a new file (dd_host_write_sidecar). */
     fun writeSidecar(handle: Long, stagingPath: String): NativeResult
 
@@ -275,6 +281,7 @@ object NativeLibrary {
     @JvmStatic external fun previewFullSize(handle: Long): NativeFloatsResult
     @JvmStatic external fun embeddedPreview(raw: String, output: String): NativeValueResult
     @JvmStatic external fun blendingOps(handle: Long): String?
+    @JvmStatic external fun imageOptions(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
     @JvmStatic external fun export(
         handle: Long, output: String, format: String, keys: Array<String>, values: Array<String>, maxWidth: Int,
@@ -337,6 +344,7 @@ object NativeEngine : NativeBridge {
     override fun previewFullSize(handle: Long) = NativeLibrary.previewFullSize(handle)
     override fun embeddedPreview(raw: String, output: String) = NativeLibrary.embeddedPreview(raw, output)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
+    override fun imageOptions(handle: Long) = NativeLibrary.imageOptions(handle)
 
     override fun writeSidecar(handle: Long, stagingPath: String) = NativeLibrary.writeSidecar(handle, stagingPath)
     override fun export(handle: Long, output: String, options: ExportOptions) = NativeLibrary.export(

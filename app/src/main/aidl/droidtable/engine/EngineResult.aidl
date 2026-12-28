@@ -63,4 +63,9 @@ parcelable EngineResult {
      * size, dd_host_preview_full_size); the zoom limit (desktop's 1600 %) and double-tap 100 % use it. Null otherwise.
      */
     float[] fullSize;
+    /**
+     * Protocol 23: with InfoRequest.imageOptions, dd_host_image_options' "key=value" lines (sensor type, monochrome,
+     * sRaw, gain maps, colorin's image profiles, ...). Null otherwise.
+     */
+    String imageOptions;
 }
