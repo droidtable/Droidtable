@@ -358,7 +358,7 @@ Complete (2026-10-26).
   sidecar changes, also outside the app; issue #5, 2026-12-27; per-duplicate thumbnails), filters (non-RAW, with/without XMP), duplicates, export (JPEG, PNG, TIFF, PDF, PPM, PFM with
   darktable's options, remembered), Settings (workflow, display backlight check, About with license texts), display
   color-shift warning, "Open with".
-- **Lighttable ratings and color labels** (issue #6, 2026-12-28, not yet checked on the phone): stars, reject and the
+- **Lighttable ratings and color labels** (issue #6, 2026-12-28, phone-checked 2026-12-28): stars, reject and the
   five darktable color labels from the tile's long-press menu, shown on the tile, stored in the sidecar exactly as
   darktable stores them (`xmp:Rating`, `darktable:colorlabels`; a foreign `xmp:Label` is read and replaced on a color
   change). A photo without XMP shows darktable's import rating (the camera's EXIF Rating/RatingPercent, else 1 star).
@@ -403,8 +403,11 @@ Complete (2026-10-26).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
 - [x] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fixed for the next release, issue #5).
-- [ ] **Ratings and color labels on the phone** (issue #6): menu, tile badges, filter dialog, first rating of a photo
-  without XMP (engine default sidecar), and a desktop darktable round trip of a phone-rated folder.
+- [x] **Ratings and color labels on the phone** (issue #6, Fairphone 6, 2026-12-28): menu, tile badges, filter
+  dialog with counts and color include/exclude, filter kept across a restart, first rating (reject) of a CR3 without
+  XMP (engine default sidecar), a Darkroom edit save keeping rating and labels, and darktable-cli on the PC reading the
+  phone-written sidecars (`4_red,green`, `-1_`). The phone-written CR2 sidecar differed from the original only in
+  `xmp:Rating` and the `darktable:colorlabels` block.
 - [ ] **Sidecars with a foreign `xmp:Label` cannot be saved by the engine** (found 2026-12-28, predates #6): darktable's
   writer adds `darktable:colorlabels` derived from the label, which the host's semantic check refuses ("Native
   candidate changes unapproved XMP state"). A color change in the app removes the foreign label and unblocks the file.

@@ -455,8 +455,8 @@ remembered filter, labels read with the listing and a star/color tap written int
 `DesktopLabelsInteropTest` (owner's machine only: local darktable build and private fixture) has darktable-cli
 5.6.2 read the written sidecars through `$(STARS)_$(LABELS)`. `tools\Test-HostColorLabels.ps1` proves an engine edit
 save keeps rating and color labels and changes nothing else. Not JVM-tested: the Compose menu row, tile badges and
-dialog sections (thin glue), and creating a first sidecar for a photo without XMP (needs the native engine; phone
-check).
+dialog sections (thin glue), and creating a first sidecar for a photo without XMP (needs the native engine); both
+passed the phone check on 2026-12-28 (see `ROADMAP.md`).
 
 The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
 (Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom
