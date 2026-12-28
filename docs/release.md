@@ -15,6 +15,16 @@ build type and signing (item 1.1) and mirroring the dependency source archives
 
 Releases (evidence):
 
+- **0.1.2** (2026-12-28, pre-release): https://github.com/droidtable/Droidtable/releases/tag/v0.1.2. Tag `v0.1.2` =
+  `93ff230`; Lighttable thumbnails like darktable (#5, closed), ratings and color labels with filters (#6, closed),
+  memory limit setting. `droidtable-0.1.2.apk` sha256 `ab0c048e...0c3059d` (re-downloaded and matched),
+  `versionCode` 3, built from the `release-worktree` checkout of the tag with engine `dd.55`, signed with the 0.1.0 key
+  (certificate SHA-256 `132c25c7...98794c`), `zipalign -c -P 16` OK, 36 license files + `SOURCES.md` in the APK. Engine
+  `dd.55` published (https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.55, built from clean
+  Droidtable commit `09f3e8f`). Dependencies unchanged, so `sources-0.1.0` still applies. Checks: 1245 JVM tests green;
+  phone checks of #5, #6 and the memory setting with debug builds; 0.1.1 -> 0.1.2 upgrade of the release build on the
+  Fairphone 6 keeps the folder grant and renders. Open and listed as known limits: #4, foreign `xmp:Label` saves.
+
 - **0.1.1** (2026-12-25, pre-release): https://github.com/droidtable/Droidtable/releases/tag/v0.1.1. Tag `v0.1.1` =
   `9d35722`; minimum Android lowered to 14 (API 34). `droidtable-0.1.1.apk` sha256 `59b56ef9...08ac1e`
   (re-downloaded and matched), `versionCode` 2, built from the `release-worktree` checkout of the tag, signed with the

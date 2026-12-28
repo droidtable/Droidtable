@@ -46,6 +46,8 @@ eventual app package.
 
 **Current step: 5** (editor, in progress) with the first public preview as the next milestone (see "First public
 preview" below). Steps 1a-1c, 2, 3 and 4 are complete; 1d is partly open. Updated 2026-12-19.
+Pre-releases published: 0.1.0 (2026-12-22), 0.1.1 (2026-12-25, Android 14), 0.1.2 (2026-12-28, issues #5 and #6, memory
+limit setting; evidence in `docs/release.md`). Open issues: #3 (beta testing offer), #4 (automatic engine recovery).
 In a new session also read `docs/development.md` (workspace, commands, machine pitfalls).
 
 | Step | State | Details |
