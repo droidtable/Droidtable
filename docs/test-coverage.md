@@ -441,6 +441,23 @@ never asking the engine. `EngineWorkerTest` covers the embedded-preview request 
 image opened, the Darkroom's session kept, a native failure delivering nothing, sidecar/edits/session rejected).
 `tools\Test-HostEmbeddedPreview.ps1` proves the native call on the Windows host against the `exiv2` tool.
 
+**Ratings and color labels (issue #6, 2026-12-28).** `PhotoLabelsTest` covers reading darktable's `xmp:Rating`
+(absent = initial rating 1, -1 reject, darktable's `& 7` handling of other values) and `darktable:colorlabels`, a
+foreign `xmp:Label` winning on read and being dropped only by a color change, byte-exact rating edits, adding the
+rating and xmp namespace, sorted color sequences removed without traces, CRLF files, the DOM fallback for element
+forms, the label-free fingerprint, darktable's tap rules (one star on one star clears, reject toggles), and
+`SidecarStore.saveLabels` (publish and verify, rejection of any other change or wrong labels, first sidecar creation,
+conflict). `EditStateTest`/`EditStateCacheTest` cover labels not changing the thumbnail version and the cached camera
+rating for photos without XMP; `EmbeddedPreviewTest`/`ThumbnailLoaderTest` cover EXIF Rating/RatingPercent in TIFF and
+JPEG files. `LighttableFilterTest` covers darktable's rating ranges, the color rule SQL of `collection.c` (and/or,
+include/exclude), chip cycling, counts and the remembered encoding. `DarkroomViewModelFilterTest` covers the
+remembered filter, labels read with the listing and a star/color tap written into an existing sidecar.
+`DesktopLabelsInteropTest` (owner's machine only: local darktable build and private fixture) has darktable-cli
+5.6.2 read the written sidecars through `$(STARS)_$(LABELS)`. `tools\Test-HostColorLabels.ps1` proves an engine edit
+save keeps rating and color labels and changes nothing else. Not JVM-tested: the Compose menu row, tile badges and
+dialog sections (thin glue), and creating a first sidecar for a photo without XMP (needs the native engine; phone
+check).
+
 The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
 (Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom
 render/save/export are still open. Formats listed: existing RAW extensions plus JPG/JPEG/JPE, PNG, TIF/TIFF,

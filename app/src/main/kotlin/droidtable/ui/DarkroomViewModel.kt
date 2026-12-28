@@ -34,6 +34,7 @@ import droidtable.settings.DisplayFilter
 import droidtable.settings.PreferencesAppSettingsStore
 import droidtable.settings.Workflow
 import droidtable.storage.ColorHarmonizerMath
+import droidtable.storage.ColorLabel
 import droidtable.storage.Duplicates
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditState
@@ -57,9 +58,13 @@ import droidtable.storage.SafPhotoFolder
 import droidtable.storage.InstanceState
 import droidtable.storage.Masks
 import droidtable.storage.ModuleLayouts
+import droidtable.storage.OpenResult
+import droidtable.storage.PhotoLabels
+import droidtable.storage.SaveResult
 import droidtable.storage.SessionOpenResult
 import droidtable.storage.SessionOpener
 import droidtable.storage.SidecarEdit
+import droidtable.storage.SidecarLabels
 import droidtable.storage.SidecarLocation
 import droidtable.storage.SidecarModules
 import droidtable.storage.SidecarSaveFlow
@@ -214,15 +219,18 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private val thumbnailStore = ThumbnailStore(File(application.filesDir, "thumbnails"))
     private val thumbnails = ThumbnailLoader(application.contentResolver, store = thumbnailStore, enginePreview = ::engineEmbeddedPreview)
     /** The Lighttable's edit state per photo (issue #5): which thumbnails need a render, and whether a render is stale. */
-    private val editStates = EditStateCache { sidecar ->
-        try {
-            application.contentResolver.openInputStream(Uri.parse(sidecar.uri))?.use { input ->
-                input.readNBytes(XmpCanonical.MAX_SIDECAR_BYTES + 1).takeIf { it.size <= XmpCanonical.MAX_SIDECAR_BYTES }
+    private val editStates = EditStateCache(
+        read = { sidecar ->
+            try {
+                application.contentResolver.openInputStream(Uri.parse(sidecar.uri))?.use { input ->
+                    input.readNBytes(XmpCanonical.MAX_SIDECAR_BYTES + 1).takeIf { it.size <= XmpCanonical.MAX_SIDECAR_BYTES }
+                }
+            } catch (_: Exception) {
+                null
             }
-        } catch (_: Exception) {
-            null
-        }
-    }
+        },
+        cameraRating = { raw -> thumbnails.cameraRating(Uri.parse(raw.uri)) },
+    )
     private val folderStore: FolderStore = PrefsFolderStore(application)
     private val exportStore: ExportSettingsStore =
         PreferencesExportSettingsStore(application.getSharedPreferences("export", Application.MODE_PRIVATE))
@@ -233,12 +241,22 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     var folderName by mutableStateOf<String?>(null)
         private set
     private var folderPhotos by mutableStateOf<List<PhotoItem>>(emptyList())
-    var lighttableFilter by mutableStateOf(LighttableFilter())
+    /** Remembered across runs (issue #6), like darktable keeps its collection filters. */
+    var lighttableFilter by mutableStateOf(LighttableFilter.decode(settingsStore.lighttableFilter))
         private set
-    val photos: List<PhotoItem> get() = lighttableFilter.apply(folderPhotos)
+    /** Rating and color labels per photo key (issue #6), read with the listing; missing ones count as darktable's defaults. */
+    var photoLabels by mutableStateOf<Map<String, PhotoLabels>>(emptyMap())
+        private set
+    val photos: List<PhotoItem> get() = lighttableFilter.apply(folderPhotos, ::labelsOf)
+
+    fun labelsOf(photo: PhotoItem): PhotoLabels = photoLabels[photo.key] ?: PhotoLabels.DEFAULT
+
+    /** How many photos each rating choice of the filter would show, like darktable's rating filter counts. */
+    val ratingCounts: Map<RatingFilter, Int> get() = lighttableFilter.ratingCounts(folderPhotos, ::labelsOf)
 
     fun updateLighttableFilter(filter: LighttableFilter) {
         lighttableFilter = filter
+        settingsStore.lighttableFilter = filter.encode()
     }
     var current by mutableStateOf<PhotoItem?>(null)
         internal set // the unit tests open a photo without the engine to check the delete-edit close behavior
@@ -1075,13 +1093,20 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private suspend fun reloadListing() {
         val chosen = folder ?: return
         val listed = withContext(Dispatchers.IO) { runCatching { PhotoFolder.items(chosen.list(), includeNonRaw = true) } }
-        listed.onSuccess { items ->
-            folderPhotos = items
-            val openKey = current?.key
-            if (openKey != null) items.firstOrNull { it.key == openKey }?.let { current = it }
-            // tiles re-check their edit state: a sidecar changed outside the app gets a new thumbnail (issue #5)
-            thumbnailRevision++
-        }.onFailure { message = "Cannot read the folder: ${it.message}" }
+        val items = listed.getOrElse {
+            message = "Cannot read the folder: ${it.message}"
+            return
+        }
+        folderPhotos = items
+        val openKey = current?.key
+        if (openKey != null) items.firstOrNull { it.key == openKey }?.let { current = it }
+        // tiles re-check their edit state: a sidecar changed outside the app gets a new thumbnail (issue #5)
+        thumbnailRevision++
+        // every photo's rating and labels, for the filter and its counts (issue #6); unchanged sidecars come from the cache
+        val displayReferred = displayReferred()
+        photoLabels = withContext(Dispatchers.IO) {
+            items.associate { it.key to editStates.stateOf(it, displayReferred).labels }
+        }
     }
 
     /**
@@ -1147,6 +1172,66 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     private fun defaultSidecarBytes(photo: PhotoItem): ByteArray? {
         val reply = engineFor(photo, workflow).create()
         return if (reply.outcome == EngineOutcome.SUCCESS) reply.staged else null
+    }
+
+    /** The long-press menu's star tap, with darktable's toggle rules ([PhotoLabels.tapRating]). */
+    fun tapRating(photo: PhotoItem, stars: Int) = setLabels(photo, labelsOf(photo).tapRating(stars))
+
+    /** The long-press menu's color toggle, like darktable's F1..F5. */
+    fun toggleColor(photo: PhotoItem, color: ColorLabel) = setLabels(photo, labelsOf(photo).toggleColor(color))
+
+    /**
+     * Writes [labels] into [photo]'s sidecar (issue #6) with the same safe save as an edit: only the rating and the
+     * color labels change, the history stays byte-for-byte. A photo without a sidecar gets the engine's default
+     * sidecar with the labels, exactly as darktable writes one on its first rating. The photo open in the Darkroom is
+     * left alone: its session would lose track of the file it saves over.
+     */
+    fun setLabels(photo: PhotoItem, labels: PhotoLabels) {
+        val chosen = folder ?: return
+        if (busy || labels == labelsOf(photo)) return
+        if (model != null && current?.key == photo.key) {
+            message = "Close the photo before changing its rating or color labels."
+            return
+        }
+        busy = true
+        message = null
+        viewModelScope.launch {
+            val failure = try {
+                withContext(Dispatchers.IO) { setLabelsBlocking(chosen, photo, labels) }
+            } catch (e: Exception) {
+                "Saving the rating failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            busy = false
+            message = failure
+            // the stored thumbnail stays valid: its version ignores the labels ([EditState.versionOf])
+            reloadListing()
+        }
+    }
+
+    /** Null on success, else the message to show. */
+    private fun setLabelsBlocking(chosen: SafPhotoFolder, photo: PhotoItem, labels: PhotoLabels): String? {
+        val location = chosen.sidecarLocation(photo)
+        val opened = when (val result = store.open(location)) {
+            is OpenResult.Opened -> result.sidecar
+            OpenResult.Missing -> {
+                val bytes = defaultSidecarBytes(photo) ?: return "The engine could not create the default sidecar."
+                (store.adoptDefault(bytes) as? OpenResult.Opened)?.sidecar
+                    ?: return "The engine's default sidecar is not valid XMP."
+            }
+            is OpenResult.Malformed -> return "${location.name} is not valid XMP: ${result.detail}"
+            is OpenResult.Failed -> return "Cannot read ${location.name}: ${result.detail}"
+        }
+        val staged = SidecarLabels.write(opened.bytes, labels)
+        return when (val saved = store.saveLabels(location, opened, staged, labels)) {
+            is SaveResult.Published, SaveResult.NoChanges -> null
+            is SaveResult.Rejected -> "The rating was not saved: ${saved.validation.detail}"
+            is SaveResult.Conflict -> "${location.name} changed meanwhile; nothing was saved. Try again."
+            is SaveResult.BackupFailed -> "No backup of ${location.name} was possible; nothing was saved."
+            is SaveResult.PublishFailed -> "Writing ${location.name} failed: ${saved.detail}" +
+                if (saved.restored) " (the original is back)" else " (the backup is kept)"
+            is SaveResult.VerificationFailed -> "${location.name} did not read back as written: ${saved.detail}" +
+                if (saved.restored) " (the original is back)" else " (the backup is kept)"
+        }
     }
 
     /**

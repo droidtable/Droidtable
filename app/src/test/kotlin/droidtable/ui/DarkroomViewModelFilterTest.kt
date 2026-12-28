@@ -5,8 +5,12 @@ import android.app.Application
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import droidtable.storage.ColorLabel
 import droidtable.storage.FakeDocumentProvider
+import droidtable.storage.PhotoLabels
 import droidtable.storage.PrefsFolderStore
+import droidtable.storage.SidecarLabels
+import droidtable.storage.TestXmp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -85,5 +89,46 @@ class DarkroomViewModelFilterTest {
         assertEquals("a.CR2.xmp", model.photos.single().sidecar?.name)
         model.updateLighttableFilter(filter.copy(sidecars = SidecarFilter.WITHOUT))
         assertTrue(model.photos.isEmpty())
+    }
+
+    // ---- rating and color labels (issue #6) ------------------------------------------------------------------
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(condition())
+    }
+
+    @Test
+    fun theFilterIsRememberedForTheNextStart() {
+        val filter = LighttableFilter(rating = RatingFilter.THREE, colors = ColorFilter(include = setOf(ColorLabel.RED)))
+        model.updateLighttableFilter(filter)
+        assertEquals(filter, DarkroomViewModel(ApplicationProvider.getApplicationContext<Application>()).also { models.put("second", it) }.lighttableFilter)
+    }
+
+    @Test
+    fun labelsComeWithTheListingAndDriveTheRatingFilter() {
+        provider.add(
+            "a.CR2.xmp",
+            String(TestXmp.build(extraDescriptionAttributes = "xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"4\""), Charsets.UTF_8).toByteArray(),
+        )
+        model.refresh()
+        await { model.photos.singleOrNull()?.sidecar != null && model.labelsOf(model.photos.single()).rating == 4 }
+        model.updateLighttableFilter(LighttableFilter(rating = RatingFilter.FIVE))
+        assertTrue(model.photos.isEmpty())
+        assertEquals(1, model.ratingCounts[RatingFilter.FOUR])
+    }
+
+    @Test
+    fun aStarOrColorTapIsWrittenIntoTheSidecar() {
+        provider.add("a.CR2.xmp", TestXmp.build())
+        model.refresh()
+        await { model.photos.singleOrNull()?.sidecar != null }
+        model.tapRating(model.photos.single(), 3)
+        await { !model.busy && model.labelsOf(model.photos.single()).rating == 3 }
+        model.toggleColor(model.photos.single(), ColorLabel.BLUE)
+        await { !model.busy && ColorLabel.BLUE in model.labelsOf(model.photos.single()).colors }
+        assertEquals(PhotoLabels(3, setOf(ColorLabel.BLUE)), SidecarLabels.read(provider.root.resolve("a.CR2.xmp").readBytes()))
+        assertEquals(null, model.message)
     }
 }

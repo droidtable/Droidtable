@@ -70,4 +70,14 @@ class EditStateTest {
         assertNotEquals(EditState.of(first).version, EditState.of(withHashes(current = hashB)).version)
         assertEquals(64, EditState.of(first).version.length)
     }
+
+    @Test
+    fun ratingAndColorLabelsAreReadButKeepTheVersion() {
+        val first = withHashes(current = hashA)
+        val labels = PhotoLabels(4, setOf(ColorLabel.BLUE))
+        val labelled = EditState.of(SidecarLabels.write(first, labels))
+        assertEquals(labels, labelled.labels)
+        assertEquals(EditState.of(first).version, labelled.version)
+        assertEquals(EditState.of(first).altered, labelled.altered)
+    }
 }

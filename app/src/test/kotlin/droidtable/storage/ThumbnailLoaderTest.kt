@@ -95,6 +95,18 @@ class ThumbnailLoaderTest {
     private fun altered(version: String) = EditState(altered = true, version = version)
 
     @Test
+    fun readsTheCameraRatingThroughTheProvider() {
+        val rated = ByteBuffer.allocate(8 + 2 + 12 + 4).order(ByteOrder.LITTLE_ENDIAN)
+            .put("II".toByteArray()).putShort(42).putInt(8).putShort(1)
+            .putShort(0x4746).putShort(3).putInt(1).putShort(4).putShort(0).putInt(0).array()
+        provider.add("IMG_R.CR2", rated)
+        assertEquals(4, loader.cameraRating(android.net.Uri.parse(uri("IMG_R.CR2"))))
+        assertNull(loader.cameraRating(android.net.Uri.parse(uri("IMG_1.CR2")))) // missing file
+        provider.add("IMG_N.CR2", raw(jpeg(40, 20), orientation = 1))
+        assertNull(loader.cameraRating(android.net.Uri.parse(uri("IMG_N.CR2"))))
+    }
+
+    @Test
     fun versionsOfOneImageKeepTheirOwnRendersAndShowTheSharedImageUntilRendered() {
         provider.add("IMG_5.CR2", raw(jpeg(400, 200), orientation = 1))
         val image = uri("IMG_5.CR2")

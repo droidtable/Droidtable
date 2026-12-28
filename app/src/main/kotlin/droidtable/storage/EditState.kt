@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package droidtable.storage
 
-import java.security.MessageDigest
-
 /**
  * The edit state a Lighttable thumbnail depends on (issue #5). [altered] is darktable's `dt_image_altered`: true when
  * the photo's history differs from both its basic and its auto-applied history, so darktable shows a pixelpipe render
  * instead of the camera's embedded preview. [version] identifies the sidecar content a thumbnail was rendered from: the
- * SHA-256 of the sidecar's bytes, or [NO_SIDECAR]. A stored render with a different version is stale.
+ * SHA-256 of the sidecar without its rating and color labels ([SidecarLabels.fingerprint], so a star change never
+ * re-renders), or [NO_SIDECAR]. A stored render with a different version is stale. [labels] are the photo's rating
+ * and color labels (issue #6).
  */
-data class EditState(val altered: Boolean, val version: String) {
+data class EditState(val altered: Boolean, val version: String, val labels: PhotoLabels = PhotoLabels.DEFAULT) {
     companion object {
         const val NO_SIDECAR = "none"
 
@@ -21,10 +21,16 @@ data class EditState(val altered: Boolean, val version: String) {
          * darktable's `dt_is_display_referred()`, which only matters for sidecars without history hashes.
          */
         fun of(sidecar: ByteArray?, displayReferred: Boolean = false): EditState =
-            if (sidecar == null) UNEDITED else EditState(altered(sidecar, displayReferred), versionOf(sidecar))
+            if (sidecar == null) UNEDITED else EditState(altered(sidecar, displayReferred), versionOf(sidecar), labelsOf(sidecar))
 
-        fun versionOf(sidecar: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(sidecar).joinToString("") { "%02x".format(it) }
+        fun versionOf(sidecar: ByteArray): String = SidecarLabels.fingerprint(sidecar)
+
+        /** The sidecar's rating and color labels; darktable's defaults when it cannot be read. */
+        fun labelsOf(sidecar: ByteArray): PhotoLabels = try {
+            SidecarLabels.read(sidecar)
+        } catch (e: XmpFormatException) {
+            PhotoLabels.DEFAULT
+        }
 
         /**
          * darktable's rule: with history hashes in the sidecar, `dt_history_hash_get_status` reports CURRENT (altered)

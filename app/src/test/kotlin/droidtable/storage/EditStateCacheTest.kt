@@ -16,7 +16,9 @@ class EditStateCacheTest {
     )
     private var content: ByteArray? = edited
     private var reads = 0
-    private val cache = EditStateCache { reads++; content }
+    private var cameraReads = 0
+    private var camera: Int? = null
+    private val cache = EditStateCache(read = { reads++; content }, cameraRating = { cameraReads++; camera })
 
     private fun photo(size: Long? = 100, lastModified: Long? = 1_000) = PhotoItem(
         FolderEntry("IMG_1.CR2", "content://x/IMG_1.CR2"),
@@ -76,5 +78,34 @@ class EditStateCacheTest {
         content = reset
         assertFalse(cache.fresh(photo(), false).altered)
         assertEquals(2, reads)
+    }
+
+    private fun bare(size: Long? = 100, lastModified: Long? = 1_000) =
+        PhotoItem(FolderEntry("IMG_3.CR3", "content://x/IMG_3.CR3", size = size, lastModified = lastModified), null)
+
+    @Test
+    fun aPhotoWithoutSidecarGetsTheCameraRatingLikeDarktablesImport() {
+        camera = 4
+        assertEquals(PhotoLabels(4), cache.stateOf(bare(), false).labels)
+        assertFalse(cache.stateOf(bare(), false).altered)
+        camera = null
+        assertEquals(PhotoLabels(4), cache.stateOf(bare(), false).labels) // cached while the file is unchanged
+        assertEquals(1, cameraReads)
+        assertEquals(PhotoLabels.DEFAULT, cache.stateOf(bare(lastModified = 2_000), false).labels)
+        assertEquals(2, cameraReads)
+    }
+
+    @Test
+    fun theCameraRatingIsReadEveryTimeWithoutAModificationTime() {
+        cache.stateOf(bare(lastModified = null), false)
+        cache.stateOf(bare(lastModified = null), false)
+        assertEquals(2, cameraReads)
+    }
+
+    @Test
+    fun aSidecarRatingWinsOverTheCamera() {
+        camera = 5
+        assertEquals(PhotoLabels.INITIAL_RATING, cache.stateOf(photo(), false).labels.rating)
+        assertEquals(0, cameraReads)
     }
 }

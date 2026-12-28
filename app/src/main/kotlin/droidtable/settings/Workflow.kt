@@ -46,6 +46,9 @@ interface AppSettingsStore {
 
     /** darktable's `brush_smoothing` for painted brush masks; default medium. */
     var brushSmoothing: BrushSmoothing
+
+    /** The Lighttable filter in its encoded form (`LighttableFilter.encode`, issue #6); `null`: never set. */
+    var lighttableFilter: String?
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -80,11 +83,18 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putString(BRUSH_SMOOTHING, value.value).apply()
         }
 
+    override var lighttableFilter: String?
+        get() = runCatching { preferences.getString(LIGHTTABLE_FILTER, null) }.getOrNull()
+        set(value) {
+            preferences.edit().putString(LIGHTTABLE_FILTER, value).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
         const val BRUSH_PRESSURE = "brushPressure"
         const val BRUSH_SMOOTHING = "brushSmoothing"
         const val MODULE_GROUP = "moduleGroup"
         const val BACKLIGHT = "displayBacklight"
+        const val LIGHTTABLE_FILTER = "lighttableFilter"
     }
 }

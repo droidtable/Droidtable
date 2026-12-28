@@ -104,6 +104,31 @@ object SidecarValidator {
         validate(opened, staged, listOfNotNull(edit), rawName)
 
     /**
+     * Issue #6: [staged] must equal [opened] with exactly [labels] set (rating and color labels, see
+     * [SidecarLabels.expected], built independently of the text edit that produced [staged]) and must read back as
+     * [labels]; nothing else may differ.
+     */
+    fun validateLabels(opened: ByteArray, staged: ByteArray, labels: PhotoLabels): SidecarValidation {
+        val expected = try {
+            SidecarLabels.expected(XmpCanonical.parse(opened), labels)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_OPENED, e.message ?: "invalid sidecar")
+        }
+        val stagedDocument = try {
+            XmpCanonical.parse(staged)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
+        }
+        if (SidecarLabels.read(stagedDocument) != labels) {
+            return SidecarValidation.Rejected(RejectReason.INVALID_EDIT, "the staged sidecar does not carry the requested labels")
+        }
+        val paths = XmpCanonical.differences(XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument))
+        return if (paths.isEmpty()) SidecarValidation.Accepted else SidecarValidation.Rejected(
+            RejectReason.UNAPPROVED_CHANGE, "${paths.size} unapproved semantic difference(s)", paths.take(MAX_REPORTED_PATHS),
+        )
+    }
+
+    /**
      * [edits] in the order the engine applies them; empty means the staged file must equal the opened one.
      * [adoptStagedHash] allows a native current-hash update without edits; the save flow sets it when the opened
      * baseline itself was rewound to an older history step.

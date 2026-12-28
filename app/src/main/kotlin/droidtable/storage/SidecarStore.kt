@@ -161,7 +161,21 @@ class SidecarStore(
 
         val validation = SidecarValidator.validate(opened.bytes, staged, edits, rawName, adoptStagedHash = baselineChanged)
         if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
+        return publish(location, opened, staged)
+    }
 
+    /**
+     * Publishes a rating or color-label change (issue #6): [staged] must equal [opened] with exactly [labels] set
+     * ([SidecarLabels.expected]), checked semantically like an edit save; then the same conflict check, backup,
+     * publish and read-back verification. An [opened] default sidecar (no file yet) is created.
+     */
+    fun saveLabels(location: SidecarLocation, opened: OpenedSidecar, staged: ByteArray, labels: PhotoLabels): SaveResult {
+        val validation = SidecarValidator.validateLabels(opened.bytes, staged, labels)
+        if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
+        return publish(location, opened, staged)
+    }
+
+    private fun publish(location: SidecarLocation, opened: OpenedSidecar, staged: ByteArray): SaveResult {
         conflict(location, opened)?.let { return SaveResult.Conflict(it) }
 
         if (opened.stat == null) return createFirst(location, staged)

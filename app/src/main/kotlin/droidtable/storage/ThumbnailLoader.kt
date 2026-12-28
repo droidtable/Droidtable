@@ -218,6 +218,20 @@ class ThumbnailLoader(
         null
     }
 
+    /**
+     * The rating the camera stored in the image at [uri] ([EmbeddedPreview.cameraRating], issue #6): what darktable's
+     * import gives a photo without a sidecar. `null` when it has none, the container is not readable, or on any error.
+     */
+    fun cameraRating(uri: Uri): Int? = try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).use { stream -> EmbeddedPreview.cameraRating(ChannelSource(stream.channel)) }
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+
     private fun engineOrientation(uri: Uri): Int? {
         synchronized(engineOrientations) { engineOrientations[uri.toString()] }?.let { return it }
         storedEngineOrientation(uri)?.let { return it.takeIf { o -> o > 0 } }

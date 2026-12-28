@@ -114,10 +114,12 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import droidtable.R
 import droidtable.storage.ColorHarmonizerMath
+import droidtable.storage.ColorLabel
 import droidtable.storage.ModuleLayouts
 import droidtable.storage.ModulePresets
 import droidtable.storage.OrientationAction
 import droidtable.storage.PhotoItem
+import droidtable.storage.PhotoLabels
 import droidtable.storage.PhotoFolder
 import droidtable.diagnostics.Diagnostics
 
@@ -214,7 +216,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
         onDismiss = model::dismissSettings,
     )
-    if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model::updateLighttableFilter) { filterOpen = false }
+    if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model.ratingCounts, model::updateLighttableFilter) { filterOpen = false }
     model.deleteEditTarget?.let { photo ->
         AlertDialog(
             onDismissRequest = model::dismissDeleteEdit,
@@ -292,11 +294,23 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
     }
     val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
     var menu by remember { mutableStateOf(false) }
+    val labels = model.labelsOf(photo)
     Box {
         Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true }), border = border) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                 thumbnail?.let { Image(it.asImageBitmap(), photo.raw.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     ?: Text(if (PhotoFolder.isRaw(photo.raw.name)) "RAW" else photo.raw.name.substringAfterLast('.').uppercase(), style = MaterialTheme.typography.labelMedium)
+                // rating and color labels over the image's bottom edge, like darktable's thumbnail overlays (issue #6)
+                val badge = ratingBadge(labels.rating)
+                if (badge.isNotEmpty() || labels.colors.isNotEmpty()) Row(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(badge, color = if (labels.rejected) Color(0xFFFF5252) else Color(0xFFFFD54F), style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ColorLabel.entries.filter { it in labels.colors }.forEach { ColorDot(it, 9.dp) }
+                    }
+                }
             }
             Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(photo.displayName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
@@ -304,6 +318,30 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            // rating and color labels stay in the open menu, so both can be set with one long press (issue #6)
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ model.tapRating(photo, PhotoLabels.REJECTED) }, enabled = !model.busy) {
+                    Text("✕", color = if (labels.rejected) Color(0xFFFF5252) else LocalContentColor.current)
+                }
+                (1..5).forEach { stars ->
+                    IconButton({ model.tapRating(photo, stars) }, Modifier.size(36.dp), enabled = !model.busy) {
+                        Text(if (stars <= labels.rating) "★" else "☆", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorLabel.entries.forEach { color ->
+                    val on = color in labels.colors
+                    Box(
+                        Modifier.size(32.dp).clickable(enabled = !model.busy) { model.toggleColor(photo, color) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ColorDot(color, if (on) 24.dp else 14.dp)
+                        if (on) Text("✓", color = Color.Black, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Duplicate image") },
                 enabled = !model.busy,

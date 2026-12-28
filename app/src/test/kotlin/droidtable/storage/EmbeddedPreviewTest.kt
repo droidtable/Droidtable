@@ -124,6 +124,33 @@ class EmbeddedPreviewTest {
     }
 
     @Test
+    fun readsTheCameraRatingLikeDarktablesImport() {
+        fun tiff(vararg entries: E, little: Boolean = true) = BytesSource(tiffBytes(little, listOf(entries.toList()), emptyList()))
+        assertEquals(4, EmbeddedPreview.cameraRating(tiff(E(0x4746, 3, 4))))
+        assertEquals(4, EmbeddedPreview.cameraRating(tiff(E(0x4746, 3, 4), little = false)))
+        // a signed SHORT -1 (0xFFFF) is darktable's reject
+        assertEquals(PhotoLabels.REJECTED, EmbeddedPreview.cameraRating(tiff(E(0x4746, 3, 0xFFFF))))
+        // RatingPercent only without Rating: 75 % * 5 / 100 = 3.75, truncated like darktable's int conversion
+        assertEquals(3, EmbeddedPreview.cameraRating(tiff(E(0x4749, 3, 75))))
+        assertEquals(2, EmbeddedPreview.cameraRating(tiff(E(0x4746, 3, 2), E(0x4749, 3, 100))))
+        assertNull(EmbeddedPreview.cameraRating(tiff(E(0x103, 3, 6))))
+        assertNull(EmbeddedPreview.cameraRating(BytesSource(ByteArray(64))))
+    }
+
+    @Test
+    fun readsTheCameraRatingOfAJpegFromItsExifSegment() {
+        val tiff = tiffBytes(true, listOf(listOf(E(0x4746, 3, 5))), emptyList())
+        val body = "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + tiff
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 4, 1, 2))
+        out.write(byteArrayOf(0xFF.toByte(), 0xE1.toByte(), ((body.size + 2) shr 8).toByte(), (body.size + 2).toByte()))
+        out.write(body)
+        out.write(byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0, 2, 0xFF.toByte(), 0xD9.toByte()))
+        assertEquals(5, EmbeddedPreview.cameraRating(BytesSource(out.toByteArray())))
+        assertNull(EmbeddedPreview.cameraRating(BytesSource(jpeg(10, 10, exifOrientation = 6))))
+    }
+
+    @Test
     fun readsTheOrientationFromASubIfdWhenIfd0HasNone() {
         // phone-DNG-like: IFD0 holds only a preview, the raw SubIFD carries the Orientation tag
         val ifds = listOf(

@@ -358,6 +358,14 @@ Complete (2026-10-26).
   sidecar changes, also outside the app; issue #5, 2026-12-27; per-duplicate thumbnails), filters (non-RAW, with/without XMP), duplicates, export (JPEG, PNG, TIFF, PDF, PPM, PFM with
   darktable's options, remembered), Settings (workflow, display backlight check, About with license texts), display
   color-shift warning, "Open with".
+- **Lighttable ratings and color labels** (issue #6, 2026-12-28, not yet checked on the phone): stars, reject and the
+  five darktable color labels from the tile's long-press menu, shown on the tile, stored in the sidecar exactly as
+  darktable stores them (`xmp:Rating`, `darktable:colorlabels`; a foreign `xmp:Label` is read and replaced on a color
+  change). A photo without XMP shows darktable's import rating (the camera's EXIF Rating/RatingPercent, else 1 star).
+  The Filter dialog adds darktable's rating ranges with counts and the color include/exclude rules with "any/all";
+  the filter is remembered. Decisions (owner, 2026-12-28): 1 star without XMP like darktable; the long-press menu is the
+  only rating UI. A rating change does not re-render thumbnails (the thumbnail version ignores labels). A photo open in
+  the Darkroom cannot be rated (its session would lose track of the file).
 - **Darkroom**: incremental preview with status line, histogram/waveform/vectorscope (harmony guide), zoom/pan up to
   1600 % with sharp zoomed renders, snapshots with split comparison (`docs/snapshot-comparison.md`), history panel with
   undo/redo and rewind, compress history, module groups, multi-instance modules ("+" menu: new, duplicate, delete),
@@ -395,6 +403,12 @@ Complete (2026-10-26).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
 - [x] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fixed for the next release, issue #5).
+- [ ] **Ratings and color labels on the phone** (issue #6): menu, tile badges, filter dialog, first rating of a photo
+  without XMP (engine default sidecar), and a desktop darktable round trip of a phone-rated folder.
+- [ ] **Sidecars with a foreign `xmp:Label` cannot be saved by the engine** (found 2026-12-28, predates #6): darktable's
+  writer adds `darktable:colorlabels` derived from the label, which the host's semantic check refuses ("Native
+  candidate changes unapproved XMP state"). A color change in the app removes the foreign label and unblocks the file.
+  Fix needs the host's expected model to allow exactly that derived sequence (engine change, new dd tag).
 - [ ] **Sharpen and local contrast verified against desktop on the device** (D7).
 - [ ] **Display-referred cleanup** (Decisions): remove "display-referred (legacy)" from the workflow list.
 

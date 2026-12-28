@@ -54,6 +54,43 @@ object EmbeddedPreview {
     /** Whether the file is TIFF-based (CR2, NEF, ARW, DNG, ORF, RW2, ...), so [rawOrientation] can read it at all. */
     fun isTiff(source: ByteSource): Boolean = Tiff.open(source, 0) != null
 
+    /**
+     * The rating the camera stored in the file, as darktable reads it on import (`dt_exif_read`, issue #6):
+     * `Exif.Image.Rating` (IFD0 tag 0x4746), else `Exif.Image.RatingPercent` (0x4749, scaled to 0..5), mapped like
+     * [PhotoLabels.ratingOf]. TIFF-based files and JPEGs (their Exif segment); `null` when there is no such tag or the
+     * file is another container (darktable then gives the initial rating).
+     */
+    fun cameraRating(source: ByteSource): Int? {
+        val tiff = Tiff.open(source, 0) ?: jpegExif(source) ?: return null
+        val ifd0 = tiff.ifd(tiff.firstIfd) ?: return null
+        tiff.values(ifd0[TAG_RATING]).firstOrNull()?.let { return PhotoLabels.ratingOf(signed16(it)) }
+        tiff.values(ifd0[TAG_RATING_PERCENT]).firstOrNull()?.let { return PhotoLabels.ratingOf((signed16(it) * 5.0 / 100).toInt()) }
+        return null
+    }
+
+    /** SHORT tag values are unsigned on disk; a camera's -1 (rejected) arrives as 65535. */
+    private fun signed16(value: Long): Int = if (value in 0x8000..0xFFFF) (value - 0x10000).toInt() else value.toInt()
+
+    /** The TIFF block of a JPEG's Exif segment (APP1 "Exif\0\0"), or null. */
+    private fun jpegExif(source: ByteSource): Tiff? {
+        if (source.read(0, 2)?.let { it[0] == 0xFF.toByte() && it[1] == 0xD8.toByte() } != true) return null
+        var position = 2L
+        repeat(MAX_SEGMENTS) {
+            val marker = source.read(position, 4) ?: return null
+            if (marker[0] != 0xFF.toByte()) return null
+            val code = marker[1].toInt() and 0xFF
+            if (code == 0xDA || code == 0xD9) return null
+            val segment = u16(marker, 2, bigEndian = true)
+            if (segment < 2) return null
+            if (code == 0xE1) {
+                val exif = source.read(position + 4, 6)
+                if (exif != null && String(exif, Charsets.ISO_8859_1) == "Exif\u0000\u0000") return Tiff.open(source, position + 10)
+            }
+            position += 2 + segment
+        }
+        return null
+    }
+
     /** The smallest candidate whose long side reaches [targetPx], else the largest one. */
     fun choose(candidates: List<EmbeddedJpeg>, targetPx: Int): EmbeddedJpeg? =
         candidates.filter { it.longSide >= targetPx }.minByOrNull { it.longSide } ?: candidates.maxByOrNull { it.longSide }
@@ -147,6 +184,8 @@ object EmbeddedPreview {
     private const val TAG_EXIF_IFD = 0x8769
     private const val TAG_JPEG_OFFSET = 0x201
     private const val TAG_JPEG_LENGTH = 0x202
+    private const val TAG_RATING = 0x4746
+    private const val TAG_RATING_PERCENT = 0x4749
 
     internal class Entry(val type: Int, val count: Long, val valueField: Long)
 
