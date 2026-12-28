@@ -17,6 +17,7 @@ import droidtable.engine.EngineOutcome
 import droidtable.engine.EngineResult
 import droidtable.engine.AndroidSidecarEngine
 import droidtable.engine.SafRequests
+import droidtable.settings.PreferencesAppSettingsStore
 import droidtable.storage.EditOutcome
 import droidtable.storage.EditSession
 import droidtable.storage.EngineSidecarStager
@@ -53,7 +54,9 @@ sealed interface PreviewState {
  * screen) cancels the engine request, which ends the engine process (see [EngineClient.cancel]).
  */
 class PreviewViewModel(application: Application) : AndroidViewModel(application) {
-    private val client = EngineClient(application)
+    private val client = EngineClient(application, memoryLimit = {
+        PreferencesAppSettingsStore(application.getSharedPreferences("settings", Application.MODE_PRIVATE)).memoryLimit
+    }).apply { onMemoryWarning = { text -> showMemoryWarning(application, text) } }
     private val previewFile = File(application.cacheDir, "preview.png")
     private var job: Job? = null
 

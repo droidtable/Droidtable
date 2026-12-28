@@ -17,6 +17,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import droidtable.engine.AndroidSidecarEngine
 import droidtable.engine.EngineClient
+import droidtable.engine.MemoryLimit
 import droidtable.engine.EngineOutcome
 import droidtable.engine.EngineProtocol
 import droidtable.engine.EngineResult
@@ -211,7 +212,10 @@ val TONE_EQUAL_AUTO_HINT = "Auto adjust: compute from the image's histogram"
  * engine process and Compose state. Not unit-tested for that reason; the pieces it calls are.
  */
 class DarkroomViewModel(application: Application) : AndroidViewModel(application) {
-    private val client = EngineClient(application)
+    // the limit is read per request, so a change in the settings applies to the next one
+    private val client = EngineClient(application, memoryLimit = { memoryLimit }).apply {
+        onMemoryWarning = { text -> showMemoryWarning(application, text) }
+    }
     private val store = SidecarStore(FilePrivateBackups(File(application.filesDir, "sidecar-backups")))
     private val previewDirectory = File(application.cacheDir, "darkroom-preview").apply { deleteRecursively(); mkdirs() }
     private var folder: SafPhotoFolder? = null
@@ -691,6 +695,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     var brushSmoothing by mutableStateOf(settingsStore.brushSmoothing)
         private set
+    /** Settings > "Memory limit": refuse engine requests when memory is low, or only warn ([MemoryLimit]). */
+    var memoryLimit by mutableStateOf(settingsStore.memoryLimit)
+        private set
     /**
      * The Lighttable's warning while a display-level color shift is active (blue light filter / Night Light,
      * accessibility color correction or inversion, OEM variants — see [DisplayFilter]), or null; re-read by
@@ -788,6 +795,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun chooseBrushSmoothing(chosen: BrushSmoothing) {
         settingsStore.brushSmoothing = chosen
         brushSmoothing = chosen
+    }
+
+    fun chooseMemoryLimit(chosen: MemoryLimit) {
+        settingsStore.memoryLimit = chosen
+        memoryLimit = chosen
     }
 
     /** Expanded module cards; every card starts collapsed, also for each newly opened photo. */
@@ -3207,4 +3219,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         /** Full-size exports with high quality resampling take far longer than previews. */
         const val EXPORT_TIMEOUT_MILLIS = 15 * 60 * 1000L
     }
+}
+
+/**
+ * Shows the soft memory limit's warning ([MemoryLimit.SOFT]) as a long toast on the main thread. The Lighttable and
+ * Darkroom message line is replaced by the next render's status, which would hide the warning at once.
+ */
+internal fun showMemoryWarning(app: Application, text: String) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
 }

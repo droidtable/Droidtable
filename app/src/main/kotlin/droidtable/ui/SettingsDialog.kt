@@ -26,6 +26,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import droidtable.R
+import droidtable.engine.MemoryLimit
 import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
 import droidtable.settings.Workflow
@@ -48,6 +49,8 @@ fun SettingsDialog(
     onBrushPressure: (BrushPressure) -> Unit = {},
     brushSmoothing: BrushSmoothing = BrushSmoothing.DEFAULT,
     onBrushSmoothing: (BrushSmoothing) -> Unit = {},
+    memoryLimit: MemoryLimit = MemoryLimit.DEFAULT,
+    onMemoryLimit: (MemoryLimit) -> Unit = {},
     onAbout: () -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
 ) {
@@ -102,6 +105,28 @@ fun SettingsDialog(
                 Column(Modifier.selectableGroup()) {
                     BrushSmoothing.entries.forEach { option ->
                         SettingsRadio(option.value, option == brushSmoothing) { onBrushSmoothing(option) }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Memory limit", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Processing a photo can need up to 2.5 GB of free memory. What happens when less is free:",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Column(Modifier.selectableGroup()) {
+                    MemoryLimit.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(option == memoryLimit, role = Role.RadioButton, onClick = { onMemoryLimit(option) })
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = option == memoryLimit, onClick = null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(option.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))

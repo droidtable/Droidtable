@@ -105,6 +105,12 @@ tests green on the release build, the owner's phone check passed, and the compli
   Decision: refuse first, no degraded mode yet. Measured only on the Fairphone 6 (12 GB); the minimum-RAM figure
   for other phones is the guard itself, not a tested device list. Untested: an actual refusal on a device (no way to
   force low memory safely); the logic is covered by JVM tests only.
+  **Changed 2026-12-28 (owner):** Settings > "Memory limit" switches between "Refuse when memory is low" (default) and
+  "Only warn when memory is low" (`MemoryLimit.SOFT`: the request runs, a long toast warns once per low-memory
+  episode, logged as `memory-warning`; if the system then kills the engine, the request fails with the system's exit
+  reason and no file is changed). Requests that never run the pixel pipeline skip the guard in both modes: the
+  embedded preview and all sidecar writes (default sidecar of IMG_8136, the largest render peak, measured at
+  0.29 GiB VmHWM on the Fairphone 6). Not tested on a device: a real low-memory warning or kill.
 - [ ] **B2 Latency**: with the app in the foreground the app path equals the shell tool (sample1 full 25 s, preview 7 s,
   re-measured 2026-12-19; the old "1.5-4x gap" was the locked screen). Open: renders and exports are up to 6x slower
   when the app is in the background or the screen is off (see Step 6, background robustness item), and the first

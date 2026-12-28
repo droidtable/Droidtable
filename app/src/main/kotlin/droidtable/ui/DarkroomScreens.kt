@@ -214,6 +214,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         onShareDiagnostics = { Diagnostics.share(appContext) },
         brushPressure = model.brushPressure, onBrushPressure = model::chooseBrushPressure,
         brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
+        memoryLimit = model.memoryLimit, onMemoryLimit = model::chooseMemoryLimit,
         onDismiss = model::dismissSettings,
     )
     if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model.ratingCounts, model::updateLighttableFilter) { filterOpen = false }

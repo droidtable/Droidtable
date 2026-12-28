@@ -2,6 +2,7 @@
 package droidtable.settings
 
 import android.content.SharedPreferences
+import droidtable.engine.MemoryLimit
 
 /**
  * darktable's "auto-apply pixel workflow defaults" preference (`plugins/darkroom/workflow`, preferences > processing).
@@ -49,6 +50,9 @@ interface AppSettingsStore {
 
     /** The Lighttable filter in its encoded form (`LighttableFilter.encode`, issue #6); `null`: never set. */
     var lighttableFilter: String?
+
+    /** Whether low free memory refuses an engine request or only warns ([MemoryLimit]); default: refuse. */
+    var memoryLimit: MemoryLimit
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -89,6 +93,12 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putString(LIGHTTABLE_FILTER, value).apply()
         }
 
+    override var memoryLimit: MemoryLimit
+        get() = MemoryLimit.ofValue(runCatching { preferences.getString(MEMORY_LIMIT, null) }.getOrNull()) ?: MemoryLimit.DEFAULT
+        set(value) {
+            preferences.edit().putString(MEMORY_LIMIT, value.value).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
         const val BRUSH_PRESSURE = "brushPressure"
@@ -96,5 +106,6 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
         const val MODULE_GROUP = "moduleGroup"
         const val BACKLIGHT = "displayBacklight"
         const val LIGHTTABLE_FILTER = "lighttableFilter"
+        const val MEMORY_LIMIT = "memoryLimit"
     }
 }

@@ -458,6 +458,13 @@ save keeps rating and color labels and changes nothing else. Not JVM-tested: the
 dialog sections (thin glue), and creating a first sidecar for a photo without XMP (needs the native engine); both
 passed the phone check on 2026-12-28 (see `ROADMAP.md`).
 
+**Memory limit (B1, changed 2026-12-28).** `MemoryGuardTest` covers the headroom rule (threshold not usable, the
+engine's own memory counted, zero for negative headroom), the hard limit's refusal text, the soft limit warning once
+per low-memory episode and again after memory recovered, the limit read for every request, and which request kinds
+skip the guard (embedded preview, sidecar writes). `MemoryLimitSettingTest` covers the stored choice, the hard default
+and damaged values. Not JVM-tested: the settings radio group and the toast (thin Compose/Android glue; the setting was
+switched and kept across a restart on the phone). A real low-memory warning or kill on a device is not tested.
+
 The Compose Filter button/dialog, checkbox/radio binding and empty-list message are thin UI glue, not JVM-tested
 (Compose UI tests are not set up). Device checks of the dialog, first-save movement, and JPEG Darkroom
 render/save/export are still open. Formats listed: existing RAW extensions plus JPG/JPEG/JPE, PNG, TIF/TIFF,

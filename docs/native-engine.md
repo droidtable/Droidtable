@@ -1061,6 +1061,10 @@ on both platforms. The time columns include process start; the Android latency g
 
 Memory guard (B1, 2026-12-22): `EngineClient` refuses a request with outcome `low-memory` when
 `availMem - threshold + engine VmRSS` is below 2.7 GB (the 2.36 GiB maximum above plus about 6 percent).
+Since 2026-12-28 the user can switch it to a soft limit (Settings > "Memory limit": run and warn once per low-memory
+episode), and requests without the pixel pipeline skip it: the embedded preview and sidecar writes. A sidecar write
+only imports the RAW and writes XMP; creating the default sidecar of IMG_8136 peaked at 299,404 kB VmHWM (0.29 GiB) in
+a fresh engine process on the Fairphone 6.
 
 ### Step 2i: failures and repeated lifecycles (2026-10-24)
 

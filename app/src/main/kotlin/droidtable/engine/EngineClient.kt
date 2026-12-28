@@ -22,9 +22,19 @@ import java.util.concurrent.TimeUnit
  * engine process dies, hangs or cannot be bound. After a death or a timeout the next request
  * starts a fresh engine process.
  */
-class EngineClient(context: Context, guard: MemoryGuard? = null) {
+class EngineClient(
+    context: Context,
+    guard: MemoryGuard? = null,
+    memoryLimit: () -> MemoryLimit = { MemoryLimit.DEFAULT },
+) {
     private val app = context.applicationContext
-    private val memoryGuard = guard ?: MemoryGuard(::memorySnapshot)
+    private val memoryGuard = guard ?: MemoryGuard(::memorySnapshot, limit = memoryLimit)
+
+    /**
+     * Called with the user-facing text when the soft memory limit lets a request run with too little free memory
+     * (once per low-memory episode, see [MemoryGuard]). Runs on the calling thread of the request.
+     */
+    @Volatile var onMemoryWarning: ((String) -> Unit)? = null
     private val lock = Any()
     private var service: IEngineService? = null
     private var bound = false
@@ -80,7 +90,9 @@ class EngineClient(context: Context, guard: MemoryGuard? = null) {
      * process is ended, so a hung engine cannot block later requests.
      */
     fun render(request: RenderRequest, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): CompletableFuture<EngineResult> =
-        submit("render", request.requestId, timeoutMillis) { it.render(request, callback) }
+        submit("render", request.requestId, timeoutMillis, MemoryGuard.isGuarded("render", request.embeddedPreview)) {
+            it.render(request, callback)
+        }
 
     /**
      * Applies the request's edit in the engine and delivers the candidate sidecar into the request's
@@ -108,6 +120,7 @@ class EngineClient(context: Context, guard: MemoryGuard? = null) {
         kind: String,
         requestId: String,
         timeoutMillis: Long,
+        guarded: Boolean = MemoryGuard.isGuarded(kind),
         call: (IEngineService) -> Unit,
     ): CompletableFuture<EngineResult> {
         val future = CompletableFuture<EngineResult>()
@@ -122,9 +135,16 @@ class EngineClient(context: Context, guard: MemoryGuard? = null) {
                 )
             }
         }
-        memoryGuard.refusal()?.let {
-            future.complete(failure(requestId, EngineOutcome.LOW_MEMORY, it))
-            return future
+        when (val decision = if (guarded) memoryGuard.decide() else MemoryDecision.Run) {
+            is MemoryDecision.Refuse -> {
+                future.complete(failure(requestId, EngineOutcome.LOW_MEMORY, decision.message))
+                return future
+            }
+            is MemoryDecision.Warn -> {
+                Diagnostics.record("memory-warning", "$kind ${decision.message}")
+                onMemoryWarning?.invoke(decision.message)
+            }
+            MemoryDecision.Run -> Unit
         }
         val connected: IEngineService?
         val send: (IEngineService) -> Unit = { target ->
