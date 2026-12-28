@@ -385,7 +385,9 @@ Complete (2026-10-26).
   (flip), crop, rotate and perspective (ashift), lens correction, vignette, highlight reconstruction, hot pixels, raw
   chromatic aberrations, chromatic aberrations (rgb), haze removal, astrophoto denoise, denoise (profiled, with wavelet
   curve editor), grain, censorize, blurs, enlarge canvas, graduated density, external raster masks (rasterfile), retouch
-  (with wavelet scales). Engine tags dd.8 to dd.53 each added modules or protocol features; the table of capability
+  (with wavelet scales), and the always-on modules of every RAW import: raw black/white point, demosaic (with capture
+  sharpen), input and output color profile (2026-12-28; gamma, the fifth, is hidden in darktable too). Engine tags
+  dd.8 to dd.56 each added modules or protocol features; the table of capability
   bits is in `native/host/darkdroid_host.h`.
 
 ### Open work
@@ -411,6 +413,9 @@ Complete (2026-10-26).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
 - [x] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fixed for the next release, issue #5).
+- [ ] **Phone check of the always-on RAW module cards** (engine dd.56, 2026-12-28): raw black/white point, demosaic,
+  input and output color profile under "active modules" on a CR2 and a CR3 (options request, method list, capture
+  sharpen, a profile change, an export with Adobe RGB). Windows proof and JVM tests pass; not run on the phone yet.
 - [x] **Ratings and color labels on the phone** (issue #6, Fairphone 6, 2026-12-28): menu, tile badges, filter
   dialog with counts and color include/exclude, filter kept across a restart, first rating (reject) of a CR3 without
   XMP (engine default sidecar), a Darkroom edit save keeping rating and labels, and darktable-cli on the PC reading the

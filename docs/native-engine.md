@@ -2271,6 +2271,43 @@ generic card has no tooltips).
 Engine side (adapter only, fork unchanged, local tag dd.49): `diffuse` in the edit allowlist and
 `DD_EDIT_CAPABILITY_EXT_DIFFUSE` (`editable_modules_ext` bit 2). `tools/Test-HostDiffuse.ps1` is the host proof.
 
+## Always-on RAW modules (rawprepare, demosaic, colorin, colorout; dd.56, protocol 23, 2026-12-28)
+
+A RAW import's default history (any workflow) holds rawprepare, demosaic, colorin, colorout and gamma besides the
+workflow's modules (temperature, highlights, color calibration, exposure, flip and the tone mapper, which already had
+cards). gamma is `IOP_FLAGS_HIDDEN` in darktable and has no GUI. The other four get cards like darktable 5.6.2's GUIs,
+with its labels, ranges, digits and widget order:
+
+- **Raw black/white point** (rawprepare v2, 32 bytes): black levels 0-3 and white point (uint16, soft max 16384), flat
+  field correction. A monochrome sensor shows one black level, which sets all four; an sRaw hides the fourth, which
+  follows the mean of the other three; the flat field combobox shows only when embedded DNG gain maps apply (all as in
+  `gui_update`/`gui_changed`). The crop sliders need the hidden `allow_editing_crop` preference and are not offered.
+- **Demosaic** (v6, 48 bytes): the method list of the image's sensor (Bayer, X-Trans, 4-color Bayer, monochrome — the
+  four comboboxes of `gui_init`), edge threshold (PPG), LMMSE refine, dual threshold (dual methods), color smoothing,
+  match greens and capture sharpen with its collapsed "capture sharpen controls" (iterations, radius, contrast
+  sensitivity, corner boost, sharp center), visible exactly when `gui_changed` shows them. "passthrough (monochrome)"
+  is listed but not selectable: desktop then flags the image monochrome and reloads it, which the engine does not.
+  A capture radius of 0 is computed from the raw data on every run (desktop writes the computed value back from its
+  GUI pipe; the pixels are the same). The mask-visualization and "calculate radius" buttons are not offered.
+- **Input color profile** (colorin v7, 1044 bytes): input profile, working profile, gamut clipping. The menus list
+  darktable's built-in profiles in its registry order; the image-specific entries (embedded ICC/matrix, standard,
+  enhanced, vendor, alternate color matrix) come from the engine. Picking a profile also clears its file name, like
+  `_profile_changed`. ICC files (desktop's color/in and color/out folders) cannot be picked on the phone; a sidecar
+  that uses one shows a note.
+- **Output color profile** (colorout v5, 520 bytes): export profile (XYZ and Lab only with `allow_lab_output`). The
+  rendering intent shows on the desktop only with the `force_lcms2` preference and is not offered. As on the desktop,
+  the darkroom shows the display profile; the export profile applies to exports.
+
+The cards have no on/off, instance or rename buttons (`hide_enable_button`, `IOP_FLAGS_ONE_INSTANCE`) and no
+blending, and they appear under "active modules" only, like in darktable's scene-referred module group preset.
+`PipelineOrder` now carries these operations too (v5.0 JPG and v3.0 JPG run colorin right after demosaic).
+
+Engine side (adapter only, fork unchanged, tag dd.56): the four operations in the edit allowlist
+(`DD_EDIT_CAPABILITY_EXT_RAWPREPARE` .. `_COLOROUT`, `editable_modules_ext` bits 3 to 6) and `dd_host_image_options`
+(see `native/host/README.md`), asked once per photo after its first preview (`InfoRequest.imageOptions`,
+`EngineResult.imageOptions`). Until it answers, the cards assume a Bayer RAW and offer only the input profile already
+chosen. `tools/Test-HostDefaultModules.ps1` is the host proof.
+
 ## Zoomed view (protocol 19, dd.50, 2026-12-09)
 
 Before, zooming only scaled the 1024 px preview bitmap (`ViewTransform`, up to 8x), so a magnified photo was soft. Now the

@@ -458,6 +458,19 @@ save keeps rating and color labels and changes nothing else. Not JVM-tested: the
 dialog sections (thin glue), and creating a first sidecar for a photo without XMP (needs the native engine); both
 passed the phone check on 2026-12-28 (see `ROADMAP.md`).
 
+**Always-on RAW modules (dd.56, protocol 23, 2026-12-28).** `RawModulesTest` reads darktable's own rawprepare and
+demosaic params of a Canon EOS R6 import through the layouts, covers the unsigned 16-bit levels, the profile menus in
+darktable's registry order, the engine's options parser (missing or malformed keys), demosaic's visible controls per
+method and sensor (PPG, LMMSE, dual, passthrough, capture sharpen and sharp center, X-Trans, 4-color Bayer, non-raw),
+the sensors' method lists, the image-specific and Lab/XYZ profile entries, rawprepare's monochrome/sRaw black levels and
+flat field. `RawModulePanelsTest` covers the cards on a model: no on/off, instance or rename actions, the engine's
+options changing the shown controls and choices, hidden and unselectable methods refused, a monochrome's linked black
+levels as one edit, picking a profile clearing an ICC file name in one edit (and its note), the Lab-less export menu
+and the capture radius note. `EngineWorkerTest` covers the image options request (session reused, no mix with
+defaults, native failure). `PipelineOrderTest` checks the new operations in every built-in order. The Windows proof
+`tools\Test-HostDefaultModules.ps1` checks the engine side against darktable-cli (`native/host/README.md`). Not
+JVM-tested: the Compose cards (generic card code) and the view model's options request; a phone check is pending.
+
 **Memory limit (B1, changed 2026-12-28).** `MemoryGuardTest` covers the headroom rule (threshold not usable, the
 engine's own memory counted, zero for negative headroom), the hard limit's refusal text, the soft limit warning once
 per low-memory episode and again after memory recovered, the limit read for every request, and which request kinds

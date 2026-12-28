@@ -1002,3 +1002,24 @@ portrait Canon EOS R10 CR3 (raw.pixls.us file 5907, orientation 8) and two CR2 f
 to the largest preview the `exiv2` tool extracts and the orientation equals `Exif.Image.Orientation` (1, 1, 8, 8, 1).
 Phone check 2026-12-27: the portrait CR3's tile and stored thumbnail (213x320, `source:engine:8`) are upright, the
 Darkroom preview is 682x1024, and the rotate/flip buttons are enabled while the orientation is Auto.
+
+## Image options of the always-on RAW modules (dd_host_image_options, dd.56, protocol 23, 2026-12-28)
+
+`dd_host_image_options(image, out, out_size)` answers what the GUIs of rawprepare, demosaic and colorin show for the
+open image, as `key=value` lines: `raw` and `demosaic` (the modules' `default_enabled`, i.e. their "raw" or "non_raw"
+page), `sensor` (`bayer`, `xtrans`, `bayer4`, `mono`, decided like demosaic.c `gui_changed`), `monochrome` and `sraw`
+(rawprepare.c `gui_update`'s flags), `gainmaps` (rawprepare's default flat field is "embedded GainMap"), `input`
+(colorin.c `update_profile_list`'s image-specific profile types, in its order) and `labout` (`allow_lab_output`). It
+loads the full raw once (like `_dt_dev_load_raw`, so the sensor filters are known), copies the image record into the
+edit develop and runs the three modules' `reload_defaults`, as `dd_host_module_defaults` does; colorin's camera matrix
+tables come from `#include "common/colormatrices.c"`, the same file colorin.c includes. The four modules are also in
+the edit allowlist (`editable_modules_ext` bits 3 to 6). JNI `imageOptions` -> `String`, null on failure;
+`InfoRequest.imageOptions`. The probe writes `image-options.txt` with `DD_PROBE_IMAGE_OPTIONS=1`.
+
+Windows proof `tools\Test-HostDefaultModules.ps1` (2026-12-28, all PASS on sample1, IMG_7894 and IMG_8136): the options
+report a Bayer RAW with the standard color matrix; then, from each fixture's own params, black levels +64 and white
+point -1500, demosaic PPG with edge threshold 0.3, capture sharpen on (radius 0), working profile linear ProPhoto with
+gamut clipping sRGB, input profile sRGB, export profile Adobe RGB, step by step in one session. Every candidate equals
+the opened sidecar plus exactly those edits (XMP oracle, no blending), every preview except the export-only colorout
+step changes pixels and is pixel-identical to darktable-cli reloading the candidate, desktop's export with the
+candidate's own profile differs from the same export forced to sRGB, the repeat is unchanged and the HQ render matches.

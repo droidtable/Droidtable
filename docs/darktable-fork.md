@@ -437,3 +437,12 @@ host adds `dd_host_embedded_preview` (protocol 22, issue #5): darktable's own `d
 orientation read like `_exif_decode_exif_data`, so the Lighttable gets CR3 and other non-TIFF previews the way desktop
 does. The host links exiv2 directly (pkg-config `exiv2`) for the orientation lookup in `droidtable_preview.cc`. Built
 for API 34 like dd.54; proof `tools\Test-HostEmbeddedPreview.ps1` on the Windows host.
+
+## Always-on RAW modules (dd.56, 2026-12-28)
+
+Adapter-only revision: tag `droidtable-5.6.2-dd.56` points at the same fork commit as dd.53 to dd.55 (`1ffa33afc4`).
+rawprepare, demosaic, colorin and colorout become editable (`editable_modules_ext` bits 3 to 6), and the host adds
+`dd_host_image_options` (protocol 23): what those modules' GUIs show for the open image (sensor type for demosaic's
+method list, monochrome/sRaw/gain maps for rawprepare, colorin's image-specific input profiles). It runs the modules'
+own `reload_defaults` and includes `common/colormatrices.c` exactly as colorin.c does, so the enhanced, vendor and
+alternate color matrix entries are darktable's. Proof `tools\Test-HostDefaultModules.ps1` on the Windows host.
