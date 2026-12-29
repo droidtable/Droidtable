@@ -262,7 +262,11 @@ Product:
 - **Module UI follows desktop**: sliders and units as in `gui_init`, desktop's cascades ported and golden-tested,
   collapsible cards (collapsed by default), module groups like desktop's presets with active-modules group, cards in
   the photo's pipeline order with the last module on top, numeric entry by tapping a slider value over the hard range.
-  Multi-field UI actions use one batched edit call (every edit rebuilds all panels).
+  Multi-field UI actions use one batched edit call (every edit rebuilds all panels). Opt-in per field, the exposure
+  card first (2026-12-29): a Saulala-style wheel "scroller" instead of the slider — the value stays at the center
+  marker, the tick scale scrolls under it, the visible strip shows a third of the range and dragging reaches the
+  rest; snaps to the field's step, double-tap resets, edits still commit on release (`SCROLLER_FIELD_IDS`,
+  `ScrollerTest`).
 - **Crop** (owner, 2026-11-03): switching crop on selects "original image"; desktop's 22 aspect presets, no custom entry;
   portrait/landscape toggle; no straightening in crop; editor only via "Edit crop".
 - **Highlights**: a RAW edits its existing instance (defaults are sensor dependent); non-RAW gets a clip-mode instance.

@@ -1411,7 +1411,30 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         s, onSet = { model.setSlider(s.field.id, it, s.instance); enteringValue = false },
                         onDismiss = { enteringValue = false },
                     )
-                    Slider(
+                    if (s.field.id in SCROLLER_FIELD_IDS) {
+                        // the wheel scroller (Saulala-style): the value stays at the center marker, the scale
+                        // scrolls under it; like every slider, a drag only shows its value and commits on release
+                        Scroller(
+                            value = shown.value,
+                            range = s.field.min..s.field.max,
+                            step = ScrollerGeometry.step(s.field.min, s.field.max, s.field.decimals, s.field.displayScale),
+                            decimals = s.field.decimals,
+                            displayScale = s.field.displayScale,
+                            displayOffset = s.field.displayOffset,
+                            centerText = ScrollerGeometry.format(
+                                shown.value, s.field.decimals, s.field.displayScale, s.field.displayOffset, s.field.min, s.field.max,
+                            ),
+                            enabled = s.enabled,
+                            onValueChange = { model.setSlider(s.field.id, it, s.instance) },
+                            onValueDrag = { dragValue = it },
+                            onDragEnd = {
+                                dragValue?.let { model.setSlider(s.field.id, it, s.instance) }
+                                dragValue = null
+                            },
+                            onDoubleTap = { model.setSlider(s.field.id, s.field.neutral, s.instance) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else Slider(
                         value = shown.value,
                         onValueChange = { dragValue = it },
                         onValueChangeFinished = {

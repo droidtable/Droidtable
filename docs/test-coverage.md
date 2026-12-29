@@ -667,6 +667,16 @@ advanced-tab slider (bauhaus style: only taps on the value text, `BauhausSliderT
 that accepts display units with a decimal comma inside the hard range (`ValueEntryTest`). The dialogs themselves are
 Compose UI and are checked on the phone.
 
+Wheel scroller (2026-12-29, opt-in per field, the exposure card first: `SCROLLER_FIELD_IDS`): a Saulala-style
+"scroller" instead of a slider — a wheel lying on its side, only its round edge with a tick scale visible, the selected
+value pinned at the center caret. The visible strip shows one third of the hard range across the width and dragging
+scrolls the scale past the center (clamped at the ends, no wrapping), so the full range stays reachable. The value
+snaps to the field's step (display precision, but at least 48 steps per window, rounded to a 1/2/5 value: 0.05 EV for
+exposure). Like every slider and graph, a drag only shows its value; the edit and preview render follow once on release;
+a double-tap resets to the default. `ScrollerTest` covers the window math, drag mapping and clamping, nice steps, snapping,
+tick generation (zero-aligned majors with minors), the cylindrical tick fade and the bauhaus value formatting; the
+composable itself is Compose glue and is checked on the phone.
+
 ## Color equalizer (dd.23, 2026-11-13)
 
 `ColorEqualizerParamsTest` covers the colorequal v4 struct (32 fields, 128 bytes, untouched neighbors), darktable's
