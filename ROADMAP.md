@@ -263,7 +263,7 @@ Product:
   collapsible cards (collapsed by default), module groups like desktop's presets with active-modules group, cards in
   the photo's pipeline order with the last module on top, numeric entry by tapping a slider value over the hard range.
   Multi-field UI actions use one batched edit call (every edit rebuilds all panels). Opt-in per module, all sliders
-  of the exposure and vignette modules (2026-12-29): a Saulala-style wheel "scroller" instead of the slider — the value stays at the center
+  of the exposure, vignette and astrophoto denoise modules (2026-12-29): a Saulala-style wheel "scroller" instead of the slider — the value stays at the center
   marker, the tick scale scrolls under it, the visible strip shows a third of the range and dragging reaches the
   rest; snaps to the field's step, double-tap resets, edits still commit on release (`SCROLLER_FIELD_IDS`,
   `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches the opted-in fields between

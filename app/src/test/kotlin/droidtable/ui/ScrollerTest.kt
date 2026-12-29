@@ -142,7 +142,7 @@ class ScrollerTest {
     }
 
     @Test
-    fun allSlidersOfTheExposureAndVignetteModulesOptIntoTheScroller() {
+    fun allSlidersOfTheExposureVignetteAndNlmeansModulesOptIntoTheScroller() {
         // the exposure module's float sliders: the EV slider and the black level correction (the two
         // "compensate" fields are toggles and stay switches)
         assertTrue(ModuleLayouts.EXPOSURE.id in SCROLLER_FIELD_IDS)
@@ -155,6 +155,9 @@ class ScrollerTest {
         assertTrue(vigSliders.all { it in SCROLLER_FIELD_IDS })
         assertFalse(ModuleLayouts.VIGNETTE_AUTORATIO.id in SCROLLER_FIELD_IDS)
         assertFalse(ModuleLayouts.VIGNETTE_DITHERING.id in SCROLLER_FIELD_IDS)
+        // all four astrophoto denoise sliders (the module has no toggles or comboboxes)
+        assertEquals(4, ModuleLayouts.NLMEANS.size)
+        assertTrue(ModuleLayouts.NLMEANS.all { it.id in SCROLLER_FIELD_IDS })
         // the scroller scrolls the whole hard range, so the default 0 EV sits mid-range and snaps to a step
         val e = ModuleLayouts.EXPOSURE
         assertEquals(e.neutral, ScrollerGeometry.snap(e.neutral, ScrollerGeometry.step(e.min, e.max, e.decimals, e.displayScale), e.min, e.max), 0f)
@@ -165,5 +168,13 @@ class ScrollerTest {
         // and the -1..1 sliders to 0.02 (window 0.667, /48 = 0.0139 -> 0.02)
         val b = ModuleLayouts.VIGNETTE_BRIGHTNESS
         assertEquals(0.02f, ScrollerGeometry.step(b.min, b.max, b.decimals, b.displayScale), 1e-6f)
+        // the scroller spans the slider's soft range, not the hard one: nlmeans strength 0..100 (soft max) with
+        // 0 decimals snaps to 1, although its hard range goes to 100000
+        val nl = ModuleLayouts.NL_STRENGTH
+        assertEquals(100f, nl.softMax)
+        assertEquals(1f, ScrollerGeometry.step(0f, nl.softMax, nl.decimals, nl.displayScale), 0f)
+        // and the percent luma/chroma (0..1 native, x100 display) to 0.01 native = 1 % display
+        val luma = ModuleLayouts.NL_LUMA
+        assertEquals(0.01f, ScrollerGeometry.step(luma.min, luma.max, luma.decimals, luma.displayScale), 1e-7f)
     }
 }

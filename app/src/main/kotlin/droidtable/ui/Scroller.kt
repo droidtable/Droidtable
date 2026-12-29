@@ -48,13 +48,15 @@ import kotlin.math.roundToLong
  */
 
 /**
- * The field ids whose module-card slider can be the wheel scroller (opt-in per module: all sliders of the exposure
- * and vignette modules — their toggles and comboboxes are not in their field lists' slider path and stay as they are).
- * The scroller is shown for them only while Settings > "Slider style" is [droidtable.settings.SliderStyle.SCROLLER].
+ * The field ids whose module-card slider can be the wheel scroller (opt-in per module: all sliders of the exposure,
+ * vignette and astrophoto denoise modules — toggles and comboboxes are not in their field lists' slider path and stay
+ * as they are). The scroller is shown for them only while Settings > "Slider style" is
+ * [droidtable.settings.SliderStyle.SCROLLER].
  */
 val SCROLLER_FIELD_IDS: Set<String> =
     setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id) +
-        ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id }
+        ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id } +
+        ModuleLayouts.NLMEANS.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id }
 
 /** The pure math of [Scroller] (JVM-tested in ScrollerTest). */
 object ScrollerGeometry {

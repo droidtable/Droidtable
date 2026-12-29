@@ -1419,8 +1419,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         // value and commits on release
                         Scroller(
                             value = shown.value,
-                            range = s.field.min..s.field.max,
-                            step = ScrollerGeometry.step(s.field.min, s.field.max, s.field.decimals, s.field.displayScale),
+                            // the same range the slider shows (the soft range widened to the committed value,
+                            // inside the hard range) — stable while the drag's draft moves within it
+                            range = s.range,
+                            step = ScrollerGeometry.step(s.range.start, s.range.endInclusive, s.field.decimals, s.field.displayScale),
                             decimals = s.field.decimals,
                             displayScale = s.field.displayScale,
                             displayOffset = s.field.displayOffset,
