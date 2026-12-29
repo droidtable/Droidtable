@@ -33,6 +33,7 @@ import droidtable.settings.BrushSmoothing
 import droidtable.settings.DisplayBacklight
 import droidtable.settings.DisplayFilter
 import droidtable.settings.PreferencesAppSettingsStore
+import droidtable.settings.SliderStyle
 import droidtable.settings.Workflow
 import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.ColorLabel
@@ -708,6 +709,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** Settings > "Memory limit": refuse engine requests when memory is low, or only warn ([MemoryLimit]). */
     var memoryLimit by mutableStateOf(settingsStore.memoryLimit)
         private set
+    /** Settings > "Slider style": the plain slider or the wheel scroller for the fields that support both ([SliderStyle]). */
+    var sliderStyle by mutableStateOf(settingsStore.sliderStyle)
+        private set
     /**
      * The Lighttable's warning while a display-level color shift is active (blue light filter / Night Light,
      * accessibility color correction or inversion, OEM variants — see [DisplayFilter]), or null; re-read by
@@ -810,6 +814,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     fun chooseMemoryLimit(chosen: MemoryLimit) {
         settingsStore.memoryLimit = chosen
         memoryLimit = chosen
+    }
+
+    fun chooseSliderStyle(chosen: SliderStyle) {
+        settingsStore.sliderStyle = chosen
+        sliderStyle = chosen
     }
 
     /** Expanded module cards; every card starts collapsed, also for each newly opened photo. */

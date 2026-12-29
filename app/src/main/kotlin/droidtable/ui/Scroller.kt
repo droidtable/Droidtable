@@ -48,7 +48,10 @@ import kotlin.math.roundToLong
  * ScrollerTest); this composable only draws and wires.
  */
 
-/** The field ids whose module-card slider is the wheel scroller (opt-in; the exposure card is first). */
+/**
+ * The field ids whose module-card slider can be the wheel scroller (opt-in; the exposure card is first). The scroller
+ * is shown for them only while Settings > "Slider style" is [droidtable.settings.SliderStyle.SCROLLER].
+ */
 val SCROLLER_FIELD_IDS = setOf(ModuleLayouts.EXPOSURE.id)
 
 /** The pure math of [Scroller] (JVM-tested in ScrollerTest). */

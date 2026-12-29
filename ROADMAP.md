@@ -266,7 +266,8 @@ Product:
   card first (2026-12-29): a Saulala-style wheel "scroller" instead of the slider — the value stays at the center
   marker, the tick scale scrolls under it, the visible strip shows a third of the range and dragging reaches the
   rest; snaps to the field's step, double-tap resets, edits still commit on release (`SCROLLER_FIELD_IDS`,
-  `ScrollerTest`).
+  `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches the opted-in fields between
+  the plain slider and the scroller.
 - **Crop** (owner, 2026-11-03): switching crop on selects "original image"; desktop's 22 aspect presets, no custom entry;
   portrait/landscape toggle; no straightening in crop; editor only via "Edit crop".
 - **Highlights**: a RAW edits its existing instance (defaults are sensor dependent); non-RAW gets a clip-mode instance.

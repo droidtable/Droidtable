@@ -113,6 +113,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import droidtable.R
+import droidtable.settings.SliderStyle
 import droidtable.storage.ColorHarmonizerMath
 import droidtable.storage.ColorLabel
 import droidtable.storage.ModuleLayouts
@@ -215,6 +216,7 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
         brushPressure = model.brushPressure, onBrushPressure = model::chooseBrushPressure,
         brushSmoothing = model.brushSmoothing, onBrushSmoothing = model::chooseBrushSmoothing,
         memoryLimit = model.memoryLimit, onMemoryLimit = model::chooseMemoryLimit,
+        sliderStyle = model.sliderStyle, onSliderStyle = model::chooseSliderStyle,
         onDismiss = model::dismissSettings,
     )
     if (filterOpen) LighttableFilterDialog(model.lighttableFilter, model.ratingCounts, model::updateLighttableFilter) { filterOpen = false }
@@ -1411,9 +1413,10 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         s, onSet = { model.setSlider(s.field.id, it, s.instance); enteringValue = false },
                         onDismiss = { enteringValue = false },
                     )
-                    if (s.field.id in SCROLLER_FIELD_IDS) {
-                        // the wheel scroller (Saulala-style): the value stays at the center marker, the scale
-                        // scrolls under it; like every slider, a drag only shows its value and commits on release
+                    if (s.field.id in SCROLLER_FIELD_IDS && model.sliderStyle == SliderStyle.SCROLLER) {
+                        // the wheel scroller (Saulala-style, Settings > "Slider style"): the value stays at the
+                        // center marker, the scale scrolls under it; like every slider, a drag only shows its
+                        // value and commits on release
                         Scroller(
                             value = shown.value,
                             range = s.field.min..s.field.max,

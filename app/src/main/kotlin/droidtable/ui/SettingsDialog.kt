@@ -29,6 +29,7 @@ import droidtable.R
 import droidtable.engine.MemoryLimit
 import droidtable.settings.BrushPressure
 import droidtable.settings.BrushSmoothing
+import droidtable.settings.SliderStyle
 import droidtable.settings.Workflow
 
 /**
@@ -36,8 +37,10 @@ import droidtable.settings.Workflow
  * default module order and the modules applied to a photo that has no history yet. The choices and their texts are
  * [Workflow]'s, which is JVM-tested together with its store; this Compose layer only shows them. The "Check display
  * backlight" button opens the calibration view (droidtable.ui.BacklightScreens) that sets the app window's backlight
- * so editing can be judged accurately. The brush mask section holds darktable's pressure sensitivity and brush
- * smoothing preferences ([BrushPressure], [BrushSmoothing], JVM-tested with the store).
+ * so editing can be judged accurately. The "Slider style" section chooses the plain slider or the wheel scroller
+ * for the darkroom sliders that support both styles ([SliderStyle], JVM-tested with the store). The brush mask
+ * section holds darktable's pressure sensitivity and brush smoothing preferences ([BrushPressure], [BrushSmoothing],
+ * JVM-tested with the store).
  */
 @Composable
 fun SettingsDialog(
@@ -51,6 +54,8 @@ fun SettingsDialog(
     onBrushSmoothing: (BrushSmoothing) -> Unit = {},
     memoryLimit: MemoryLimit = MemoryLimit.DEFAULT,
     onMemoryLimit: (MemoryLimit) -> Unit = {},
+    sliderStyle: SliderStyle = SliderStyle.DEFAULT,
+    onSliderStyle: (SliderStyle) -> Unit = {},
     onAbout: () -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
 ) {
@@ -92,6 +97,29 @@ fun SettingsDialog(
                 FilledTonalButton(onCheckBacklight, Modifier.fillMaxWidth()) {
                     Icon(painterResource(R.drawable.ic_backlight), "Display backlight", Modifier.size(20.dp).padding(end = 8.dp))
                     Text("Check display backlight")
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Slider style", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "How the darkroom draws the sliders of the fields that support both styles (the exposure card): " +
+                        "a slider, or a wheel scroller with the value at its center.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Column(Modifier.selectableGroup()) {
+                    SliderStyle.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(option == sliderStyle, role = Role.RadioButton, onClick = { onSliderStyle(option) })
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = option == sliderStyle, onClick = null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(option.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Brush masks", style = MaterialTheme.typography.titleSmall)

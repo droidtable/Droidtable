@@ -53,6 +53,9 @@ interface AppSettingsStore {
 
     /** Whether low free memory refuses an engine request or only warns ([MemoryLimit]); default: refuse. */
     var memoryLimit: MemoryLimit
+
+    /** Settings > "Slider style": the plain slider or the wheel scroller for the fields that support both ([SliderStyle]). */
+    var sliderStyle: SliderStyle
 }
 
 /** [AppSettingsStore] in SharedPreferences; an unknown or damaged value falls back to darktable's default. */
@@ -99,6 +102,12 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
             preferences.edit().putString(MEMORY_LIMIT, value.value).apply()
         }
 
+    override var sliderStyle: SliderStyle
+        get() = SliderStyle.ofValue(runCatching { preferences.getString(SLIDER_STYLE, null) }.getOrNull()) ?: SliderStyle.DEFAULT
+        set(value) {
+            preferences.edit().putString(SLIDER_STYLE, value.value).apply()
+        }
+
     private companion object {
         const val WORKFLOW = "workflow"
         const val BRUSH_PRESSURE = "brushPressure"
@@ -107,5 +116,6 @@ class PreferencesAppSettingsStore(private val preferences: SharedPreferences) : 
         const val BACKLIGHT = "displayBacklight"
         const val LIGHTTABLE_FILTER = "lighttableFilter"
         const val MEMORY_LIMIT = "memoryLimit"
+        const val SLIDER_STYLE = "sliderStyle"
     }
 }
