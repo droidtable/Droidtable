@@ -1413,10 +1413,11 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                         s, onSet = { model.setSlider(s.field.id, it, s.instance); enteringValue = false },
                         onDismiss = { enteringValue = false },
                     )
-                    if (s.field.id in SCROLLER_FIELD_IDS && model.sliderStyle == SliderStyle.SCROLLER) {
-                        // the wheel scroller (Saulala-style, Settings > "Slider style"): the value stays at the
-                        // center marker, the scale scrolls under it; like every slider, a drag only shows its
-                        // value and commits on release
+                    if (model.sliderStyle == SliderStyle.SCROLLER && s.field.id !in SCROLLER_EXCLUDED_FIELD_IDS) {
+                        // the wheel scroller (Saulala-style, Settings > "Slider style") for every module-card
+                        // slider except the documented exclusions: the value stays at the center marker, the
+                        // scale scrolls under it; like every slider, a drag only shows its value and commits
+                        // on release
                         Scroller(
                             value = shown.value,
                             // the same range the slider shows (the soft range widened to the committed value,

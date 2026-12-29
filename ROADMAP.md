@@ -262,12 +262,13 @@ Product:
 - **Module UI follows desktop**: sliders and units as in `gui_init`, desktop's cascades ported and golden-tested,
   collapsible cards (collapsed by default), module groups like desktop's presets with active-modules group, cards in
   the photo's pipeline order with the last module on top, numeric entry by tapping a slider value over the hard range.
-  Multi-field UI actions use one batched edit call (every edit rebuilds all panels). Opt-in per module, all sliders
-  of the exposure, vignette, astrophoto denoise and rgb primaries modules (2026-12-29; the primaries' color tracks ride on the scroller's edge): a Saulala-style wheel "scroller" instead of the slider — the value stays at the center
+  Multi-field UI actions use one batched edit call (every edit rebuilds all panels). Every module-card slider uses
+  a Saulala-style wheel "scroller" (2026-12-29; the primaries' color tracks ride on the scroller's edge) — the value stays at the center
   marker, the tick scale scrolls under it, the visible strip shows a third of the range and dragging reaches the
-  rest; snaps to the field's step, double-tap resets, edits still commit on release (`SCROLLER_FIELD_IDS`,
-  `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches the opted-in fields between
-  the plain slider and the scroller.
+  rest; snaps to the field's step, double-tap resets, edits still commit on release (`SCROLLER_EXCLUDED_FIELD_IDS`,
+  `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches all of them between
+  the plain slider and the scroller. Modules with custom cards (AgX, filmic rgb, contrast/color equalizer, color
+  harmonizer, tone equalizer) keep their bauhaus sliders and graphs.
 - **Crop** (owner, 2026-11-03): switching crop on selects "original image"; desktop's 22 aspect presets, no custom entry;
   portrait/landscape toggle; no straightening in crop; editor only via "Edit crop".
 - **Highlights**: a RAW edits its existing instance (defaults are sensor dependent); non-RAW gets a clip-mode instance.
@@ -400,8 +401,9 @@ Complete (2026-10-26).
 
 - [ ] **Astrophoto denoise "Patch size" does not work as a scroller** (noted 2026-12-29): `nlRadius` is an integer-like
   field (hard 0..10, soft max 4, 0 decimals), so the scroller's window shows only ~1.3 units of range and its snap
-  step is a whole unit — dragging jumps instead of gliding, and the hard range beyond 4 is unreachable. Needs a
-  different solution: exclude the field from `SCROLLER_FIELD_IDS` (keep the plain slider for it) or use a +/- stepper.
+  step is a whole unit — dragging jumps instead of gliding, and the hard range beyond 4 is unreachable. It is excluded
+  from the scrollers (`SCROLLER_EXCLUDED_FIELD_IDS`) and stays a plain slider until a different control lands
+  (a +/- stepper).
 - [x] **Owner module checks 1-9 passed on 2026-12-21** (auto exposure, lens correction, vignette, tone equalizer, sigmoid,
   orientation, perspective editor, local contrast/sharpen, WB/calibration/color balance rgb; results table in
   `docs/manual-checks.md`). Mask M4 passed too. Still open there: the checks beyond modules (backlight/color-shift

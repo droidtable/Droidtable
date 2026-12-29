@@ -101,8 +101,8 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Slider style", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "How the darkroom draws the sliders of the modules that support both styles (exposure, " +
-                        "vignette, astrophoto denoise, rgb primaries): a slider, or a wheel scroller with the value at its center.",
+                    "How the darkroom draws module sliders: a slider, or a wheel scroller with the value at " +
+                        "its center (astrophoto denoise's patch size stays a slider, it is too coarse for a scroller).",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Column(Modifier.selectableGroup()) {

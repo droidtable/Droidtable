@@ -147,22 +147,19 @@ class ScrollerTest {
     }
 
     @Test
-    fun allSlidersOfTheExposureVignetteAndNlmeansModulesOptIntoTheScroller() {
-        // the exposure module's float sliders: the EV slider and the black level correction (the two
-        // "compensate" fields are toggles and stay switches)
-        assertTrue(ModuleLayouts.EXPOSURE.id in SCROLLER_FIELD_IDS)
-        assertTrue(ModuleLayouts.EXPOSURE_BLACK.id in SCROLLER_FIELD_IDS)
-        assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_BIAS.id in SCROLLER_FIELD_IDS)
-        assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_HILITE.id in SCROLLER_FIELD_IDS)
-        // every vignette slider field (all VIGNETTE fields except the autoratio toggle and the dithering combobox)
-        val vigSliders = ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.map { it.id }
-        assertEquals(8, vigSliders.size)
-        assertTrue(vigSliders.all { it in SCROLLER_FIELD_IDS })
-        assertFalse(ModuleLayouts.VIGNETTE_AUTORATIO.id in SCROLLER_FIELD_IDS)
-        assertFalse(ModuleLayouts.VIGNETTE_DITHERING.id in SCROLLER_FIELD_IDS)
-        // all four astrophoto denoise sliders (the module has no toggles or comboboxes)
-        assertEquals(4, ModuleLayouts.NLMEANS.size)
-        assertTrue(ModuleLayouts.NLMEANS.all { it.id in SCROLLER_FIELD_IDS })
+    fun everyModuleCardSliderUsesTheScrollerExceptTheDocumentedNlRadiusExclusion() {
+        // the scroller is the style for all generic module-card sliders (toggles and comboboxes never reach the
+        // slider branch); only nlRadius (patch size) is excluded — integer-like, too coarse (ROADMAP open work)
+        assertEquals(setOf(ModuleLayouts.NL_RADIUS.id), SCROLLER_EXCLUDED_FIELD_IDS)
+        val sliderFields = ModuleLayouts.ALL.filter { !it.toggle && it.choices == null }
+        assertTrue(sliderFields.size > 50)
+        sliderFields.forEach { assertTrue(it.id !in SCROLLER_EXCLUDED_FIELD_IDS || it.id == ModuleLayouts.NL_RADIUS.id) }
+        // the modules opted in so far are fully covered (except nlRadius)
+        assertTrue(ModuleLayouts.EXPOSURE.id !in SCROLLER_EXCLUDED_FIELD_IDS)
+        assertTrue(ModuleLayouts.EXPOSURE_BLACK.id !in SCROLLER_EXCLUDED_FIELD_IDS)
+        assertTrue(ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.all { it.id !in SCROLLER_EXCLUDED_FIELD_IDS })
+        assertTrue(ModuleLayouts.NLMEANS.filter { it.id != ModuleLayouts.NL_RADIUS.id }.all { it.id !in SCROLLER_EXCLUDED_FIELD_IDS })
+        assertTrue(ModuleLayouts.PRIMARIES.all { it.id !in SCROLLER_EXCLUDED_FIELD_IDS })
         // the scroller scrolls the whole hard range, so the default 0 EV sits mid-range and snaps to a step
         val e = ModuleLayouts.EXPOSURE
         assertEquals(e.neutral, ScrollerGeometry.snap(e.neutral, ScrollerGeometry.step(e.min, e.max, e.decimals, e.displayScale), e.min, e.max), 0f)
@@ -190,10 +187,7 @@ class ScrollerTest {
     }
 
     @Test
-    fun allSlidersOfThePrimariesModuleOptInAndTheirGradientPositionsMapToValues() {
-        // all 8 primaries sliders (tint/red/green/blue hue and purity); the module has no toggles or comboboxes
-        assertEquals(8, ModuleLayouts.PRIMARIES.size)
-        assertTrue(ModuleLayouts.PRIMARIES.all { it.id in SCROLLER_FIELD_IDS })
+    fun thePrimariesGradientPositionsMapToValues() {
         // a gradient stop at position p is the value p over the scroller's range
         val r = -1f..1f
         assertEquals(-1f, ScrollerGeometry.positionToValue(0f, r), 0f)

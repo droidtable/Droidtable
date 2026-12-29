@@ -52,16 +52,12 @@ import kotlin.math.roundToLong
  */
 
 /**
- * The field ids whose module-card slider can be the wheel scroller (opt-in per module: all sliders of the exposure,
- * vignette, astrophoto denoise and rgb primaries modules — toggles and comboboxes are not in their field lists' slider
- * path and stay as they are). The scroller is shown for them only while Settings > "Slider style" is
- * [droidtable.settings.SliderStyle.SCROLLER].
+ * The field ids that do NOT use the wheel scroller while Settings > "Slider style" is
+ * [droidtable.settings.SliderStyle.SCROLLER] — every other module-card slider does. Excluded: nlRadius (astrophoto
+ * denoise's patch size), an integer-like field (hard 0..10, soft max 4, 0 decimals) that is too coarse for the
+ * scroller's third-of-range window; it needs a different control (ROADMAP open work).
  */
-val SCROLLER_FIELD_IDS: Set<String> =
-    setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id) +
-        ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id } +
-        ModuleLayouts.NLMEANS.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id } +
-        ModuleLayouts.PRIMARIES.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id }
+val SCROLLER_EXCLUDED_FIELD_IDS = setOf(ModuleLayouts.NL_RADIUS.id)
 
 /** The pure math of [Scroller] (JVM-tested in ScrollerTest). */
 object ScrollerGeometry {
