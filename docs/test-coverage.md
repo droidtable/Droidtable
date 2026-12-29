@@ -676,7 +676,9 @@ snaps to the field's step (display precision, but at least 48 steps per window, 
 exposure). Like every slider and graph, a drag only shows its value; the edit and preview render follow once on release;
 a double-tap resets to the default. `ScrollerTest` covers the window math, drag mapping and clamping, nice steps, snapping,
 tick generation (zero-aligned majors with minors), the cylindrical tick fade and the bauhaus value formatting; the
-composable itself is Compose glue and is checked on the phone.
+composable itself is Compose glue and is checked on the phone. Known limit: astrophoto denoise's patch size
+(`nlRadius`, hard 0..10 with soft max 4, 0 decimals) is too coarse for the scroller's third-of-range window — it snaps
+whole units and dragging jumps; it needs a different control (plain slider or stepper), tracked in ROADMAP open work.
 
 ## Color equalizer (dd.23, 2026-11-13)
 

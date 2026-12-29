@@ -398,6 +398,10 @@ Complete (2026-10-26).
 
 ### Open work
 
+- [ ] **Astrophoto denoise "Patch size" does not work as a scroller** (noted 2026-12-29): `nlRadius` is an integer-like
+  field (hard 0..10, soft max 4, 0 decimals), so the scroller's window shows only ~1.3 units of range and its snap
+  step is a whole unit — dragging jumps instead of gliding, and the hard range beyond 4 is unreachable. Needs a
+  different solution: exclude the field from `SCROLLER_FIELD_IDS` (keep the plain slider for it) or use a +/- stepper.
 - [x] **Owner module checks 1-9 passed on 2026-12-21** (auto exposure, lens correction, vignette, tone equalizer, sigmoid,
   orientation, perspective editor, local contrast/sharpen, WB/calibration/color balance rgb; results table in
   `docs/manual-checks.md`). Mask M4 passed too. Still open there: the checks beyond modules (backlight/color-shift
