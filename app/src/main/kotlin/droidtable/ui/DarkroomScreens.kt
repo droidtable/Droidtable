@@ -1437,6 +1437,8 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                                 dragValue = null
                             },
                             onDoubleTap = { model.setSlider(s.field.id, s.field.neutral, s.instance) },
+                            // the primaries sliders' color tracks ride on the wheel's edge
+                            gradient = primariesTrack(panel, shown),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else Slider(

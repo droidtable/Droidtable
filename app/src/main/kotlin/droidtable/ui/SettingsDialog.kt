@@ -102,7 +102,7 @@ fun SettingsDialog(
                 Text("Slider style", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "How the darkroom draws the sliders of the modules that support both styles (exposure, " +
-                        "vignette, astrophoto denoise): a slider, or a wheel scroller with the value at its center.",
+                        "vignette, astrophoto denoise, rgb primaries): a slider, or a wheel scroller with the value at its center.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Column(Modifier.selectableGroup()) {

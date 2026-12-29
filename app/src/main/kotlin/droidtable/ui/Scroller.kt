@@ -13,6 +13,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -49,14 +53,15 @@ import kotlin.math.roundToLong
 
 /**
  * The field ids whose module-card slider can be the wheel scroller (opt-in per module: all sliders of the exposure,
- * vignette and astrophoto denoise modules — toggles and comboboxes are not in their field lists' slider path and stay
- * as they are). The scroller is shown for them only while Settings > "Slider style" is
+ * vignette, astrophoto denoise and rgb primaries modules — toggles and comboboxes are not in their field lists' slider
+ * path and stay as they are). The scroller is shown for them only while Settings > "Slider style" is
  * [droidtable.settings.SliderStyle.SCROLLER].
  */
 val SCROLLER_FIELD_IDS: Set<String> =
     setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id) +
         ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id } +
-        ModuleLayouts.NLMEANS.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id }
+        ModuleLayouts.NLMEANS.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id } +
+        ModuleLayouts.PRIMARIES.filter { !it.toggle && it.choices == null }.mapTo(HashSet()) { it.id }
 
 /** The pure math of [Scroller] (JVM-tested in ScrollerTest). */
 object ScrollerGeometry {
@@ -101,12 +106,14 @@ object ScrollerGeometry {
 
     /**
      * The snap step in native units: the field's display precision (10^-decimals in display units), but at least
-     * [STEPS_PER_WINDOW] steps per visible window, rounded up to a nice 1/2/5 value (exposure -3..4 EV: 0.05).
+     * [STEPS_PER_WINDOW] steps per visible window, rounded up to a nice 1/2/5 value in DISPLAY units (exposure
+     * -3..4 EV: 0.05 EV; a primaries hue slider in degrees: 0.5 deg), so the detents are clean in what the user sees.
      */
     fun step(min: Float, max: Float, decimals: Int, displayScale: Float): Float {
-        val displayStep = Math.pow(10.0, -decimals.toDouble()).toFloat() / displayScale
-        val minStep = windowSpan(min, max) / STEPS_PER_WINDOW
-        return niceStepUp(max(displayStep, minStep))
+        val displaySpan = (max - min) * displayScale
+        val displayStep = Math.pow(10.0, -decimals.toDouble()).toFloat()
+        val minStep = displaySpan * WINDOW_FRACTION / STEPS_PER_WINDOW
+        return niceStepUp(max(displayStep, minStep)) / displayScale
     }
 
     /** [value] snapped to the nearest multiple of [step], aligned to 0 when the hard range spans it, clamped. */
@@ -116,8 +123,16 @@ object ScrollerGeometry {
         return (anchor + ((value - anchor) / step).toDouble().roundToLong() * step).toFloat().coerceIn(min, max)
     }
 
-    /** The labeled tick interval: about [MAJOR_TICKS_PER_WINDOW] major ticks per window, a nice 1/2/5 value. */
-    fun tickInterval(min: Float, max: Float): Float = niceStepUp(windowSpan(min, max) / MAJOR_TICKS_PER_WINDOW)
+    /**
+     * The labeled tick interval in native units: about [MAJOR_TICKS_PER_WINDOW] major ticks per window, a nice
+     * 1/2/5 value in display units (so a degree slider ticks at whole 5 deg).
+     */
+    fun tickInterval(min: Float, max: Float, displayScale: Float): Float =
+        niceStepUp((max - min) * displayScale * WINDOW_FRACTION / MAJOR_TICKS_PER_WINDOW) / displayScale
+
+    /** The value at gradient-stop position [p] (0..1 over [range]). */
+    fun positionToValue(p: Float, range: ClosedFloatingPointRange<Float>): Float =
+        range.start + p.coerceIn(0f, 1f) * (range.endInclusive - range.start)
 
     /**
      * The ticks in the visible window [[from], [to]] of a field with hard range [fieldMin]..[fieldMax] and major
@@ -177,7 +192,9 @@ object ScrollerGeometry {
  * The wheel scroller: the scale ticks on the round side of a wheel lying horizontally, with a center line marking the
  * selected value (its number is next to the label, not repeated here). Dragging scrolls the scale ([onValueDrag] with the
  * snapped value, [onDragEnd] commits it on release); a double-tap calls [onDoubleTap] (reset to the default);
- * [onValueChange] is the immediate commit used by accessibility. Drawing only; the math is in [ScrollerGeometry].
+ * [onValueChange] is the immediate commit used by accessibility. [gradient] (stops at positions 0..1 over [range],
+ * like the primaries sliders' color tracks) is drawn as a color band on the wheel's edge at the scale line, scrolling
+ * with the ticks. Drawing only; the math is in [ScrollerGeometry].
  */
 @Composable
 fun Scroller(
@@ -193,6 +210,7 @@ fun Scroller(
     onValueDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
+    gradient: List<Pair<Float, Color>>? = null,
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
@@ -257,10 +275,27 @@ fun Scroller(
         val ppu = ScrollerGeometry.pxPerUnit(w, min, max)
         val halfSpan = ScrollerGeometry.windowSpan(min, max) / 2f
         val lineY = 21.dp.toPx()
+        // the color band on the wheel's edge (the primaries sliders' tracks), scrolling with the scale
+        if (gradient != null && gradient.size >= 2) {
+            val bandH = 8.dp.toPx()
+            clipRect(0f, lineY - bandH / 2f, w, lineY + bandH / 2f) {
+                for (i in 0 until gradient.size - 1) {
+                    val (p0, c0) = gradient[i]
+                    val (p1, c1) = gradient[i + 1]
+                    val x0 = centerX + (ScrollerGeometry.positionToValue(p0, range) - value) * ppu
+                    val x1 = centerX + (ScrollerGeometry.positionToValue(p1, range) - value) * ppu
+                    if (x1 < 0f || x0 > w) continue
+                    drawRect(
+                        Brush.horizontalGradient(listOf(c0, c1), startX = x0, endX = x1),
+                        topLeft = Offset(0f, lineY - bandH / 2f), size = Size(w, bandH),
+                    )
+                }
+            }
+        }
         // the center line over the scale, marking the selected value (the number itself is next to the label)
         drawLine(fg, Offset(centerX, lineY - 16.dp.toPx()), Offset(centerX, lineY + 16.dp.toPx()), 2.5.dp.toPx())
         // the scale: ticks on the wheel's edge, fading with the distance from the center
-        val interval = ScrollerGeometry.tickInterval(min, max)
+        val interval = ScrollerGeometry.tickInterval(min, max, displayScale)
         val from = value - halfSpan
         val to = value + halfSpan
         val tickStyle = TextStyle(color = fg, fontSize = 10.sp)
@@ -278,7 +313,7 @@ fun Scroller(
                 drawText(label, topLeft = Offset(x - label.size.width / 2f, lineY + 11.dp.toPx()))
             }
         }
-        // the scale baseline
-        drawLine(fill.copy(alpha = 0.5f), Offset(0f, lineY), Offset(w, lineY), 0.8.dp.toPx())
+        // the scale baseline (the color band already has edges when a gradient is drawn)
+        if (gradient == null) drawLine(fill.copy(alpha = 0.5f), Offset(0f, lineY), Offset(w, lineY), 0.8.dp.toPx())
     }
 }

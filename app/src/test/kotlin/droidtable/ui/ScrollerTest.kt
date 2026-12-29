@@ -93,9 +93,14 @@ class ScrollerTest {
     @Test
     fun theTickIntervalIsANiceValueWithAboutSixMajorTicksPerWindow() {
         // exposure window 7/3 EV over 6 = 0.389 -> 0.5 EV
-        assertEquals(0.5f, ScrollerGeometry.tickInterval(-3f, 4f), 1e-6f)
+        assertEquals(0.5f, ScrollerGeometry.tickInterval(-3f, 4f, 1f), 1e-6f)
         // black level window 0.0667 over 6 = 0.0111 -> 0.02
-        assertEquals(0.02f, ScrollerGeometry.tickInterval(-0.1f, 0.1f), 1e-6f)
+        assertEquals(0.02f, ScrollerGeometry.tickInterval(-0.1f, 0.1f, 1f), 1e-6f)
+        // a degree slider (primaries hue, radians with displayScale 57.3): the ticks are whole 5 deg over the
+        // +-20 deg soft range (display range 40 deg, window 13.3 deg over 6 = 2.2 -> 5 deg)
+        val deg = 57.2957795f
+        val hueSoft = Math.toRadians(20.0).toFloat()
+        assertEquals(5f, ScrollerGeometry.tickInterval(-hueSoft, hueSoft, deg) * deg, 1e-2f)
     }
 
     @Test
@@ -176,5 +181,26 @@ class ScrollerTest {
         // and the percent luma/chroma (0..1 native, x100 display) to 0.01 native = 1 % display
         val luma = ModuleLayouts.NL_LUMA
         assertEquals(0.01f, ScrollerGeometry.step(luma.min, luma.max, luma.decimals, luma.displayScale), 1e-7f)
+        // a primaries hue slider snaps to a clean 0.5 deg over its +-20 deg soft range (display window 40 deg
+        // over 48 = 0.83 -> nice 1 ... no: 40/3/48 = 0.28 -> 0.5 deg), not to odd radian values
+        val hue = ModuleLayouts.PRIM_RED_HUE
+        val deg = 57.2957795f
+        val hueSoft = Math.toRadians(20.0).toFloat()
+        assertEquals(0.5f, ScrollerGeometry.step(-hueSoft, hueSoft, hue.decimals, deg) * deg, 1e-3f)
+    }
+
+    @Test
+    fun allSlidersOfThePrimariesModuleOptInAndTheirGradientPositionsMapToValues() {
+        // all 8 primaries sliders (tint/red/green/blue hue and purity); the module has no toggles or comboboxes
+        assertEquals(8, ModuleLayouts.PRIMARIES.size)
+        assertTrue(ModuleLayouts.PRIMARIES.all { it.id in SCROLLER_FIELD_IDS })
+        // a gradient stop at position p is the value p over the scroller's range
+        val r = -1f..1f
+        assertEquals(-1f, ScrollerGeometry.positionToValue(0f, r), 0f)
+        assertEquals(0f, ScrollerGeometry.positionToValue(0.5f, r), 0f)
+        assertEquals(1f, ScrollerGeometry.positionToValue(1f, r), 0f)
+        assertEquals(0.5f, ScrollerGeometry.positionToValue(0.75f, r), 1e-6f)
+        assertEquals(-1f, ScrollerGeometry.positionToValue(-0.5f, r), 0f) // clamped
+        assertEquals(1f, ScrollerGeometry.positionToValue(2f, r), 0f)
     }
 }
