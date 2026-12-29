@@ -251,7 +251,7 @@ fun Scroller(
         val centerX = w / 2f
         val ppu = ScrollerGeometry.pxPerUnit(w, min, max)
         val halfSpan = ScrollerGeometry.windowSpan(min, max) / 2f
-        val lineY = 18.dp.toPx()
+        val lineY = 21.dp.toPx()
         // the center line over the scale, marking the selected value (the number itself is next to the label)
         drawLine(fg, Offset(centerX, lineY - 16.dp.toPx()), Offset(centerX, lineY + 16.dp.toPx()), 2.5.dp.toPx())
         // the scale: ticks on the wheel's edge, fading with the distance from the center
