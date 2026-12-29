@@ -142,8 +142,12 @@ class ScrollerTest {
     }
 
     @Test
-    fun theExposureCardOptsIntoTheScroller() {
-        assertTrue(ModuleLayouts.EXPOSURE.id in SCROLLER_FIELD_IDS)
+    fun allSlidersOfTheExposureModuleOptIntoTheScroller() {
+        // the exposure module's float sliders: the EV slider and the black level correction (the two
+        // "compensate" fields are toggles and stay switches)
+        assertEquals(setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id), SCROLLER_FIELD_IDS)
+        assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_BIAS.id in SCROLLER_FIELD_IDS)
+        assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_HILITE.id in SCROLLER_FIELD_IDS)
         // the scroller scrolls the whole hard range, so the default 0 EV sits mid-range and snaps to a step
         val e = ModuleLayouts.EXPOSURE
         assertEquals(e.neutral, ScrollerGeometry.snap(e.neutral, ScrollerGeometry.step(e.min, e.max, e.decimals, e.displayScale), e.min, e.max), 0f)

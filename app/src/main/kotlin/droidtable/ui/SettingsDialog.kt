@@ -101,8 +101,8 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Slider style", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "How the darkroom draws the sliders of the fields that support both styles (the exposure card): " +
-                        "a slider, or a wheel scroller with the value at its center.",
+                    "How the darkroom draws the sliders of the fields that support both styles (the exposure " +
+                        "module's sliders): a slider, or a wheel scroller with the value at its center.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Column(Modifier.selectableGroup()) {

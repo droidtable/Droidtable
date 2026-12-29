@@ -48,10 +48,10 @@ import kotlin.math.roundToLong
  */
 
 /**
- * The field ids whose module-card slider can be the wheel scroller (opt-in; the exposure card is first). The scroller
- * is shown for them only while Settings > "Slider style" is [droidtable.settings.SliderStyle.SCROLLER].
+ * The field ids whose module-card slider can be the wheel scroller (opt-in; all sliders of the exposure module). The
+ * scroller is shown for them only while Settings > "Slider style" is [droidtable.settings.SliderStyle.SCROLLER].
  */
-val SCROLLER_FIELD_IDS = setOf(ModuleLayouts.EXPOSURE.id)
+val SCROLLER_FIELD_IDS = setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id)
 
 /** The pure math of [Scroller] (JVM-tested in ScrollerTest). */
 object ScrollerGeometry {
