@@ -34,6 +34,23 @@ class ScrollerTest {
     }
 
     @Test
+    fun aGestureAccumulatesFromTheDragStartValueNotFromTheLastDraft() {
+        // the composable captures the value at the drag start and feeds it to dragValue on every event; the
+        // values must grow linearly with the finger, not run away (regression: using the last draft as the
+        // base made the scale run through the whole range on one drag)
+        val w = 300f
+        val ppu = ScrollerGeometry.pxPerUnit(w, -3f, 4f)
+        val start = 0f
+        val events = listOf(-50f, -100f, -150f, -200f)
+        val values = events.map { ScrollerGeometry.dragValue(start, it, w, -3f, 4f) }
+        assertEquals(events.map { -it / ppu }, values)
+        // and each event moves the value by exactly the finger's delta (dragging left raises the value)
+        for (i in 1 until events.size) {
+            assertEquals(-(events[i] - events[i - 1]) / ppu, values[i] - values[i - 1], 1e-5f)
+        }
+    }
+
+    @Test
     fun niceStepUpPicksTheSmallestOneTwoFiveValue() {
         assertEquals(0.05f, ScrollerGeometry.niceStepUp(0.0486f), 1e-7f)
         assertEquals(0.5f, ScrollerGeometry.niceStepUp(0.389f), 1e-6f)

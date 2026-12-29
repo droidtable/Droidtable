@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,8 +36,9 @@ import kotlin.math.roundToLong
 
 /**
  * The wheel "scroller" (Saulala's name for the UI element) some cards use instead of a slider: a wheel lying on its
- * side, of which only the round edge is visible, carrying a scale of ticks. The selected value stays pinned at the
- * center marker; dragging scrolls the scale past it (the content follows the finger, so dragging left raises the
+ * side, of which only the round edge is visible, carrying a scale of ticks. The selected value is the one under the
+ * center caret (its number is shown next to the label); dragging scrolls the scale past the caret (the content
+ * follows the finger, so dragging left raises the
  * value), clamped at the hard range's ends without wrapping. Because the value is centered, the visible strip
  * shows only [ScrollerGeometry.WINDOW_FRACTION] of the range across the full width; the rest is reached by
  * dragging further. The value snaps to [ScrollerGeometry.step] (the field's display precision, but at least
@@ -167,10 +167,10 @@ object ScrollerGeometry {
 }
 
 /**
- * The wheel scroller: the scale ticks on the round side of a wheel lying horizontally, the selected value pinned at
- * the center caret. Dragging scrolls the scale ([onValueDrag] with the snapped value, [onDragEnd] commits it on
- * release); a double-tap calls [onDoubleTap] (reset to the default); [onValueChange] is the immediate commit used
- * by accessibility. Drawing only; the math is in [ScrollerGeometry].
+ * The wheel scroller: the scale ticks on the round side of a wheel lying horizontally, with a center caret marking the
+ * selected value (drawn next to the label, not repeated here). Dragging scrolls the scale ([onValueDrag] with the
+ * snapped value, [onDragEnd] commits it on release); a double-tap calls [onDoubleTap] (reset to the default);
+ * [onValueChange] is the immediate commit used by accessibility. Drawing only; the math is in [ScrollerGeometry].
  */
 @Composable
 fun Scroller(
@@ -195,7 +195,9 @@ fun Scroller(
     val onDrag by rememberUpdatedState(onValueDrag)
     val onEnd by rememberUpdatedState(onDragEnd)
     val onReset by rememberUpdatedState(onDoubleTap)
-    val dragAcc = remember { floatArrayOf(0f) }
+    // [0] = pointer x at the drag start, [1] = the value at the drag start (the base of the drag; the live
+    // [value] must not be used as the base: the caller feeds the draft back in as [value] during the drag)
+    val dragAcc = remember { floatArrayOf(0f, 0f) }
 
     Canvas(
         modifier.fillMaxWidth().height(72.dp)
@@ -221,7 +223,7 @@ fun Scroller(
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
-                    onDragStart = { dragAcc[0] = it.x },
+                    onDragStart = { dragAcc[0] = it.x; dragAcc[1] = currentValue },
                     onDragEnd = { onEnd?.invoke() },
                     onDragCancel = { onEnd?.invoke() }, // commit the last drag value on cancel too
                 ) { change, _ ->
@@ -229,7 +231,7 @@ fun Scroller(
                     val min = currentRange.start
                     val max = currentRange.endInclusive
                     val v = ScrollerGeometry.snap(
-                        ScrollerGeometry.dragValue(currentValue, change.position.x - dragAcc[0], size.width.toFloat(), min, max),
+                        ScrollerGeometry.dragValue(dragAcc[1], change.position.x - dragAcc[0], size.width.toFloat(), min, max),
                         step, min, max,
                     )
                     val drag = onDrag
@@ -238,7 +240,6 @@ fun Scroller(
             },
     ) {
         val w = size.width
-        val h = size.height
         val min = range.start
         val max = range.endInclusive
         val fg = if (enabled) DarktableColors.bauhausFg else DarktableColors.bauhausFg.copy(alpha = 0.4f)
@@ -248,8 +249,8 @@ fun Scroller(
         val centerX = w / 2f
         val ppu = ScrollerGeometry.pxPerUnit(w, min, max)
         val halfSpan = ScrollerGeometry.windowSpan(min, max) / 2f
-        val lineY = h * 0.62f
-        // the center caret at the top, pointing down at the value
+        val lineY = 44.dp.toPx()
+        // the center caret at the top, marking the selected value (the number itself is next to the label)
         val caret = 5.dp.toPx()
         val caretPath = Path().apply {
             moveTo(centerX, 2.dp.toPx())
@@ -258,9 +259,6 @@ fun Scroller(
             close()
         }
         drawPath(caretPath, fg)
-        // the selected value, pinned at the center
-        val valueLayout = measurer.measure(centerText, TextStyle(color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold))
-        drawText(valueLayout, topLeft = Offset(centerX - valueLayout.size.width / 2f, 8.dp.toPx()))
         // the center line over the scale
         drawLine(fill, Offset(centerX, lineY - 14.dp.toPx()), Offset(centerX, lineY + 14.dp.toPx()), 1.5.dp.toPx())
         // the scale: ticks on the wheel's edge, fading with the distance from the center
