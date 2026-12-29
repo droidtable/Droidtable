@@ -667,7 +667,7 @@ advanced-tab slider (bauhaus style: only taps on the value text, `BauhausSliderT
 that accepts display units with a decimal comma inside the hard range (`ValueEntryTest`). The dialogs themselves are
 Compose UI and are checked on the phone.
 
-Wheel scroller (2026-12-29, opt-in per field, all sliders of the exposure module: `SCROLLER_FIELD_IDS`, shown while
+Wheel scroller (2026-12-29, opt-in per module, all sliders of the exposure and vignette modules: `SCROLLER_FIELD_IDS`, shown while
 Settings > "Slider style" is "Scroller" — `SliderStyle` in `SliderStyleTest`): a Saulala-style
 "scroller" instead of a slider — a wheel lying on its side, only its round edge with a tick scale visible, the selected
 value pinned at the center caret. The visible strip shows one third of the hard range across the width and dragging

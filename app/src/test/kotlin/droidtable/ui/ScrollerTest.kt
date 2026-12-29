@@ -142,15 +142,28 @@ class ScrollerTest {
     }
 
     @Test
-    fun allSlidersOfTheExposureModuleOptIntoTheScroller() {
+    fun allSlidersOfTheExposureAndVignetteModulesOptIntoTheScroller() {
         // the exposure module's float sliders: the EV slider and the black level correction (the two
         // "compensate" fields are toggles and stay switches)
-        assertEquals(setOf(ModuleLayouts.EXPOSURE.id, ModuleLayouts.EXPOSURE_BLACK.id), SCROLLER_FIELD_IDS)
+        assertTrue(ModuleLayouts.EXPOSURE.id in SCROLLER_FIELD_IDS)
+        assertTrue(ModuleLayouts.EXPOSURE_BLACK.id in SCROLLER_FIELD_IDS)
         assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_BIAS.id in SCROLLER_FIELD_IDS)
         assertFalse(ModuleLayouts.EXPOSURE_COMPENSATE_HILITE.id in SCROLLER_FIELD_IDS)
+        // every vignette slider field (all VIGNETTE fields except the autoratio toggle and the dithering combobox)
+        val vigSliders = ModuleLayouts.VIGNETTE.filter { !it.toggle && it.choices == null }.map { it.id }
+        assertEquals(8, vigSliders.size)
+        assertTrue(vigSliders.all { it in SCROLLER_FIELD_IDS })
+        assertFalse(ModuleLayouts.VIGNETTE_AUTORATIO.id in SCROLLER_FIELD_IDS)
+        assertFalse(ModuleLayouts.VIGNETTE_DITHERING.id in SCROLLER_FIELD_IDS)
         // the scroller scrolls the whole hard range, so the default 0 EV sits mid-range and snaps to a step
         val e = ModuleLayouts.EXPOSURE
         assertEquals(e.neutral, ScrollerGeometry.snap(e.neutral, ScrollerGeometry.step(e.min, e.max, e.decimals, e.displayScale), e.min, e.max), 0f)
         assertTrue(e.min < e.neutral && e.neutral < e.max)
+        // vignette's percent sliders snap to a nice step over their window (0..200 %: window 66.7, /48 = 1.39 -> 2 %)
+        val s = ModuleLayouts.VIGNETTE_SCALE
+        assertEquals(2f, ScrollerGeometry.step(s.min, s.max, s.decimals, s.displayScale), 1e-6f)
+        // and the -1..1 sliders to 0.02 (window 0.667, /48 = 0.0139 -> 0.02)
+        val b = ModuleLayouts.VIGNETTE_BRIGHTNESS
+        assertEquals(0.02f, ScrollerGeometry.step(b.min, b.max, b.decimals, b.displayScale), 1e-6f)
     }
 }
