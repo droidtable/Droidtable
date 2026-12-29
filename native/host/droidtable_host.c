@@ -16,6 +16,7 @@
 #include "common/image_cache.h"
 #include "common/iop_order.h"
 #include "common/iop_profile.h"
+#include "common/rgb_norms.h"
 #include "common/math.h"
 #include "common/mipmap_cache.h"
 #include "common/metadata.h"
@@ -37,6 +38,7 @@
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -596,6 +598,7 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "rasterfile") || !strcmp(operation, "graduatednd")
                        || !strcmp(operation, "agx") || !strcmp(operation, "filmicrgb")
                        || !strcmp(operation, "atrous") || !strcmp(operation, "diffuse")
+                       || !strcmp(operation, "rgbcurve") || !strcmp(operation, "rgblevels")
                        || !strcmp(operation, "rawprepare") || !strcmp(operation, "demosaic")
                        || !strcmp(operation, "colorin") || !strcmp(operation, "colorout"));
 }
@@ -754,6 +757,10 @@ report_done:
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_COLORIN;
     else if(!strcmp(module->op, "colorout"))
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_COLOROUT;
+    else if(!strcmp(module->op, "rgbcurve"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_RGBCURVE;
+    else if(!strcmp(module->op, "rgblevels"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_RGBLEVELS;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
@@ -1531,10 +1538,14 @@ dd_status dd_host_get_history_report(dd_image_handle image, dd_history_report *r
  * [priority] < 0 takes the module's first instance, otherwise the instance with that multi_priority. With [stats]
  * the box is also measured like desktop's area picker with DT_COLOR_PICKER_DENOISE (dt_color_picker_helper:
  * B-spline denoised, mean/min/max per channel); [mean_rgb] stays the plain box mean of the existing pickers.
- * On success [module_out] is the module and [mean_rgb] the box's mean linear RGB at its input. */
+ * On success [module_out] is the module and [mean_rgb] the box's mean linear RGB at its input. With [extremes]
+ * (DD_PICK_EXTREMES_COUNT floats) the box's undenoised per-pixel extremes are measured too, like rgblevels.c
+ * _auto_levels reads its input: per channel the min (0..2) and max (3..5) of the values >= 0, then for every RGB norm
+ * DT_RGB_NORM_LUMINANCE..DT_RGB_NORM_POWER (dt_rgb_norm with the pipe work profile) the min and max of the values
+ * >= 0 (6 + 2 * (norm - 1) and the next); FLT_MAX / -FLT_MAX where no value qualifies. */
 static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t priority, const double box[4],
                                  lib_colorpicker_stats *stats, dt_iop_module_t **module_out,
-                                 dt_aligned_pixel_t mean_rgb, dd_error *error)
+                                 dt_aligned_pixel_t mean_rgb, float *extremes, dd_error *error)
 {
   dd_status status = DD_OK;
   if(!preview.ready)
@@ -1664,6 +1675,41 @@ static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t pr
               const int picker_box[4] = { x0, y0, x1, y1 };
               dt_color_picker_helper(&dsc, backbuf, &roi, picker_box, TRUE, *stats, IOP_CS_RGB, IOP_CS_RGB, NULL);
             }
+            if(extremes)
+            {
+              const dt_iop_order_iccprofile_info_t *work = dt_ioppr_get_pipe_work_profile_info(&preview.pipe);
+              for(int c = 0; c < 3; c++)
+              {
+                extremes[c] = FLT_MAX;
+                extremes[3 + c] = -FLT_MAX;
+              }
+              for(int k = 6; k < DD_PICK_EXTREMES_COUNT; k += 2)
+              {
+                extremes[k] = FLT_MAX;
+                extremes[k + 1] = -FLT_MAX;
+              }
+              for(int y = y0; y < y1; y++)
+                for(int x = x0; x < x1; x++)
+                {
+                  const float *px = backbuf + 4 * ((size_t)y * width + x);
+                  for(int c = 0; c < 3; c++)
+                    if(px[c] >= 0.f)
+                    {
+                      extremes[c] = fminf(extremes[c], px[c]);
+                      extremes[3 + c] = fmaxf(extremes[3 + c], px[c]);
+                    }
+                  for(int norm = DT_RGB_NORM_LUMINANCE; norm <= DT_RGB_NORM_POWER; norm++)
+                  {
+                    const float value = dt_rgb_norm(px, norm, work);
+                    if(value >= 0.f)
+                    {
+                      const int k = 6 + 2 * (norm - DT_RGB_NORM_LUMINANCE);
+                      extremes[k] = fminf(extremes[k], value);
+                      extremes[k + 1] = fmaxf(extremes[k + 1], value);
+                    }
+                  }
+                }
+            }
             *module_out = module;
             status = result(error, DD_OK, "Pick box sampled");
           }
@@ -1683,7 +1729,7 @@ static dd_status pick_box_sample(const char *op, int32_t params_size, int32_t pr
 static dd_status pick_box_mean_rgb(const char *op, int32_t params_size, const double box[4],
                                    dt_iop_module_t **module_out, dt_aligned_pixel_t mean_rgb, dd_error *error)
 {
-  return pick_box_sample(op, params_size, -1, box, NULL, module_out, mean_rgb, error);
+  return pick_box_sample(op, params_size, -1, box, NULL, module_out, mean_rgb, NULL, error);
 }
 
 /* The picked box's mean RGB converted to XYZ with the pipe input profile, like the desktop picker. */
@@ -1850,7 +1896,7 @@ dd_status dd_host_agx_pick(dd_image_handle image, const double box[4], int32_t p
     dt_iop_module_t *module = NULL;
     dt_aligned_pixel_t mean;
     lib_colorpicker_stats stats;
-    status = pick_box_sample("agx", DD_AGX_PARAMS_SIZE, priority, box, &stats, &module, mean, error);
+    status = pick_box_sample("agx", DD_AGX_PARAMS_SIZE, priority, box, &stats, &module, mean, NULL, error);
     if(status == DD_OK)
     {
       if(stat == DD_AGX_PICK_MIN)
@@ -2023,7 +2069,7 @@ dd_status dd_host_pick_stats(dd_image_handle image, const char *operation, int32
       dt_iop_module_t *module = NULL;
       dt_aligned_pixel_t mean;
       lib_colorpicker_stats stats;
-      status = pick_box_sample(operation, target->params_size, priority, box, &stats, &module, mean, error);
+      status = pick_box_sample(operation, target->params_size, priority, box, &stats, &module, mean, out + 12, error);
       if(status == DD_OK)
       {
         for(int c = 0; c < 3; c++)
@@ -2037,9 +2083,12 @@ dd_status dd_host_pick_stats(dd_image_handle image, const char *operation, int32
           status = result(error, DD_MISSING_RESOURCE, "No pipe work profile for the pick statistics");
         else
         {
-          out[9] = dt_ioppr_get_rgb_matrix_luminance(stats[DT_PICK_MEAN], profile->matrix_in, profile->lut_in,
-                                                     profile->unbounded_coeffs_in, profile->lutsize,
-                                                     profile->nonlinearlut);
+          /* the luminance of the mean, min and max vectors (rgbcurve.c _add_node_from_picker in the linked mode) */
+          for(int k = 0; k < 3; k++)
+            out[9 + k] = dt_ioppr_get_rgb_matrix_luminance(stats[k == 0 ? DT_PICK_MEAN : k == 1 ? DT_PICK_MIN : DT_PICK_MAX],
+                                                           profile->matrix_in, profile->lut_in,
+                                                           profile->unbounded_coeffs_in, profile->lutsize,
+                                                           profile->nonlinearlut);
           status = result(error, DD_OK, "Pick statistics computed");
         }
       }

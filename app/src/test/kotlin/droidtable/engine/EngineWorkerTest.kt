@@ -138,7 +138,7 @@ class EngineWorkerTest {
 
         override fun pickStats(handle: Long, operation: String, priority: Int, box: DoubleArray): NativeFloatsResult {
             calls += "pickStats:$operation:$priority:${box.joinToString(",")}"
-            return NativeFloatsResult(0, 0, 0, "", FloatArray(10) { it * 0.1f })
+            return NativeFloatsResult(0, 0, 0, "", FloatArray(EngineProtocol.PICK_STATS_COUNT) { it * 0.1f })
         }
 
         var retouchScaleStatus = 0

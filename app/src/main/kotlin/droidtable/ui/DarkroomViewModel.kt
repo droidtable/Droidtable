@@ -147,6 +147,8 @@ class AutoPick(
     val agx: AgxMath.Picker? = null, val hint: String? = null,
     /** A filmic rgb picker ([fieldId] the card's panel id): dd_host_pick_stats applied by [DarkroomModel.filmicApplyPick]. */
     val filmic: FilmicMath.Picker? = null,
+    /** An rgb curve / rgb levels picker ([fieldId] the card's panel id): dd_host_pick_stats applied by [RgbPicks.apply]. */
+    val rgb: RgbPick? = null,
 )
 
 /** The open vignette overlay editor: the preview bitmap it is drawn on and the params at open time. */
@@ -297,6 +299,13 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         private set
     /** The open region-pick auto editor, drawn on the current preview bitmap, or null. */
     var autoPick by mutableStateOf<AutoPick?>(null)
+        private set
+
+    /**
+     * The rgb curve card ("rgbcurve" or "rgbcurve#N") whose "show color" measurement the graph draws, with its
+     * dd_host_pick_stats values; `null` when the picker is off. Opening another photo clears it.
+     */
+    var rgbCurveShown by mutableStateOf<Pair<String, FloatArray>?>(null)
         private set
     /** The open vignette overlay editor, drawn on the current preview bitmap, or null. */
     var vignetteEditing by mutableStateOf<VignetteEditing?>(null)
@@ -1321,6 +1330,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         rotateEditing = null
         perspectiveEditing = null
         autoPick = null
+        rgbCurveShown = null
         vignetteEditing = null
         maskEditing = null
         retouchEditing = null
@@ -1628,6 +1638,12 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
 
     /** A finished contrast equalizer graph gesture or preset (DarkroomModel.setAtrous). */
     fun setAtrous(panelId: String, params: AtrousParams) = agxEdit { it.setAtrous(panelId, params) }
+
+    /** A finished rgb curve graph gesture (DarkroomModel.setRgbCurve). */
+    fun setRgbCurve(panelId: String, params: RgbCurveParams) = agxEdit { it.setRgbCurve(panelId, params) }
+
+    /** A finished rgb levels graph gesture (DarkroomModel.setRgbLevels). */
+    fun setRgbLevels(panelId: String, params: RgbLevelsParams) = agxEdit { it.setRgbLevels(panelId, params) }
 
     /** One of desktop's presets on a generic card (DarkroomModel.applyPreset). */
     fun applyPreset(panelId: String, params: ByteArray) = agxEdit { it.applyPreset(panelId, params) }
@@ -2013,6 +2029,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         autoPick = null
         pick.agx?.let { which -> acceptAgxPick(m, photo, pick, which, box); return }
         pick.filmic?.let { which -> acceptFilmicPick(m, photo, pick, which, box); return }
+        pick.rgb?.let { rgb -> measureRgb(m, photo, rgb, box); return }
         val app = getApplication<Application>()
         viewModelScope.launch {
             val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
@@ -2084,6 +2101,67 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             message = if (outcome == EditOutcome.APPLIED) null else "The exposure could not be applied ($outcome)."
             showPanels(m)
             scheduler.request()
+        }
+    }
+
+    // ---- rgb curve and rgb levels ----
+
+    /** An rgb curve / rgb levels picker button: opens the region editor; its check button measures ([acceptAutoPick]). */
+    fun openRgbPick(pick: RgbPick) {
+        val m = model ?: return
+        if (pick.action == RgbPick.Action.CURVE_SHOW && rgbCurveShown?.first == pick.panelId) {
+            // desktop's "show color" picker is a toggle: the second press switches it off
+            rgbCurveShown = null
+            return
+        }
+        val ready = preview as? DarkroomPreview.Ready
+            ?: run { message = "The picker needs the preview first."; return }
+        autoPick = AutoPick(pick.panelId, ready.bitmap, m.instanceOf(pick.panelId), hint = pick.action.hint, rgb = pick)
+    }
+
+    /** rgb levels' "auto" button: the levels from the whole image (desktop's _auto_levels_callback without a region). */
+    fun rgbLevelsAuto(panelId: String, channel: Int) {
+        val m = model ?: return
+        val photo = current ?: return
+        measureRgb(m, photo, RgbPick(panelId, channel, RgbPick.Action.LEVELS_AUTO), RgbPicks.WHOLE_IMAGE)
+    }
+
+    /** One dd_host_pick_stats request at the rgb module's input, applied by [RgbPicks.apply] (or kept for "show color"). */
+    private fun measureRgb(m: DarkroomModel, photo: PhotoItem, pick: RgbPick, box: DoubleArray) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.key, workflow = photoWorkflow.value, pickBox = box,
+                    pickTarget = EngineProtocol.PICK_STATS, pickPriority = m.instanceOf(pick.panelId),
+                    pickOperation = pick.operation,
+                )
+            } catch (e: Exception) {
+                baselineFile.delete()
+                message = "Cannot measure the image: ${e.message}"
+                return@launch
+            }
+            try {
+                val result = await(client.sessionInfo(request))
+                if (model !== m) return@launch
+                val stats = result.pickStats
+                if (result.outcome == EngineOutcome.SUCCESS && stats != null && stats.size == EngineProtocol.PICK_STATS_COUNT) {
+                    val outcome = RgbPicks.apply(m, pick, stats)
+                    if (outcome == null) rgbCurveShown = pick.panelId to stats
+                    message = if (outcome == null || outcome == EditOutcome.APPLIED) RgbPicks.notice(m, pick)
+                        else "The picked value could not be applied ($outcome)."
+                } else {
+                    message = "The measurement failed: ${result.outcome}: ${result.message}"
+                }
+                showPanels(m)
+                scheduler.request()
+            } finally {
+                SafRequests.closeInfo(request)
+                baselineFile.delete()
+            }
         }
     }
 

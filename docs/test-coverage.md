@@ -126,8 +126,8 @@ Instance counts appear in parentheses.
 | raw black/white point | `rawprepare` | ✅ tested | sample1.cr2, IMG_7894.CR2, IMG_8136.CR2 |  |
 | fill light | `relight` | — not tested | — | deprecated in darktable |
 | retouch | `retouch` | ✅ tested | IMG_7894.CR2, IMG_8136.CR2 |  |
-| rgb curve | `rgbcurve` | — not tested | — |  |
-| rgb levels | `rgblevels` | — not tested | — |  |
+| rgb curve | `rgbcurve` | ✅ tested | all fixtures via the rgb curve/levels host proof | editable since 2026-12-29 (dd.57, protocol 24): linked S curve, "create curve" from a picked box, independent channels, middle-gray compensation, norm/none preservation, cubic and centripetal splines — XMP oracle + pixel-identical desktop reloads, HQ render and reopened state (`host-rgbcurve-levels` run RUNID); curve math golden-tested against the compiled C (`DtDrawCurveTest`), editor/cascades/pickers/presets in `RgbCurveEditorTest`; phone check pending |
+| rgb levels | `rgblevels` | ✅ tested | all fixtures via the rgb curve/levels host proof | editable since 2026-12-29 (dd.57, protocol 24): "auto" from the whole image, gray drag, independent channels, gray picker with "max RGB", "none" — XMP oracle + pixel-identical desktop reloads, HQ render and reopened state (`host-rgbcurve-levels` run RUNID); handle limits golden-tested, pickers and auto levels in `RgbLevelsEditorTest`; phone check pending |
 | rotate pixels | `rotatepixels` | — not tested | — |  |
 | scale pixels | `scalepixels` | — not tested | — |  |
 | shadows and highlights | `shadhi` | — not tested | — |  |
@@ -470,6 +470,27 @@ and the capture radius note. `EngineWorkerTest` covers the image options request
 defaults, native failure). `PipelineOrderTest` checks the new operations in every built-in order. The Windows proof
 `tools\Test-HostDefaultModules.ps1` checks the engine side against darktable-cli (`native/host/README.md`). Not
 JVM-tested: the Compose cards (generic card code) and the view model's options request; a phone check is pending.
+
+**RGB curve and RGB levels (dd.57, protocol 24, 2026-12-29).** `DtDrawCurveTest` compares darktable's curve
+interpolation (`DtDrawCurve`: cubic, centripetal and monotonic splines, `CurveDataSample` at 256 points, the clamped
+`dt_draw_curve_calc_value` with extrapolation, the exponential fit past the last node) with golden values of
+curve_tools.c, draw.h and imageop_math.h compiled verbatim with gcc, including knots that are not increasing.
+`RgbCurveEditorTest` covers the v1 layout and init defaults, the pipe order, the ten presets (SHA-256 of rgbcurve.c's
+`init_presets` output), the touch mapping (drag of a node with `_sanity_check` refusing a move onto a neighbour, a node
+inserted on the first motion away from the nodes, a tap adding nothing, the finger radius, double-tap delete/endpoint
+reset/curve reset with desktop's partial node copy, long press adding a node on the curve that the finger then drags,
+linked mode editing R only), the drawn polyline with its extrapolation, the middle-gray compensation against the
+compiled Lab conversion, gui_changed's cascades through `DarkroomModel.set` (R copied to untouched G/B, nodes into and
+out of Lab L, one interpolation method for all curves), one batched edit per gesture, the "create curve" picker
+(flat/positive/negative, linked luminance, compensation, the fifth node) and the "show color" scaling, plus the duplicate
+node desktop makes from a box with black pixels (and the app's notice). `RgbLevelsEditorTest` covers the v1 layout,
+`_rgblevels_move_handle` against the compiled C, nearest-handle drags, double-tap reset, the black/gray/white pickers
+(FLT_EPSILON rules, gray outside the range ignored), `_auto_levels` from the new pick statistics in every mode and norm
+(including no qualifying pixel) and the card's batched edits ("auto" switching the module on). `EngineWorkerTest`
+covers the 30-value pick statistics. `tools\Test-HostRgbCurveLevels.ps1` is the Windows proof (see
+`native/host/README.md`); it also records darktable's own reload behaviour for an interpolation change in an earlier
+history item (`docs/native-engine.md`). Not JVM-tested: the Compose cards and graph gestures (`RgbCurveScreens.kt`, thin
+glue over the tested editors) and the view model's picker requests (the filmic pattern); a phone check is pending.
 
 **Memory limit (B1, changed 2026-12-28).** `MemoryGuardTest` covers the headroom rule (threshold not usable, the
 engine's own memory counted, zero for negative headroom), the hard limit's refusal text, the soft limit warning once

@@ -315,7 +315,8 @@ object SidecarModules {
  * v3 (160 bytes), colorbalancergb v5 (132 bytes), flip v2 (4 bytes), crop v3 (24 bytes), highlights v4 (48 bytes),
  * ashift v5 (892 bytes), lens v10 (356 bytes), hotpixels v1 (16 bytes), cacorrect v2 (8 bytes), cacorrectrgb v1
  * (20 bytes), grain v2 (16 bytes), censorize v1 (16 bytes), blurs v1 (36 bytes), enlargecanvas v1 (20 bytes) and
- * colorharmonizer v1 (60 bytes), denoiseprofile v12 (416 bytes) and rasterfile v1 (4100 bytes).
+ * colorharmonizer v1 (60 bytes), denoiseprofile v12 (416 bytes), rasterfile v1 (4100 bytes), rgbcurve v1 (516 bytes) and
+ * rgblevels v1 (44 bytes).
  * Anything else is not editable.
  */
 object ModuleLayouts {
@@ -1269,6 +1270,75 @@ object ModuleLayouts {
         DF_SHARPNESS, DF_REGULARIZATION, DF_VARIANCE_THRESHOLD, DF_THRESHOLD,
     )
 
+    /** common/rgb_norms.h dt_iop_rgb_norms_t's combobox entries (values 0..6), as rgb curve and rgb levels show them. */
+    val RGB_NORM_NAMES = listOf("none", "luminance", "max RGB", "average RGB", "sum RGB", "norm RGB", "basic power")
+    /** The two modes of rgb curve and rgb levels (dt_iop_rgbcurve_autoscale_t / dt_iop_rgblevels_autoscale_t). */
+    val RGB_LINKED_NAMES = listOf("RGB, linked channels", "RGB, independent channels")
+    private val RGB_HIDDEN: (((Field) -> Float) -> Boolean) = { false }
+
+    /**
+     * RGB curve (rgbcurve v1, 516 bytes, darktable 5.6.2 rgbcurve.c dt_iop_rgbcurve_params_t): `curve_nodes[3][20]`
+     * as x/y float pairs (channel c, node k at `(c * 20 + k) * 8`), `int curve_num_nodes[3]` (480), `int curve_type[3]`
+     * (492: 0 cubic spline, 1 centripetal (Catmull-Rom), 2 monotonic), the mode (504), "compensate middle gray"
+     * (508) and "preserve colors" (512). The nodes, counts and types have no sliders: the card's graph
+     * ([droidtable.ui.RgbCurveEditor]) and its single "interpolation method" combobox (which sets all three types,
+     * like desktop's interpolator_callback) edit them. "Preserve colors" exists only in the linked mode (gui_changed).
+     * RGB blending (default_colorspace IOP_CS_RGB).
+     */
+    const val RC_SIZE = 516
+    const val RC_CHANNELS = 3
+    const val RC_MAX_NODES = 20
+    const val RC_LINKED = 0
+    const val RC_INDEPENDENT = 1
+    val RC_X: List<List<Field>> = (0 until RC_CHANNELS).map { c ->
+        (0 until RC_MAX_NODES).map { k ->
+            Field("rgbcurve", 1, RC_SIZE, (c * RC_MAX_NODES + k) * 8, id = "rcX$c$k", label = "x[$c][$k]",
+                min = 0f, max = 1f, neutral = if (k == 1) 1f else 0f, shownWhen = RGB_HIDDEN)
+        }
+    }
+    val RC_Y: List<List<Field>> = (0 until RC_CHANNELS).map { c ->
+        (0 until RC_MAX_NODES).map { k ->
+            Field("rgbcurve", 1, RC_SIZE, (c * RC_MAX_NODES + k) * 8 + 4, id = "rcY$c$k", label = "y[$c][$k]",
+                min = 0f, max = 1f, neutral = if (k == 1) 1f else 0f, shownWhen = RGB_HIDDEN)
+        }
+    }
+    val RC_NUM_NODES: List<Field> = (0 until RC_CHANNELS).map { c ->
+        Field("rgbcurve", 1, RC_SIZE, 480 + 4 * c, id = "rcNumNodes$c", label = "Nodes[$c]", min = 0f,
+            max = RC_MAX_NODES.toFloat(), neutral = 2f, integer = true, decimals = 0, shownWhen = RGB_HIDDEN)
+    }
+    val RC_TYPE: List<Field> = (0 until RC_CHANNELS).map { c ->
+        Field("rgbcurve", 1, RC_SIZE, 492 + 4 * c, id = "rcType$c", label = "Interpolation method", min = 0f, max = 2f,
+            neutral = 2f, choices = listOf("cubic spline", "centripetal spline", "monotonic spline"), shownWhen = RGB_HIDDEN)
+    }
+    val RC_AUTOSCALE = Field("rgbcurve", 1, RC_SIZE, 504, id = "rcAutoscale", label = "Mode", min = 0f, max = 1f,
+        neutral = 0f, choices = RGB_LINKED_NAMES)
+    val RC_COMPENSATE = Field("rgbcurve", 1, RC_SIZE, 508, id = "rcCompensateMiddleGrey", label = "Compensate middle gray",
+        min = 0f, max = 1f, neutral = 0f, toggle = true)
+    val RC_PRESERVE = Field("rgbcurve", 1, RC_SIZE, 512, id = "rcPreserveColors", label = "Preserve colors", min = 0f,
+        max = 6f, neutral = 1f, choices = RGB_NORM_NAMES, shownWhen = { rd -> Math.round(rd(RC_AUTOSCALE)) == RC_LINKED })
+    /** Desktop's widget order: mode, (tabs, pickers, graph, interpolation method), compensate middle gray, preserve colors. */
+    val RGB_CURVE = listOf(RC_AUTOSCALE) + RC_TYPE + listOf(RC_COMPENSATE, RC_PRESERVE) + RC_NUM_NODES +
+        RC_X.flatten() + RC_Y.flatten()
+
+    /**
+     * RGB levels (rgblevels v1, 44 bytes, darktable 5.6.2 rgblevels.c dt_iop_rgblevels_params_t): the mode (0),
+     * "preserve colors" (4, linked mode only) and `float levels[3][3]` (8: channel c's black, gray and white point at
+     * `8 + (c * 3 + k) * 4`, defaults 0, 0.5, 1). The levels have no sliders: the card's graph handles and pickers
+     * ([droidtable.ui.RgbLevelsEditor]) edit them. RGB blending (default_colorspace IOP_CS_RGB).
+     */
+    const val RL_SIZE = 44
+    val RL_AUTOSCALE = Field("rgblevels", 1, RL_SIZE, 0, id = "rlAutoscale", label = "Mode", min = 0f, max = 1f,
+        neutral = 0f, choices = RGB_LINKED_NAMES)
+    val RL_PRESERVE = Field("rgblevels", 1, RL_SIZE, 4, id = "rlPreserveColors", label = "Preserve colors", min = 0f,
+        max = 6f, neutral = 1f, choices = RGB_NORM_NAMES, shownWhen = { rd -> Math.round(rd(RL_AUTOSCALE)) == RC_LINKED })
+    val RL_LEVELS: List<List<Field>> = (0 until RC_CHANNELS).map { c ->
+        listOf("black", "gray", "white").mapIndexed { k, name ->
+            Field("rgblevels", 1, RL_SIZE, 8 + (c * 3 + k) * 4, id = "rlLevels$c$k", label = "$name[$c]",
+                min = 0f, max = 1f, neutral = k * 0.5f, shownWhen = RGB_HIDDEN)
+        }
+    }
+    val RGB_LEVELS = listOf(RL_AUTOSCALE) + RL_LEVELS.flatten() + RL_PRESERVE
+
     /**
      * Raw black/white point (rawprepare v2, 32 bytes, darktable 5.6.2 rawprepare.c): crop left/top/right/bottom
      * (int, 0..12), the four black levels (uint16, 16..22), the white point (uint16, 24) and the flat field mode (int,
@@ -2016,7 +2086,8 @@ object ModuleLayouts {
         ASHIFT + ASHIFT_READ_ONLY + LENS + LENS_HAS_BEEN_SET + LENS_CAMERA + LENS_LENS + VIGNETTE + TONE_EQUAL + SIGMOID +
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
         FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC +
-        ATROUS + DIFFUSE + RAWPREPARE + DEMOSAIC + COLORIN + CI_FILENAME + CI_WORK_FILENAME + COLOROUT + CO_FILENAME
+        ATROUS + DIFFUSE + RAWPREPARE + DEMOSAIC + COLORIN + CI_FILENAME + CI_WORK_FILENAME + COLOROUT + CO_FILENAME +
+        RGB_CURVE + RGB_LEVELS
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -2112,6 +2183,15 @@ object ModuleLayouts {
         }.array()
         // diffuse v2 defaults (image-independent, introspection): 1 iteration, radius span 8 px, everything else 0
         "diffuse" -> ByteBuffer.allocate(DF_SIZE).order(ByteOrder.LITTLE_ENDIAN).putInt(0, 1).putInt(8, 8).array()
+        // rgbcurve v1 defaults (image-independent, init): every channel the identity (0,0)-(1,1) with 2 monotonic nodes,
+        // linked channels, no middle-gray compensation, preserve colors by luminance
+        "rgbcurve" -> ByteBuffer.allocate(RC_SIZE).order(ByteOrder.LITTLE_ENDIAN).also { b ->
+            RGB_CURVE.forEach { f -> if (f.toggle || f.integer || f.choices != null) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral) }
+        }.array()
+        // rgblevels v1 defaults (image-independent, init): black 0, gray 0.5, white 1 per channel, linked, luminance
+        "rgblevels" -> ByteBuffer.allocate(RL_SIZE).order(ByteOrder.LITTLE_ENDIAN).also { b ->
+            RGB_LEVELS.forEach { f -> if (f.choices != null) b.putInt(f.offset, Math.round(f.neutral)) else b.putFloat(f.offset, f.neutral) }
+        }.array()
         // agx v7: reload_defaults gives the scene-referred workflows _set_scene_referred_default_params (the
         // default curve and look plus the Blender-like primaries); display-referred and "none" keep the
         // introspection defaults (unmodified primaries, both master ratios 1)
@@ -2235,7 +2315,7 @@ object ModuleLayouts {
     val RGB_BLEND_OPERATIONS =
         setOf("colorbalancergb", "exposure", "channelmixerrgb", "vignette", "toneequal", "sigmoid", "primaries",
             "colorequal", "hazeremoval", "cacorrectrgb", "censorize", "blurs", "colorharmonizer", "retouch",
-            "denoiseprofile", "graduatednd", "agx", "filmicrgb", "diffuse")
+            "denoiseprofile", "graduatednd", "agx", "filmicrgb", "diffuse", "rgbcurve", "rgblevels")
 
     /** Modules without blending support (darktable stores blend colorspace "none" for them). */
     val NO_BLEND_OPERATIONS =

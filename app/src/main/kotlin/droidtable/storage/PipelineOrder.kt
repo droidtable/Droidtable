@@ -22,14 +22,14 @@ object PipelineOrder {
         "rawprepare,temperature,rasterfile,highlights,cacorrect,hotpixels,demosaic,denoiseprofile,exposure,retouch,lens," +
             "cacorrectrgb,ashift,flip,enlargecanvas,toneequal,crop,graduatednd,hazeremoval,colorin,channelmixerrgb,diffuse," +
             "censorize,blurs,primaries,colorharmonizer,colorequal,colorbalancergb,nlmeans,atrous,bilat,sigmoid,agx," +
-            "filmicrgb,sharpen,grain,colorout,vignette,borders",
+            "filmicrgb,rgblevels,rgbcurve,sharpen,grain,colorout,vignette,borders",
     )
     /** v30_order and v50_order (the same for the app's modules). */
     private val V30_OPS = ops(
         "rawprepare,temperature,rasterfile,highlights,cacorrect,hotpixels,demosaic,denoiseprofile,lens,cacorrectrgb," +
             "hazeremoval,ashift,flip,enlargecanvas,retouch,exposure,toneequal,crop,graduatednd,colorin,channelmixerrgb," +
-            "diffuse,censorize,blurs,primaries,nlmeans,atrous,sharpen,colorharmonizer,colorequal,colorbalancergb,sigmoid," +
-            "agx,filmicrgb,bilat,grain,vignette,colorout,borders",
+            "diffuse,censorize,blurs,primaries,nlmeans,atrous,sharpen,colorharmonizer,colorequal,colorbalancergb,rgbcurve," +
+            "rgblevels,sigmoid,agx,filmicrgb,bilat,grain,vignette,colorout,borders",
     )
     /** v50_jpg_order: like v5.0 except that colorin runs right after demosaic. */
     private val V50_JPG_OPS = V30_OPS.toMutableList().apply {

@@ -2308,6 +2308,66 @@ Engine side (adapter only, fork unchanged, tag dd.56): the four operations in th
 `EngineResult.imageOptions`). Until it answers, the cards assume a Bayer RAW and offer only the input profile already
 chosen. `tools/Test-HostDefaultModules.ps1` is the host proof.
 
+## RGB curve and RGB levels (rgbcurve, rgblevels; protocol 24, dd.57, 2026-12-29)
+
+Two cards like desktop darktable 5.6.2's GUIs (rgbcurve.c, rgblevels.c), placed in the pipe at darktable's positions
+(v5.0: after color balance rgb, curve then levels; legacy: after filmic rgb, levels then curve). Both blend in RGB.
+In darktable's group presets they sit in the scene-referred "tone" group (which the app folds into "base", like
+bilat) and in the display-referred "base" group, so both workflows list their cards in "base".
+
+- **RGB curve** (rgbcurve v1, 516 bytes, `ModuleLayouts.RGB_CURVE`): "mode" (RGB linked / independent channels), the
+  R/G/B tabs (shown for independent channels only), the "show color" and "create curve" pickers, the curve graph,
+  "interpolation method" (cubic spline, centripetal spline, monotonic spline — one combobox for all three curves, like
+  `interpolator_callback`), "compensate middle gray" and "preserve colors" (linked mode only). `gui_changed` runs as on
+  the desktop: switching to independent channels copies an edited R curve to untouched G and B, and "compensate middle
+  gray" moves every used node into (or out of) Lab L. The graph draws the curve with darktable's own interpolation
+  (`DtDrawCurve`: curve_tools.c's three splines, `CurveDataSample` at 256 points and the exponential extrapolation past
+  the last node, golden-tested against the compiled C), the nodes, the selected node's "x / y (+d)" readout and the
+  "show color" band. Desktop's ten built-in presets are in the card's "presets" dropdown (params only; desktop stores
+  them with display-referred RGB blending, the app keeps the workflow's default blend).
+- **RGB levels** (rgblevels v1, 44 bytes, `ModuleLayouts.RGB_LEVELS`): "mode", the R/G/B tabs (independent channels
+  only), the levels graph with the black, gray and white handles, the black/gray/white pickers, "auto" and "auto
+  region", "preserve colors" (linked mode only). Dragging black or white keeps gray's relative position and 0.05 of room
+  between the points (`_rgblevels_move_handle`, golden-tested).
+
+Touch mapping (the same as the contrast equalizer and color equalizer graphs): the finger is desktop's pointer. Touching
+a node (finger radius 20 dp, at least desktop's 0.04 of the graph) and dragging moves it; a move that would pass a
+neighbour or come within 0.0025 of it is refused as a whole (`_sanity_check`). Dragging from empty space inserts a node
+at the finger on the first motion, like desktop's click-drag. A double-tap on a node is desktop's right-click (an inner
+node is deleted, the first/last node returns to (0,0)/(1,1)); a double-tap elsewhere is desktop's double-click (the
+tab's curve back to the defaults). A long press away from the nodes is desktop's ctrl+click (a node on the curve at that
+x, which the finger then drags); on a node it starts a slow drag. On the levels graph, touching picks the nearest handle
+(desktop's hover) and a drag moves it; a double-tap resets the tab's levels. The graph redraws while the finger moves;
+one batched edit (one preview render) follows when the finger lifts, like every graph of the app. Both graphs are
+square like desktop's drawing areas, at most 240 dp high.
+
+Pickers: all use protocol 15's `dd_host_pick_stats` at the module's input through the app's region editor (a dragged
+rectangle; desktop's point pickers become region pickers, as everywhere in the app). Protocol 24 extends the answer to
+30 values: besides the denoised mean/min/max and the mean's luminance, the work-profile luminance of the min and max
+vectors (what "create curve" uses in the linked mode) and, without denoising, the box's per-pixel channel extremes and
+the per-pixel extremes of every RGB norm (what `_auto_levels` reads). "create curve" offers desktop's drag / ctrl+drag /
+shift+drag as "flat / positive / negative" menu entries. The levels pickers read the box mean of the R channel, as
+desktop's `*self->picked_color` does whatever the tab. "auto" measures the whole displayed image (desktop: the whole
+preview pipe input) and switches the module on, like `_auto_levels_callback`.
+
+Deviations from desktop: no histogram behind the graphs (desktop draws the module's input histogram, which the engine
+does not report); the "show color" picker shows the picked range and mean but not desktop's output value ("in → out");
+no graph zoom/pan, scroll-wheel or arrow-key nudging (a drag covers them); "auto" levels run on the app's preview
+(at most 1024 px) instead of desktop's preview pipe, so extremes of tiny details can differ slightly; the middle-gray
+compensation is computed for a matrix working profile whose white is D50 (all of darktable's working profiles), equal
+to desktop's matrix arithmetic up to float rounding.
+
+darktable's own reload behaviour, reproduced unchanged: rgbcurve.c's `commit_params` switches a curve's spline only when
+the newest committed params changed the type (`curve_changed`), and `dt_dev_pixelpipe_synch_all` (opening a photo,
+darktable-cli) commits the defaults and every history item before processing. So when the interpolation method was
+changed in an earlier history item than the newest rgb curve item, a reload renders with the init type (monotonic) while
+the params say otherwise; during editing (one commit and render per change, desktop's darkroom and the app's session
+alike) the chosen spline is used. The app's preview therefore changes once such a photo is reopened, exactly as on the
+desktop. The host proof records this case and checks that the reopened state is pixel-identical to darktable-cli.
+
+Engine side (adapter only, fork unchanged, tag dd.57): `rgbcurve` and `rgblevels` in the edit allowlist
+(`DD_EDIT_CAPABILITY_EXT_RGBCURVE`, `_RGBLEVELS`: `editable_modules_ext` bits 7 and 8) and `DD_PICK_STATS_COUNT` 30.
+`tools/Test-HostRgbCurveLevels.ps1` is the host proof.
 ## Zoomed view (protocol 19, dd.50, 2026-12-09)
 
 Before, zooming only scaled the 1024 px preview bitmap (`ViewTransform`, up to 8x), so a magnified photo was soft. Now the

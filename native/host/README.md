@@ -887,8 +887,12 @@ Three new calls (app protocol 15):
   `dt_dev_module_duplicate` + `dt_ioppr_move_iop_after`, `dt_iop_reload_defaults`, then removed and freed. Exposure's
   +0.7 EV, black offset and both compensations belong to the first instance only (exposure.c `reload_defaults`), so a new
   exposure instance gets 0 EV. Probe: `DD_PROBE_DEFAULTS_PRIORITY`; proof `tools/Test-HostInstanceDefaults.ps1`.
-- `dd_host_pick_stats(image, op, priority, box, out[10])`: desktop's area picker (denoised) at the input of any module
-  instance: mean, min and max RGB and the mean's work-profile luminance. Filmic's four pickers use it.
+- `dd_host_pick_stats(image, op, priority, box, out[30])`: desktop's area picker (denoised) at the input of any module
+  instance: mean, min and max RGB and the mean's work-profile luminance (0..9; filmic's four pickers use them); since
+  protocol 24 (dd.57) also the luminance of the min and max vectors (10, 11) and, without denoising, the box's per-pixel
+  channel minimum/maximum over the values >= 0 (12..14, 15..17) and the per-pixel minimum/maximum of every RGB norm
+  (`dt_rgb_norm` luminance .. basic power with the work profile, 18 + 2 * (norm - 1) and the next), FLT_MAX / -FLT_MAX
+  when no pixel qualifies (rgb curve's "create curve" and rgb levels' "auto" use them).
 - `dd_host_render_filmic_mask(image, priority, output, max)`: "display highlight reconstruction mask". Desktop's display
   is GUI-only (`gui_attached`, `g->show_mask`), so the adapter runs the preview pipe up to filmic (it and the
   non-distorting modules after it disabled, so the geometry stays the preview's) and writes filmicrgb.c's
@@ -929,6 +933,21 @@ introspected defaults (1 iteration, radius span 8, the rest 0) and the workflow'
 direction, the edge management, the luminance masking threshold and the radii: XMP oracle plus pixel-identical desktop
 reloads of every incremental preview and the HQ render, an unchanged repeat, and `editable_ext` bit 2 set.
 
+## RGB curve and RGB levels (rgbcurve / rgblevels edits, dd.57, protocol 24, 2026-12-29)
+
+`dd_host_set_module_params` / `dd_host_set_module_state` accept `rgbcurve` (v1, 516 bytes: `curve_nodes[3][20]` x/y
+float pairs at 0, `int curve_num_nodes[3]` at 480, `int curve_type[3]` at 492, `curve_autoscale` 504,
+`compensate_middle_grey` 508, `preserve_colors` 512) and `rgblevels` (v1, 44 bytes: `autoscale` 0, `preserve_colors` 4,
+`float levels[3][3]` at 8). The capability report adds `DD_EDIT_CAPABILITY_EXT_RGBCURVE` and
+`DD_EDIT_CAPABILITY_EXT_RGBLEVELS` (`editable_modules_ext` bits 7 and 8). Both modules are already in the engine (no fork
+change); a new base instance gets the init defaults and the workflow's RGB default blend. `dd_host_pick_stats` grows to
+30 values for their pickers (see above). `tools\Test-HostRgbCurveLevels.ps1` per fixture and module: the picker
+statistics at the module's input on the opened sidecar (consistency of the new values: max RGB's maximum equals the
+largest channel maximum, sum = 3 x average, ordered luminances), then app-like steps — rgb curve: linked S curve,
+"create curve" (positive) from the picked box, cubic spline, independent channels (R copied to G/B, then edited),
+centripetal spline with middle-gray compensation, linked with "norm RGB" and "none"; rgb levels: "auto" from the whole
+image, a gray drag, independent channels, the gray picker with "max RGB", "none" — each step with the XMP oracle,
+changed pixels and a pixel-identical darktable-cli reload, plus the HQ render, an unchanged repeat and the capability bit.
 ## Zoomed view (dd_host_render_region, dd.50, protocol 19, 2026-12-09)
 
 Desktop darktable shows the darkroom through two pipes: a small preview pipe of the whole image and a full pipe that

@@ -13,7 +13,8 @@ class PipelineOrderTest {
         "rawprepare", "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "demosaic", "denoiseprofile",
         "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop",
         "graduatednd", "colorin", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous",
-        "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "sigmoid", "agx", "filmicrgb", "bilat", "grain",
+        "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "rgbcurve", "rgblevels", "sigmoid", "agx", "filmicrgb",
+        "bilat", "grain",
         "vignette", "colorout", "borders",
     )
     // v50_jpg_order: colorin right after demosaic
@@ -29,7 +30,7 @@ class PipelineOrderTest {
                 "exposure", "retouch", "lens", "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop",
                 "graduatednd", "hazeremoval", "colorin", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries",
                 "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat", "sigmoid", "agx", "filmicrgb",
-                "sharpen", "grain", "colorout", "vignette", "borders",
+                "rgblevels", "rgbcurve", "sharpen", "grain", "colorout", "vignette", "borders",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -67,7 +68,8 @@ class PipelineOrderTest {
             listOf(
                 "rasterfile", "cacorrect", "hotpixels", "demosaic", "denoiseprofile", "lens", "cacorrectrgb", "hazeremoval",
                 "ashift", "enlargecanvas", "retouch", "toneequal", "graduatednd", "colorin", "channelmixerrgb", "diffuse",
-                "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer", "colorequal", "sigmoid", "agx",
+                "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer", "colorequal", "rgbcurve", "rgblevels",
+                "sigmoid", "agx",
                 "filmicrgb", "grain", "vignette", "colorout", "borders", "rawprepare", "temperature", "highlights", "sharpen",
                 "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),

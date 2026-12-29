@@ -59,9 +59,12 @@ object EngineProtocol {
      * largest embedded JPEG as darktable's lighttable takes it, also for CR3, with the EXIF orientation in autoValue.
      * 23 adds the always-on RAW modules (rawprepare, demosaic, colorin, colorout) as editable, and what their GUIs show
      * for the open image (InfoRequest.imageOptions, dd_host_image_options, EngineResult.imageOptions).
+     * 24 adds rgb curve and rgb levels (editable) and extends the [PICK_STATS] answer to [PICK_STATS_COUNT] values: the
+     * luminance of the box minimum and maximum (rgb curve's "create curve" picker) and the box's per-pixel channel and RGB
+     * norm extremes without denoising (rgb levels' "auto" levels, rgblevels.c _auto_levels).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 23
+    const val VERSION = 24
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -115,8 +118,14 @@ object EngineProtocol {
     const val PICK_EFFECTIVE_EXPOSURE = "effectiveExposure"
     /** Picker statistics at InfoRequest.pickOperation's input (dd_host_pick_stats, protocol 15), as EngineResult.pickStats. */
     const val PICK_STATS = "pickStats"
-    /** The number of values of a [PICK_STATS] answer (DD_PICK_STATS_COUNT). */
-    const val PICK_STATS_COUNT = 10
+    /**
+     * The number of values of a [PICK_STATS] answer (DD_PICK_STATS_COUNT): mean R, G, B (0..2), min (3..5), max (6..8)
+     * of the denoised box, the mean's work-profile luminance (9), the luminance of the min (10) and max (11) vectors,
+     * the per-pixel channel minimum (12..14, only values >= 0; FLT_MAX when none) and maximum (15..17; -FLT_MAX when
+     * none) of the box without denoising, and the per-pixel minimum/maximum of every RGB norm (dt_rgb_norm luminance,
+     * max, average, sum, norm, power: 18 + 2 * (norm - 1) and the next index; only values >= 0).
+     */
+    const val PICK_STATS_COUNT = 30
     val PICK_TARGETS = setOf(PICK_EXPOSURE, PICK_CB_WHITE_FULCRUM, PICK_CB_GRAY_FULCRUM) + PICK_CH_HUE + PICK_AGX +
         PICK_EFFECTIVE_EXPOSURE + PICK_STATS
     const val MAX_DIMENSION = 32768
@@ -132,11 +141,11 @@ object EngineProtocol {
      * Edits per request: one per edited module instance (white balance, highlight reconstruction, exposure, color calibration, local contrast,
      * color balance rgb, rotate and perspective, orientation, crop, sharpen, lens correction, vignette, tone equalizer, framing, denoise (profiled),
      * external raster masks, graduated density, AgX, filmic rgb, contrast equalizer, diffuse or sharpen, raw black/white
-     * point, demosaic, input and output color profile of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
+     * point, demosaic, input and output color profile, rgb curve, rgb levels of the darkroom), each appending one history item. The native writer and [SidecarValidator] are proven
      * for distinct instances in one save; two edits of the same instance are not allowed (darktable would merge them
      * into one item).
      */
-    const val MAX_EDITS = 39
+    const val MAX_EDITS = 41
     /** Retouch v3 params are 13260 bytes (rt_forms[300] x 44 + scalars), so the wire cap is 16 KiB. */
     const val MAX_PARAMS_BYTES = 16384
     /**
@@ -149,7 +158,7 @@ object EngineProtocol {
             "highlights", "ashift", "lens", "vignette", "toneequal", "sigmoid", "primaries", "colorequal", "nlmeans",
             "hazeremoval", "hotpixels", "cacorrect", "cacorrectrgb", "grain", "censorize", "blurs", "enlargecanvas",
             "borders", "colorharmonizer", "retouch", "denoiseprofile", "rasterfile", "graduatednd", "agx", "filmicrgb",
-            "atrous", "diffuse", "rawprepare", "demosaic", "colorin", "colorout")
+            "atrous", "diffuse", "rawprepare", "demosaic", "colorin", "colorout", "rgbcurve", "rgblevels")
     val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
     val EXTENSION = Regex("[A-Za-z0-9]{1,8}")
 

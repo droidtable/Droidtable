@@ -181,7 +181,7 @@ Each is a candidate for the preview ("should") or for later. None changes behavi
   no export progress/cancel tracked (should: share intent; later: batch).
 - [ ] **F3 Library features beyond browsing**: ratings, color labels, tags, sort and filter by them (stored in the
   XMP to stay desktop-compatible), multi-select, EXIF info display (later; ratings/labels are the likely first).
-- [ ] **F4 Presets and styles**: only per-module presets (atrous, diffuse) exist. User presets, styles, and
+- [ ] **F4 Presets and styles**: only per-module presets (atrous, diffuse, rgb curve) exist. User presets, styles, and
   copy/paste of history between images are not tracked (later).
 - [ ] **F5 Privacy and data note**: the app is offline and writes only the sidecars and exports; state it in the
   About screen and the store text (must if on Play, should otherwise).
@@ -251,7 +251,7 @@ Product:
   the Darkroom (owner, 2026-12-21); portrait and landscape both supported.
   In portrait the controls area never exceeds 50 % of the screen height.
 - **Scene-referred workflows only** (owner, 2026-12-06): no touch panels for the display-referred-only modules
-  (`basecurve`, `rgbcurve`, `rgblevels`, `shadhi`, `colorcorrection`, `colorzones`, `monochrome`, `velvia`,
+  (`basecurve`, `shadhi`, `colorcorrection`, `colorzones`, `monochrome`, `velvia`,
   `colorize`, `splittoning`). Existing display-referred histories still render. Follow-up to implement: remove
   "display-referred (legacy)" from the Settings workflow list (`EngineProtocol.WORKFLOWS`) and the project page.
 - **Workflow setting uses darktable's own preference** (`plugins/darkroom/workflow`: sigmoid, filmic, AgX, none), not a
@@ -381,13 +381,14 @@ Complete (2026-10-26).
   and parametric masks and raster masks (M0-M4, `Roadmap_mask.md`).
 - **Modules with controls** (all in the app, engine adapter allow-listed): exposure (auto from a region), local
   contrast, sharpen, white balance, color calibration, color balance rgb, RGB primaries, color equalizer (curve graph),
-  color harmonizer, tone equalizer, sigmoid, AgX, filmic rgb, contrast equalizer (atrous), diffuse or sharpen, orientation
+  color harmonizer, tone equalizer, sigmoid, AgX, filmic rgb, contrast equalizer (atrous), diffuse or sharpen, RGB curve
+  and RGB levels (graphs and pickers, 2026-12-29, protocol 24), orientation
   (flip), crop, rotate and perspective (ashift), lens correction, vignette, highlight reconstruction, hot pixels, raw
   chromatic aberrations, chromatic aberrations (rgb), haze removal, astrophoto denoise, denoise (profiled, with wavelet
   curve editor), grain, censorize, blurs, enlarge canvas, graduated density, external raster masks (rasterfile), retouch
   (with wavelet scales), and the always-on modules of every RAW import: raw black/white point, demosaic (with capture
   sharpen), input and output color profile (2026-12-28; gamma, the fifth, is hidden in darktable too). Engine tags
-  dd.8 to dd.56 each added modules or protocol features; the table of capability
+  dd.8 to dd.57 each added modules or protocol features; the table of capability
   bits is in `native/host/darkdroid_host.h`.
 
 ### Open work

@@ -31,6 +31,10 @@ class ModuleGroupsTest {
         assertEquals(listOf("filmicrgb", "sigmoid", "agx", "toneequal"), base(Workflow.NONE).take(4))
         assertEquals(listOf("basecurve", "toneequal"), base(Workflow.DISPLAY_REFERRED).take(2))
         assertTrue("shadhi" in base(Workflow.DISPLAY_REFERRED) && "shadhi" !in base(Workflow.SIGMOID))
+        // rgb curve and rgb levels: darktable's display-referred "base" and the scene-referred "tone" group (folded
+        // into base here like bilat)
+        assertTrue("rgbcurve" in base(Workflow.DISPLAY_REFERRED) && "rgblevels" in base(Workflow.DISPLAY_REFERRED))
+        assertTrue("rgbcurve" in base(Workflow.SIGMOID) && "rgblevels" in base(Workflow.SIGMOID))
         assertTrue("velvia" in ModuleGroups.preset(Workflow.DISPLAY_REFERRED)[1].operations)
         assertTrue("primaries" in ModuleGroups.preset(Workflow.FILMIC)[1].operations)
         assertTrue("diffuse" in ModuleGroups.preset(Workflow.AGX)[3].operations)
@@ -109,7 +113,7 @@ class ModuleGroupsTest {
 
     @Test
     fun missingModulesAreListedByNameForSceneReferredWorkflowsOnly() {
-        val ops = appOps + listOf("ashift", "toneequal", "sigmoid", "primaries", "colorequal", "vignette")
+        val ops = appOps + listOf("ashift", "toneequal", "sigmoid", "primaries", "colorequal", "vignette", "rgbcurve", "rgblevels")
         val color = ModuleGroups.preset(Workflow.SIGMOID)[1]
         // the color group holds only app modules now: nothing is missing
         val missing = ModuleGroups.missing(Workflow.SIGMOID, color, ops)

@@ -119,6 +119,8 @@ typedef enum dd_edit_capability
 #define DD_EDIT_CAPABILITY_EXT_DEMOSAIC (1u << 4)
 #define DD_EDIT_CAPABILITY_EXT_COLORIN (1u << 5)
 #define DD_EDIT_CAPABILITY_EXT_COLOROUT (1u << 6)
+#define DD_EDIT_CAPABILITY_EXT_RGBCURVE (1u << 7)
+#define DD_EDIT_CAPABILITY_EXT_RGBLEVELS (1u << 8)
 
 typedef struct dd_history_report
 {
@@ -256,12 +258,17 @@ DD_API dd_status dd_host_effective_exposure(dd_image_handle image, double *ev_ou
 DD_API dd_status dd_host_module_defaults(dd_image_handle image, const char *operation, int32_t priority, uint8_t *out,
                                          uint32_t out_size, uint32_t *size_out, uint32_t *modversion_out,
                                          dd_error *error);
-/* Number of floats dd_host_pick_stats writes. */
-#define DD_PICK_STATS_COUNT 10
+/* Number of floats dd_host_pick_stats writes, and of the undenoised per-pixel extremes among them (from index 12). */
+#define DD_PICK_STATS_COUNT 30
+#define DD_PICK_EXTREMES_COUNT 18
 /* Desktop's area color picker on the input of the module instance [operation]/[priority] (dt_color_picker_helper with
  * DT_COLOR_PICKER_DENOISE): [box] in normalized coordinates of the displayed preview (x0, y0, x1, y1 in 0..1). [out]
- * receives mean R, G, B, min R, G, B, max R, G, B (picked_color, picked_color_min, picked_color_max) and the mean's
- * luminance with the pipe work profile (dt_ioppr_get_rgb_matrix_luminance). */
+ * receives mean R, G, B, min R, G, B, max R, G, B (picked_color, picked_color_min, picked_color_max), the luminance
+ * with the pipe work profile (dt_ioppr_get_rgb_matrix_luminance) of the mean (9), the min (10) and the max (11)
+ * vectors (rgbcurve.c's "create curve" picker), then what rgblevels.c _auto_levels reads, without denoising: the box's
+ * per-pixel channel minimum (12..14) and maximum (15..17) over the values >= 0, and the per-pixel minimum/maximum of every
+ * RGB norm DT_RGB_NORM_LUMINANCE..DT_RGB_NORM_POWER (dt_rgb_norm with the work profile; 18 + 2 * (norm - 1) and the
+ * next) over the values >= 0. Extremes without a qualifying pixel are FLT_MAX (min) and -FLT_MAX (max). */
 DD_API dd_status dd_host_pick_stats(dd_image_handle image, const char *operation, int32_t priority, const double box[4],
                                     float out[DD_PICK_STATS_COUNT], dd_error *error);
 /* Filmic rgb's "display highlight reconstruction mask" as a preview PNG: the pipe runs up to the filmicrgb instance

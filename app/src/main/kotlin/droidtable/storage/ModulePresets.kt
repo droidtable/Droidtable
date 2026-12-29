@@ -3,13 +3,15 @@ package droidtable.storage
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.pow
 
 /**
  * Desktop darktable 5.6.2's built-in presets (each module's `init_presets`) for modules that use the generic card:
  * the card shows them in a "presets" dropdown (the app has no preset menu of its own) and applies a preset's params
  * as one batch of field edits ([droidtable.ui.DarkroomModel.applyPreset]). Only the params are applied; desktop's
  * presets also carry a blend colorspace, which for these modules equals the default the app already writes. The
- * contrast equalizer keeps its presets with its graph editor ([droidtable.ui.AtrousEditor.PRESETS]).
+ * contrast equalizer keeps its presets with its graph editor ([droidtable.ui.AtrousEditor.PRESETS]). rgb curve's presets
+ * carry desktop's display-referred RGB blend colorspace; the app applies their params with the workflow's default blend.
  */
 object ModulePresets {
     class Preset(val name: String, val params: ByteArray)
@@ -17,6 +19,7 @@ object ModulePresets {
     /** The presets of [operation] in desktop's order (empty: none). */
     fun of(operation: String): List<Preset> = when (operation) {
         "diffuse" -> DIFFUSE
+        "rgbcurve" -> RGB_CURVE
         else -> emptyList()
     }
 
@@ -60,5 +63,56 @@ object ModulePresets {
             diffuse("sharpness | strong", 6, 0, 3, 0.0065f, -0.25f, -0.25f, -0.2774f, 1f, 1f, 1f, 1f, 0f, 2.15f, 0.22f, 0f),
             diffuse("local contrast | fast", 1, 512, 512, 0f, 0f, -0.50f, 0f, 0f, 0f, 5f, 0f, 0f, 0.01f, 0.05f, 0f),
         )
+    }
+
+    /** rgbcurve.c init_presets, in its order: R (the linked curve) varies, G and B stay the 7-node identity. */
+    private val RGB_CURVE: List<Preset> by lazy {
+        val linearAb = floatArrayOf(0.0f, 0.08f, 0.3f, 0.5f, 0.7f, 0.92f, 1.0f)
+        val linearL = floatArrayOf(0.0f, 0.08f, 0.17f, 0.50f, 0.83f, 0.92f, 1.0f)
+        val rx = FloatArray(7)
+        val ry = FloatArray(7)
+        var rNodes = 6
+        var rType = 0
+        val out = ArrayList<Preset>()
+        fun add(name: String) {
+            val b = ByteBuffer.allocate(ModuleLayouts.RC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            for (k in 0 until 7) {
+                b.putFloat(k * 8, rx[k]).putFloat(k * 8 + 4, ry[k])
+                for (ch in 1..2) b.putFloat((ch * 20 + k) * 8, linearAb[k]).putFloat((ch * 20 + k) * 8 + 4, linearAb[k])
+            }
+            // curve_num_nodes, curve_type (R: cubic spline or monotonic, G/B cubic spline), linked, compensate, luminance
+            b.putInt(480, rNodes).putInt(484, 7).putInt(488, 7).putInt(492, rType).putInt(496, 0).putInt(500, 0)
+                .putInt(504, 0).putInt(508, 1).putInt(512, 1)
+            out += Preset(name, b.array())
+        }
+        fun linear() = linearL.forEachIndexed { k, v -> rx[k] = v; ry[k] = v }
+        fun contrast(a: Float, b: Float) {
+            linear()
+            ry[1] -= a; ry[2] -= b; ry[4] += b; ry[5] += a
+        }
+        fun gamma22() {
+            for (k in 1 until 6) rx[k] = rx[k].toDouble().pow(2.2f.toDouble()).toFloat()
+            for (k in 1 until 6) ry[k] = ry[k].toDouble().pow(2.2f.toDouble()).toFloat()
+        }
+        floatArrayOf(0.000000f, 0.003862f, 0.076613f, 0.169355f, 0.774194f, 1.000000f).copyInto(rx)
+        floatArrayOf(0.000000f, 0.007782f, 0.156182f, 0.290352f, 0.773852f, 1.000000f).copyInto(ry)
+        add("contrast | compression")
+        rNodes = 7
+        linear(); add("linear (gamma 1.0)")
+        contrast(0.020f, 0.030f); add("contrast | medium (linear)")
+        contrast(0.040f, 0.060f); add("contrast | high (linear)")
+        contrast(0.020f, 0.030f); gamma22(); add("contrast | medium (gamma 2.2)")
+        contrast(0.040f, 0.060f); gamma22(); add("contrast | high (gamma 2.2)")
+        rType = 2
+        linear()
+        for (k in 1 until 6) ry[k] = linearL[k] * linearL[k]
+        add("non-contrast curve | gamma 2.0")
+        for (k in 1 until 6) ry[k] = kotlin.math.sqrt(linearL[k])
+        add("non-contrast curve | gamma 0.5")
+        for (k in 1 until 6) ry[k] = kotlin.math.ln(linearL[k] + 1.0f) / kotlin.math.ln(2.0f)
+        add("non-contrast curve | logarithm (base 2)")
+        for (k in 1 until 6) ry[k] = 2.0f.toDouble().pow(linearL[k].toDouble()).toFloat() - 1.0f
+        add("non-contrast curve | exponential (base 2)")
+        out
     }
 }

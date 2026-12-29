@@ -1295,6 +1295,16 @@ private fun ModuleCard(panel: ModulePanel, model: DarkroomViewModel) {
                 AtrousPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
                 return@Column
             }
+            if (panel.operation == DarkroomModel.RGB_CURVE) {
+                // desktop's mode, R/G/B tabs and pickers over the curve graph, interpolation and color options
+                RgbCurvePanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
+            if (panel.operation == DarkroomModel.RGB_LEVELS) {
+                // desktop's mode, R/G/B tabs, the levels graph, its pickers and auto buttons
+                RgbLevelsPanel(panel, model, Modifier.fillMaxWidth().bleedHorizontally(12.dp))
+                return@Column
+            }
             if ((panel.id == DarkroomModel.TONE_EQUAL || panel.id.startsWith(DarkroomModel.TONE_EQUAL + "#")) && panel.page == "advanced") {
                 // full-bleed: counteract the card's 12.dp padding so the page spans the whole module area; it draws
                 // the graph and its own darktable-style sliders, so the generic slider list below is skipped

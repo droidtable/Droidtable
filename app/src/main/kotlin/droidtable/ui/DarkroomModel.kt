@@ -567,6 +567,7 @@ class DarkroomModel(val session: EditSession) {
         if (module.id == COLOR_HARMONIZER && field == ModuleLayouts.CH_RULE) return setColorHarmonizerRule(target)
         if (module.id == AGX) return editAgx(priority, field) { p -> val previous = p[field]; p[field] = target; AgxMath.changed(p, field, previous) }
         if (module.id == FILMIC) return editFilmic(priority, field) { p -> val previous = p[field]; p[field] = target; FilmicMath.changed(p, field, previous) }
+        if (module.id == RGB_CURVE) return editRgbCurve(priority, field) { p -> rgbCurveChanged(p, field, target) }
         if (module.id == COLOR_CALIBRATION) {
             if (!session.canEdit(ModuleLayouts.CC_X)) return session.set(ModuleLayouts.CC_X, read(ModuleLayouts.CC_X))
             val state = guiState()
@@ -1258,6 +1259,108 @@ ull for any other card. */
     fun filmicApplyPick(panelId: String, which: FilmicMath.Picker, stats: FloatArray): EditOutcome =
         editFilmic(instanceOf(panelId), null) { FilmicMath.applyPick(it, which, stats) }
 
+    // ---- rgb curve and rgb levels (rgbcurve.c / rgblevels.c GUI, see RgbCurveEditor / RgbLevelsEditor) ----------
+
+    /** The rgb curve params of [panelId] (the module defaults while the instance does not exist). */
+    fun rgbCurveParams(panelId: String): RgbCurveParams {
+        val priority = instanceOf(panelId)
+        return RgbCurveParams.read { f -> session.value(f, priority) ?: f.neutral }
+    }
+
+    /** Like [editAgx]: [change] on the instance's rgb curve params, every changed field written, [first] first. */
+    private fun editRgbCurve(priority: Int, first: ModuleLayouts.Field?, change: (RgbCurveParams) -> Unit): EditOutcome {
+        val before = RgbCurveParams.read { f -> session.value(f, priority) ?: f.neutral }
+        val after = before.copy().also(change)
+        val fields = listOfNotNull(first) + ModuleLayouts.RGB_CURVE.filter { it != first && after[it] != before[it] }
+        if (fields.isEmpty()) return session.set(ModuleLayouts.RC_AUTOSCALE, before[ModuleLayouts.RC_AUTOSCALE], priority)
+        for (f in fields) {
+            val outcome = session.set(f, after[f], priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
+    /**
+     * rgbcurve.c's control changes: the mode and "compensate middle gray" run gui_changed's cascades (only when the
+     * value really changes, like a bauhaus callback), an "interpolation method" sets all three curves' type.
+     */
+    private fun rgbCurveChanged(p: RgbCurveParams, field: ModuleLayouts.Field, target: Float) {
+        when (field) {
+            ModuleLayouts.RC_AUTOSCALE -> {
+                val mode = Math.round(target)
+                if (mode == p.autoscale) return
+                p.autoscale = mode
+                RgbCurveMath.autoscaleChanged(p)
+            }
+            ModuleLayouts.RC_COMPENSATE -> {
+                val on = target >= 0.5f
+                if (on == p.compensate) return
+                p.compensate = on
+                RgbCurveMath.compensateChanged(p)
+            }
+            ModuleLayouts.RC_PRESERVE -> p.preserve = Math.round(target)
+            in ModuleLayouts.RC_TYPE -> RgbCurveMath.setType(p, Math.round(target))
+            in ModuleLayouts.RC_NUM_NODES -> p.numNodes[ModuleLayouts.RC_NUM_NODES.indexOf(field)] = Math.round(target)
+            else -> {
+                val i = field.offset / 8
+                if (field.offset % 8 == 0) p.x[i / RgbCurveParams.MAX_NODES][i % RgbCurveParams.MAX_NODES] = target
+                else p.y[i / RgbCurveParams.MAX_NODES][i % RgbCurveParams.MAX_NODES] = target
+            }
+        }
+    }
+
+    /**
+     * One finished gesture of the rgb curve graph (a drag, a double-tap reset, a long-press add/delete): the fields
+     * that differ from the instance are set together, so the preview renders once. Unchanged params add no edit.
+     */
+    fun setRgbCurve(panelId: String, after: RgbCurveParams): EditOutcome {
+        val priority = instanceOf(panelId)
+        for ((f, v) in after.changes(rgbCurveParams(panelId))) {
+            val outcome = session.set(f, v, priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
+    /** The "create curve" picker's measurement (dd_host_pick_stats) applied to tab [channel] like color_picker_apply. */
+    fun rgbCurveCreateCurve(panelId: String, channel: Int, stats: FloatArray, kind: RgbCurveMath.CreateCurve): EditOutcome =
+        editRgbCurve(instanceOf(panelId), null) { RgbCurveMath.createCurve(it, channel, stats, kind) }
+
+    /** The rgb levels params of [panelId] (the module defaults while the instance does not exist). */
+    fun rgbLevelsParams(panelId: String): RgbLevelsParams {
+        val priority = instanceOf(panelId)
+        return RgbLevelsParams.read { f -> session.value(f, priority) ?: f.neutral }
+    }
+
+    /** One finished gesture of the rgb levels graph or picker result: the changed fields together (one render). */
+    fun setRgbLevels(panelId: String, after: RgbLevelsParams): EditOutcome {
+        val priority = instanceOf(panelId)
+        for ((f, v) in after.changes(rgbLevelsParams(panelId))) {
+            val outcome = session.set(f, v, priority)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        return EditOutcome.APPLIED
+    }
+
+    /** A black/gray/white picker's measurement (the box mean of R, dd_host_pick_stats value 0) on tab [channel]. */
+    fun rgbLevelsPick(panelId: String, channel: Int, which: Int, stats: FloatArray): EditOutcome {
+        val p = rgbLevelsParams(panelId)
+        if (!RgbLevelsEditor.applyPick(p, channel, which, stats[0])) return EditOutcome.APPLIED
+        return setRgbLevels(panelId, p)
+    }
+
+    /**
+     * "auto" / "auto region": _auto_levels from dd_host_pick_stats' per-pixel extremes; desktop switches the module on
+     * first (_auto_levels_callback), so does this.
+     */
+    fun rgbLevelsAuto(panelId: String, channel: Int, stats: FloatArray): EditOutcome {
+        val p = rgbLevelsParams(panelId)
+        RgbLevelsEditor.autoLevels(p, channel, stats)
+        val outcome = setRgbLevels(panelId, p)
+        if (outcome != EditOutcome.APPLIED || session.enabled(RGB_LEVELS, instanceOf(panelId)) == true) return outcome
+        return setModuleOn(panelId, true)
+    }
+
     // ---- retouch (its own full-screen editor: draw the target, place the source) -------------
 
     /**
@@ -1579,6 +1682,8 @@ ull for any other card. */
         const val DEMOSAIC = "demosaic"
         const val COLORIN = "colorin"
         const val COLOROUT = "colorout"
+        const val RGB_CURVE = "rgbcurve"
+        const val RGB_LEVELS = "rgblevels"
         /** rawprepare.c's and demosaic.c's "non_raw" pages. */
         const val NOTE_RAWPREPARE_NOT_RAW = "Raw black/white point correction only works for the sensors that need it."
         const val NOTE_DEMOSAIC_NOT_RAW = "Not applicable: demosaicing is only used for color raw images."
@@ -1665,6 +1770,8 @@ ull for any other card. */
             Module(DEMOSAIC, "Demosaic", "demosaic", ModuleLayouts.DEMOSAIC, alwaysOn = true),
             Module(COLORIN, "Input color profile", "colorin", ModuleLayouts.COLORIN, alwaysOn = true),
             Module(COLOROUT, "Output color profile", "colorout", ModuleLayouts.COLOROUT, alwaysOn = true),
+            Module(RGB_CURVE, "RGB curve", "rgbcurve", ModuleLayouts.RGB_CURVE),
+            Module(RGB_LEVELS, "RGB levels", "rgblevels", ModuleLayouts.RGB_LEVELS),
         )
     }
 }

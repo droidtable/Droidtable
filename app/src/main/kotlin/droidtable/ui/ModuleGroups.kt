@@ -129,6 +129,8 @@ object ModuleGroups {
         return listOf(
             ModuleGroup("base", ModuleGroupIcon.BASIC, toneMappers + listOf(
                 "toneequal", "crop", "ashift", "flip", "exposure", "temperature", "bilat", "highlights",
+                // darktable's scene-referred preset puts them in the "tone" group, folded into base here like bilat
+                "rgbcurve", "rgblevels",
             )),
             ModuleGroup("color", ModuleGroupIcon.COLOR, listOf(
                 "channelmixerrgb", "colorbalancergb", "colorequal", "colorharmonizer", "primaries",
