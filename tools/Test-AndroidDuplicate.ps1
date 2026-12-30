@@ -66,7 +66,15 @@ function Tap-Node([xml]$Ui, [string]$Text) {
     Invoke-Phone @('shell', "input tap $($c[0]) $($c[1])") | Out-Null
     Start-Sleep -Seconds 3
 }
-function Folder-Files { @(Invoke-Phone @('shell', 'ls', '/sdcard/Documents/Droidtable')) }
+# the app's current photo folder, read from the Lighttable header ("Folder: Documents/...") — not hardcoded,
+# the folder can change between sessions
+$script:folder = '/sdcard/Documents/Droidtable'
+function Read-Folder([xml]$Ui) {
+    $n = $Ui.SelectNodes("//node[@text and starts-with(@text,'Folder: ')]") | Select-Object -First 1
+    if ($n -ne $null) { $script:folder = "/sdcard/" + ($n.GetAttribute('text') -replace '^Folder: ', '') }
+    Write-Log "app folder: $script:folder"
+}
+function Folder-Files { @(Invoke-Phone @('shell', 'ls', $script:folder)) }
 
 if (-not (Test-Path -LiteralPath $Adb)) { throw "adb not found: $Adb" }
 # wait for the phone (the USB connection flaps): poll until the serial or an FP6 shows up
@@ -118,6 +126,7 @@ $created = New-Object System.Collections.Generic.List[string]
 try {
     $base = $Photo -replace '\.[^.]+$', ''
     $ui = Dump-Ui 'start'
+    Read-Folder $ui
     if ((Find-Node $ui $Photo) -eq $null) { throw "tile $Photo not on the Lighttable" }
     $before = Folder-Files
     Write-Log "folder before: $($before -join ', ')"
@@ -175,7 +184,7 @@ try {
 } finally {
     # remove the created sidecars again through the same SAF path the app uses
     foreach ($name in $created) {
-        Invoke-Phone @('shell', 'rm', "/sdcard/Documents/Droidtable/$name") | Out-Null
+        Invoke-Phone @('shell', 'rm', '-f', "$script:folder/$name") | Out-Null
     }
     Write-Log "cleaned up: $($created -join ', ')"
 }

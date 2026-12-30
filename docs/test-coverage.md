@@ -1108,7 +1108,10 @@ Limitations:
   (`createdSidecarIsDesktopDefaultPlusOneEdit`) fails on a byte-strict comparison because
   the engine's default channelmixerrgb params differ from the desktop reference by 1 ulp
   (0x3ec4498e vs 0x3ec44990) - the known ARM/x86 libm class; the pixel-level
-  desktop-vs-phone check passes within tolerance. The suite also crashed on its first
+  desktop-vs-phone check passes within tolerance. The desktop reference must be the
+  512 px smoke render (`Test-HostNoSidecar -Dimension 512`; the suite picks the newest
+  `host-no-sidecar` run, so an older full-size run makes the size check fail with
+  "Comparison requires equally sized 16-bit RGB images"). The suite also crashed on its first
   real run because its shell-made `nosc/` dir was not app-traversable (fixed in f0c968e,
   chmod 2777 so app-created sidecars are pullable too).
 - No Compose UI tests; the UI suites (backlight, display-filter, duplicate) drive the

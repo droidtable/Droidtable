@@ -83,8 +83,14 @@ if (-not $NoLaunch) {
     Start-Sleep -Seconds 4
 }
 
-# settings gear -> "Check display backlight"
-Tap-Node (Dump-Ui 'ui1') 'Settings'
+# settings gear -> "Check display backlight" (wait for the app to come up after the cold start)
+$ui1 = $null
+for ($i = 0; $i -lt 15; $i++) {
+    $ui1 = Dump-Ui 'ui1'
+    if (($ui1.SelectNodes("//node[@content-desc='Settings']") | Select-Object -First 1) -ne $null) { break }
+    Start-Sleep -Seconds 2
+}
+Tap-Node $ui1 'Settings'
 $ui = Dump-Ui 'ui2'
 if ((Get-NodeText $ui 'Check display backlight') -eq $null) { throw 'The settings dialog has no "Check display backlight" button' }
 Tap-Node $ui 'Check display backlight'
