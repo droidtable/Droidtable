@@ -254,6 +254,9 @@ Product:
   (`basecurve`, `shadhi`, `colorcorrection`, `colorzones`, `monochrome`, `velvia`,
   `colorize`, `splittoning`). Existing display-referred histories still render. Follow-up to implement: remove
   "display-referred (legacy)" from the Settings workflow list (`EngineProtocol.WORKFLOWS`) and the project page.
+  RGB curve and RGB levels are implemented (2026-12-29), but like desktop's default scene-referred group preset
+  (which has no tone/grading group, and the modules only carry IOP_GROUP_TONE|GRADING) they appear in scene-referred
+  only under "active modules" when switched on; the display-referred preset lists them in "base".
 - **Workflow setting uses darktable's own preference** (`plugins/darkroom/workflow`: sigmoid, filmic, AgX, none), not a
   separate module-order choice, because order and auto-applied modules are coupled in darktable. An open photo keeps
   the workflow it was opened with.

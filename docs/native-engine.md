@@ -2312,8 +2312,12 @@ chosen. `tools/Test-HostDefaultModules.ps1` is the host proof.
 
 Two cards like desktop darktable 5.6.2's GUIs (rgbcurve.c, rgblevels.c), placed in the pipe at darktable's positions
 (v5.0: after color balance rgb, curve then levels; legacy: after filmic rgb, levels then curve). Both blend in RGB.
-In darktable's group presets they sit in the scene-referred "tone" group (which the app folds into "base", like
-bilat) and in the display-referred "base" group, so both workflows list their cards in "base".
+In darktable's group presets they are in the display-referred "base" group, so the app's display-referred preset
+lists their cards there. In the default scene-referred preset ("workflow: scene-referred") they are in NO group:
+rgbcurve.c/rgblevels.c declare only IOP_GROUP_TONE | IOP_GROUP_GRADING and that preset has no tone or grading group
+(they appear in the non-default "modules: all" preset's tone group and "workflow: beginner"'s grading group), so in
+scene-referred workflows darktable shows them only under "active modules" once switched on — and the app does the
+same.
 
 - **RGB curve** (rgbcurve v1, 516 bytes, `ModuleLayouts.RGB_CURVE`): "mode" (RGB linked / independent channels), the
   R/G/B tabs (shown for independent channels only), the "show color" and "create curve" pickers, the curve graph,
