@@ -218,3 +218,18 @@ dependencies {
 tasks.matching { it.name == 'preBuild' }.configureEach {
     dependsOn prepareEngine, generateEngineLayout, prepareAbout
 }
+
+// Host runner for tools/Test-HostPasteHistory.ps1 (issue #7): applies SidecarModules.pasteHistory to two sidecars
+// on the JVM, so the host can prove that desktop darktable loads the pasted sidecar pixel-identically:
+//   ./gradlew :app:runPasteHistoryHost -PpSource=a.xmp -PpDest=b.xmp -PpMode=OVERWRITE -PpOut=out.xmp
+tasks.register('runPasteHistoryHost', JavaExec) {
+    group = 'verification'
+    description = 'Applies the lighttable copy/paste history transform (SidecarModules.pasteHistory) to two XMP files.'
+    mainClass = 'droidtable.storage.PasteHistoryHostMainKt'
+    // resolved lazily: AGP creates the variant test tasks after this script is evaluated
+    classpath = tasks.named('testDebugUnitTest', Test).get().classpath
+    dependsOn 'compileDebugUnitTestKotlin'
+    def props = ['pSource', 'pDest', 'pMode', 'pOut'].collect { [it, project.findProperty(it)] }
+    props.each { if (it[1] == null) throw new GradleException('runPasteHistoryHost needs -PpSource= -PpDest= -PpMode= -PpOut=') }
+    args = props.collect { it[1] as String }
+}

@@ -1074,6 +1074,26 @@ crop and with a crop plus a 90 degree orientation (see native-engine.md); on the
 job 7 checks the module geometry through Binder + JNI (`compatibility\local\android-masks\20261120T095944867Z`, all
 PASS). The view's Compose drawing and gestures are UI glue (no JVM test); they are checked on the phone.
 
+## Lighttable copy/paste edit, one photo to one photo (issue #7, 2026-12-30)
+
+`PasteHistoryTest` (7 JVM cases): `SidecarModules.pasteHistory` OVERWRITE replaces the destination history with the
+source's (renumbered from 0, `masks_history` remapped, `iop_order_list` follows the source when it has a custom
+order, `history_current_hash` recomputed); APPEND keeps destination-only instances, the source's last instance per
+module wins, and appends source-only ones; the validator accepts a recomputed paste and rejects a tampered one
+(`UNAPPROVED_CHANGE`); empty source yields null. Full JVM run: **1308 tests, 0 failures, 9 skipped**.
+
+Host proof `tools/Test-HostPasteHistory.ps1` (fixture canon-cr2-sample1, runs in `compatibility\local\host-paste-history\<ts>`):
+the transform runs on the JVM via the `:app:runPasteHistoryHost` Gradle task; OVERWRITE onto an edited sidecar and
+onto the engine's default sidecar is semantically equal to the source history (XMP oracle after normalizing
+timestamps and cache hashes) and desktop darktable-cli renders both **pixel-identical** to the source sidecar on
+the same RAW; APPEND keeps every source item byte-equal, merges the dest-only bilat instance in, and renders
+differently from both the source-only and dest-only renders (darktable loads the app-written XMP).
+
+Phone `tools/Test-AndroidPaste.ps1` (Fairphone 6, `compatibility\local\android-paste\<ts>`): long-press menu
+"Copy edit" / "Paste edit" with the Overwrite/Append dialog; both modes verified on the pulled sidecar with the XMP
+oracle; no FATAL EXCEPTION; both sidecars restored afterwards. Known limit: copying a photo open in the Darkroom is
+refused ("close first"); multi-image paste remains open issue #7 scope.
+
 ## Device test runtime, findings and limitations (2026-12-02)
 
 Measured on the Fairphone 6 with the 2026-12-01/02 build (free pan + M4 parametric UI

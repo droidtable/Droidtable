@@ -1440,7 +1440,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 "Paste failed: ${e.message ?: e.javaClass.simpleName}"
             }
             busy = false
-            message = failure
+            message = failure ?: "Edit pasted onto ${photo.displayName}"
             if (failure == null) {
                 thumbnails.invalidate(photo.thumbnailKey)
                 thumbnailRevision++

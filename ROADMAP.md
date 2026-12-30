@@ -181,8 +181,9 @@ Each is a candidate for the preview ("should") or for later. None changes behavi
   no export progress/cancel tracked (should: share intent; later: batch).
 - [ ] **F3 Library features beyond browsing**: ratings, color labels, tags, sort and filter by them (stored in the
   XMP to stay desktop-compatible), multi-select, EXIF info display (later; ratings/labels are the likely first).
-- [ ] **F4 Presets and styles**: only per-module presets (atrous, diffuse, rgb curve) exist. User presets, styles, and
-  copy/paste of history between images are not tracked (later).
+- [ ] **F4 Presets and styles**: only per-module presets (atrous, diffuse, rgb curve) exist. User presets and styles
+  are not tracked (later); one-photo-to-one-photo copy/paste of history landed 2026-12-30 (see Open work), multi-image
+  paste is still open.
 - [ ] **F5 Privacy and data note**: the app is offline and writes only the sidecars and exports; state it in the
   About screen and the store text (must if on Play, should otherwise).
 - [ ] **F6 Localization and accessibility**: UI is English only; no TalkBack/large-text pass (later; the owner's
@@ -412,6 +413,13 @@ Complete (2026-10-26).
 
 ### Open work
 
+- [x] **Lighttable copy/paste of a photo's edit (issue #7, one photo to one photo)** (2026-12-30): the long-press menu's
+  "Copy edit" keeps the source sidecar in memory; "Paste edit" on another tile asks Overwrite (replace the history)
+  or Append (merge — the source's last instance per module wins) and writes through the safe sidecar path
+  (`SidecarModules.pasteHistory` + `SidecarValidator.validatePaste` + `SidecarStore.savePaste`, 7 JVM tests; host proof
+  `tools\Test-HostPasteHistory.ps1` — desktop darktable renders an OVERWRITE paste pixel-identical to the source; phone
+  `tools\Test-AndroidPaste.ps1`). Known limit: copying a photo that is open in the Darkroom is refused (close first).
+  Remaining issue #7 scope: paste onto several selected photos at once.
 - [ ] **Astrophoto denoise "Patch size" does not work as a scroller** (noted 2026-12-29): `nlRadius` is an integer-like
   field (hard 0..10, soft max 4, 0 decimals), so the scroller's window shows only ~1.3 units of range and its snap
   step is a whole unit — dragging jumps instead of gliding, and the hard range beyond 4 is unreachable. It is excluded
