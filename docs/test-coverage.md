@@ -58,7 +58,7 @@ Instance counts appear in parentheses.
 | basic adjustments | `basicadj` | — not tested | — | deprecated in darktable |
 | local contrast | `bilat` | ✅ tested | IMG_8136.CR2 | also disabled in IMG_7894.CR2 |
 | surface blur | `bilateral` | — not tested | — |  |
-| bloom | `bloom` | — not tested | — |  |
+| bloom | `bloom` | ✅ tested | all fixtures via the host proof | all 3 params edited step by step (size/threshold/strength); XMP oracle + pixel-identical desktop reloads and HQ render (`host-bloom` run 20261230T220432556Z); `BloomTest` pins layout/defaults/blend/pipeline position; phone edits need the next engine package (dd.57+) |
 | blurs | `blurs` | ✅ tested | all fixtures via the dd.31 host proof | all 9 params edited (lens, motion, gaussian steps); XMP oracle + pixel-identical desktop reloads (`host-blurs` run), on-device dd.32 PASS |
 | framing | `borders` | — not tested | — |  |
 | raw chromatic aberrations | `cacorrect` | ✅ tested | all fixtures via the dd.27 host proof | both params edited; XMP oracle + pixel-identical desktop reloads (`host-cacorrect` run), on-device dd.27 pending |
@@ -1095,6 +1095,22 @@ the Overwrite/Append dialog; both modes verified on the pulled sidecar with the 
 history in, overwrite equals it); "Edit pasted onto …" shown; no FATAL EXCEPTION; both sidecars restored afterwards.
 Known limit: copying a photo open in the Darkroom is refused ("close first"); multi-image paste remains open issue #7
 scope.
+
+## Bloom (2026-12-30)
+
+`BloomTest` pins the bloom v1 layout against darktable 5.6.2's `bloom.c` (12 bytes: size/threshold/strength, floats
+0..100, modversion 1), the defaults 20/90/25, the Lab blend colorspace (2, both workflows — bloom is not an RGB
+blend module), `EDITABLE_OPERATIONS`/`BLENDING_OPERATIONS` membership, and its pipeline position (legacy: between
+colorbalancergb and nlmeans; v3.0/v5.0: between bilat and grain, per `iop_order.c`).
+
+Host proof `tools/Test-HostBloom.ps1` (all three fixtures, `compatibility\local\host-bloom\20261230T220432556Z`, all
+13 checks PASS each): the three sliders edited step by step in one native session; each candidate sidecar equals the
+opened one plus exactly the requested bloom edits (XMP oracle, first edit switches the module on as "new",
+modversion 1); every incremental preview changes pixels and is pixel-identical to desktop darktable-cli reloading
+the candidate; the unchanged repeat and the final HQ render check out; the RAW and the fixture XMP are untouched.
+The probe reports the bloom capability bit (`DD_EDIT_CAPABILITY_EXT_BLOOM`, 1<<9). Note: the pinned phone engine dd.56
+predates the allowlist entry, so on-device bloom edits are refused until the next engine package is built — same
+transitional state as rgb curve/levels on dd.56.
 
 ## Device test runtime, findings and limitations (2026-12-02)
 

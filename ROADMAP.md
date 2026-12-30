@@ -406,7 +406,8 @@ Complete (2026-10-26).
   (flip), crop, rotate and perspective (ashift), lens correction, vignette, highlight reconstruction, hot pixels, raw
   chromatic aberrations, chromatic aberrations (rgb), haze removal, astrophoto denoise, denoise (profiled, with wavelet
   curve editor), grain, censorize, blurs, enlarge canvas, graduated density, external raster masks (rasterfile), retouch
-  (with wavelet scales), and the always-on modules of every RAW import: raw black/white point, demosaic (with capture
+  (with wavelet scales), bloom (2026-12-30, engine source allow-listed; phone edits need the next engine package),
+  and the always-on modules of every RAW import: raw black/white point, demosaic (with capture
   sharpen), input and output color profile (2026-12-28; gamma, the fifth, is hidden in darktable too). Engine tags
   dd.8 to dd.57 each added modules or protocol features; the table of capability
   bits is in `native/host/darkdroid_host.h`.
