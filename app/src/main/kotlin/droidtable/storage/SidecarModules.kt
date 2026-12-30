@@ -24,6 +24,9 @@ class SidecarHistoryItem(
 /** The sidecar's history stack: [end] is `darktable:history_end` (the active item count), [items] all items in the file. */
 class SidecarHistory(val end: Int, val items: List<SidecarHistoryItem>)
 
+/** How a copied history is pasted onto a photo (issue #7): darktable's DT_HISTORY_COPY_OVERWRITE / _APPEND. */
+enum class PasteMode { OVERWRITE, APPEND }
+
 /** Where a module instance stands in the opened history. */
 sealed class InstanceState {
     class Active(val instance: ModuleInstance) : InstanceState()
@@ -274,6 +277,123 @@ object SidecarModules {
             }
             description.setAttributeNS(dt, "darktable:iop_order_list", out.joinToString(",") { "${it.first},${it.second}" })
         }
+        return XmpCanonical.serialize(document)
+    }
+
+    /**
+     * Pastes [source]'s history stack onto [dest] (issue #7, like darktable's `dt_history_copy_and_paste_on_image`):
+     * [PasteMode.OVERWRITE] replaces the destination's history and masks with the source's, [PasteMode.APPEND] merges —
+     * per module instance (operation, multi_priority) the source's last item wins, the destination's own instances are
+     * kept, and the source's further instances are appended. The stack is renumbered from 0, `history_end` goes on top,
+     * `masks_history` rows follow their items' renumbering (in APPEND the destination's masks are kept and the source's
+     * masks are appended), and with [copyOrder] the `iop_order_list` follows (replaced in OVERWRITE, extended by the
+     * source's entries for modules the destination lacks in APPEND). Only the history, the masks, the order list and the
+     * current-history hash change; rating, labels, DerivedFrom and everything else stay the destination's.
+     * `history_current_hash` is set to a deterministic hash of the new stack: darktable recomputes it natively on its
+     * next write and no reader uses it for rendering. Returns `null` when either sidecar has no history.
+     */
+    fun pasteHistory(source: ByteArray, dest: ByteArray, mode: PasteMode, copyOrder: Boolean = true): ByteArray? {
+        val srcDesc = XmpCanonical.versionedDescription(XmpCanonical.parse(source))
+        val document = XmpCanonical.parse(dest)
+        val dstDesc = XmpCanonical.versionedDescription(document)
+        val dt = XmpCanonical.DT_NS
+        val srcSeq = childSeq(srcDesc, "history") ?: return null
+        val dstSeq = childSeq(dstDesc, "history") ?: return null
+        val srcItems = elements(srcSeq)
+        if (srcItems.isEmpty()) return null
+        val dstItems = elements(dstSeq)
+        fun op(li: Element) = li.getAttributeNS(dt, "operation")
+        fun prio(li: Element) = li.getAttributeNS(dt, "multi_priority").toIntOrNull() ?: 0
+        fun num(li: Element, index: Int) = li.getAttributeNS(dt, "num").toIntOrNull() ?: index
+
+        // the rows of the pasted stack with their origin (source numbering or destination numbering) for mask remapping;
+        // rows from the other document are imported, not cloned (cloneNode keeps the source document's owner)
+        fun Element.into(dst: org.w3c.dom.Document) = if (ownerDocument === dst) cloneNode(true) as Element else dst.importNode(this, true) as Element
+        val out = mutableListOf<Triple<Boolean, Int, Element>>()
+        when (mode) {
+            PasteMode.OVERWRITE -> srcItems.withIndex().forEach { (i, li) -> out += Triple(true, num(li, i), li.into(document)) }
+            PasteMode.APPEND -> {
+                val srcLast = linkedMapOf<Pair<String, Int>, Element>()
+                srcItems.forEach { li -> srcLast[op(li) to prio(li)] = li }
+                dstItems.withIndex().forEach { (i, li) ->
+                    if ((op(li) to prio(li)) !in srcLast) out += Triple(false, num(li, i), li.into(document))
+                }
+                srcItems.withIndex().forEach { (i, li) ->
+                    if (srcLast[op(li) to prio(li)] === li) out += Triple(true, num(li, i), li.into(document))
+                }
+            }
+        }
+        // renumber from 0; the maps key each origin file's old num to the new one (for mask remapping)
+        val srcRenumber = HashMap<Int, Int>()
+        val dstRenumber = HashMap<Int, Int>()
+        out.forEachIndexed { newNum, (fromSource, oldNum, li) ->
+            li.setAttributeNS(dt, "darktable:num", newNum.toString())
+            if (fromSource) srcRenumber[oldNum] = newNum else dstRenumber[oldNum] = newNum
+        }
+        while (dstSeq.firstChild != null) dstSeq.removeChild(dstSeq.firstChild)
+        for ((_, _, li) in out) dstSeq.appendChild(li)
+        dstDesc.setAttributeNS(dt, "darktable:history_end", out.size.toString())
+
+        // masks_history: OVERWRITE takes the source's rows, APPEND keeps the destination's and appends the source's
+        val srcMasks = childSeq(srcDesc, "masks_history")?.let { elements(it) } ?: emptyList()
+        val dstMasksSeq = childSeq(dstDesc, "masks_history")
+        val dstMasks = dstMasksSeq?.let { elements(it) } ?: emptyList()
+        val outMasks = mutableListOf<Element>()
+        when (mode) {
+            PasteMode.OVERWRITE -> srcMasks.forEach { li -> outMasks += li.into(document) }
+            PasteMode.APPEND -> {
+                dstMasks.forEach { li -> outMasks += li.into(document) }
+                srcMasks.forEach { li -> outMasks += li.into(document) }
+            }
+        }
+        if (outMasks.isNotEmpty()) {
+            val seq = dstMasksSeq ?: run {
+                val holder = document.createElementNS(dt, "darktable:masks_history")
+                val seq = document.createElementNS(XmpCanonical.RDF_NS, "rdf:Seq")
+                holder.appendChild(seq)
+                dstDesc.appendChild(holder)
+                seq
+            }
+            while (seq.firstChild != null) seq.removeChild(seq.firstChild)
+            outMasks.forEachIndexed { i, li ->
+                val oldNum = li.getAttributeNS(dt, "mask_num").toIntOrNull()
+                // a source mask row maps through the source renumbering, a destination row through the destination's
+                val isSourceRow = mode == PasteMode.OVERWRITE || (mode == PasteMode.APPEND && i >= dstMasks.size)
+                val newNum = oldNum?.let { if (isSourceRow) srcRenumber[it] else dstRenumber[it] }
+                if (newNum != null) li.setAttributeNS(dt, "darktable:mask_num", newNum.toString())
+                seq.appendChild(li)
+            }
+        } else if (dstMasksSeq != null) {
+            while (dstMasksSeq.firstChild != null) dstMasksSeq.removeChild(dstMasksSeq.firstChild)
+        }
+
+        // iop_order_list
+        if (copyOrder) {
+            val srcList = srcDesc.getAttributeNS(dt, "iop_order_list")
+            when (mode) {
+                PasteMode.OVERWRITE -> if (srcList.isNotEmpty()) dstDesc.setAttributeNS(dt, "darktable:iop_order_list", srcList)
+                PasteMode.APPEND -> if (srcList.isNotEmpty()) {
+                    val dstPairs = dstDesc.getAttributeNS(dt, "iop_order_list").split(',').chunked(2)
+                        .filter { it.size == 2 }.map { it[0] to it[1] }.toMutableList()
+                    val have = dstPairs.map { it.first to it.second.toIntOrNull() }.toSet()
+                    srcList.split(',').chunked(2).filter { it.size == 2 }.forEach { (o, p) ->
+                        if ((o to p.toIntOrNull()) !in have) dstPairs += o to p
+                    }
+                    dstDesc.setAttributeNS(dt, "darktable:iop_order_list", dstPairs.joinToString(",") { "${it.first},${it.second}" })
+                }
+            }
+        }
+
+        // a deterministic current-history hash (darktable recomputes it natively on its next write)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        for ((_, _, li) in out) {
+            digest.update(li.getAttributeNS(dt, "operation").toByteArray())
+            digest.update(li.getAttributeNS(dt, "multi_priority").toByteArray())
+            digest.update(li.getAttributeNS(dt, "enabled").toByteArray())
+            digest.update(li.getAttributeNS(dt, "params").toByteArray())
+            digest.update(li.getAttributeNS(dt, "blendop_params").toByteArray())
+        }
+        dstDesc.setAttributeNS(dt, "darktable:history_current_hash", XmpCanonical.hex(digest.digest().copyOf(16)))
         return XmpCanonical.serialize(document)
     }
 

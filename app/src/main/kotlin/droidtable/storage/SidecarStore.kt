@@ -175,6 +175,17 @@ class SidecarStore(
         return publish(location, opened, staged)
     }
 
+    /**
+     * Publishes a pasted history (issue #7): [staged] must equal [opened] with [source]'s history pasted in [mode]
+     * (validated by recomputing the paste), then the same conflict check, backup, publish and read-back verification.
+     * An [opened] default sidecar (no file yet) is created.
+     */
+    fun savePaste(location: SidecarLocation, opened: OpenedSidecar, staged: ByteArray, source: ByteArray, mode: PasteMode): SaveResult {
+        val validation = SidecarValidator.validatePaste(opened.bytes, staged, source, mode)
+        if (validation is SidecarValidation.Rejected) return SaveResult.Rejected(validation)
+        return publish(location, opened, staged)
+    }
+
     private fun publish(location: SidecarLocation, opened: OpenedSidecar, staged: ByteArray): SaveResult {
         conflict(location, opened)?.let { return SaveResult.Conflict(it) }
 

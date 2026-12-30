@@ -19,6 +19,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -54,6 +56,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -100,6 +103,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -125,6 +129,7 @@ import droidtable.storage.ColorLabel
 import droidtable.storage.ModuleLayouts
 import droidtable.storage.ModulePresets
 import droidtable.storage.OrientationAction
+import droidtable.storage.PasteMode
 import droidtable.storage.PhotoItem
 import droidtable.storage.PhotoLabels
 import droidtable.storage.PhotoFolder
@@ -236,6 +241,50 @@ fun Lighttable(model: DarkroomViewModel, onChooseFolder: () -> Unit, modifier: M
             },
             dismissButton = {
                 TextButton(onClick = model::dismissDeleteEdit) { Text("Cancel") }
+            },
+        )
+    }
+    model.pasteEditTarget?.let { photo ->
+        AlertDialog(
+            onDismissRequest = model::dismissPasteEdit,
+            title = { Text("Paste edit") },
+            text = {
+                Column {
+                    Text("Paste the edit copied from ${model.copiedEditSource?.displayName} onto ${photo.displayName}?")
+                    Column(Modifier.selectableGroup()) {
+                        PasteMode.entries.forEach { mode ->
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .selectable(
+                                        model.pasteMode == mode,
+                                        role = Role.RadioButton,
+                                        onClick = { model.pasteMode = mode },
+                                    )
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = model.pasteMode == mode, onClick = null)
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(
+                                        if (mode == PasteMode.OVERWRITE) "Overwrite" else "Append",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        if (mode == PasteMode.OVERWRITE) "Replace ${photo.displayName}'s edit with the copied one"
+                                        else "Merge the copied edit into ${photo.displayName}'s edit",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { model.pasteEdit(photo, model.pasteMode) }) { Text("Paste") }
+            },
+            dismissButton = {
+                TextButton(onClick = model::dismissPasteEdit) { Text("Cancel") }
             },
         )
     }
@@ -365,6 +414,23 @@ private fun PhotoTile(model: DarkroomViewModel, photo: PhotoItem, selected: Bool
                 onClick = {
                     menu = false
                     model.duplicate(photo, DarkroomViewModel.DuplicateMode.ORIGINAL)
+                },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Copy edit") },
+                enabled = photo.sidecar != null && !model.busy,
+                onClick = {
+                    menu = false
+                    model.copyEdit(photo)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Paste edit") },
+                enabled = model.hasCopiedEdit && photo.key != model.copiedEditSourceKey && !model.busy,
+                onClick = {
+                    menu = false
+                    model.confirmPasteEdit(photo)
                 },
             )
             HorizontalDivider()

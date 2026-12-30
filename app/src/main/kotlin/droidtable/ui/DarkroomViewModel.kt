@@ -51,6 +51,7 @@ import droidtable.storage.FolderStore
 import droidtable.storage.ImageOptions
 import droidtable.storage.ImageOrientation
 import droidtable.storage.OrientationAction
+import droidtable.storage.PasteMode
 import droidtable.storage.PhotoFolder
 import droidtable.storage.PhotoItem
 import droidtable.storage.PrefsFolderStore
@@ -1341,6 +1342,136 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             else Pair(true, "Deleted ${location.name}")
         } catch (e: Exception) {
             Pair(false, "Delete failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * The Lighttable's copy/paste clipboard (issue #7, one photo to one photo): the photo whose edit was copied
+     * with [copyEdit], or null. The copied sidecar bytes live in [copiedEditBytes] and stay in memory only.
+     */
+    var copiedEditSource by mutableStateOf<PhotoItem?>(null)
+        private set
+    private var copiedEditBytes by mutableStateOf<ByteArray?>(null)
+    val hasCopiedEdit: Boolean get() = copiedEditBytes != null
+    val copiedEditSourceKey: String? get() = copiedEditSource?.key
+
+    /**
+     * Copies [photo]'s edit (its sidecar's history) into the in-memory clipboard, like darktable's copy. A photo
+     * that is open in the Darkroom is refused — close it first, so no pending edits are lost.
+     */
+    fun copyEdit(photo: PhotoItem) {
+        val chosen = folder ?: return
+        if (busy || photo.sidecar == null) return
+        if (current?.key == photo.key) {
+            message = "Close the photo before copying its edit."
+            return
+        }
+        busy = true
+        message = null
+        viewModelScope.launch {
+            // a provider quirk must never crash the app (an uncaught coroutine exception would): report it instead
+            val outcome = try {
+                withContext(Dispatchers.IO) { copyEditBlocking(chosen, photo) }
+            } catch (e: Exception) {
+                Pair(null, "Copy failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+            busy = false
+            val bytes = outcome.first
+            if (bytes != null) {
+                copiedEditBytes = bytes
+                copiedEditSource = photo
+                message = "Edit copied from ${photo.displayName}"
+            } else message = outcome.second
+        }
+    }
+
+    private fun copyEditBlocking(chosen: SafPhotoFolder, photo: PhotoItem): Pair<ByteArray?, String?> {
+        val location = chosen.sidecarLocation(photo)
+        return when (val result = store.open(location)) {
+            is OpenResult.Opened -> {
+                val bytes = result.sidecar.bytes
+                if (SidecarModules.history(bytes).items.isEmpty()) {
+                    Pair(null, "${photo.displayName} has no history to copy.")
+                } else Pair(bytes, null)
+            }
+            OpenResult.Missing -> Pair(null, "There is no edit to copy yet.")
+            is OpenResult.Malformed -> Pair(null, "${location.name} is not valid XMP: ${result.detail}")
+            is OpenResult.Failed -> Pair(null, "Cannot read ${location.name}: ${result.detail}")
+        }
+    }
+
+    /**
+     * The Lighttable's "Paste edit" confirmation: the photo the copied edit would be pasted onto, or null.
+     * [pasteMode] is the dialog's OVERWRITE/APPEND choice.
+     */
+    var pasteEditTarget by mutableStateOf<PhotoItem?>(null)
+    var pasteMode by mutableStateOf(PasteMode.OVERWRITE)
+
+    fun confirmPasteEdit(photo: PhotoItem) {
+        if (busy || copiedEditBytes == null || photo.key == copiedEditSourceKey) return
+        pasteMode = PasteMode.OVERWRITE
+        pasteEditTarget = photo
+    }
+
+    fun dismissPasteEdit() {
+        pasteEditTarget = null
+    }
+
+    /**
+     * Pastes the copied edit onto [photo] (the confirmation's Paste button): OVERWRITE replaces the photo's
+     * history, APPEND merges it in. The sidecar is written through the same safe path as every other edit
+     * (backup, publish, read-back verify), and the tile's thumbnail is refreshed.
+     */
+    fun pasteEdit(photo: PhotoItem, mode: PasteMode) {
+        val chosen = folder ?: return
+        val source = copiedEditBytes ?: return
+        if (busy) return
+        if (current?.key == photo.key) {
+            message = "Close the photo before pasting an edit onto it."
+            return
+        }
+        busy = true
+        message = null
+        pasteEditTarget = null
+        viewModelScope.launch {
+            val failure = try {
+                withContext(Dispatchers.IO) { pasteEditBlocking(chosen, photo, source, mode) }
+            } catch (e: Exception) {
+                "Paste failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            busy = false
+            message = failure
+            if (failure == null) {
+                thumbnails.invalidate(photo.thumbnailKey)
+                thumbnailRevision++
+                reloadListing()
+            }
+        }
+    }
+
+    private fun pasteEditBlocking(chosen: SafPhotoFolder, photo: PhotoItem, source: ByteArray, mode: PasteMode): String? {
+        val location = chosen.sidecarLocation(photo)
+        val opened = when (val result = store.open(location)) {
+            is OpenResult.Opened -> result.sidecar
+            OpenResult.Missing -> {
+                val bytes = defaultSidecarBytes(photo) ?: return "The engine could not create the default sidecar."
+                (store.adoptDefault(bytes) as? OpenResult.Opened)?.sidecar
+                    ?: return "The engine's default sidecar is not valid XMP."
+            }
+            is OpenResult.Malformed -> return "${location.name} is not valid XMP: ${result.detail}"
+            is OpenResult.Failed -> return "Cannot read ${location.name}: ${result.detail}"
+        }
+        val staged = SidecarModules.pasteHistory(source, opened.bytes, mode)
+            ?: return "The copied edit has no history to paste."
+        return when (val saved = store.savePaste(location, opened, staged, source, mode)) {
+            is SaveResult.Published, SaveResult.NoChanges -> null
+            is SaveResult.Rejected -> "The pasted edit was not saved: ${saved.validation.detail}"
+            is SaveResult.Conflict -> "${location.name} changed meanwhile; nothing was saved. Try again."
+            is SaveResult.BackupFailed -> "No backup of ${location.name} was possible; nothing was saved."
+            is SaveResult.PublishFailed -> "Writing ${location.name} failed: ${saved.detail}" +
+                if (saved.restored) " (the original is back)" else " (the backup is kept)"
+            is SaveResult.VerificationFailed -> "${location.name} did not read back as written: ${saved.detail}" +
+                if (saved.restored) " (the original is back)" else " (the backup is kept)"
         }
     }
 

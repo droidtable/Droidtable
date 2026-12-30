@@ -129,6 +129,32 @@ object SidecarValidator {
     }
 
     /**
+     * Issue #7: [staged] must equal [opened] with [source]'s history pasted onto it in [mode]
+     * ([SidecarModules.pasteHistory], recomputed here as the independent expectation), nothing else may differ.
+     */
+    fun validatePaste(opened: ByteArray, staged: ByteArray, source: ByteArray, mode: PasteMode): SidecarValidation {
+        val stagedDocument = try {
+            XmpCanonical.parse(staged)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid sidecar")
+        }
+        val expectedBytes = try {
+            SidecarModules.pasteHistory(source, opened, mode)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_OPENED, e.message ?: "invalid sidecar")
+        } ?: return SidecarValidation.Rejected(RejectReason.INVALID_EDIT, "no history to paste")
+        val expected = try {
+            XmpCanonical.parse(expectedBytes)
+        } catch (e: XmpFormatException) {
+            return SidecarValidation.Rejected(RejectReason.MALFORMED_STAGED, e.message ?: "invalid pasted sidecar")
+        }
+        val paths = XmpCanonical.differences(XmpCanonical.canonical(expected), XmpCanonical.canonical(stagedDocument))
+        return if (paths.isEmpty()) SidecarValidation.Accepted else SidecarValidation.Rejected(
+            RejectReason.UNAPPROVED_CHANGE, "${paths.size} unapproved semantic difference(s)", paths.take(MAX_REPORTED_PATHS),
+        )
+    }
+
+    /**
      * [edits] in the order the engine applies them; empty means the staged file must equal the opened one.
      * [adoptStagedHash] allows a native current-hash update without edits; the save flow sets it when the opened
      * baseline itself was rewound to an older history step.
