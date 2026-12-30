@@ -257,6 +257,8 @@ Product:
   RGB curve and RGB levels are implemented (2026-12-29), but like desktop's default scene-referred group preset
   (which has no tone/grading group, and the modules only carry IOP_GROUP_TONE|GRADING) they appear in scene-referred
   only under "active modules" when switched on; the display-referred preset lists them in "base".
+  Phone check passed 2026-12-30 (Fairphone 6, `tools/Test-AndroidScroller.ps1`): scene-referred "base" lists
+  Exposure but not the two cards; display-referred "base" lists them and their cards draw their graphs.
 - **Workflow setting uses darktable's own preference** (`plugins/darkroom/workflow`: sigmoid, filmic, AgX, none), not a
   separate module-order choice, because order and auto-applied modules are coupled in darktable. An open photo keeps
   the workflow it was opened with.
@@ -272,6 +274,10 @@ Product:
   `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches all of them between
   the plain slider and the scroller. Modules with custom cards (AgX, filmic rgb, contrast/color equalizer, color
   harmonizer, tone equalizer) keep their bauhaus sliders and graphs.
+  Phone check passed 2026-12-30 (Fairphone 6, `tools/Test-AndroidScroller.ps1`, evidence under
+  `compatibility/local/android-scroller/`): the exposure card shows the scroller by default, a drag
+  changes the value (0,700 -> -0,400 EV) while a single tap does not, a double-tap resets to 0,000; Settings >
+  "Slider style" = "Slider" removes the scroller and back to "Scroller" restores it; no crash in logcat.
 - **Crop** (owner, 2026-11-03): switching crop on selects "original image"; desktop's 22 aspect presets, no custom entry;
   portrait/landscape toggle; no straightening in crop; editor only via "Edit crop".
 - **Highlights**: a RAW edits its existing instance (defaults are sensor dependent); non-RAW gets a clip-mode instance.

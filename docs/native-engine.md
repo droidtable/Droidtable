@@ -2317,7 +2317,9 @@ lists their cards there. In the default scene-referred preset ("workflow: scene-
 rgbcurve.c/rgblevels.c declare only IOP_GROUP_TONE | IOP_GROUP_GRADING and that preset has no tone or grading group
 (they appear in the non-default "modules: all" preset's tone group and "workflow: beginner"'s grading group), so in
 scene-referred workflows darktable shows them only under "active modules" once switched on — and the app does the
-same.
+same. Phone check passed 2026-12-30 (`tools/Test-AndroidScroller.ps1`, Fairphone 6): in the scene-referred
+workflow the "base" group lists neither card; in the display-referred workflow it lists both and their graphs
+draw (the edits themselves need engine dd.57, the pinned dd.56 refuses them).
 
 - **RGB curve** (rgbcurve v1, 516 bytes, `ModuleLayouts.RGB_CURVE`): "mode" (RGB linked / independent channels), the
   R/G/B tabs (shown for independent channels only), the "show color" and "create curve" pickers, the curve graph,
