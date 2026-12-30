@@ -14,7 +14,7 @@ class PipelineOrderTest {
         "lens", "cacorrectrgb", "hazeremoval", "ashift", "flip", "enlargecanvas", "retouch", "exposure", "toneequal", "crop",
         "graduatednd", "colorin", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries", "nlmeans", "atrous",
         "sharpen", "colorharmonizer", "colorequal", "colorbalancergb", "rgbcurve", "rgblevels", "sigmoid", "agx", "filmicrgb",
-        "bilat", "grain",
+        "bilat", "bloom", "grain",
         "vignette", "colorout", "borders",
     )
     // v50_jpg_order: colorin right after demosaic
@@ -29,8 +29,8 @@ class PipelineOrderTest {
                 "rawprepare", "temperature", "rasterfile", "highlights", "cacorrect", "hotpixels", "demosaic", "denoiseprofile",
                 "exposure", "retouch", "lens", "cacorrectrgb", "ashift", "flip", "enlargecanvas", "toneequal", "crop",
                 "graduatednd", "hazeremoval", "colorin", "channelmixerrgb", "diffuse", "censorize", "blurs", "primaries",
-                "colorharmonizer", "colorequal", "colorbalancergb", "nlmeans", "atrous", "bilat", "sigmoid", "agx", "filmicrgb",
-                "rgblevels", "rgbcurve", "sharpen", "grain", "colorout", "vignette", "borders",
+                "colorharmonizer", "colorequal", "colorbalancergb", "bloom", "nlmeans", "atrous", "bilat", "sigmoid", "agx",
+                "filmicrgb", "rgblevels", "rgbcurve", "sharpen", "grain", "colorout", "vignette", "borders",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.LEGACY, null, false)),
         )
@@ -70,8 +70,8 @@ class PipelineOrderTest {
                 "ashift", "enlargecanvas", "retouch", "toneequal", "graduatednd", "colorin", "channelmixerrgb", "diffuse",
                 "censorize", "blurs", "primaries", "nlmeans", "atrous", "colorharmonizer", "colorequal", "rgbcurve", "rgblevels",
                 "sigmoid", "agx",
-                "filmicrgb", "grain", "vignette", "colorout", "borders", "rawprepare", "temperature", "highlights", "sharpen",
-                "exposure", "flip", "crop", "colorbalancergb", "bilat",
+                "filmicrgb", "bloom", "grain", "vignette", "colorout", "borders", "rawprepare", "temperature", "highlights",
+                "sharpen", "exposure", "flip", "crop", "colorbalancergb", "bilat",
             ),
             sorted(PipelineOrder.positions(PipelineOrder.CUSTOM, list, false)).filter { it in v50 },
         )

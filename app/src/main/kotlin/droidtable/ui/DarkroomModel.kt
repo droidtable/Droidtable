@@ -1684,6 +1684,7 @@ ull for any other card. */
         const val COLOROUT = "colorout"
         const val RGB_CURVE = "rgbcurve"
         const val RGB_LEVELS = "rgblevels"
+        const val BLOOM = "bloom"
         /** rawprepare.c's and demosaic.c's "non_raw" pages. */
         const val NOTE_RAWPREPARE_NOT_RAW = "Raw black/white point correction only works for the sensors that need it."
         const val NOTE_DEMOSAIC_NOT_RAW = "Not applicable: demosaicing is only used for color raw images."
@@ -1772,6 +1773,7 @@ ull for any other card. */
             Module(COLOROUT, "Output color profile", "colorout", ModuleLayouts.COLOROUT, alwaysOn = true),
             Module(RGB_CURVE, "RGB curve", "rgbcurve", ModuleLayouts.RGB_CURVE),
             Module(RGB_LEVELS, "RGB levels", "rgblevels", ModuleLayouts.RGB_LEVELS),
+            Module(BLOOM, "Bloom", "bloom", ModuleLayouts.BLOOM),
         )
     }
 }

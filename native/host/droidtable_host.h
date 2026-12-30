@@ -121,6 +121,7 @@ typedef enum dd_edit_capability
 #define DD_EDIT_CAPABILITY_EXT_COLOROUT (1u << 6)
 #define DD_EDIT_CAPABILITY_EXT_RGBCURVE (1u << 7)
 #define DD_EDIT_CAPABILITY_EXT_RGBLEVELS (1u << 8)
+#define DD_EDIT_CAPABILITY_EXT_BLOOM (1u << 9)
 
 typedef struct dd_history_report
 {

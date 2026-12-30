@@ -1215,6 +1215,18 @@ object ModuleLayouts {
     val HAZEREMOVAL = listOf(HZ_STRENGTH, HZ_DISTANCE, HZ_COMPATIBILITY, HZ_ADAPTIVE)
 
     /**
+     * Bloom (bloom v1, 12 bytes, darktable 5.6.2 bloom.c): the Orton-effect sliders size, threshold and strength,
+     * each 0..100 ($MIN/$MAX, no soft range), defaults 20/90/25. Lab colorspace, supports blending (a Lab blend).
+     */
+    private fun bl(offset: Int, id: String, label: String, neutral: Float) =
+        Field("bloom", 1, 12, offset, id = id, label = label, min = 0f, max = 100f, neutral = neutral)
+
+    val BLOOM_SIZE = bl(0, "bloomSize", "Size", 20f)
+    val BLOOM_THRESHOLD = bl(4, "bloomThreshold", "Threshold", 90f)
+    val BLOOM_STRENGTH = bl(8, "bloomStrength", "Strength", 25f)
+    val BLOOM = listOf(BLOOM_SIZE, BLOOM_THRESHOLD, BLOOM_STRENGTH)
+
+    /**
      * Denoise (profiled) (denoiseprofile v12, 416 bytes, darktable 5.6.2 denoiseprofile.c; layout verified against the
      * decoded denoiseprofile item of `docs/IMG_8136.CR2.xmp`). The mode combobox lists darktable's enum in declaration
      * order (nlmeans, its auto variant, wavelets, its auto variant, compute variance); the sliders show per mode like
@@ -2207,7 +2219,7 @@ object ModuleLayouts {
         HAZEREMOVAL + HOTPIXELS + CACORRECT + CACORRECT_RGB + GRAIN + CENSORIZE + BLURS + ENLARGE_CANVAS +
         FRAMING + RETOUCH + COLOR_HARMONIZER + COLOR_EQUALIZER + DENOISEPROFILE + RASTERFILE + GRADUATEDND + AGX + FILMIC +
         ATROUS + DIFFUSE + RAWPREPARE + DEMOSAIC + COLORIN + CI_FILENAME + CI_WORK_FILENAME + COLOROUT + CO_FILENAME +
-        RGB_CURVE + RGB_LEVELS
+        RGB_CURVE + RGB_LEVELS + BLOOM
 
     /**
      * Default params of modules the default history does not contain (the engine switches them on with their first
@@ -2274,6 +2286,9 @@ object ModuleLayouts {
         // hotpixels v1 defaults: strength 0.25, threshold 0.05, markfixed and permissive off (image-independent)
         "hotpixels" -> ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0, 0.25f).putFloat(4, 0.05f).array()
+        // bloom v1 defaults: size 20, threshold 90, strength 25
+        "bloom" -> ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0, 20f).putFloat(4, 90f).putFloat(8, 25f).array()
         // denoiseprofile v12 defaults (image-independent: the noise profile autodetects from the EXIF, a[0] = -1):
         // patch size 1, search radius 7, strength 1, preserve shadows 1, bias 0, scattering 0, central pixel
         // weight 0.1, overshooting 1, mode wavelets, wavelet color mode Y0U0V0, all four toggles on, wavelet

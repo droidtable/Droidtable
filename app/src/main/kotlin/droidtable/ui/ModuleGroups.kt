@@ -33,7 +33,7 @@ object ModuleGroups {
         "graduatednd" to "graduated density", "diffuse" to "diffuse or sharpen", "censorize" to "censorize",
         "blurs" to "blurs", "nlmeans" to "astrophoto denoise", "atrous" to "contrast equalizer",
         "colorharmonizer" to "color harmonizer", "sigmoid" to "sigmoid", "agx" to "AgX", "filmicrgb" to "filmic rgb",
-        "grain" to "grain", "borders" to "framing", "watermark" to "watermark",
+        "bloom" to "bloom", "grain" to "grain", "borders" to "framing", "watermark" to "watermark",
     )
 
     /** A module of darktable's group the app has no card for yet: its operation, darktable's name, and
@@ -127,7 +127,7 @@ object ModuleGroups {
         ModuleGroup("correct", ModuleGroupIcon.CORRECT, CORRECT),
         ModuleGroup("effect", ModuleGroupIcon.EFFECT, listOf(
             "borders", "enlargecanvas", "colorize", "graduatednd", "grain", "overlay", "splittoning", "vignette",
-            "watermark", "censorize",
+            "watermark", "censorize", "bloom",
         )),
     )
 
@@ -148,7 +148,7 @@ object ModuleGroups {
             ModuleGroup("correct", ModuleGroupIcon.CORRECT, CORRECT),
             ModuleGroup("effect", ModuleGroupIcon.EFFECT, listOf(
                 "atrous", "borders", "enlargecanvas", "graduatednd", "grain", "overlay", "vignette", "watermark",
-                "censorize", "blurs", "diffuse",
+                "censorize", "blurs", "diffuse", "bloom",
             )),
         )
     }

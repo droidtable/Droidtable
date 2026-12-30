@@ -599,6 +599,7 @@ static gboolean supported_edit_operation(const char *operation)
                        || !strcmp(operation, "agx") || !strcmp(operation, "filmicrgb")
                        || !strcmp(operation, "atrous") || !strcmp(operation, "diffuse")
                        || !strcmp(operation, "rgbcurve") || !strcmp(operation, "rgblevels")
+                       || !strcmp(operation, "bloom")
                        || !strcmp(operation, "rawprepare") || !strcmp(operation, "demosaic")
                        || !strcmp(operation, "colorin") || !strcmp(operation, "colorout"));
 }
@@ -761,6 +762,8 @@ report_done:
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_RGBCURVE;
     else if(!strcmp(module->op, "rgblevels"))
       report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_RGBLEVELS;
+    else if(!strcmp(module->op, "bloom"))
+      report->editable_modules_ext |= DD_EDIT_CAPABILITY_EXT_BLOOM;
   }
   report->editable_modules |= DD_EDIT_CAPABILITY_MASKS;
   return result(error, DD_OK, "Reported validated darktable history");
