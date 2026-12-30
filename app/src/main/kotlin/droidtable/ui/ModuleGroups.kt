@@ -99,6 +99,18 @@ object ModuleGroups {
         panels.filter { if (group.icon == ModuleGroupIcon.ACTIVE) it.on else it.operation in group.operations }
             .sortedByDescending { order[it.operation] ?: Int.MIN_VALUE }
 
+    /**
+     * The module search (the magnifier button of the group row): all app modules whose title or operation contains
+     * [query] (case-insensitive), alphabetical by title. A blank query matches nothing. A module switched on from the
+     * results lands in the "active modules" group through [visible], like any other switched-on module.
+     */
+    fun search(panels: List<ModulePanel>, query: String): List<ModulePanel> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return panels.filter { q in it.title.lowercase() || q in it.operation.lowercase() || q in it.name.lowercase() }
+            .sortedBy { it.title.lowercase() }
+    }
+
     private val CORRECT = listOf(
         "cacorrect", "cacorrectrgb", "denoiseprofile", "hazeremoval", "hotpixels", "lens", "retouch", "liquify",
         "rasterfile", "sharpen", "nlmeans",

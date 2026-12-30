@@ -57,6 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -65,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,9 +105,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1017,11 +1023,20 @@ private fun ControlPanel(model: DarkroomViewModel, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (model.createsSidecar) Text("No XMP next to this photo yet; the first save creates it.", style = MaterialTheme.typography.labelMedium)
         ModuleGroupRow(model)
-        val groupPanels = model.groupPanels
-        if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
-        groupPanels.forEach { panel -> ModuleCard(panel, model) }
-        model.missingModules.forEach { MissingModuleHeader(it, model) }
-        model.deprecatedModules.forEach { MissingModuleHeader(it, model) }
+        if (model.moduleSearchOpen) {
+            // the module search: the field below the group icons, the matching modules as ordinary cards below it
+            ModuleSearchField(model)
+            val results = model.searchPanels
+            if (model.moduleSearchQuery.isBlank()) Text("Type to search all modules.", style = MaterialTheme.typography.labelMedium)
+            else if (results.isEmpty()) Text("No module matches \"${model.moduleSearchQuery.trim()}\".", style = MaterialTheme.typography.labelMedium)
+            results.forEach { panel -> ModuleCard(panel, model) }
+        } else {
+            val groupPanels = model.groupPanels
+            if (groupPanels.isEmpty()) Text("No module is switched on.", style = MaterialTheme.typography.labelMedium)
+            groupPanels.forEach { panel -> ModuleCard(panel, model) }
+            model.missingModules.forEach { MissingModuleHeader(it, model) }
+            model.deprecatedModules.forEach { MissingModuleHeader(it, model) }
+        }
         OutlinedButton(model::resetAll, Modifier.fillMaxWidth(), enabled = model.panels.any { it.edited }) { Text("Reset all") }
     }
 }
@@ -1095,8 +1110,42 @@ private fun ModuleGroupRow(model: DarkroomViewModel) {
                     ModuleGroupIconImage(group.icon, LocalContentColor.current, Modifier.size(26.dp))
                 }
             }
+            // the magnifier: toggles the module search field below the icon row
+            FilledTonalIconToggleButton(
+                checked = model.moduleSearchOpen,
+                onCheckedChange = { model.toggleModuleSearch() },
+                colors = toggleButtonColors(),
+                modifier = Modifier.semantics { contentDescription = "Search modules" },
+            ) {
+                Icon(painterResource(R.drawable.ic_search), "Search modules", Modifier.size(26.dp))
+            }
         }
-        Text(selected.name, style = MaterialTheme.typography.labelMedium)
+        Text(if (model.moduleSearchOpen) "search" else selected.name, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/**
+ * The module search field, shown while the magnifier toggle is on: it takes the focus (and shows the keyboard) as
+ * soon as it appears; the matching modules are listed below it as ordinary cards (see ControlPanel).
+ */
+@Composable
+private fun ModuleSearchField(model: DarkroomViewModel) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value = model.moduleSearchQuery,
+        onValueChange = { model.moduleSearchQuery = it },
+        singleLine = true,
+        label = { Text("Search modules") },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), "Search modules") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth()
+            .focusRequester(focusRequester)
+            .semantics { contentDescription = "module search field" },
+    )
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboard?.show()
     }
 }
 

@@ -836,6 +836,24 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
     /** The remembered module group's name (see [ModuleGroups]); kept across photos and app starts. */
     private var moduleGroup by mutableStateOf(settingsStore.moduleGroup)
 
+    /**
+     * The module search (the magnifier button of the group row): open state and query, in memory only. While open,
+     * the panel shows the matching modules instead of the selected group's cards (see [searchPanels]). Selecting a
+     * group closes the search again.
+     */
+    var moduleSearchOpen by mutableStateOf(false)
+        private set
+    var moduleSearchQuery by mutableStateOf("")
+
+    /** All app modules matching the search query, alphabetical (see [ModuleGroups.search]). */
+    val searchPanels: List<ModulePanel>
+        get() = ModuleGroups.search(panels, moduleSearchQuery)
+
+    fun toggleModuleSearch() {
+        moduleSearchOpen = !moduleSearchOpen
+        if (!moduleSearchOpen) moduleSearchQuery = ""
+    }
+
     /** darktable's module groups for the chosen workflow that hold one of the app's modules. */
     val moduleGroups: List<ModuleGroup> get() = ModuleGroups.shown(workflow, panels.map { it.operation })
 
@@ -875,6 +893,9 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         val next = ModuleGroups.tapped(selectedGroup, group)
         moduleGroup = next.name
         settingsStore.moduleGroup = next.name
+        // picking a group leaves the search view
+        moduleSearchOpen = false
+        moduleSearchQuery = ""
     }
 
     fun toggleHistogram() {

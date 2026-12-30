@@ -113,6 +113,31 @@ class ModuleGroupsTest {
     }
 
     @Test
+    fun theSearchMatchesTitleAndOperationCaseInsensitivelyAndSortsAlphabetically() {
+        val panels = listOf(
+            ModulePanel("rgbcurve", "RGB curve", emptyList(), false, operation = "rgbcurve"),
+            ModulePanel("rgblevels", "RGB levels", emptyList(), false, operation = "rgblevels"),
+            ModulePanel("vignette", "Vignette", emptyList(), false, operation = "vignette"),
+            ModulePanel("bilat", "Local contrast", emptyList(), false, operation = "bilat"),
+            ModulePanel("temperature", "White balance", emptyList(), false, operation = "temperature"),
+        )
+        // a blank query matches nothing
+        assertTrue(ModuleGroups.search(panels, "").isEmpty())
+        assertTrue(ModuleGroups.search(panels, "   ").isEmpty())
+        assertTrue(ModuleGroups.search(panels, "xyz").isEmpty())
+        // by title, case-insensitive
+        assertEquals(listOf("RGB curve", "RGB levels"), ModuleGroups.search(panels, "rgb").map { it.title })
+        assertEquals(listOf("RGB curve"), ModuleGroups.search(panels, "RGB CURVE").map { it.title })
+        assertEquals(listOf("RGB curve"), ModuleGroups.search(panels, "curve").map { it.title })
+        // by operation ("bilat" is local contrast's operation), and results are alphabetical by title
+        assertEquals(listOf("Local contrast"), ModuleGroups.search(panels, "BILAT").map { it.title })
+        assertEquals(
+            listOf("RGB curve", "RGB levels", "Vignette", "White balance"),
+            ModuleGroups.search(panels, "e").map { it.title },
+        )
+    }
+
+    @Test
     fun missingModulesAreListedByNameForSceneReferredWorkflowsOnly() {
         val ops = appOps + listOf("ashift", "toneequal", "sigmoid", "primaries", "colorequal", "vignette")
         val color = ModuleGroups.preset(Workflow.SIGMOID)[1]

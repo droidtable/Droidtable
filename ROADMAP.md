@@ -274,6 +274,10 @@ Product:
   `ScrollerTest`). Settings > "Slider style" (`SliderStyle`, default Scroller) switches all of them between
   the plain slider and the scroller. Modules with custom cards (AgX, filmic rgb, contrast/color equalizer, color
   harmonizer, tone equalizer) keep their bauhaus sliders and graphs.
+  A magnifier button at the end of the group-icon row opens a module search: an auto-focused text field
+  (keyboard shown) below the icons, the matching modules (title or operation, case-insensitive, alphabetical)
+  as ordinary cards below it; switching one on puts it into the "active modules" group, selecting a group
+  closes the search again. Phone check passed 2026-12-30 (`tools/Test-AndroidModuleSearch.ps1`, Fairphone 6).
   Phone check passed 2026-12-30 (Fairphone 6, `tools/Test-AndroidScroller.ps1`, evidence under
   `compatibility/local/android-scroller/`): the exposure card shows the scroller by default, a drag
   changes the value (0,700 -> -0,400 EV) while a single tap does not, a double-tap resets to 0,000; Settings >
