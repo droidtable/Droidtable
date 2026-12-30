@@ -1089,10 +1089,12 @@ timestamps and cache hashes) and desktop darktable-cli renders both **pixel-iden
 the same RAW; APPEND keeps every source item byte-equal, merges the dest-only bilat instance in, and renders
 differently from both the source-only and dest-only renders (darktable loads the app-written XMP).
 
-Phone `tools/Test-AndroidPaste.ps1` (Fairphone 6, `compatibility\local\android-paste\<ts>`): long-press menu
-"Copy edit" / "Paste edit" with the Overwrite/Append dialog; both modes verified on the pulled sidecar with the XMP
-oracle; no FATAL EXCEPTION; both sidecars restored afterwards. Known limit: copying a photo open in the Darkroom is
-refused ("close first"); multi-image paste remains open issue #7 scope.
+Phone `tools/Test-AndroidPaste.ps1` (Fairphone 6, all 9 checks PASS in `compatibility\local\android-paste\20261230T174235421Z`):
+long-press menu "Copy edit" (message "Edit copied from …", "Paste edit" disabled before the copy) / "Paste edit" with
+the Overwrite/Append dialog; both modes verified on the pulled sidecar with the XMP oracle (append merges the source
+history in, overwrite equals it); "Edit pasted onto …" shown; no FATAL EXCEPTION; both sidecars restored afterwards.
+Known limit: copying a photo open in the Darkroom is refused ("close first"); multi-image paste remains open issue #7
+scope.
 
 ## Device test runtime, findings and limitations (2026-12-02)
 

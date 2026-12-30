@@ -90,14 +90,22 @@ function Find-Tile([string]$Name) {
     }
     return $null
 }
-function Wait-XPath([string]$XPath, [int]$Seconds, [string]$What) {
+function Wait-XPath([string]$Text, [int]$Seconds, [string]$What) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
     while ([DateTime]::UtcNow -lt $deadline) {
         $ui = Dump-Ui "wait-$What"
-        if ((Find-Node $ui $What) -ne $null) { return $ui }
+        if ((Find-Node $ui $Text) -ne $null) { return $ui }
         Start-Sleep -Seconds 3
     }
     throw "timed out waiting for $What"
+}
+# the TextView of a disabled Compose menu item still reports enabled=true; its clickable ancestor carries the state
+function Menu-Item-Enabled([xml]$Ui, [string]$Text) {
+    $n = Find-Node $Ui $Text
+    if ($n -eq $null) { return $null }
+    $p = $n.SelectSingleNode("ancestor::node[@clickable='true'][1]")
+    if ($p -eq $null) { return $null }
+    return ($p.GetAttribute('enabled') -eq 'true')
 }
 function Wait-Message([string]$Prefix, [int]$Seconds) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -116,7 +124,7 @@ function Read-Folder([xml]$Ui) {
     $script:folder = "/sdcard/" + ($n.GetAttribute('text') -replace '^Folder: ', '')
     Write-Log "app folder: $script:folder"
 }
-function Folder-Files { @(Invoke-Phone @('shell', 'ls', $script:folder)) }
+function Folder-Files { @(Invoke-Phone @('shell', 'ls', $script:folder) | ForEach-Object { $_.TrimEnd("`r", "`n") } | Where-Object { $_ }) }
 
 # XMP oracle shared by both paste modes: APPEND merges the source history in, OVERWRITE replaces the history with
 # the source's. args: mode source.xmp dest-before.xmp dest-after.xmp
@@ -202,7 +210,9 @@ $xmpA = $null; $xmpB = $null; $photoA = $null; $photoB = $null
 try {
     $light = Wait-XPath 'Lighttable' 60 'Lighttable'
     Read-Folder $light
-    $xmps = @(Folder-Files | Where-Object { $_ -match '\.xmp$' -and $_ -notmatch '_\d+\.' } | Sort-Object)
+    $files = Folder-Files
+    # primary sidecars only: the RAW (file name minus .xmp) must exist in the folder; duplicates share their RAW
+    $xmps = @($files | Where-Object { $_ -match '\.xmp$' -and ($files -contains ($_ -replace '\.xmp$', '')) } | Sort-Object)
     if ($xmps.Count -lt 2) { throw "need two photos with sidecars in $script:folder, found: $($xmps -join ', ')" }
     $xmpA = $xmps[0]; $xmpB = $xmps[1]
     $photoA = $xmpA -replace '\.xmp$', ''
@@ -218,7 +228,7 @@ try {
     LongPress-Node (Dump-Ui 'tile-a') $photoA
     $menu = Dump-Ui 'menu-a'
     Check ((Find-Node $menu 'Copy edit') -ne $null) 'the long-press menu has "Copy edit"'
-    Check ((Find-Node $menu 'Paste edit') -eq $null) '"Paste edit" is absent before anything was copied'
+    Check ((Menu-Item-Enabled $menu 'Paste edit') -eq $false) '"Paste edit" is disabled before anything was copied'
     Tap-Node $menu 'Copy edit' 'Copy edit'
     $copiedMsg = Wait-Message 'Edit copied from' 30
     Check ($copiedMsg.Contains($photoA)) "the copy message names the source ($copiedMsg)"
@@ -227,7 +237,7 @@ try {
     if ((Find-Tile $photoB) -eq $null) { throw "tile $photoB not on the Lighttable" }
     LongPress-Node (Dump-Ui 'tile-b') $photoB
     $menu = Dump-Ui 'menu-b'
-    Check ((Find-Node $menu 'Paste edit') -ne $null) '"Paste edit" is offered after copying'
+    Check ((Menu-Item-Enabled $menu 'Paste edit') -eq $true) '"Paste edit" is enabled after copying'
     Tap-Node $menu 'Paste edit' 'Paste edit'
     $dialog = Wait-XPath 'Paste edit' 30 'the paste dialog'
     Check ((Find-Node $dialog 'Overwrite') -ne $null) -and ((Find-Node $dialog 'Append') -ne $null) 'the dialog offers Overwrite and Append'
@@ -239,7 +249,7 @@ try {
     $afterAppend = Join-Path $run 'B-after-append.xmp'
     Invoke-Phone @('pull', "$script:folder/$xmpB", $afterAppend) | Out-Null
     & $python -B $oracle 'APPEND' $bakA $bakB $afterAppend | Out-Null
-    Check ($LASTEXITCODE -eq 0) 'B.xmp after the append paste contains A\'s history merged in (XMP oracle)'
+    Check ($LASTEXITCODE -eq 0) 'B.xmp after the append paste contains the source history merged in (XMP oracle)'
 
     # ---- copy again, paste OVERWRITE ----
     LongPress-Node (Dump-Ui 'tile-a-2') $photoA
@@ -255,7 +265,7 @@ try {
     $afterOverwrite = Join-Path $run 'B-after-overwrite.xmp'
     Invoke-Phone @('pull', "$script:folder/$xmpB", $afterOverwrite) | Out-Null
     & $python -B $oracle 'OVERWRITE' $bakA $afterAppend $afterOverwrite | Out-Null
-    Check ($LASTEXITCODE -eq 0) 'B.xmp after the overwrite paste equals A\'s history (XMP oracle)'
+    Check ($LASTEXITCODE -eq 0) 'B.xmp after the overwrite paste equals the source history (XMP oracle)'
 
     $crashes = @(Invoke-Phone @('logcat', '-d') | Where-Object { $_ -match 'FATAL EXCEPTION' -and $_ -match $package })
     Check ($crashes.Count -eq 0) 'no FATAL EXCEPTION in logcat'
