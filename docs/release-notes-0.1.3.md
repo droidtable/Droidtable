@@ -36,6 +36,15 @@ Fairphone 6.
   - *Input/output color profile:* the image-specific input profiles first (this build lists the standard color
     matrix for the tested Canon cameras), then the built-ins; working profile and gamut clipping; the output
     card's "Export profile" is what exports use (the export dialog itself has no profile picker).
+- **RGB curve and RGB levels module cards** (like desktop darktable): graphs and color pickers, per-channel
+  curves and levels. Like desktop's default scene-referred group they are not part of the base group, so add
+  them from the module search or another group.
+- **Scroller slider style (new default):** every module-card slider is a wheel "scroller": the value stays at the
+  center marker, the tick scale scrolls under it, dragging reaches the whole range, it snaps to the field's step,
+  tapping the value lets you type a number, and a double-tap resets to the default. Settings > "Slider style"
+  switches all of them back to the plain slider. Modules with their own graphs (AgX, filmic rgb, the equalizers,
+  color harmonizer) keep them; the astrophoto denoise "patch size" stays a plain slider because its integer
+  range does not scroll well.
 - **Module search in the Darkroom:** a magnifier button at the end of the module-group icon row opens a search
   field (keyboard shown); matching modules (by title or operation name, case-insensitive, alphabetical) appear
   as ordinary cards below it. Switching a result on puts it into the "active modules" group; picking a group
