@@ -36,6 +36,10 @@ Fairphone 6.
   - *Input/output color profile:* the image-specific input profiles first (this build lists the standard color
     matrix for the tested Canon cameras), then the built-ins; working profile and gamut clipping; the output
     card's "Export profile" is what exports use (the export dialog itself has no profile picker).
+- **Module search in the Darkroom:** a magnifier button at the end of the module-group icon row opens a search
+  field (keyboard shown); matching modules (by title or operation name, case-insensitive, alphabetical) appear
+  as ordinary cards below it. Switching a result on puts it into the "active modules" group; picking a group
+  closes the search again.
 
 ## Upgrading
 
