@@ -85,6 +85,45 @@ the table at the end and report failures with the step number.
 2. Color calibration: visit all tabs, change illuminant and adaptation; no crash, preview follows.
 3. Color balance rgb: master, 4 ways and masks tabs; type a hue shift beyond the soft range; save and reload.
 
+## 17. Always-on RAW module cards (rawprepare, demosaic, colorin, colorout)
+
+Roadmap Step 5 open item (engine dd.56+; the debug app now carries dd.57, installed 2026-12-31). Run on a CR2
+(IMG_8136.CR2 or IMG_7894.CR2 in Documents/Droidtable) and on a CR3 (Canon_EOS_R6_RAW.CR3 in
+Documents/DroidtableLabels; or adb-push a copy into the current folder). Work on disposable copies: the saves below
+overwrite the phone's sidecar (restore with adb push from `compatibility/local/inputs/`). Phone screen on and
+unlocked. Sliders are scrollers: drag to change, tap the value to type a number, double-tap to reset.
+
+1. Lighttable: tap the photo, wait for the preview and the status line to finish. Open the Modules panel.
+2. Tap the "active modules" group icon (the first icon of the group row). Expect exactly the four cards
+   "Raw black/white point", "Demosaic", "Input color profile", "Output color profile" — with NO power switch
+   (they are always on). Screenshot the panel.
+3. Raw black/white point: expand the card. On a color Bayer CR2/CR3 expect four "Black level" sliders plus
+   "White point"; "Flat field correction" only when the engine reports a GainMap. Drag Black level 0 (preview
+   re-renders), tap its value and type 512, confirm; double-tap to reset to the opened value.
+4. Demosaic: expand. "Method" lists only the sensor's methods (Bayer: PPG, AMaZE, VNG4, RCD, LMMSE, dual variants,
+   VNG...; no X-Trans entries). Switch RCD -> AMaZE and back; method-specific rows show/hide like desktop (Edge
+   threshold only for PPG, Dual threshold for dual, LMMSE refine for LMMSE). Expand the collapsed
+   "capture sharpen controls", switch "Capture sharpen" on, move Radius (0 = auto, note shown), Contrast
+   sensitivity, Corner boost, Sharp center, Iterations; preview follows. Double-tap one to reset.
+5. Input color profile: expand. "Input profile" lists the image-specific entries first (embedded ICC/matrix,
+   standard/enhanced/vendor/alternate color matrix — as the engine reports), then the built-ins; "Working
+   profile"; "Gamut clipping". Pick "standard color matrix" (file-name field clears like desktop), then working
+   profile "linear Rec709 RGB", gamut clipping "sRGB"; preview follows.
+6. Output color profile: expand. "Export profile" (default sRGB) with the note that the darkroom shows the
+   display profile and this one applies to exports. Set it to "Adobe RGB (compatible)" for step 8.
+7. Save: tap the save icon in the Darkroom top bar ("Save XMP"; "Create XMP" if no sidecar) — expect a success
+   message. Pull the sidecar (`adb pull /sdcard/Documents/<folder>/<photo>.xmp`) and check it gained the four
+   module items with your values; on desktop, darktable-cli renders it. Close the photo, reopen: the cards show
+   the saved values.
+8. Export with Adobe RGB: Lighttable, long-press the photo > "Export…"; Format JPEG, Export (the dialog has no
+   profile picker — the export uses the "Export profile" set on the Output color profile card in step 6, here Adobe
+   RGB (compatible); output goes to `<folder>/darktable_exported/`). Expect success; the output file exists and opens
+   (on desktop its embedded profile is Adobe RGB). Set the export profile of the photo back to sRGB and save again.
+9. Repeat steps 1-7 briefly on the CR3: same four cards under "active modules", Bayer method list, thumbnail
+   from the embedded preview, one edit saves and reloads.
+10. Evidence: screenshots of each expanded card, the saved XMPs, the export file, and "no FATAL EXCEPTION" in
+    `adb logcat -d`. Mark row 17 in the table below.
+
 ## Beyond modules
 
 - Mask M4 (parametric): add a mask to a card, open the parametric section, move the channel ramps, combine with a
@@ -120,3 +159,4 @@ the table at the end and report failures with the step number.
 | 14 | Export | 2026-12-21 | PASS | owner |
 | 15 | Background export | 2026-12-21 | PASS | owner; 1 min and 3 min screen-off cases |
 | 16 | Tablet / second device | 2026-12-21 | NOT TESTED | owner has no second device; stays open (C1) |
+| 17 | Always-on RAW module cards (rawprepare, demosaic, colorin, colorout) on CR2 + CR3, incl. Adobe RGB export | 2026-12-31 | PASS (automated) | ran automatically on the phone (Fairphone 6, debug app + dd.57): 29 PASS / 0 FAIL, no crash; evidence `compatibility/local/android-rawmodules/20261231T182229866Z`; section 17 above |

@@ -406,7 +406,9 @@ Complete (2026-10-26).
   (flip), crop, rotate and perspective (ashift), lens correction, vignette, highlight reconstruction, hot pixels, raw
   chromatic aberrations, chromatic aberrations (rgb), haze removal, astrophoto denoise, denoise (profiled, with wavelet
   curve editor), grain, censorize, blurs, enlarge canvas, graduated density, external raster masks (rasterfile), retouch
-  (with wavelet scales), bloom (2026-12-30, engine source allow-listed; phone edits need the next engine package),
+  (with wavelet scales), bloom (2026-12-30, engine source allow-listed; phone-verified 2026-12-31 with the local
+  dd.57 package: bloom edit applied, sidecar saved and verified, desktop darktable-cli renders the phone-written
+  sidecar — evidence `compatibility/local/android-bloom/20261231T103129533Z`),
   and the always-on modules of every RAW import: raw black/white point, demosaic (with capture
   sharpen), input and output color profile (2026-12-28; gamma, the fifth, is hidden in darktable too). Engine tags
   dd.8 to dd.57 each added modules or protocol features; the table of capability
@@ -447,9 +449,52 @@ Complete (2026-10-26).
 - [ ] **Masking**: tone/color pickers of the color balance rgb luminance graph; M5/M6 close-out in `Roadmap_mask.md`.
 - [x] **Unsaved Darkroom edits** (D1, done).
 - [x] **CR3 and other non-TIFF containers**: no thumbnails, no EXIF orientation (D2; fixed for the next release, issue #5).
-- [ ] **Phone check of the always-on RAW module cards** (engine dd.56, 2026-12-28): raw black/white point, demosaic,
-  input and output color profile under "active modules" on a CR2 and a CR3 (options request, method list, capture
-  sharpen, a profile change, an export with Adobe RGB). Windows proof and JVM tests pass; not run on the phone yet.
+- [x] **Phone check of the always-on RAW module cards** (2026-12-31, Fairphone 6, debug app with engine dd.57, Droidtable
+  commit `21401cb`): automated uiautomator suite `tools\Test-AndroidRawModules.ps1`, 29 PASS / 0 FAIL, no FATAL
+  EXCEPTION — evidence
+  `compatibility/local/android-rawmodules/20261231T182229866Z` (29 checks in `result.txt`, UI dumps, saved sidecars,
+  restored originals as `.xmp.bak`). CR2 IMG_8136.CR2: active-modules order (last pipe module on top), the four
+  always-on cards (raw black/white point, demosaic, input/output color profile) have NO power switch while Exposure
+  does; rawprepare shows Black level 0-3 + White point with scroller sliders (drag 512->3600, double-tap resets to
+  neutral 0); demosaic Method menu is Bayer-only (PPG/AMaZE/VNG4/RCD/LMMSE/dual, no X-Trans), AMaZE selectable, capture
+  sharpen toggle shows a Radius slider; colorin Input profile menu lists the camera matrix + built-ins (this Canon R6 has
+  no enhanced matrix, so 'standard color matrix'), set to sRGB, Working profile 'linear Rec709 RGB', Gamut clipping
+  'sRGB'; colorout Export profile 'Adobe RGB (compatible)'; Save XMP verified, pulled sidecar last-history items:
+  `demosaic:12:i32:1, colorin:0:i32:1, colorout:0:i32:2, rawprepare:16:u16:0` (params may be gz+base64(zlib) in the XMP);
+  export produced `darktable_exported/IMG_8136.jpg`. CR3 Canon_EOS_R6_RAW.CR3: same four cards without switches, Bayer method
+  list, PPG selected and saved (`demosaic:12:i32:0`). Windows proof and JVM tests pass as before. Note: the export dialog has no
+  profile picker — the export color profile comes from the Output color profile card.
+- [x] **Debug battery on the dd.57 debug app** (2026-12-31, Fairphone 6, Droidtable commit `21401cb`): local engine
+  package `droidtable-engine-5.6.2-dd.57-arm64-v8a` built with `New-EnginePackage.ps1 -AllowUnpublished` (fork tag
+  `droidtable-5.6.2-dd.57` created locally at the unchanged fork commit `1ffa33a`, NOT pushed; pin in
+  `compatibility/darktable-target.json` now dd.57 / status "unpublished"; `local.properties` points at the dd.57
+  zip). JVM `testDebugUnitTest`: 1311 tests, 0 failures, 9 skipped. Debug APK installed (`Install-AppOnPhone.ps1`).
+  Bloom phone check PASS: `op=bloom,params=…,on,save` -> `paramsOutcome=APPLIED op=bloom bytes=12`,
+  `save=PUBLISHED published=true`, saved sidecar gained exactly one enabled bloom v1 item with the probe blob
+  (history_end 11->12, existing items unchanged), render after edit OK, desktop darktable-cli 5.6.2 renders the
+  phone-written sidecar (exit 0) — evidence `compatibility/local/android-bloom/20261231T103129533Z`,
+  `droidtable-build\evidence\desktop-bloom-smoke\`. Full battery, all 18 `tools\Test-Android*.ps1` sequentially
+  (~57 min, logs in `droidtable-build\evidence\dd57-battery.log` and
+  `C:\Users\A538578\AppData\Local\Temp\android-battery-20261231T103532`): 17 PASS — App (6/6 renders within
+  tolerance, engine RSS 1.5-2.4 GiB), Backlight, CompressHistory, Death, DisplayFilter, Edit, EditFailures,
+  Engine, Focus, Masks, ModuleSearch, Paste (9/9), Region, Resilience, Scroller, Toolchain; Duplicate PASS on
+  re-run after removing leftover duplicate sidecars in `/sdcard/Documents/DroidtableLabels` (the first run failed
+  only because the leftovers pushed the new tiles off the initial grid view — harness limitation, evidence
+  `android-duplicate/20261231T114146391Z`). NoSidecar: 12/13 checks PASS, all pixel checks PASS;
+  `createdSidecarIsDesktopDefaultPlusOneEdit` FAILs only on the known 1-2 ulp `channelmixerrgb` default difference
+  (ARM vs x86 libm, Step 6 open item; evidence `android-no-sidecar/20261231T112425480Z`). Open: push the dd.57
+  tag and publish the package (`Publish-EnginePackage.ps1`) before the next release ships bloom edits.
+- [x] **Gamma ("display encoding") stays hidden — no UI** (audit 2026-12-31 of the modules the scene-referred workflow
+  auto-assigns to every new import). That set is rawprepare, demosaic, colorin, colorout, gamma, flip, temperature,
+  highlights (`default_enabled` in `_dev_add_default_modules`, develop.c) plus the builtin auto-apply presets exposure
+  ("scene-referred default", RAW), channelmixerrgb (matrix cameras), flip ("auto") and the chosen workflow's tone
+  mapper (sigmoid/filmicrgb/agx); evidence: the engine's default sidecar
+  `compatibility/local/android-no-sidecar/20261230T121225118Z/created.xmp` and the pinned source. All of them already
+  have cards (`EDITABLE_OPERATIONS`, `MODULES` in DarkroomModel.kt) except gamma. **Decision (owner, 2026-12-31):
+  keep gamma hidden** — upstream flags it `IOP_FLAGS_HIDDEN` with `hide_enable_button` and provides no `gui_init`,
+  no `commit_params` and no `reload_defaults`; its `gamma`/`linear` params are never read by any code, so there is no
+  desktop UI to port and no slider to build. gamma stays out of `EDITABLE_OPERATIONS`; it renders from the sidecar
+  and appears only as a history step, never as a module card — exactly like desktop.
 - [x] **Ratings and color labels on the phone** (issue #6, Fairphone 6, 2026-12-28): menu, tile badges, filter
   dialog with counts and color include/exclude, filter kept across a restart, first rating (reject) of a CR3 without
   XMP (engine default sidecar), a Darkroom edit save keeping rating and labels, and darktable-cli on the PC reading the
