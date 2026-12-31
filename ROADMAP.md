@@ -482,8 +482,13 @@ Complete (2026-10-26).
   only because the leftovers pushed the new tiles off the initial grid view — harness limitation, evidence
   `android-duplicate/20261231T114146391Z`). NoSidecar: 12/13 checks PASS, all pixel checks PASS;
   `createdSidecarIsDesktopDefaultPlusOneEdit` FAILs only on the known 1-2 ulp `channelmixerrgb` default difference
-  (ARM vs x86 libm, Step 6 open item; evidence `android-no-sidecar/20261231T112425480Z`). Open: push the dd.57
-  tag and publish the package (`Publish-EnginePackage.ps1`) before the next release ships bloom edits.
+  (ARM vs x86 libm, Step 6 open item; evidence `android-no-sidecar/20261231T112425480Z`). **dd.57 published 2026-12-31:**
+  fork tag `droidtable-5.6.2-dd.57` pushed (commit `1ffa33a`), package repackaged from clean Droidtable commit
+  `cacbacd` and published with `Publish-EnginePackage.ps1` as a pre-release:
+  https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.57, zip sha256
+  `cd0902a26e45d73d470c984e73cd7d535a4db06a209bfc4509b1f1ac939ef878`; evidence log
+  `droidtable-build\evidence\dd57-publish.log`. 0.1.3 prep: `versionCode` 4 / `versionName` 0.1.3 (`cacbacd`),
+  debug APK built and verified (versionName `0.1.3-debug`, embeds the dd.57 package with manifest commit `cacbacd`).
 - [x] **Gamma ("display encoding") stays hidden — no UI** (audit 2026-12-31 of the modules the scene-referred workflow
   auto-assigns to every new import). That set is rawprepare, demosaic, colorin, colorout, gamma, flip, temperature,
   highlights (`default_enabled` in `_dev_add_default_modules`, develop.c) plus the builtin auto-apply presets exposure

@@ -25,6 +25,14 @@ Releases (evidence):
   phone checks of #5, #6 and the memory setting with debug builds; 0.1.1 -> 0.1.2 upgrade of the release build on the
   Fairphone 6 keeps the folder grant and renders. Open and listed as known limits: #4, foreign `xmp:Label` saves.
 
+- **0.1.3 (in progress, 2026-12-31):** no release yet. `versionCode` 4 / `versionName` 0.1.3 committed as `cacbacd`
+  (pushed to `main`); debug APK built as `0.1.3-debug` with engine `dd.57`. Engine `dd.57` published 2026-12-31:
+  https://github.com/droidtable/darktable/releases/tag/droidtable-5.6.2-dd.57 (built from clean Droidtable commit
+  `cacbacd`; zip sha256 `cd0902a2...9ef878`). Dependencies unchanged, so `sources-0.1.0` still applies. Checks so far:
+  1311 JVM tests green on debug (`21401cb`), 19 phone suites green on the dd.57 debug app (battery + raw-modules
+  29/29). Still open for the release: release-build test gate (A5), owner phone checks (D3), release notes
+  `docs/release-notes-0.1.3.md`, tag `v0.1.3`, signed APK from the tag, known limits #3, #4, foreign `xmp:Label` saves.
+
 - **0.1.1** (2026-12-25, pre-release): https://github.com/droidtable/Droidtable/releases/tag/v0.1.1. Tag `v0.1.1` =
   `9d35722`; minimum Android lowered to 14 (API 34). `droidtable-0.1.1.apk` sha256 `59b56ef9...08ac1e`
   (re-downloaded and matched), `versionCode` 2, built from the `release-worktree` checkout of the tag, signed with the
