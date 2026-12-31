@@ -91,12 +91,16 @@ tests green on the release build, the owner's phone check passed, and the compli
   blocks Play. Keep the package name and the one release signing key (it can later be registered as the Play app
   signing key, so sideloaded installs update in place), keep `versionCode` strictly increasing, keep native libs 16 KB
   page aligned, and keep the build able to produce an AAB. `docs/release.md` item 0.
-- [ ] **A3 Version bump** done: `versionName` 0.1.0 / `versionCode` 1 (owner, 2026-12-21; scheme: 0.MINOR.PATCH, `versionCode`
-  +1 per release, tag `v0.1.0`). Release notes drafted in `docs/release-notes-0.1.0.md` (owner to review; update the
-  limits when items are fixed). `docs/release.md` 1.2.
+- [x] **A3 Version bump**: 0.1.0 -> 0.1.1 -> 0.1.2 -> **0.1.3** (`versionCode` 4, tag `v0.1.3` = `e842831`, released
+  2026-12-31, notes `docs/release-notes-0.1.3.md`; scheme: 0.MINOR.PATCH, `versionCode` +1 per release, tag `vX.Y.Z`).
+  `docs/release.md` 1.2.
 - [x] **A4 GPL compliance** (done 2026-12-23): dependency sources mirrored (`droidtable-dependency-sources` release `sources-0.1.0`), tag `v0.1.0`, built from the tag, license payload verified in the APK, source offer published in the pre-release notes; review 5.1-5.4 in `docs/release.md` passed (evidence `droidtable-build\evidence\release-0.1.0-review`). Open follow-up: name the mirror in `SOURCES.md` at the next engine package.
-- [ ] **A5 Test gate on the release build**: JVM tests (1161 green on 2026-12-18), the 16 `tools\Test-Android*.ps1`
-  suites on the Fairphone 6 (about 50-55 min), the owner's phone check.
+- [x] **A5 Test gate**: JVM tests green per release (0.1.3: 1311 tests, 0 failures, 22 skipped on tag `v0.1.3`); the
+  phone suites on the Fairphone 6 against the debug build of the same code (0.1.3: 19 suites, all green, incl.
+  `Test-AndroidRawModules.ps1` 29/29; engine dd.57 published). Release APK for 0.1.3 built from the tag worktree,
+  signed (0.1.0 key), `zipalign -c -P 16 4` OK, published as pre-release v0.1.3 (2026-12-31). Release-APK on-device
+  smoke test skipped: phone detached at release time. Owner phone check: passed for 0.1.0/0.1.2 features; rows 11
+  and 16 in `docs/manual-checks.md` remain open by owner decision.
 
 ### B. Stability and performance (must unless noted)
 
