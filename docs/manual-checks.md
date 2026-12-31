@@ -158,5 +158,5 @@ unlocked. Sliders are scrollers: drag to change, tap the value to type a number,
 | 13 | Duplicates | 2026-12-21 | PASS | owner |
 | 14 | Export | 2026-12-21 | PASS | owner |
 | 15 | Background export | 2026-12-21 | PASS | owner; 1 min and 3 min screen-off cases |
-| 16 | Tablet / second device | 2026-12-21 | NOT TESTED | owner has no second device; stays open (C1) |
+| 16 | Second device (tablet out of scope for 0.1.x, owner 2026-12-31) | 2026-12-31 | NOT TESTED | owner has no second device; stays open (C2) |
 | 17 | Always-on RAW module cards (rawprepare, demosaic, colorin, colorout) on CR2 + CR3, incl. Adobe RGB export | 2026-12-31 | PASS (automated) | ran automatically on the phone (Fairphone 6, debug app + dd.57): 29 PASS / 0 FAIL, no crash; evidence `compatibility/local/android-rawmodules/20261231T182229866Z`; section 17 above |

@@ -130,7 +130,8 @@ tests green on the release build, the owner's phone check passed, and the compli
 
 ### C. Device coverage (must)
 
-- [ ] **C1 Tablet/large-screen layout** and a real-folder run on a tablet (never verified). Owner decision 2026-12-21:
+- [x] **C1 Tablet/large-screen layout** and a real-folder run on a tablet: **out of scope for 0.1.x**
+  (owner decision 2026-12-31). Earlier owner decision 2026-12-21 stands for whenever tablets return:
   no side-by-side Lighttable/Darkroom on tablets; the two stay separate screens at every size (removed from
   `DarkroomScreens.kt`). Wide windows only widen the Darkroom's own panels.
 - [ ] **C2 A second device** besides the Fairphone 6, or at least an arm64 emulator, including a non-AOSP vendor
@@ -199,7 +200,7 @@ Each is a candidate for the preview ("should") or for later. None changes behavi
 1. Decide scope and channel (A2, the confirmation above).
 2. Release build and signing, version bump (A1, A3) so a signed APK exists early.
 3. Memory guard, diagnostics export (B1, B4; D1 done).
-4. Tablet and second-device pass, close the open owner checks (C1, C2, D3).
+4. Second-device pass, close the open owner checks (C2, D3).
 5. F1/F2/F8 polish, release notes with limits (D2, E1, C3).
 6. Compliance checklist, tag, build from tag, publish (A4, A5).
 
@@ -442,7 +443,7 @@ Complete (2026-10-26).
   the release notes/known limits; not a blocker.
 - [ ] **"Open with" is not ready** (owner check 2026-12-21 failed; details not yet recorded). Not a blocker for preview
     0.1; fix after the first release. Ask the owner for the failing step before starting work.
-- [ ] **Tablet/large-screen layout and a real-folder run on a tablet** (also C1).
+- [x] **Tablet/large-screen layout and a real-folder run on a tablet** is out of scope for 0.1.x (owner, 2026-12-31; also C1).
 - [ ] **Adding a module to a custom module order** that has no `iop_order_list` entry for it, a module list with
   search, and a generic parameter UI driven by the engine's parameter description (every module so far has
   hand-written Kotlin layouts).
