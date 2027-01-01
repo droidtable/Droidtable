@@ -1376,8 +1376,9 @@ ull for any other card. */
         val state = maskStateOf(operation, priority) ?: return null
         val pending = session.pendingEdit(operation, priority)
         val blendBytes = pending?.blend ?: state.blend?.toByteArray() ?: return null
-        val forms = pending?.masks
-            ?: if (session.maskState(operation, priority) != null) session.effectiveForms() else emptyList()
+        // the complete form list also for a retouch instance not yet in the history (like openMaskEditorForOperation):
+        // the accept replaces the whole set, so starting empty would drop other modules' forms and reuse their ids
+        val forms = pending?.masks ?: session.effectiveForms()
         val params = pending?.params ?: session.paramsOf(operation, priority) ?: return null
         return RetouchEditor(operation, priority, blendBytes, forms, params)
     }

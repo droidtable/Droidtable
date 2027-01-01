@@ -652,6 +652,26 @@ class DarkroomModelTest {
     }
 
     @Test
+    fun aNewRetouchInstanceKeepsTheOtherModulesFormsAndIds() {
+        // exposure has circle 50 in group 100; retouch is absent from the history
+        val m = maskedModel()
+        assertEquals(EditOutcome.APPLIED, m.setModuleOn(DarkroomModel.RETOUCH, true))
+        val editor = m.openRetouchEditor(DarkroomModel.RETOUCH)!!
+        assertEquals(setOf(50, 100), editor.forms().map { it.formid }.toSet())
+        val id = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.3f, 0.3f, 0.5f, 0.3f)
+        assertTrue(id > 100)
+        assertEquals(EditOutcome.APPLIED, m.acceptRetouchEditor(editor))
+        val masks = m.session.pendingEdit(DarkroomModel.RETOUCH, 0)!!.masks!!
+        val ids = masks.map { it.formid }
+        assertTrue(ids.containsAll(listOf(50, 100, id)))
+        assertEquals(ids.size, ids.toSet().size)
+        // retouch's own group is new, so exposure's mask_id 100 still selects exposure's circle
+        val retouchGroup = BlendParams.parse(m.session.pendingEdit(DarkroomModel.RETOUCH, 0)!!.blend!!).maskId
+        assertTrue(retouchGroup != 100 && retouchGroup in ids)
+        assertEquals(1, m.panels().first { it.operation == "exposure" }.mask!!.formCount)
+    }
+
+    @Test
     fun maskGatesFollowTheEngineReportedBlendingOps() {
         val m = maskedModel()
         val exposure = m.panels().first { it.operation == "exposure" }
