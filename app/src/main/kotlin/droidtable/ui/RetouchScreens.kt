@@ -175,6 +175,8 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
                 // the wavelet scale display keeps the photo's 1:1 width
                 fullWidth = (model.editorFullWidth(shown) ?: model.editorFullWidth(editing.bitmap)) ?: Float.POSITIVE_INFINITY,
                 zoomed = model.editorZoomed, onZoomView = { r, p -> model.editorZoomView(shown, r, p) },
+                // like the other shapes, a finished stroke switches to editing it (size, source, algorithm)
+                continuousBrush = false,
             )
             EditorZoomDisposal(model)
         }

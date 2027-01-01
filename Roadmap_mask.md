@@ -497,7 +497,9 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    pressure is applied per the setting, then RDP + `_brush_init_ctrl_points`
    ports produce the form, added to the group like desktop's brush (`SUM`). The
    tool stays active for the next stroke (desktop's continuous creation); each
-   stroke is its own form. A brush bar: **Size**, **Hardness**, **Opacity**
+   stroke is its own form. In the retouch editor (owner's decision 2027-01-01) a
+   finished stroke instead switches to editing it, like every other shape, so the
+   next touch adjusts the new stroke rather than painting another. A brush bar: **Size**, **Hardness**, **Opacity**
    (density) sliders for the next stroke with a size ring drawn at the canvas
    center while a slider moves, **Undo stroke**, **Done**. A tap paints a dot.
    Stylus pressure (`PointerInputChange.pressure`, only for

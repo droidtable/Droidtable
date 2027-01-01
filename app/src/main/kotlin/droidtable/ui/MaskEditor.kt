@@ -1247,6 +1247,13 @@ class MaskEditor(
     }
 
     companion object {
+        /**
+         * The shape tool after a stroke added brush form [id] (-1: none): the mask editor keeps painting
+         * ([continuousBrush]), the retouch editor switches to editing the new stroke like after any other shape.
+         */
+        fun toolAfterStroke(id: Int, continuousBrush: Boolean): Int? =
+            if (id <= 0 || continuousBrush) MaskType.BRUSH else null
+
         /** The editor's undo depth. */
         const val UNDO_LIMIT = 100
         /** The gradient's rotation handle distance from its anchor, in mask units (gradient.c's pivots: 0.1). */

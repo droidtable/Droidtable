@@ -881,6 +881,8 @@ internal fun MaskCanvas(
     fullWidth: Float = Float.POSITIVE_INFINITY,
     zoomed: EditorZoomed? = null,
     onZoomView: (ZoomDetail.Request?, Float?) -> Unit = { _, _ -> },
+    // true: the brush tool stays on after a stroke (the mask editor); false: the new stroke is selected for editing
+    continuousBrush: Boolean = true,
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val zoomedImage = remember(zoomed) { zoomed?.bitmap?.asImageBitmap() }
@@ -1187,7 +1189,11 @@ internal fun MaskCanvas(
                         onChanged()
                     }
                     when (kind) {
-                        GestureKind.BRUSH -> editor.finishStroke(currentTools.pressure, currentTools.smoothing)
+                        GestureKind.BRUSH -> {
+                            val id = editor.finishStroke(currentTools.pressure, currentTools.smoothing)
+                            val next = MaskEditor.toolAfterStroke(id, continuousBrush)
+                            if (next != MaskType.BRUSH) onShapeTool(next)
+                        }
                         GestureKind.CREATE -> {
                             val (a, b) = rubber ?: ((mx to my) to (mx to my))
                             // ignore a plain tap: a shape needs a real drag
