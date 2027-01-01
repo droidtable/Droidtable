@@ -2,6 +2,8 @@
 package droidtable.storage
 
 import droidtable.engine.EngineProtocol
+import droidtable.settings.BrushPressure
+import droidtable.settings.BrushSmoothing
 import droidtable.ui.RetouchEditor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -292,6 +294,38 @@ class RetouchTest {
         // duplicating a form keeps its source, like desktop's mask duplicate
         val dup = editor.mask.duplicateForm(circle)
         assertArrayEquals(floatArrayOf(0.22f, 0.18f), editor.sourceOf(dup), 1e-6f)
+    }
+
+    @Test
+    fun theSourceCopyIsTheShapeShiftedOntoItsSource() {
+        val blend = XmpCanonical.decodeBlob(ModuleLayouts.defaultBlendHex("retouch"))
+        val editor = RetouchEditor("retouch", 0, blend, emptyList(), ModuleLayouts.defaultParams("retouch")!!)
+        val circle = editor.mask.addShapeFromDrag(MaskType.CIRCLE, 0.2f, 0.2f, 0.5f, 0.5f)
+        assertNull(editor.sourceForm(circle)) // no source yet
+        editor.setSource(circle, 0.6f, 0.3f)
+        val c = editor.sourceForm(circle)!!.points.single() as CirclePoint
+        val orig = editor.mask.forms().single { it.formid == circle }.points.single() as CirclePoint
+        assertEquals(0.6f, c.centerX, 1e-6f)
+        assertEquals(0.3f, c.centerY, 1e-6f)
+        assertEquals(orig.radius, c.radius, 0f)
+        assertEquals(orig.border, c.border, 0f)
+
+        // a brush: every node and control moves by source - first corner
+        editor.mask.beginStroke(0.1f, 0.1f, 1f)
+        editor.mask.addStrokeSample(0.3f, 0.2f, 1f)
+        val brush = editor.mask.finishStroke(BrushPressure.OFF, BrushSmoothing.MEDIUM)
+        val nodes = editor.mask.forms().single { it.formid == brush }.points.filterIsInstance<BrushPoint>()
+        editor.setSource(brush, nodes[0].cornerX + 0.1f, nodes[0].cornerY - 0.05f)
+        val moved = editor.sourceForm(brush)!!.points.filterIsInstance<BrushPoint>()
+        assertEquals(nodes.size, moved.size)
+        nodes.zip(moved).forEach { (a, b) ->
+            assertEquals(a.cornerX + 0.1f, b.cornerX, 1e-6f); assertEquals(a.cornerY - 0.05f, b.cornerY, 1e-6f)
+            assertEquals(a.ctrl2X + 0.1f, b.ctrl2X, 1e-6f); assertEquals(a.borderX, b.borderX, 0f)
+        }
+
+        // blur/fill forms copy nothing
+        editor.setFormAlgorithm(circle, ModuleLayouts.RT_ALGORITHM_BLUR)
+        assertNull(editor.sourceForm(circle))
     }
 
     @Test

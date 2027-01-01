@@ -142,6 +142,13 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
             drawPath(outline, Color.White.copy(alpha = 0.6f), style = Stroke(1.5.dp.toPx()))
         }
         val sel = editor.mask.selectedId
+        // the source copies: each clone/heal shape's outline shifted onto its source, the area it copies from
+        // (the selected one solid, the others dimmed)
+        editor.mask.shownChildren.forEach { (point, _) ->
+            val copy = editor.sourceForm(point.formId) ?: return@forEach
+            val alpha = if (point.formId == sel) 0.9f else 0.45f
+            drawForm(copy, editing.mapping, editor.mask.space, v, Color(0xFFFFB300).copy(alpha = alpha), 1.5.dp.toPx(), 0f, withHandles = false)
+        }
         val form = sel?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
         val center = form?.let { editor.anchorOf(it.formid) }
         if (form != null && center != null && usesSource(editor.formAlgorithm(form.formid))) {

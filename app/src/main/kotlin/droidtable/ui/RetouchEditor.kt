@@ -6,6 +6,7 @@ import droidtable.storage.CirclePoint
 import droidtable.storage.EllipsePoint
 import droidtable.storage.GradientPoint
 import droidtable.storage.MaskForm
+import droidtable.storage.MaskPoints
 import droidtable.storage.MaskType
 import droidtable.storage.ModuleLayouts
 import droidtable.storage.PathPoint
@@ -244,6 +245,38 @@ class RetouchEditor(
             is GradientPoint -> p.anchorX to p.anchorY
             else -> null
         }
+    }
+
+    /**
+     * The form shifted onto its clone/heal source — the area the retouch copies from — or null when the form does
+     * not use a source or has none yet. Every point moves by source − [anchorOf], like desktop's source outline
+     * (circle.c/ellipse.c draw it around `form->source`, brush.c:750/path.c:1355 offset by corner − source);
+     * radii, borders and the other attributes stay.
+     */
+    fun sourceForm(formId: Int): MaskForm? {
+        val algo = formAlgorithm(formId)
+        if (algo != ModuleLayouts.RT_ALGORITHM_CLONE && algo != ModuleLayouts.RT_ALGORITHM_HEAL) return null
+        val f = mask.forms().firstOrNull { it.formid == formId } ?: return null
+        val src = sourceOf(formId) ?: return null
+        val (ax, ay) = anchorOf(formId) ?: return null
+        val dx = src[0] - ax
+        val dy = src[1] - ay
+        val points = f.points.map { p ->
+            when (p) {
+                is CirclePoint -> p.copy(centerX = p.centerX + dx, centerY = p.centerY + dy)
+                is EllipsePoint -> p.copy(centerX = p.centerX + dx, centerY = p.centerY + dy)
+                is PathPoint -> p.copy(
+                    cornerX = p.cornerX + dx, cornerY = p.cornerY + dy, ctrl1X = p.ctrl1X + dx, ctrl1Y = p.ctrl1Y + dy,
+                    ctrl2X = p.ctrl2X + dx, ctrl2Y = p.ctrl2Y + dy,
+                )
+                is BrushPoint -> p.copy(
+                    cornerX = p.cornerX + dx, cornerY = p.cornerY + dy, ctrl1X = p.ctrl1X + dx, ctrl1Y = p.ctrl1Y + dy,
+                    ctrl2X = p.ctrl2X + dx, ctrl2Y = p.ctrl2Y + dy,
+                )
+                else -> return null
+            }
+        }
+        return MaskForm(f.num, f.formid, f.type, f.name, f.version, src.copyOf(), MaskPoints.encode(points), points.size)
     }
 
     /** True when the form runs clone/heal and has no source yet (darktable's unset source is (0, 0)). */
