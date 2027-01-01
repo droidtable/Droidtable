@@ -27,6 +27,20 @@ import org.junit.Test
  */
 class MaskGeometryTest {
 
+    @Test
+    fun theArrowHeadPointsAtTheTarget() {
+        // source left, target right: the wings sit behind the tip, above and below the line
+        val (a, b) = MaskOutlines.arrowHead(0f, 0f, 100f, 0f, 14f)!!
+        assertEquals(86f to 7f, a)
+        assertEquals(86f to -7f, b)
+        // a line shorter than the head: the head shrinks to the line
+        val (c, _) = MaskOutlines.arrowHead(0f, 0f, 0f, 10f, 14f)!!
+        assertEquals(-5f, c.first, 1e-6f)
+        assertEquals(0f, c.second, 1e-6f)
+        // source on the target: no direction, no head
+        assertNull(MaskOutlines.arrowHead(5f, 5f, 5.5f, 5f, 14f))
+    }
+
     // IMG_7894: a 6288 x 4056 Canon sensor, rawprepare crops 266 px left and 38 px top, EXIF 8 (flip flags
     // FLIP_X | SWAP_XY), so the 6022 x 4018 image displays as 4018 x 6022 portrait.
     private val iw = 6288f

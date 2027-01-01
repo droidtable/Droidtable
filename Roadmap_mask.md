@@ -492,8 +492,10 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    but hit with the touch tolerance. The retouch editor's source selection gets
    the same loupe while its yellow crosshair is dragged (same shared canvas).
    Each clone/heal shape is also drawn as a yellow copy shifted onto its source
-   (the selected one solid, the others dimmed), like desktop's source outline,
-   so the copied area is visible (`RetouchEditor.sourceForm`, 2027-01-01).
+   (the selected one solid, the others dimmed; the plain shape without the dashed
+   feather), like desktop's source outline, so the copied area is visible
+   (`RetouchEditor.sourceForm`, 2027-01-01); an arrow head on the connector points
+   from the source to the target.
 5. **Brush painting** (brush chip selected): one finger paints; the live stroke
    is drawn as a translucent ribbon of the current size; on lift the samples
    are mapped to module coordinates (`MaskMapping.toModule` per sample),

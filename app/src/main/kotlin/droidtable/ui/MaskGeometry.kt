@@ -178,6 +178,24 @@ object MaskOutlines {
 
     private const val SEGMENTS = 96
 
+    /**
+     * The two wing ends of an arrow head with its tip at ([toX], [toY]), pointing away from ([fromX], [fromY]), in
+     * screen pixels: [head] long (shortened to the line), half as wide on each side; null for a line shorter than 1.
+     */
+    fun arrowHead(fromX: Float, fromY: Float, toX: Float, toY: Float, head: Float): Pair<Pair<Float, Float>, Pair<Float, Float>>? {
+        val dx = toX - fromX
+        val dy = toY - fromY
+        val len = hypot(dx, dy)
+        if (len < 1f) return null
+        val ux = dx / len
+        val uy = dy / len
+        val h = minOf(head, len)
+        val w = h * 0.5f
+        val bx = toX - ux * h
+        val by = toY - uy * h
+        return (bx - uy * w to by + ux * w) to (bx + uy * w to by - ux * w)
+    }
+
     /** masks.h `DT_MASKS_ELLIPSE_PROPORTIONAL` (1; 0 = equidistant/additive feather). */
     const val ELLIPSE_PROPORTIONAL = 1
 

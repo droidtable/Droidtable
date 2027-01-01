@@ -1358,7 +1358,7 @@ private fun span(downs: List<PointerInputChange>): Float {
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
     form: MaskForm, mapping: MaskMapping, space: MaskSpace, v: CropViewport, color: Color, linePx: Float, handlePx: Float,
-    withHandles: Boolean, curvatureHandle: Boolean = true, selectedPoint: Int? = null,
+    withHandles: Boolean, curvatureHandle: Boolean = true, selectedPoint: Int? = null, withFeather: Boolean = true,
 ) {
     for (line in MaskOutlines.of(form, space)) {
         if (line.points.size < 2) continue
@@ -1372,7 +1372,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForm(
     }
     // the feather: a dashed outline one border outside the shape, draggable to change the border
     val dash = Stroke(linePx, pathEffect = PathEffect.dashPathEffect(floatArrayOf(linePx * 4f, linePx * 3f)))
-    for (line in MaskOutlines.border(form, space)) {
+    for (line in if (withFeather) MaskOutlines.border(form, space) else emptyList()) {
         if (line.points.size < 2) continue
         val path = Path()
         line.points.forEachIndexed { k, p ->

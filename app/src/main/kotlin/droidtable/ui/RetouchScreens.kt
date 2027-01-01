@@ -147,7 +147,8 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
         editor.mask.shownChildren.forEach { (point, _) ->
             val copy = editor.sourceForm(point.formId) ?: return@forEach
             val alpha = if (point.formId == sel) 0.9f else 0.45f
-            drawForm(copy, editing.mapping, editor.mask.space, v, Color(0xFFFFB300).copy(alpha = alpha), 1.5.dp.toPx(), 0f, withHandles = false)
+            drawForm(copy, editing.mapping, editor.mask.space, v, Color(0xFFFFB300).copy(alpha = alpha), 1.5.dp.toPx(), 0f,
+                withHandles = false, withFeather = false)
         }
         val form = sel?.let { id -> editor.mask.forms().firstOrNull { it.formid == id } }
         val center = form?.let { editor.anchorOf(it.formid) }
@@ -157,6 +158,11 @@ fun RetouchEditorScreen(model: DarkroomViewModel) {
             val cp = toPx(center, editing.mapping, v)
             val color = Color(0xFFFFB300)
             drawLine(color, cp, sp, strokeWidth = 2f)
+            // the arrow head at the target: the copy goes from the source to the shape
+            MaskOutlines.arrowHead(sp.x, sp.y, cp.x, cp.y, 14.dp.toPx())?.let { (a, b) ->
+                drawLine(color, cp, Offset(a.first, a.second), strokeWidth = 2f)
+                drawLine(color, cp, Offset(b.first, b.second), strokeWidth = 2f)
+            }
             drawCircle(color, 8f, sp, style = Stroke(2f))
             drawLine(color, sp + Offset(-12f, 0f), sp + Offset(12f, 0f), strokeWidth = 2f)
             drawLine(color, sp + Offset(0f, -12f), sp + Offset(0f, 12f), strokeWidth = 2f)
