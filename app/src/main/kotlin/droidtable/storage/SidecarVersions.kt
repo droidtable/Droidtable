@@ -22,8 +22,7 @@ object SidecarVersions {
 
     const val NEWER_MESSAGE =
         "This photo was edited with a newer darktable than Droidtable supports. Droidtable is based on $DARKTABLE, " +
-            "which is too old to read this edit, so the photo is not opened to keep your edit safe. Continue editing " +
-            "it in desktop darktable, or wait for a Droidtable update."
+            "which is too old to read this edit, so the photo is not opened to keep your edit safe."
 
     const val OLDER_MESSAGE =
         "This photo was edited with an older darktable whose edits Droidtable cannot convert yet (Droidtable is " +
