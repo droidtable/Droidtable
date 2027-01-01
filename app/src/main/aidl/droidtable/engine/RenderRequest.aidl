@@ -90,4 +90,12 @@ parcelable RenderRequest {
      * are ignored.
      */
     boolean embeddedPreview;
+    /**
+     * Protocol 25: instead of a render, write the input of the ashift instance ashiftPriority as desktop's preview pipe
+     * feeds it to "get structure" (dd_host_ashift_input): a "DDAI" header (magic, version, width, height as u32) and
+     * width*height RGBA floats. EngineResult.ashiftInput returns width, height, x/y offset and scale.
+     */
+    boolean ashiftInput;
+    /** Protocol 25: the ashift instance (multi_priority) of ashiftInput. */
+    int ashiftPriority;
 }

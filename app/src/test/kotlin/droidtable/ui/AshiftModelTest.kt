@@ -306,6 +306,28 @@ class AshiftModelTest {
     }
 
     @Test
+    fun editedLinesAreSavedInTheParamsAndReadBackForTheirMethod() {
+        val m = shown()
+        assertNull(m.savedPerspectivePoints(PerspectiveEditor.Method.LINES))
+        val e = m.openPerspectiveEditor(PerspectiveEditor.Method.LINES, 1000, 667)!!
+        e.press(PerspectiveEditor.Point(0.2f, 0.2f), 1000f, 667f, 20f)
+        e.drag(PerspectiveEditor.Point(0.25f, 0.8f), 1000f, 667f, 20f)
+        e.release()
+        assertTrue(e.structureEdited)
+        // the engine's stored-reference points (dd_host_ashift_points) join the edit and switch the module on, even
+        // without a fit (desktop saves on every line change)
+        val stored = floatArrayOf(410f, 270f, 515f, 1080f)
+        assertEquals(EditOutcome.APPLIED, m.acceptPerspectiveEditor(e, stored))
+        assertTrue(m.panel().on)
+        assertEquals(stored.toList(), m.savedPerspectivePoints(PerspectiveEditor.Method.LINES)!!.toList())
+        assertNull(m.savedPerspectivePoints(PerspectiveEditor.Method.QUAD))
+        // no map from the engine: the accept still works and nothing is saved
+        val q = m.openPerspectiveEditor(PerspectiveEditor.Method.QUAD, 1000, 667)!!
+        assertEquals(EditOutcome.APPLIED, m.acceptPerspectiveEditor(q, null))
+        assertNull(m.savedPerspectivePoints(PerspectiveEditor.Method.QUAD))
+    }
+
+    @Test
     fun aFitWithoutEnoughLinesChangesNothingAndSaysWhy() {
         val m = shown()
         val e = m.openPerspectiveEditor(PerspectiveEditor.Method.LINES, 1000, 667)!!

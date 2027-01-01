@@ -68,4 +68,8 @@ parcelable EngineResult {
      * sRaw, gain maps, colorin's image profiles, ...). Null otherwise.
      */
     String imageOptions;
+    /** Protocol 25: with RenderRequest.ashiftInput, the buffer's width, height, x/y offset and scale. Null otherwise. */
+    float[] ashiftInput;
+    /** Protocol 25: with InfoRequest.ashiftPoints, the instance's input width and height, then the mapped pairs. */
+    float[] ashiftPoints;
 }

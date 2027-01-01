@@ -283,6 +283,26 @@ class EngineWorkerTest {
         }
 
         override fun shutdown() = result(0)
+
+        var ashiftStatus = 0
+
+        override fun ashiftPoints(handle: Long, priority: Int, direction: Int, points: FloatArray): NativeFloatsResult {
+            calls += "ashiftPoints:$priority:$direction:${points.joinToString(",")}"
+            if (ashiftStatus != 0) return NativeFloatsResult(ashiftStatus, 6, 0, "no ashift", FloatArray(0))
+            // a fake map: fractions times a 1000 x 500 input, and back
+            val mapped = FloatArray(points.size) { i ->
+                val scale = if (i % 2 == 0) 1000f else 500f
+                if (direction == EngineProtocol.ASHIFT_TO_PARAMS) points[i] * scale else points[i] / scale
+            }
+            return NativeFloatsResult(0, 0, 0, "", floatArrayOf(1000f, 500f) + mapped)
+        }
+
+        override fun ashiftInput(handle: Long, priority: Int, output: String): NativeFloatsResult {
+            calls += "ashiftInput:$priority"
+            if (ashiftStatus != 0) return NativeFloatsResult(ashiftStatus, 7, 0, "no ashift", FloatArray(0))
+            File(output).writeText("DDAI-DATA")
+            return NativeFloatsResult(0, 0, 0, "", floatArrayOf(1000f, 500f, 0f, 0f, 1f))
+        }
     }
 
     private val bridge = FakeBridge()
@@ -327,6 +347,10 @@ class EngineWorkerTest {
         retouchScale: Int = 0,
         embeddedPreview: Boolean = false,
         imageOptions: Boolean = false,
+        ashiftInput: Boolean = false,
+        ashiftPoints: FloatArray? = null,
+        ashiftDirection: Int = 0,
+        ashiftPriority: Int = 0,
     ) = WorkRequest(
         version, id, extension, ByteArrayInputStream("RAW".toByteArray()),
         if (withSidecar) ByteArrayInputStream(sidecar.toByteArray()) else null, output, max, edits = edits, rawName = rawName,
@@ -336,6 +360,7 @@ class EngineWorkerTest {
         pickOperation = pickOperation, defaultsOperation = defaultsOperation, defaultsPriority = defaultsPriority, highlightMask = highlightMask,
         focusOperation = focusOperation, focusPriority = focusPriority, regionRect = regionRect, regionWidth = regionWidth,
         retouchScale = retouchScale, embeddedPreview = embeddedPreview, imageOptions = imageOptions,
+        ashiftInput = ashiftInput, ashiftPoints = ashiftPoints, ashiftDirection = ashiftDirection, ashiftPriority = ashiftPriority,
     )
 
     private fun valued(operation: String, value: Byte, enabled: Boolean = true) =
@@ -1333,6 +1358,39 @@ class EngineWorkerTest {
         val noSize = worker.handle(request(id = "fs-3", session = "s1"))
         assertEquals(EngineOutcome.SUCCESS, noSize.outcome)
         assertNull(noSize.fullSize)
+    }
+
+    @Test
+    fun protocol25DeliversTheAshiftInputAndMapsItsStructurePoints() {
+        val out = ByteArrayOutputStream()
+        val input = worker.handle(request(id = "as-1", session = "s1", output = out, ashiftInput = true, ashiftPriority = 1))
+        assertEquals(EngineOutcome.SUCCESS, input.outcome)
+        assertEquals("DDAI-DATA", out.toString())
+        assertEquals(listOf(1000f, 500f, 0f, 0f, 1f), input.ashiftInput!!.toList())
+        assertTrue(bridge.calls.contains("ashiftInput:1"))
+        val toParams = worker.handleSessionInfo(request(id = "as-2", session = "s1", ashiftPoints = floatArrayOf(0.5f, 0.5f),
+            ashiftDirection = EngineProtocol.ASHIFT_TO_PARAMS))
+        assertEquals(EngineOutcome.SUCCESS, toParams.outcome)
+        assertEquals(listOf(1000f, 500f, 500f, 250f), toParams.ashiftPoints!!.toList())
+        assertTrue(bridge.calls.contains("ashiftPoints:0:0:0.5,0.5"))
+        // the session stays open for both
+        assertEquals(1, bridge.calls.count { it.startsWith("open") })
+        listOf(
+            request(id = "av-1", ashiftInput = true), // no session
+            request(id = "av-2", session = "s1", ashiftInput = true, ashiftPriority = -1),
+            request(id = "av-3", session = "s1", ashiftInput = true, maskOperation = "retouch"),
+        ).forEach { assertEquals(it.requestId, EngineOutcome.INVALID_REQUEST, worker.handle(it).outcome) }
+        listOf(
+            request(id = "ap-1", session = "s1", ashiftPoints = floatArrayOf(0.5f)), // odd count
+            request(id = "ap-2", session = "s1", ashiftPoints = FloatArray(202)),
+            request(id = "ap-3", session = "s1", ashiftPoints = floatArrayOf(0f, 0f), ashiftDirection = 2),
+            request(id = "ap-4", session = "s1", ashiftPoints = floatArrayOf(Float.NaN, 0f)),
+            request(id = "ap-5", session = "s1", ashiftPoints = floatArrayOf(0f, 0f), defaultsOperation = "ashift"),
+        ).forEach { assertEquals(it.requestId, EngineOutcome.INVALID_REQUEST, worker.handleSessionInfo(it).outcome) }
+        bridge.ashiftStatus = 7
+        assertEquals(EngineOutcome.NATIVE_ERROR,
+            worker.handleSessionInfo(request(id = "ap-6", session = "s1", ashiftPoints = floatArrayOf(0f, 0f))).outcome)
+        assertEquals(EngineOutcome.NATIVE_ERROR, worker.handle(request(id = "as-3", session = "s1", ashiftInput = true)).outcome)
     }
 
     @Test

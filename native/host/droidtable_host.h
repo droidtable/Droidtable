@@ -309,6 +309,28 @@ DD_API dd_status dd_host_mask_geometry(dd_image_handle image, uint32_t grid, flo
  * position a shape in their own params, e.g. graduatednd's rotation/offset line (_set_grad_from_points). */
 DD_API dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, int32_t priority,
                                          uint32_t grid, float *out, uint32_t out_count, dd_error *error);
+/* Rotate and perspective's structure on desktop (protocol 24). ashift.c keeps its lines and its line-detection buffer
+ * in the PREVIEW pipe: the F mipmap (1440x900 box unless highres_preview_mip) processed whole at scale 1. These two
+ * calls build that pipe for the current history (pending edits included) instead of the engine's full-size preview. */
+#define DD_ASHIFT_POINTS_MAX 100
+#define DD_ASHIFT_TO_PARAMS 0
+#define DD_ASHIFT_FROM_PARAMS 1
+/* Maps [count] (x, y) [points] in place. DD_ASHIFT_TO_PARAMS: fractions of the ashift instance's input to the
+ * "original image" reference of its params' last_drawn_lines/last_quad_lines (_draw_save_lines_to_params: input
+ * pixels, distort_backtransform DT_DEV_TRANSFORM_DIR_BACK_EXCL at the instance's iop_order). DD_ASHIFT_FROM_PARAMS:
+ * the reverse (_draw_retrieve_lines_from_params). [dims_out] receives the instance's input buffer width and height in
+ * that pipe (piece->buf_in, the pixels of ashift.c's g->lines). */
+DD_API dd_status dd_host_ashift_points(dd_image_handle image, int32_t priority, int32_t direction, float *points,
+                                       uint32_t count, float dims_out[2], dd_error *error);
+/* Header of dd_host_ashift_input's file: "DDAI" (little-endian), version, width, height, then width*height RGBA
+ * 32-bit floats, row-major. */
+#define DD_ASHIFT_INPUT_MAGIC 0x49414444u
+#define DD_ASHIFT_INPUT_VERSION 1u
+/* Writes the ashift instance's input in that pipe to [output] — what ashift.c process() copies into g->buf for
+ * "get structure" (linear camera RGB, before colorin). [info_out] receives width, height, x offset, y offset and scale
+ * (desktop's buf_width, buf_height, buf_x_off, buf_y_off, buf_scale). */
+DD_API dd_status dd_host_ashift_input(dd_image_handle image, int32_t priority, const char *output, float info_out[5],
+                                      dd_error *error);
 /* The module in focus for the interactive preview (protocol 18), desktop's dev->gui_module: while [operation]
  * (multi_priority [priority]) has the focus, the preview pipe skips the later modules whose operation_tags() meet
  * its operation_tags_filter() (imageop.c dt_iop_module_is_skipped) — e.g. retouch, ashift and liquify hide crop,

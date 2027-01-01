@@ -198,6 +198,20 @@ interface NativeBridge {
     fun embeddedPreview(raw: String, output: String): NativeValueResult
 
     /**
+     * Protocol 25: maps (x, y) [points] for ashift instance [priority] (dd_host_ashift_points): [direction]
+     * [EngineProtocol.ASHIFT_TO_PARAMS] from fractions of its input to its params' saved-line space (desktop's preview
+     * pipe, ashift.c _draw_save_lines_to_params), [EngineProtocol.ASHIFT_FROM_PARAMS] back. The values are the input
+     * width and height in that pipe, then the mapped pairs.
+     */
+    fun ashiftPoints(handle: Long, priority: Int, direction: Int, points: FloatArray): NativeFloatsResult
+
+    /**
+     * Protocol 25: writes ashift instance [priority]'s input as desktop's line detection sees it to [output]
+     * (dd_host_ashift_input, the "DDAI" file); the values are width, height, x/y offset and scale.
+     */
+    fun ashiftInput(handle: Long, priority: Int, output: String): NativeFloatsResult
+
+    /**
      * The open image's blending-capable module operations (dd_host_blending_operations), comma-separated:
      * exactly the modules darktable shows a mask button for (IOP_FLAGS_SUPPORTS_BLENDING). Null on failure.
      */
@@ -280,6 +294,8 @@ object NativeLibrary {
     ): NativeFloatsResult
     @JvmStatic external fun previewFullSize(handle: Long): NativeFloatsResult
     @JvmStatic external fun embeddedPreview(raw: String, output: String): NativeValueResult
+    @JvmStatic external fun ashiftPoints(handle: Long, priority: Int, direction: Int, points: FloatArray): NativeFloatsResult
+    @JvmStatic external fun ashiftInput(handle: Long, priority: Int, output: String): NativeFloatsResult
     @JvmStatic external fun blendingOps(handle: Long): String?
     @JvmStatic external fun imageOptions(handle: Long): String?
     @JvmStatic external fun writeSidecar(handle: Long, stagingPath: String): NativeResult
@@ -343,6 +359,9 @@ object NativeEngine : NativeBridge {
         NativeLibrary.renderRetouchScale(handle, priority, autoLevels, output, maxDimension)
     override fun previewFullSize(handle: Long) = NativeLibrary.previewFullSize(handle)
     override fun embeddedPreview(raw: String, output: String) = NativeLibrary.embeddedPreview(raw, output)
+    override fun ashiftPoints(handle: Long, priority: Int, direction: Int, points: FloatArray) =
+        NativeLibrary.ashiftPoints(handle, priority, direction, points)
+    override fun ashiftInput(handle: Long, priority: Int, output: String) = NativeLibrary.ashiftInput(handle, priority, output)
     override fun blendingOps(handle: Long) = NativeLibrary.blendingOps(handle)
     override fun imageOptions(handle: Long) = NativeLibrary.imageOptions(handle)
 

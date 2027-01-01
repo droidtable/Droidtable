@@ -40,6 +40,8 @@ object SafRequests {
         regionWidth: Int = 0,
         retouchScale: Int = 0,
         embeddedPreview: Boolean = false,
+        ashiftInput: Boolean = false,
+        ashiftPriority: Int = 0,
     ): RenderRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -70,6 +72,8 @@ object SafRequests {
                 this.regionWidth = regionWidth
                 this.retouchScale = retouchScale
                 this.embeddedPreview = embeddedPreview
+                this.ashiftInput = ashiftInput
+                this.ashiftPriority = ashiftPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }
@@ -104,6 +108,9 @@ object SafRequests {
         focusPriority: Int = 0,
         defaultsPriority: Int = 0,
         imageOptions: Boolean = false,
+        ashiftPoints: FloatArray? = null,
+        ashiftDirection: Int = 0,
+        ashiftPriority: Int = 0,
     ): InfoRequest {
         val opened = mutableListOf<ParcelFileDescriptor>()
         try {
@@ -134,6 +141,9 @@ object SafRequests {
                 this.focusOperation = focusOperation ?: ""
                 this.focusPriority = focusPriority
                 this.imageOptions = imageOptions
+                this.ashiftPoints = ashiftPoints
+                this.ashiftDirection = ashiftDirection
+                this.ashiftPriority = ashiftPriority
             }
         } catch (t: Throwable) {
             opened.forEach { it.close() }

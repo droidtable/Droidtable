@@ -440,6 +440,54 @@ static int run(int argc, char **argv)
     if(!report("unfocus", dd_host_set_focus(image, NULL, 0, &error), &error)) goto close;
     if(!preview_step(image, argv[3], "unfocused", dimension, 0, &error)) goto close;
   }
+  /* DD_PROBE_ASHIFT=priority:x,y,x,y,...: rotate and perspective's desktop structure space after all edits
+     (protocol 24). ashift-points.txt: the input width and height, then for each (x, y) fraction the
+     params-space point (DD_ASHIFT_TO_PARAMS) and that point mapped back (DD_ASHIFT_FROM_PARAMS); ashift-input.bin
+     is dd_host_ashift_input's file and ashift-input.txt its five info values. */
+  const char *ashift_env = getenv("DD_PROBE_ASHIFT");
+  if(ashift_env && *ashift_env)
+  {
+    const int32_t priority = (int32_t)strtol(ashift_env, NULL, 10);
+    float points[2 * DD_ASHIFT_POINTS_MAX], back[2 * DD_ASHIFT_POINTS_MAX], dims[2] = { 0 }, dims_back[2] = { 0 };
+    uint32_t n = 0;
+    const char *list = strchr(ashift_env, ':');
+    for(char *cursor = (char *)(list ? list + 1 : ""); *cursor && n < 2 * DD_ASHIFT_POINTS_MAX;)
+    {
+      char *end = NULL;
+      points[n++] = strtof(cursor, &end);
+      if(end == cursor) break;
+      cursor = *end == ',' ? end + 1 : end;
+    }
+    const uint32_t count = n / 2;
+    if(!report("ashift-to-params", dd_host_ashift_points(image, priority, DD_ASHIFT_TO_PARAMS, points, count, dims,
+                                                         &error), &error))
+      goto close;
+    memcpy(back, points, sizeof(float) * 2 * count);
+    if(!report("ashift-from-params", dd_host_ashift_points(image, priority, DD_ASHIFT_FROM_PARAMS, back, count,
+                                                           dims_back, &error), &error))
+      goto close;
+    char path[4200];
+    snprintf(path, sizeof(path), "%s/ashift-points.txt", argv[3]);
+    FILE *file = fopen(path, "w");
+    if(!file) goto close;
+    fprintf(file, "%.9g\n%.9g\n", dims[0], dims[1]);
+    for(uint32_t k = 0; k < count; k++)
+      fprintf(file, "%.9g %.9g %.9g %.9g\n", points[2 * k], points[2 * k + 1], back[2 * k], back[2 * k + 1]);
+    fclose(file);
+    float info[5] = { 0 };
+    snprintf(path, sizeof(path), "%s/ashift-input.bin", argv[3]);
+    const double start = now_ms();
+    const dd_status input = dd_host_ashift_input(image, priority, path, info, &error);
+    printf("ashift-input ms=%.1f\n", now_ms() - start);
+    if(!report("ashift-input", input, &error)) goto close;
+    snprintf(path, sizeof(path), "%s/ashift-input.txt", argv[3]);
+    file = fopen(path, "w");
+    if(!file) goto close;
+    for(int k = 0; k < 5; k++) fprintf(file, "%.9g\n", info[k]);
+    fclose(file);
+    /* the normal preview must be unaffected by the extra pipe */
+    if(previews && !preview_step(image, argv[3], "after-ashift", dimension, 0, &error)) goto close;
+  }
   if(!report("write", dd_host_write_sidecar(image, sidecar, &error), &error)) goto close;
   if(!report("render", dd_host_render(image, png, (uint32_t)dimension, &error), &error)) goto close;
   failed = 0;

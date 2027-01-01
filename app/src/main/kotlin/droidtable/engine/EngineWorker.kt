@@ -83,6 +83,17 @@ class WorkRequest(
     val embeddedPreview: Boolean = false,
     /** Protocol 23: session info only: answer what the always-on RAW modules' GUIs show (dd_host_image_options). */
     val imageOptions: Boolean = false,
+    /**
+     * Protocol 25: session renders only: deliver the input of ashift instance [ashiftPriority] as desktop's line
+     * detection sees it (dd_host_ashift_input) instead of a PNG.
+     */
+    val ashiftInput: Boolean = false,
+    /** Protocol 25: session info only: (x, y) pairs for dd_host_ashift_points in [ashiftDirection]; null = not asked. */
+    val ashiftPoints: FloatArray? = null,
+    /** Protocol 25: [EngineProtocol.ASHIFT_TO_PARAMS] or [EngineProtocol.ASHIFT_FROM_PARAMS]. */
+    val ashiftDirection: Int = 0,
+    /** Protocol 25: the ashift instance of [ashiftInput] / [ashiftPoints]. */
+    val ashiftPriority: Int = 0,
 )
 
 /** One module edit: complete native params of an existing instance, plus optional blend params and drawn mask forms (see EngineEdit.aidl). */
@@ -128,6 +139,10 @@ class WorkResult(
     val fullSize: FloatArray? = null,
     /** Protocol 23: with [WorkRequest.imageOptions], dd_host_image_options' `key=value` lines. */
     val imageOptions: String? = null,
+    /** Protocol 25: with [WorkRequest.ashiftInput], the delivered buffer's width, height, x/y offset and scale. */
+    val ashiftInput: FloatArray? = null,
+    /** Protocol 25: with [WorkRequest.ashiftPoints], the instance's input width and height, then the mapped pairs. */
+    val ashiftPoints: FloatArray? = null,
 )
 
 /**
@@ -316,6 +331,22 @@ class EngineWorker(
                     val options = bridge.imageOptions(current.handle)
                         ?: return WorkResult(id, EngineOutcome.NATIVE_ERROR, message = "The engine could not report the image options")
                     return WorkResult(id, EngineOutcome.SUCCESS, imageOptions = options, blendingOps = current.blendingOps)
+                }
+                request.ashiftPoints?.let { points ->
+                    // protocol 25: rotate and perspective's structure points to or from its params' saved-line space
+                    if (points.size % 2 != 0 || points.size > 2 * EngineProtocol.ASHIFT_POINTS_MAX || request.ashiftPriority < 0 ||
+                        request.ashiftDirection !in setOf(EngineProtocol.ASHIFT_TO_PARAMS, EngineProtocol.ASHIFT_FROM_PARAMS) ||
+                        request.defaultsOperation != null || request.pickTarget != null || request.pickBox != null ||
+                        points.any { !it.isFinite() }
+                    ) {
+                        return WorkResult(id, EngineOutcome.INVALID_REQUEST, message = "Invalid rotate and perspective points request")
+                    }
+                    val mapped = bridge.ashiftPoints(current.handle, request.ashiftPriority, request.ashiftDirection, points)
+                    return if (!mapped.ok || mapped.values.size != points.size + 2) {
+                        WorkResult(id, EngineOutcome.NATIVE_ERROR, mapped.status, mapped.stage, mapped.nativeCode, mapped.message)
+                    } else {
+                        WorkResult(id, EngineOutcome.SUCCESS, ashiftPoints = mapped.values, blendingOps = current.blendingOps)
+                    }
                 }
                 request.defaultsOperation?.let { op ->
                     // protocol 15: a module's defaults for the open image (its reload_defaults)
@@ -538,6 +569,23 @@ class EngineWorker(
         faults.at("render")
         val png = File(current.directory, "render.png")
         try {
+            // protocol 25: the ashift instance's input as desktop's line detection sees it, delivered as the file
+            if (request.ashiftInput) {
+                val data = File(current.directory, "ashift-input.bin")
+                try {
+                    val input = bridge.ashiftInput(current.handle, request.ashiftPriority, data.path)
+                    if (!input.ok) {
+                        closeSession()
+                        return WorkResult(id, EngineOutcome.NATIVE_ERROR, input.status, input.stage, input.nativeCode, input.message)
+                    }
+                    faults.at("deliver")
+                    val delivered = deliver(id, data, request.output, current.blendingOps)
+                    return if (delivered.outcome != EngineOutcome.SUCCESS) delivered
+                    else WorkResult(id, EngineOutcome.SUCCESS, blendingOps = current.blendingOps, ashiftInput = input.values)
+                } finally {
+                    data.delete()
+                }
+            }
             // protocol 19: the zoomed view renders only the visible rectangle (dd_host_render_region)
             request.regionRect?.let { rect ->
                 val region = bridge.renderRegion(current.handle, png.path, request.maxDimension, rect, request.regionWidth)
@@ -757,6 +805,14 @@ class EngineWorker(
         }
         if (kind != Kind.RENDER && request.focusOperation != null) return "A module focus is only valid for preview renders"
         if (kind != Kind.RENDER && request.regionRect != null) return "A zoomed view is only valid for preview renders"
+        if (request.ashiftInput) {
+            when {
+                kind != Kind.RENDER || request.sessionKey.isEmpty() -> return "The rotate and perspective input needs a preview session"
+                request.ashiftPriority < 0 -> return "Negative rotate and perspective instance priority"
+                request.maskOperation != null || request.regionRect != null ->
+                    return "The rotate and perspective input is a request of its own"
+            }
+        }
         if (kind == Kind.RENDER) {
             if (invalidFocus(request)) return "A module focus needs an operation, a priority >= 0 and a preview session"
             invalidRegion(request)?.let { return it }

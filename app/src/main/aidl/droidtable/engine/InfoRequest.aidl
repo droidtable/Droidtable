@@ -86,4 +86,11 @@ parcelable InfoRequest {
      * (dd_host_image_options), delivered as EngineResult.imageOptions.
      */
     boolean imageOptions;
+    /**
+     * Protocol 25: (x, y) pairs mapped by dd_host_ashift_points for the ashift instance ashiftPriority: ashiftDirection 0
+     * from fractions of its input to its params' saved-line space, 1 back; delivered as EngineResult.ashiftPoints.
+     */
+    float[] ashiftPoints;
+    int ashiftDirection;
+    int ashiftPriority;
 }

@@ -821,8 +821,8 @@ class DarkroomModel(val session: EditSession) {
 
     /**
      * The perspective structure kept between editor sessions and used by the card's fit buttons (desktop keeps its
-     * `g->lines` while the module has focus); `null` until the perspective editor made one. Not saved: desktop's
-     * `last_drawn_lines`/`last_quad_lines` are absolute coordinates in its own preview pipe and are left untouched.
+     * `g->lines` while the module has focus); `null` until the perspective editor made one or restored one from the
+     * params' saved lines ([AshiftSavedLines]).
      */
     var perspectiveStructure: PerspectiveStructure? = null
         private set
@@ -865,13 +865,32 @@ class DarkroomModel(val session: EditSession) {
 
     /**
      * The perspective editor's check button: its structure is remembered and, when a fit changed them, the rotation,
-     * lens shifts and shear become one edit with automatic cropping, and the module is switched on.
+     * lens shifts and shear become one edit with automatic cropping, and the module is switched on. [saved] are the
+     * editor's drawn lines or quad in the params' stored reference (dd_host_ashift_points): desktop writes them into
+     * `last_drawn_lines` / `last_quad_lines` on every change (ashift.c `_draw_save_lines_to_params`, which also switches
+     * the module on), so they join the same edit.
      */
-    fun acceptPerspectiveEditor(editor: PerspectiveEditor): EditOutcome {
+    fun acceptPerspectiveEditor(editor: PerspectiveEditor, saved: FloatArray? = null): EditOutcome {
         perspectiveStructure = editor.structure()
-        if (!editor.changed) return EditOutcome.APPLIED
-        val p = editor.params
-        return applyPerspective(p.rotation, p.lensShiftV, p.lensShiftH, p.shear)
+        if (editor.changed) {
+            val p = editor.params
+            val outcome = applyPerspective(p.rotation, p.lensShiftV, p.lensShiftH, p.shear)
+            if (outcome != EditOutcome.APPLIED) return outcome
+        }
+        if (saved == null) return EditOutcome.APPLIED
+        val params = session.paramsOf(ASHIFT_OPERATION, 0) ?: return EditOutcome.NO_SUCH_INSTANCE
+        val outcome = session.setParams(ASHIFT_OPERATION, 0, AshiftSavedLines.write(params, editor.method, saved))
+        if (outcome != EditOutcome.APPLIED) return outcome
+        return session.setEnabled(ASHIFT_OPERATION, true)
+    }
+
+    /** The saved structure of [method] in the current ashift params (points in the stored reference), or null. */
+    fun savedPerspectivePoints(method: PerspectiveEditor.Method): FloatArray? =
+        session.paramsOf(ASHIFT_OPERATION, 0)?.let { AshiftSavedLines.stored(it, method) }
+
+    /** Remembers a structure restored from the params, for the card's fit buttons, like an accepted editor's. */
+    fun restoredPerspective(structure: PerspectiveStructure) {
+        perspectiveStructure = structure
     }
 
     /**

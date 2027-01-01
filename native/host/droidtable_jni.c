@@ -667,6 +667,64 @@ static jobject native_render_region(JNIEnv *env, jclass type, jlong handle, jstr
   return result;
 }
 
+/* A floats result: [length] values on success, none on failure. */
+static jobject floats_result(JNIEnv *env, dd_status status, const dd_error *error, const float *values, jsize length)
+{
+  jobject result = NULL;
+  if(status != DD_OK) length = 0;
+  jstring message = (*env)->NewStringUTF(env, status == DD_OK ? "" : error->message);
+  jfloatArray array = (*env)->NewFloatArray(env, length);
+  if(message && array)
+  {
+    if(length > 0) (*env)->SetFloatArrayRegion(env, array, 0, length, values);
+    result = (*env)->NewObject(env, floats_result_class, floats_result_constructor, (jint)status,
+                               (jint)(status == DD_OK ? DD_STAGE_NONE : error->stage),
+                               (jint)(status == DD_OK ? 0 : error->native_code), message, array);
+  }
+  if(message) (*env)->DeleteLocalRef(env, message);
+  if(array) (*env)->DeleteLocalRef(env, array);
+  return result;
+}
+
+/* dd_host_ashift_points (protocol 24): the input width and height, then the mapped (x, y) pairs. */
+static jobject native_ashift_points(JNIEnv *env, jclass type, jlong handle, jint priority, jint direction,
+                                    jfloatArray points)
+{
+  (void)type;
+  const jsize length = points ? (*env)->GetArrayLength(env, points) : -1;
+  if(length < 0 || length % 2 || length > 2 * DD_ASHIFT_POINTS_MAX) return invalid_argument(env);
+  float values[2 + 2 * DD_ASHIFT_POINTS_MAX] = { 0 };
+  if(length > 0) (*env)->GetFloatArrayRegion(env, points, 0, length, values + 2);
+  if((*env)->ExceptionCheck(env)) return NULL;
+  dd_error error = { 0 };
+  const dd_status status = dd_host_ashift_points((dd_image_handle)handle, (int32_t)priority, (int32_t)direction,
+                                                 values + 2, (uint32_t)(length / 2), values, &error);
+  jobject result = floats_result(env, status, &error, values, 2 + length);
+  return result ? result : invalid_argument(env);
+}
+
+/* dd_host_ashift_input (protocol 24): the buffer goes to [output]; width, height, x/y offset and scale come back. */
+static jobject native_ashift_input(JNIEnv *env, jclass type, jlong handle, jint priority, jstring output)
+{
+  (void)type;
+  char *path = copy_string(env, output);
+  jobject result = NULL;
+  if(!(*env)->ExceptionCheck(env))
+  {
+    if(!path) result = invalid_argument(env);
+    else
+    {
+      dd_error error = { 0 };
+      float info[5] = { 0 };
+      const dd_status status = dd_host_ashift_input((dd_image_handle)handle, (int32_t)priority, path, info, &error);
+      result = floats_result(env, status, &error, info, 5);
+      if(!result) result = invalid_argument(env);
+    }
+  }
+  free(path);
+  return result;
+}
+
 /* dd_host_set_focus (protocol 18); a null operation clears the focus. */
 static jobject native_set_focus(JNIEnv *env, jclass type, jlong handle, jstring operation, jint priority)
 {
@@ -992,7 +1050,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
       agx_pick_signature[160], effective_exposure_signature[160], module_defaults_signature[160],
       pick_stats_signature[160], render_filmic_mask_signature[160], set_focus_signature[160],
       focus_frame_signature[160], render_region_signature[160], render_retouch_scale_signature[160], preview_full_size_signature[160],
-      embedded_preview_signature[160];
+      embedded_preview_signature[160], ashift_points_signature[160], ashift_input_signature[160];
   snprintf(initialize_signature, sizeof(initialize_signature),
            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)%s", result);
   snprintf(open_signature, sizeof(open_signature), "(Ljava/lang/String;Ljava/lang/String;)%s", result);
@@ -1038,6 +1096,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
   snprintf(preview_full_size_signature, sizeof(preview_full_size_signature), "(J)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   snprintf(embedded_preview_signature, sizeof(embedded_preview_signature), "(Ljava/lang/String;Ljava/lang/String;)L%s;",
            DROIDTABLE_NATIVE_VALUE_RESULT_CLASS);
+  snprintf(ashift_points_signature, sizeof(ashift_points_signature), "(JII[F)L%s;", DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
+  snprintf(ashift_input_signature, sizeof(ashift_input_signature), "(JILjava/lang/String;)L%s;",
+           DROIDTABLE_NATIVE_FLOATS_RESULT_CLASS);
   const JNINativeMethod methods[] = {
     { "initialize", initialize_signature, (void *)native_initialize },
     { "open", open_signature, (void *)native_open },
@@ -1067,6 +1128,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     { "renderRetouchScale", render_retouch_scale_signature, (void *)native_render_retouch_scale },
     { "previewFullSize", preview_full_size_signature, (void *)native_preview_full_size },
     { "embeddedPreview", embedded_preview_signature, (void *)native_embedded_preview },
+    { "ashiftPoints", ashift_points_signature, (void *)native_ashift_points },
+    { "ashiftInput", ashift_input_signature, (void *)native_ashift_input },
     { "close", close_signature, (void *)native_close },
     { "shutdown", shutdown_signature, (void *)native_shutdown },
     { "export", export_signature, (void *)native_export },

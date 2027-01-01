@@ -90,6 +90,27 @@ class PerspectiveEditor(
         if (s != null) lines = s.lines else if (method == Method.QUAD) lines = initialQuad()
     }
 
+    /** The lines the current method started with (remembered, restored from the params, the default quad, detected). */
+    private var startLines: List<AshiftLine> = lines
+
+    /**
+     * Whether drawn lines or the quad were changed since their method started: desktop writes them into the params on
+     * every such change (ashift.c `_draw_save_lines_to_params` on button release), so the app saves them on accept.
+     */
+    val structureEdited: Boolean get() = method != Method.AUTO && lines.isNotEmpty() && lines != startLines
+
+    /**
+     * The lines saved in the params ([AshiftSavedLines.restore]), like desktop's `_draw_retrieve_lines_from_params` when
+     * a structure button opens its method; ignored for another method.
+     */
+    fun restore(saved: PerspectiveStructure) {
+        if (saved.method != method || method == Method.AUTO) return
+        lines = saved.scaledTo(inputWidth, inputHeight).lines
+        startLines = lines
+        endGesture()
+        revision++
+    }
+
     /** The structure to remember for the next session or the card's fit buttons; `null` without lines. */
     fun structure(): PerspectiveStructure? =
         if (lines.isEmpty()) null else PerspectiveStructure(method, lines, inputWidth, inputHeight)
@@ -188,6 +209,7 @@ class PerspectiveEditor(
     fun selectMethod(m: Method) {
         method = m
         lines = if (m == Method.QUAD) initialQuad() else emptyList()
+        startLines = lines
         endGesture()
         revision++
     }
@@ -196,6 +218,7 @@ class PerspectiveEditor(
     fun setDetected(detected: List<AshiftLine>) {
         method = Method.AUTO
         lines = detected
+        startLines = lines
         endGesture()
         revision++
     }

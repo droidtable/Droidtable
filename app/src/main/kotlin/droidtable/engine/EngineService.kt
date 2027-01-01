@@ -117,6 +117,8 @@ class EngineService : Service() {
                     retouchLevels = result.retouchLevels
                     fullSize = result.fullSize
                     imageOptions = result.imageOptions
+                    ashiftInput = result.ashiftInput
+                    ashiftPoints = result.ashiftPoints
                 },
             )
         } catch (e: Exception) {
@@ -188,6 +190,8 @@ class EngineService : Service() {
             regionWidth = (request as? RenderRequest)?.regionWidth ?: 0,
             retouchScale = (request as? RenderRequest)?.retouchScale ?: 0,
             embeddedPreview = (request as? RenderRequest)?.embeddedPreview ?: false,
+            ashiftInput = (request as? RenderRequest)?.ashiftInput ?: false,
+            ashiftPriority = (request as? RenderRequest)?.ashiftPriority ?: 0,
         )
         return when {
             request is ExportRequest -> engine.handleExport(work)
@@ -235,6 +239,9 @@ class EngineService : Service() {
             focusOperation = request.focusOperation?.takeUnless { it.isEmpty() },
             focusPriority = request.focusPriority,
             imageOptions = request.imageOptions,
+            ashiftPoints = request.ashiftPoints,
+            ashiftDirection = request.ashiftDirection,
+            ashiftPriority = request.ashiftPriority,
             edits = request.edits?.map {
                 WorkEdit(it.operation ?: "", it.priority, it.params ?: ByteArray(0), it.enabled, it.name, it.blend, it.masks)
             }.orEmpty(),

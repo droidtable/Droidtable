@@ -62,9 +62,13 @@ object EngineProtocol {
      * 24 adds rgb curve and rgb levels (editable) and extends the [PICK_STATS] answer to [PICK_STATS_COUNT] values: the
      * luminance of the box minimum and maximum (rgb curve's "create curve" picker) and the box's per-pixel channel and RGB
      * norm extremes without denoising (rgb levels' "auto" levels, rgblevels.c _auto_levels).
+     * 25 adds rotate and perspective's desktop structure space: the instance's input as desktop's line detection sees it
+     * (RenderRequest.ashiftInput, dd_host_ashift_input: the preview pipe's linear buffer written to the output,
+     * EngineResult.ashiftInput its size) and the map between input fractions and the params' saved lines
+     * (InfoRequest.ashiftPoints/ashiftDirection, dd_host_ashift_points, EngineResult.ashiftPoints).
      * Client and engine ship in one APK, so no negotiation is needed.
      */
-    const val VERSION = 24
+    const val VERSION = 25
 
     /**
      * Whether the engine of this APK can apply mask edits (protocol 8, dd_host_set_module_mask, the
@@ -131,6 +135,11 @@ object EngineProtocol {
     const val MAX_DIMENSION = 32768
     /** The largest side of a zoomed-view render (DD_REGION_MAX_SIDE in droidtable_host.h). */
     const val MAX_REGION_SIDE = 4096
+
+    /** Protocol 25: dd_host_ashift_points' directions and limit (droidtable_host.h). */
+    const val ASHIFT_TO_PARAMS = 0
+    const val ASHIFT_FROM_PARAMS = 1
+    const val ASHIFT_POINTS_MAX = 100
 
     /** Grid sizes the engine accepts for the mask geometry (DD_MASK_GRID_MIN..MAX in droidtable_host.h). */
     val MASK_GEOMETRY_GRIDS = 2..129

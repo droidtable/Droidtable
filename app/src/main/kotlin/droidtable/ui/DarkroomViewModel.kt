@@ -3119,6 +3119,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     }
                     perspectiveEditing = PerspectiveEditing(method, result.bitmap, editor)
                     if (method == PerspectiveEditor.Method.AUTO && editor.lines.isEmpty()) detectPerspectiveStructure(enhance)
+                    else restorePerspectiveLines(m, perspectiveEditing!!)
                 }
                 is DarkroomPreview.Failed -> if (perspectiveEditing === editing) {
                     perspectiveEditing = null
@@ -3139,29 +3140,126 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
         editor.selectMethod(method)
         perspectiveEditing = PerspectiveEditing(method, editing.image, editor)
+        model?.let { restorePerspectiveLines(it, perspectiveEditing!!) }
     }
 
-    /** `_do_get_structure_auto`: LSD line detection and outlier removal on the editor's image, off the main thread. */
+    /**
+     * `_do_get_structure_auto`: LSD line detection and outlier removal, off the main thread, on ashift's input as
+     * desktop's preview pipe feeds it to the detection (linear, with the raw gamma for RAWs; dd_host_ashift_input). If
+     * the engine cannot deliver it, the editor's display-referred image is used as before.
+     */
     private fun detectPerspectiveStructure(enhance: Int) {
         val editing = perspectiveEditing ?: return
         val editor = editing.editor ?: return
         val bitmap = editing.image ?: return
+        val m = model ?: return
         val busy = PerspectiveEditing(PerspectiveEditor.Method.AUTO, bitmap, editor, busy = true)
         perspectiveEditing = busy
         viewModelScope.launch {
+            val input = fetchAshiftInput(m)
             val lines = withContext(Dispatchers.Default) {
-                val w = bitmap.width
-                val h = bitmap.height
-                val argb = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
-                val rgba = AshiftLineDetector.rgbaOf(argb, w, h)
-                // the editor image is display-referred already, so no raw gamma (desktop's is_raw) is applied
-                AshiftLineDetector.structure(rgba, w, h, enhance, false, java.util.Random())
-                    ?.lines?.map { editor.bitmapLineToInput(it, w, h) }
+                if (input != null) {
+                    AshiftLineDetector.structure(input.rgba, input.width, input.height, enhance, m.session.raw, java.util.Random())
+                        ?.lines?.let { PerspectiveStructure(PerspectiveEditor.Method.AUTO, it, input.width, input.height) }
+                        ?.scaledTo(editor.inputWidth, editor.inputHeight)?.lines
+                } else {
+                    val w = bitmap.width
+                    val h = bitmap.height
+                    val argb = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+                    val rgba = AshiftLineDetector.rgbaOf(argb, w, h)
+                    // the editor image is display-referred already, so no raw gamma (desktop's is_raw) is applied
+                    AshiftLineDetector.structure(rgba, w, h, enhance, false, java.util.Random())
+                        ?.lines?.map { editor.bitmapLineToInput(it, w, h) }
+                }
             }
             if (perspectiveEditing !== busy) return@launch
             editor.setDetected(lines.orEmpty())
             if (lines.isNullOrEmpty()) message = DarkroomModel.NOTE_NO_STRUCTURE
             perspectiveEditing = PerspectiveEditing(PerspectiveEditor.Method.AUTO, bitmap, editor)
+        }
+    }
+
+    /** Protocol 25: ashift's input as desktop's line detection sees it, for the perspective editor's edits; null on failure. */
+    private suspend fun fetchAshiftInput(m: DarkroomModel): AshiftInputFile.Input? {
+        val photo = current ?: return null
+        val app = getApplication<Application>()
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        val dataFile = File.createTempFile("ashift", ".bin", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.create(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile), Uri.fromFile(dataFile), 0,
+                    m.perspectiveEditorEdits(), sessionKey = photo.key, workflow = photoWorkflow.value, ashiftInput = true,
+                )
+            } catch (e: Exception) {
+                return null
+            }
+            return try {
+                val result = await(client.render(request))
+                if (result.outcome != EngineOutcome.SUCCESS) null
+                else withContext(Dispatchers.IO) { AshiftInputFile.parse(dataFile.readBytes()) }
+            } catch (e: Exception) {
+                null
+            } finally {
+                SafRequests.close(request)
+            }
+        } finally {
+            baselineFile.delete()
+            dataFile.delete()
+        }
+    }
+
+    /**
+     * Protocol 25: [points] mapped by dd_host_ashift_points in [direction] for the perspective editor's edits: the
+     * mapped pairs (the leading input size dropped), or null on failure.
+     */
+    private suspend fun mapAshiftPoints(m: DarkroomModel, points: FloatArray, direction: Int): FloatArray? {
+        val photo = current ?: return null
+        val app = getApplication<Application>()
+        val baselineFile = File.createTempFile("baseline", ".xmp", previewDirectory)
+        try {
+            baselineFile.writeBytes(m.session.baseline.bytes)
+            val request = try {
+                SafRequests.createInfo(
+                    app.contentResolver, Uri.parse(photo.raw.uri), Uri.fromFile(baselineFile),
+                    sessionKey = photo.key, workflow = photoWorkflow.value, edits = m.perspectiveEditorEdits(),
+                    ashiftPoints = points, ashiftDirection = direction,
+                )
+            } catch (e: Exception) {
+                return null
+            }
+            return try {
+                val result = await(client.sessionInfo(request))
+                result.ashiftPoints?.takeIf { result.outcome == EngineOutcome.SUCCESS && it.size == points.size + 2 }
+                    ?.copyOfRange(2, points.size + 2)
+            } catch (e: Exception) {
+                null
+            } finally {
+                SafRequests.closeInfo(request)
+            }
+        } finally {
+            baselineFile.delete()
+        }
+    }
+
+    /**
+     * `_draw_retrieve_lines_from_params`: when the editor's method has no structure yet, the lines saved in the params
+     * (by desktop or an earlier accept) are mapped into the editor's input and shown.
+     */
+    private fun restorePerspectiveLines(m: DarkroomModel, editing: PerspectiveEditing) {
+        val editor = editing.editor ?: return
+        val method = editor.method
+        if (method == PerspectiveEditor.Method.AUTO || editor.structureEdited) return
+        if (m.perspectiveStructure?.method == method) return
+        val stored = m.savedPerspectivePoints(method) ?: return
+        viewModelScope.launch {
+            val fractions = mapAshiftPoints(m, stored, EngineProtocol.ASHIFT_FROM_PARAMS) ?: return@launch
+            if (perspectiveEditing?.editor !== editor || editor.method != method || editor.structureEdited) return@launch
+            val restored = AshiftSavedLines.restore(method, fractions, editor.inputWidth, editor.inputHeight) ?: return@launch
+            editor.restore(restored)
+            m.restoredPerspective(restored)
+            perspectiveEditing = PerspectiveEditing(method, editing.image, editor)
         }
     }
 
@@ -3175,13 +3273,29 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** The perspective editor's check button: the fitted parameters become one edit, the structure is remembered. */
+    /**
+     * The perspective editor's check button: the fitted parameters become one edit, the structure is remembered, and
+     * edited drawn lines or quad are saved into the params like desktop (mapped to the stored reference by the engine).
+     */
     fun acceptPerspectiveEditor() {
         val m = model ?: return
         val editor = perspectiveEditing?.editor
         perspectiveEditing = null
         if (editor == null) return
-        val outcome = m.acceptPerspectiveEditor(editor)
+        val toSave = editor.structure()?.takeIf { editor.structureEdited }?.let(AshiftSavedLines::pointsToSave)
+        if (toSave == null) {
+            finishPerspectiveAccept(m, m.acceptPerspectiveEditor(editor))
+            return
+        }
+        viewModelScope.launch {
+            val mapped = mapAshiftPoints(m, toSave, EngineProtocol.ASHIFT_TO_PARAMS)
+            if (model !== m) return@launch
+            // without the engine's map the fit is still applied; only the lines stay unsaved
+            finishPerspectiveAccept(m, m.acceptPerspectiveEditor(editor, mapped))
+        }
+    }
+
+    private fun finishPerspectiveAccept(m: DarkroomModel, outcome: EditOutcome) {
         message = if (outcome == EditOutcome.APPLIED) m.takeNotice() else "The perspective cannot be changed for this photo ($outcome)."
         showPanels(m)
         scheduler.request()

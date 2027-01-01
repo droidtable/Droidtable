@@ -2218,6 +2218,224 @@ dd_status dd_host_module_geometry(dd_image_handle image, const char *operation, 
   return geometry_grid(image, operation, priority, grid, out, out_count, error);
 }
 
+/* Desktop's preview pipe for the current history (develop.c dt_dev_process_image_job without a port): the F mipmap
+ * as input with its iscale, a DT_DEV_PIXELPIPE_PREVIEW pipe on the preview develop (which mirrors the pending edits),
+ * synched and dimensioned. ashift.c keeps its structure lines and its line-detection buffer in this pipe's space.
+ * The caller frees it with desktop_preview_pipe_free. */
+static dd_status desktop_preview_pipe(dt_dev_pixelpipe_t *pipe, dt_mipmap_buffer_t *input, dd_error *error)
+{
+  memset(pipe, 0, sizeof(*pipe));
+  dt_mipmap_cache_get(input, active_id, DT_MIPMAP_F, DT_MIPMAP_BLOCKING, 'r');
+  if(!input->buf || !input->width || !input->height)
+  {
+    dt_mipmap_cache_release(input);
+    return result(error, DD_DECODE_FAILED, "Cannot load the preview mipmap");
+  }
+  if(!dt_dev_pixelpipe_init_preview(pipe))
+  {
+    dt_mipmap_cache_release(input);
+    return result(error, DD_MEMORY_FAILED, "Cannot create the desktop preview pipe");
+  }
+  dt_dev_pixelpipe_set_input(pipe, &preview.dev, (float *)input->buf, input->width, input->height, input->iscale);
+  dt_dev_pixelpipe_create_nodes(pipe, &preview.dev);
+  dt_dev_pixelpipe_synch_all(pipe, &preview.dev);
+  dt_dev_pixelpipe_get_dimensions(pipe, &preview.dev, pipe->iwidth, pipe->iheight,
+                                  &pipe->processed_width, &pipe->processed_height);
+  return DD_OK;
+}
+
+static void desktop_preview_pipe_free(dt_dev_pixelpipe_t *pipe, dt_mipmap_buffer_t *input)
+{
+  dt_dev_pixelpipe_cleanup(pipe);
+  dt_mipmap_cache_release(input);
+}
+
+/* The ashift instance [priority] of the preview develop and its piece in [pipe], or NULL. */
+static dt_dev_pixelpipe_iop_t *ashift_piece(dt_dev_pixelpipe_t *pipe, int32_t priority)
+{
+  for(GList *entry = preview.dev.iop; entry; entry = entry->next)
+  {
+    dt_iop_module_t *module = entry->data;
+    if(!strcmp(module->op, "ashift") && module->multi_priority == priority)
+      return dt_dev_distort_get_iop_pipe(&preview.dev, pipe, module);
+  }
+  return NULL;
+}
+
+/* Opens the preview develop and desktop's preview pipe for the ashift calls; on success [piece] is the instance. */
+static dd_status ashift_begin(dd_image_handle image, int32_t priority, dt_dev_pixelpipe_t *pipe,
+                              dt_mipmap_buffer_t *input, dt_dev_pixelpipe_iop_t **piece, dd_error *error)
+{
+  dd_status status = DD_OK;
+  if(lifecycle != READY || !active_id || !image || image != active_handle)
+    return result(error, DD_INVALID_STATE, "Open image handle required for rotate and perspective");
+  if(priority < 0) return result(error, DD_INVALID_ARGUMENT, "The ashift instance needs a priority >= 0");
+  if(!preview.ready) status = create_preview(0, error);
+  if(status == DD_OK) status = desktop_preview_pipe(pipe, input, error);
+  if(status != DD_OK) return status;
+  *piece = ashift_piece(pipe, priority);
+  if(!*piece || (*piece)->buf_in.width < 1 || (*piece)->buf_in.height < 1)
+  {
+    desktop_preview_pipe_free(pipe, input);
+    return result(error, DD_UNSUPPORTED_EDIT, "No such rotate and perspective instance in the preview pipe");
+  }
+  return DD_OK;
+}
+
+dd_status dd_host_ashift_points(dd_image_handle image, int32_t priority, int32_t direction, float *points,
+                                uint32_t count, float dims_out[2], dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(!points || !dims_out || count > DD_ASHIFT_POINTS_MAX
+     || (direction != DD_ASHIFT_TO_PARAMS && direction != DD_ASHIFT_FROM_PARAMS))
+    status = result(error, DD_INVALID_ARGUMENT, "The ashift points need a direction and at most %d points",
+                    DD_ASHIFT_POINTS_MAX);
+  else
+  {
+    dt_dev_pixelpipe_t pipe;
+    dt_mipmap_buffer_t input;
+    dt_dev_pixelpipe_iop_t *piece = NULL;
+    status = ashift_begin(image, priority, &pipe, &input, &piece, error);
+    if(status == DD_OK)
+    {
+      /* the module's input buffer (buf_in; piece->iwidth is the pipe input), where ashift.c's lines live */
+      const float iw = piece->buf_in.width, ih = piece->buf_in.height;
+      dims_out[0] = iw;
+      dims_out[1] = ih;
+      dt_dev_pixelpipe_t *saved_preview_pipe = preview.dev.preview_pipe;
+      preview.dev.preview_pipe = &pipe;
+      gboolean ok;
+      if(direction == DD_ASHIFT_TO_PARAMS)
+      {
+        /* _draw_save_lines_to_params: the lines' ends in the module's input pixels, taken back through the modules
+           before it into the "original image" reference the params store */
+        for(uint32_t k = 0; k < count; k++)
+        {
+          points[2 * k] *= iw;
+          points[2 * k + 1] *= ih;
+        }
+        ok = dt_dev_distort_backtransform_plus(&preview.dev, &pipe, piece->module->iop_order,
+                                               DT_DEV_TRANSFORM_DIR_BACK_EXCL, points, count);
+      }
+      else
+      {
+        /* _draw_retrieve_lines_from_params: the stored ends forward into the module's input, as fractions */
+        ok = dt_dev_distort_transform_plus(&preview.dev, &pipe, piece->module->iop_order,
+                                           DT_DEV_TRANSFORM_DIR_BACK_EXCL, points, count);
+        for(uint32_t k = 0; ok && k < count; k++)
+        {
+          points[2 * k] /= iw;
+          points[2 * k + 1] /= ih;
+        }
+      }
+      preview.dev.preview_pipe = saved_preview_pipe;
+      desktop_preview_pipe_free(&pipe, &input);
+      status = ok ? result(error, DD_OK, "Rotate and perspective points mapped")
+                  : result(error, DD_EXPORT_FAILED, "Cannot map the points through the pipe");
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
+dd_status dd_host_ashift_input(dd_image_handle image, int32_t priority, const char *output, float info_out[5],
+                               dd_error *error)
+{
+  G_LOCK(engine);
+  dd_status status;
+  if(!output || !*output || !info_out)
+    status = result(error, DD_INVALID_ARGUMENT, "The ashift input needs an output path");
+  else
+  {
+    dt_dev_pixelpipe_t pipe;
+    dt_mipmap_buffer_t input;
+    dt_dev_pixelpipe_iop_t *piece = NULL;
+    status = ashift_begin(image, priority, &pipe, &input, &piece, error);
+    if(status == DD_OK)
+    {
+      /* ashift.c process() copies its preview-pipe input (roi_in of the whole image at scale 1) into g->buf for
+         the line detection; here the pipe stops before the instance, so its output is that input */
+      const int want_width = piece->buf_in.width, want_height = piece->buf_in.height;
+      gboolean past = FALSE;
+      for(GList *node = pipe.nodes; node; node = node->next)
+      {
+        dt_dev_pixelpipe_iop_t *p = node->data;
+        if(p == piece) past = TRUE;
+        if(past) p->enabled = FALSE;
+      }
+      dt_dev_pixelpipe_get_dimensions(&pipe, &preview.dev, pipe.iwidth, pipe.iheight,
+                                      &pipe.processed_width, &pipe.processed_height);
+      const int width = pipe.processed_width, height = pipe.processed_height;
+      gboolean failed = width != want_width || height != want_height
+                        || dt_dev_pixelpipe_process_no_gamma(&pipe, &preview.dev, 0, 0, width, height, 1.0f);
+      /* a screen pipe's backbuf is an 8-bit copy; the float output stays in the cache line of the last piece that ran
+         (the ones from the instance on are disabled), keyed by its hash at its position and output roi */
+      const size_t data_size = sizeof(float) * 4 * (size_t)width * height;
+      const float *buffer = NULL;
+      dt_dev_pixelpipe_iop_t *last = NULL;
+      int position = 0, index = 0;
+      for(GList *node = pipe.nodes; node; node = node->next, index++)
+      {
+        dt_dev_pixelpipe_iop_t *p = node->data;
+        if(p == piece) break;
+        if(p->enabled) { last = p; position = index + 1; }
+      }
+      if(!failed && last && last->dsc_out.channels == 4 && last->dsc_out.datatype == TYPE_FLOAT
+         && last->processed_roi_out.width == width && last->processed_roi_out.height == height)
+      {
+        const dt_hash_t hash = dt_dev_pixelpipe_cache_hash(&last->processed_roi_out, &pipe, position);
+        if(dt_dev_pixelpipe_cache_available(&pipe, hash, data_size))
+        {
+          dt_iop_buffer_dsc_t local_dsc = last->dsc_out, *dsc = &local_dsc;
+          void *data = NULL;
+          dt_dev_pixelpipe_cache_get(&pipe, hash, data_size, &data, &dsc, NULL, FALSE);
+          buffer = data;
+        }
+      }
+      if(failed || !buffer)
+        status = result_at(error, DD_EXPORT_FAILED, DD_STAGE_RENDER, 0,
+                           "Cannot compute the rotate and perspective input (%dx%d for %dx%d)", width, height,
+                           want_width, want_height);
+      else
+      {
+        const uint32_t header[4] = { DD_ASHIFT_INPUT_MAGIC, DD_ASHIFT_INPUT_VERSION, (uint32_t)width, (uint32_t)height };
+        gchar *contents = g_try_malloc(sizeof(header) + data_size);
+        const gboolean allocated = contents != NULL;
+        GError *io_error = NULL;
+        gboolean written = FALSE;
+        if(allocated)
+        {
+          memcpy(contents, header, sizeof(header));
+          memcpy(contents + sizeof(header), buffer, data_size);
+          written = g_file_set_contents(output, contents, (gssize)(sizeof(header) + data_size), &io_error);
+        }
+        g_free(contents);
+        if(!written)
+        {
+          status = result_at(error, allocated ? DD_OUTPUT_FAILED : DD_MEMORY_FAILED, DD_STAGE_OUTPUT, 0,
+                             "Cannot write the rotate and perspective input: %s",
+                             io_error ? io_error->message : "out of memory");
+          g_clear_error(&io_error);
+        }
+        else
+        {
+          /* width, height, offsets and scale of desktop's g->buf (buf_x_off, buf_y_off, buf_scale) */
+          info_out[0] = width;
+          info_out[1] = height;
+          info_out[2] = 0.f;
+          info_out[3] = 0.f;
+          info_out[4] = 1.f;
+          status = result(error, DD_OK, "Rotate and perspective input written");
+        }
+      }
+      desktop_preview_pipe_free(&pipe, &input);
+    }
+  }
+  G_UNLOCK(engine);
+  return status;
+}
+
 dd_status dd_host_set_focus(dd_image_handle image, const char *operation, int32_t priority, dd_error *error)
 {
   G_LOCK(engine);
