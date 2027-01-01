@@ -205,4 +205,12 @@ object EngineOutcome {
     const val LOW_MEMORY = "low-memory"
     /** Client side only: the engine service could not be bound. */
     const val UNAVAILABLE = "unavailable"
+
+    /**
+     * The failure text to show: "<outcome>: <message>", or just the message when it is already written for the user
+     * (a sidecar from a newer or older darktable, [droidtable.storage.SidecarVersions]).
+     */
+    fun text(outcome: String?, message: String?): String =
+        if (outcome == NATIVE_ERROR && droidtable.storage.SidecarVersions.isExplanation(message)) message.orEmpty()
+        else "$outcome: $message"
 }

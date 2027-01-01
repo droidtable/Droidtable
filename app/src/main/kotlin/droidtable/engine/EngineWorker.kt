@@ -2,6 +2,7 @@
 package droidtable.engine
 
 import droidtable.storage.BlendParams
+import droidtable.storage.SidecarVersions
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -456,7 +457,7 @@ class EngineWorker(
         applyWorkflow(request)?.let { return it }
         faults.at("open")
         val opened = bridge.open(raw.path, sidecar?.path)
-        if (!opened.ok) return nativeError(id, opened)
+        if (!opened.ok) return openError(id, opened, sidecar?.let { runCatching { it.readBytes() }.getOrNull() })
         // protocol 11: which modules of this image can carry a mask
         val ops = bridge.blendingOps(opened.handle)
         try {
@@ -636,7 +637,7 @@ class EngineWorker(
         val opened = bridge.open(raw.path, sidecar?.path)
         if (!opened.ok) {
             directory.deleteRecursively()
-            return nativeError(id, opened)
+            return openError(id, opened, sidecarBytes)
         }
         val ops = bridge.blendingOps(opened.handle) ?: ""
         return Session(request.sessionKey, name, sidecarBytes, request.workflow, directory, opened.handle, ops).also { session = it }
@@ -690,6 +691,15 @@ class EngineWorker(
     private fun nativeError(id: String, result: NativeResult) = WorkResult(
         id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, result.message,
     )
+
+    /**
+     * A refused open: a sidecar saved by a newer (or an unmigratable older) darktable gets the user-facing
+     * [SidecarVersions] explanation instead of the engine's technical message; status and stage stay for the logs.
+     */
+    private fun openError(id: String, result: NativeResult, sidecar: ByteArray?): WorkResult {
+        val explained = SidecarVersions.describe(result.status, result.message, sidecar) ?: return nativeError(id, result)
+        return WorkResult(id, EngineOutcome.NATIVE_ERROR, result.status, result.stage, result.nativeCode, explained)
+    }
 
     /**
      * Protocol 19: a zoomed view is a session preview of a known preview size, not a mask render, with an ordered

@@ -998,6 +998,14 @@ damaged, and renders again after the extraction is deleted. JVM tests: `EngineWo
 (7), `SafRequestsTest` (2) run; `EngineResourcesTest` (9) needs symbolic links and is
 skipped on this Windows machine.
 
+Sidecars from another darktable (2027-01-01): when the open is refused with status 6
+(unknown module), 7 (module version) or 8 (blend version), `EngineWorker` replaces the
+technical message with a user explanation (`storage/SidecarVersions`): "edited with a
+newer darktable" when the refused item's version is above the engine's (an unknown module
+counts as newer, darktable never drops modules), "older darktable, cannot convert yet" when
+below. The outcome stays `native-error` and status/stage are unchanged; the UI shows the
+explanation without the outcome prefix (`EngineOutcome.text`). Found on a sidecar written by
+a darktable newer than 5.6.2 (blend version 15, demosaic v8, spektrafilm in the order list).
 Open for later steps: a request timeout for a hung (not dead) engine, memory
 limits, and full-resolution renders. The x86 engine regression for the fork change
 is **not confirmed**: `Test-EngineHostAdapter.ps1` failed twice for reasons that look

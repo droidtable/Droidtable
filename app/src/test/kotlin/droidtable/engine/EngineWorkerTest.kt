@@ -7,6 +7,8 @@ import droidtable.storage.MaskForm
 import droidtable.storage.MaskPoints
 import droidtable.storage.MaskType
 import droidtable.storage.Masks
+import droidtable.storage.SidecarVersions
+import droidtable.storage.SidecarVersionsTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,7 @@ class EngineWorkerTest {
     private class FakeBridge : NativeBridge {
         var initializeStatus = 0
         var openStatus = 0
+        var openMessage: String? = null
         var renderStatus = 0
         var setParamsStatus = 0
         val enabledStates = mutableListOf<Boolean>()
@@ -72,7 +75,8 @@ class EngineWorkerTest {
             openedWithoutSidecar = sidecar == null
             stagedName = File(raw).name
             if (sidecar != null) assertEquals(File(raw).name + ".xmp", File(sidecar).name)
-            return result(openStatus, 6, handle = 7)
+            val r = result(openStatus, 6, handle = 7)
+            return openMessage?.let { NativeResult(r.status, r.stage, r.nativeCode, it, r.handle) } ?: r
         }
 
         override fun render(handle: Long, output: String, maxDimension: Int): NativeResult {
@@ -625,6 +629,24 @@ class EngineWorkerTest {
         assertFalse(bridge.calls.any { it.startsWith("render") })
         assertTrue(staging.listFiles()!!.isEmpty())
         assertFalse(unusable)
+    }
+
+    @Test
+    fun aSidecarFromANewerDarktableGetsTheUserExplanation() {
+        bridge.openStatus = SidecarVersions.STATUS_BLEND_VERSION
+        bridge.openMessage = "History 0 (rawprepare): unsupported blend version"
+        val xmp = SidecarVersionsTest.xmp(blend = 15)
+        // a one-shot request and a session open both explain it; outcome and status stay for the logs
+        listOf(request(sidecar = xmp), request("s", session = "img", sidecar = xmp)).forEach { r ->
+            val result = worker.handle(r)
+            assertEquals(EngineOutcome.NATIVE_ERROR, result.outcome)
+            assertEquals(SidecarVersions.STATUS_BLEND_VERSION, result.status)
+            assertEquals(SidecarVersions.NEWER_MESSAGE, result.message)
+        }
+        // another failure keeps the engine's message
+        bridge.openMessage = null
+        bridge.openStatus = 9
+        assertEquals("native failure 9", worker.handle(request("x", sidecar = xmp)).message)
     }
 
     @Test

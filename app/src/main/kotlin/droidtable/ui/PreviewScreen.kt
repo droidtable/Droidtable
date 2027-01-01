@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import droidtable.engine.EngineOutcome
 
 /** Pick a RAW and its XMP sidecar, render a preview with the native engine and show it. */
 @Composable
@@ -77,7 +78,7 @@ fun PreviewScreen(model: PreviewViewModel) {
                         Text("${state.bitmap.width} × ${state.bitmap.height} px, ${state.millis} ms")
                     }
                     is PreviewState.Failed -> Text(
-                        "${state.outcome}: ${state.message}", color = MaterialTheme.colorScheme.error,
+                        EngineOutcome.text(state.outcome, state.message), color = MaterialTheme.colorScheme.error,
                     )
                 }
             }

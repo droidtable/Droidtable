@@ -2216,7 +2216,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val outcome = m.set(pick.fieldId, value, pick.instance)
                     message = if (outcome == EditOutcome.APPLIED) null else "The auto value could not be applied ($outcome)."
                 } else {
-                    message = "The auto computation failed: ${result.outcome}: ${result.message}"
+                    message = "The auto computation failed: ${EngineOutcome.text(result.outcome, result.message)}"
                 }
                 showPanels(m)
                 scheduler.request()
@@ -2315,7 +2315,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = if (outcome == null || outcome == EditOutcome.APPLIED) RgbPicks.notice(m, pick)
                         else "The picked value could not be applied ($outcome)."
                 } else {
-                    message = "The measurement failed: ${result.outcome}: ${result.message}"
+                    message = "The measurement failed: ${EngineOutcome.text(result.outcome, result.message)}"
                 }
                 showPanels(m)
                 scheduler.request()
@@ -2380,7 +2380,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val outcome = m.filmicApplyPick(pick.fieldId, which, stats)
                     message = if (outcome == EditOutcome.APPLIED) null else "The picked value could not be applied ($outcome)."
                 } else {
-                    message = "The measurement failed: ${result.outcome}: ${result.message}"
+                    message = "The measurement failed: ${EngineOutcome.text(result.outcome, result.message)}"
                 }
                 showPanels(m)
                 scheduler.request()
@@ -2418,7 +2418,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     message = if (outcome == EditOutcome.APPLIED) null else "Filmic rgb cannot be switched on for this photo ($outcome)."
                 } else {
                     m.filmicSearchable = false
-                    message = "The filmic rgb defaults failed: ${result.outcome}: ${result.message}"
+                    message = "The filmic rgb defaults failed: ${EngineOutcome.text(result.outcome, result.message)}"
                 }
                 showPanels(m)
                 scheduler.request()
@@ -2450,7 +2450,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         try {
             val result = await(client.sessionInfo(request))
             if (result.outcome == EngineOutcome.SUCCESS && !result.autoValue.isNaN()) return result.autoValue
-            message = "The measurement failed: ${result.outcome}: ${result.message}"
+            message = "The measurement failed: ${EngineOutcome.text(result.outcome, result.message)}"
             return null
         } finally {
             SafRequests.closeInfo(request)
@@ -2533,7 +2533,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
                         ?.let(MaskMapping::fromEngine)
                     if (mapping == null) {
-                        message = "The mask editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        message = "The mask editor cannot map this photo: ${EngineOutcome.text(result.outcome, result.message)}"
                         return@launch
                     }
                     editor.space = mapping.space
@@ -2627,7 +2627,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
                         ?.let(MaskMapping::fromEngine)
                     if (mapping == null) {
-                        message = "The retouch editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        message = "The retouch editor cannot map this photo: ${EngineOutcome.text(result.outcome, result.message)}"
                         return@launch
                     }
                     mapping to FocusFrame.fromEngine(result.focusFrame)?.takeUnless { it.isWholeImage }
@@ -2671,7 +2671,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             try {
                 val result = await(client.render(request))
                 if (result.outcome != EngineOutcome.SUCCESS) {
-                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    message = "The preview failed: ${EngineOutcome.text(result.outcome, result.message)}"
                     return null
                 }
                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) } ?: return null
@@ -2747,7 +2747,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                     val mapping = result.maskGeometry?.takeIf { result.outcome == EngineOutcome.SUCCESS }
                         ?.let(MaskMapping::fromEngine)
                     if (mapping == null) {
-                        message = "The graduated density editor cannot map this photo: ${result.outcome}: ${result.message}"
+                        message = "The graduated density editor cannot map this photo: ${EngineOutcome.text(result.outcome, result.message)}"
                         return@launch
                     }
                     editor.space = mapping.space
@@ -2817,7 +2817,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 currentCoroutineContext().ensureActive() // toggled off or the line changed meanwhile
                 if (graduatedndEditing !== editing) return
                 if (result.outcome != EngineOutcome.SUCCESS) {
-                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    message = "The preview failed: ${EngineOutcome.text(result.outcome, result.message)}"
                     return
                 }
                 graduatedndPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
@@ -2864,7 +2864,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 currentCoroutineContext().ensureActive() // the curve changed meanwhile
                 if (denoiseEditing !== editing) return
                 if (result.outcome != EngineOutcome.SUCCESS) {
-                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    message = "The preview failed: ${EngineOutcome.text(result.outcome, result.message)}"
                     return
                 }
                 denoisePreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
@@ -2923,7 +2923,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 currentCoroutineContext().ensureActive() // toggled off or the forms changed meanwhile
                 if (retouchEditing !== editing) return
                 if (result.outcome != EngineOutcome.SUCCESS) {
-                    message = "The preview failed: ${result.outcome}: ${result.message}"
+                    message = "The preview failed: ${EngineOutcome.text(result.outcome, result.message)}"
                     return
                 }
                 retouchPreview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(pngFile.path) }?.also {
@@ -3057,7 +3057,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         try {
             val result = await(client.render(request))
             if (result.outcome != EngineOutcome.SUCCESS) {
-                message = "The mask preview failed: ${result.outcome}: ${result.message}"
+                message = "The mask preview failed: ${EngineOutcome.text(result.outcome, result.message)}"
                 return null
             }
             // a plain mask render is the mask as gray: tint it into the yellow overlay (alpha = mask); the
@@ -3347,7 +3347,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 SafRequests.close(request)
             }
             if (result.outcome == EngineOutcome.SUCCESS) EngineExport.Done(result.outputName ?: "")
-            else EngineExport.Failed("${result.outcome}: ${result.message}")
+            else EngineExport.Failed(EngineOutcome.text(result.outcome, result.message))
         }, writer)
         viewModelScope.launch {
             val text = withContext(Dispatchers.IO) {
@@ -3398,7 +3398,7 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
         }
         try {
             val result = await(client.render(request))
-            if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed("${result.outcome}: ${result.message}")
+            if (result.outcome != EngineOutcome.SUCCESS) return DarkroomPreview.Failed(EngineOutcome.text(result.outcome, result.message))
             // protocol 11: adopt the engine's blending-capable operations (IOP_FLAGS_SUPPORTS_BLENDING),
             // which drive the mask buttons; null on an older engine keeps the hardcoded fallback
             result.blendingOperations?.let { ops ->
