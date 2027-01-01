@@ -446,3 +446,11 @@ rawprepare, demosaic, colorin and colorout become editable (`editable_modules_ex
 method list, monochrome/sRaw/gain maps for rawprepare, colorin's image-specific input profiles). It runs the modules'
 own `reload_defaults` and includes `common/colormatrices.c` exactly as colorin.c does, so the enhanced, vendor and
 alternate color matrix entries are darktable's. Proof `tools\Test-HostDefaultModules.ps1` on the Windows host.
+
+## Rotate and perspective's structure space (dd.58, 2027-01-01)
+
+Adapter-only revision: tag `droidtable-5.6.2-dd.58` points at the same fork commit as dd.53 to dd.57 (`1ffa33afc4`),
+created locally and not pushed (pin status "unpublished"). The host adds `dd_host_ashift_points` and
+`dd_host_ashift_input` (protocol 25), which build desktop's preview pipe (F mipmap, PREVIEW type) to map rotate and
+perspective's saved lines and to deliver its line-detection buffer (`native/host/README.md`). Proof
+`tools\Test-HostAshiftStructure.ps1` on the Windows host. Push the tag and pin it as published after the owner's phone check.

@@ -161,7 +161,8 @@ tests green on the release build, the owner's phone check passed, and the compli
   show their previews). Owner decision 2026-12-27: no RAW render for small embedded previews and no "use raw file
   instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
 - [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".
-- [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective".
+- [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective". Lens defaults,
+  saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58); the rest of the list stays open.
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
   that list stays visible in the preview and which modules are still wanted ("every module can be added",
   owner decision 2026-10-29; the scene-referred scope applies, see Decisions).
@@ -534,12 +535,18 @@ full-screen perspective editor) are done and the owner's check passed 2026-12-10
 detection are Kotlin ports of `ashift.c`/`ashift_lsd.c` checked against golden values from desktop's C compiled
 verbatim (`AshiftFitTest`, `AshiftGeometryTest`). Fix these, then strike them:
 
-- [ ] Lens model defaults: desktop sets `f_length`/`crop_factor` from EXIF; the app writes 28 mm / 1 (needs an EXIF
-  reader or an engine query).
-- [ ] Drawn lines are not saved: desktop writes `last_drawn_lines`/`last_quad_lines` in its preview pipe's coordinates;
-  the app leaves those bytes untouched and forgets its structure when the photo closes.
-- [ ] Automatic structure runs on the editor's display-referred render instead of ashift's linear input buffer (needs
-  an engine call returning that buffer); detected lines can differ.
+- [x] Lens model defaults: desktop sets `f_length`/`crop_factor` from EXIF. Fixed 2027-01-01: a photo without ashift in
+  its history takes the engine's `reload_defaults` (dd_host_module_defaults) as the absent module's params after the
+  first preview (`DarkroomModel.wantsAshiftDefaults`/`adoptAshiftDefaults`).
+- [x] Drawn lines are saved: fixed 2027-01-01 (protocol 25, engine dd.58). Edited drawn lines and quad go into
+  `last_drawn_lines`/`last_quad_lines` on the editor's accept and are restored when their structure button opens, like
+  `_draw_save_lines_to_params`/`_draw_retrieve_lines_from_params`. The engine maps between the editor's input fractions
+  and desktop's stored reference on desktop's own preview pipe (F mipmap, PREVIEW type; `dd_host_ashift_points`).
+  Desktop saves on every release (one history item each); the app saves once per accept.
+- [x] Automatic structure runs on ashift's linear input buffer: fixed 2027-01-01 (protocol 25, dd.58). The engine
+  writes the preview pipe's ashift input (desktop's `g->buf`, `dd_host_ashift_input`) and the app runs its LSD port on
+  it with the raw gamma; without the engine buffer it falls back to the display render.
+  Host proof `tools/Test-HostAshiftStructure.ps1` ALL PASS (sample1, 8136 with lens).
 - [ ] LSD port details: desktop's `exit()` paths, uninitialised reads, multithreaded grid sums, `rand()` vs
   `java.util.Random`, fast-math differences.
 - [ ] Rotation slider sign and units (desktop shows -param, with units), log slider curves (focal length, aspect adjust).

@@ -1042,3 +1042,28 @@ gamut clipping sRGB, input profile sRGB, export profile Adobe RGB, step by step 
 the opened sidecar plus exactly those edits (XMP oracle, no blending), every preview except the export-only colorout
 step changes pixels and is pixel-identical to darktable-cli reloading the candidate, desktop's export with the
 candidate's own profile differs from the same export forced to sRGB, the repeat is unchanged and the HQ render matches.
+
+## Rotate and perspective's structure space (dd_host_ashift_points / dd_host_ashift_input, dd.58, protocol 25, 2027-01-01)
+
+ashift.c keeps its structure lines and its line-detection buffer in the darkroom's PREVIEW pipe: the F mipmap
+(1440 x 900 box unless `highres_preview_mip`) processed whole at scale 1. The engine's own preview runs on the full-size
+mipmap, so both calls build desktop's preview pipe for the current history instead (`desktop_preview_pipe`: the F
+mipmap with its iscale, `dt_dev_pixelpipe_init_preview`, nodes on the preview develop, which mirrors the pending edits,
+synched and dimensioned), and free it afterwards; the engine's preview and its cache are untouched.
+
+- `dd_host_ashift_points(image, priority, direction, points, count, dims)`: `DD_ASHIFT_TO_PARAMS` maps (x, y) fractions
+  of the instance's input buffer (`piece->buf_in`; `piece->iwidth` is the pipe input) to the "original image" reference
+  of `last_drawn_lines`/`last_quad_lines` with `dt_dev_distort_backtransform_plus(..., DT_DEV_TRANSFORM_DIR_BACK_EXCL)`
+  at the instance's iop_order, exactly `_draw_save_lines_to_params`; `DD_ASHIFT_FROM_PARAMS` is
+  `_draw_retrieve_lines_from_params` (`dt_dev_distort_transform_plus`, same direction), back to fractions. At most
+  `DD_ASHIFT_POINTS_MAX` (100) points.
+- `dd_host_ashift_input(image, priority, output, info)`: the pipe runs with the instance and everything after it
+  disabled, so its output is ashift's input (linear camera RGB before colorin), what `process()` copies into `g->buf`.
+  A screen pipe's `backbuf` is an 8-bit copy, so the float buffer is taken from the cache line of the last piece that
+  ran (its hash at its position and `processed_roi_out`). The file is "DDAI" (magic), version 1, width, height as u32,
+  then width * height RGBA floats; `info` is width, height, x/y offset (0) and scale (1), desktop's `buf_*`.
+
+Probe: `DD_PROBE_ASHIFT=priority:x,y,...` writes `ashift-points.txt`, `ashift-input.bin`/`.txt` and, with previews, a
+preview after the calls. Proof `tools/Test-HostAshiftStructure.ps1` (sample1, 8136 with lens): input inside the F box,
+TO/FROM round trip below 0.002 px, for rawprepare-only histories a pure crop shift, a valid input file of the input's
+size, and the next preview byte-identical.
