@@ -1038,7 +1038,7 @@ internal fun MaskCanvas(
                                 }
                                 when (outcome) {
                                     null -> {
-                                        // long press: remove the corner/node, or insert a corner on the segment
+                                        // long press: remove the corner/node, or insert a corner/node on the segment
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         if (point.part == MaskEditor.PointPart.CORNER) {
                                             if (!editor.deletePoint(point.index)) confirmDelete = editor.selectedId
@@ -1052,7 +1052,15 @@ internal fun MaskCanvas(
                                     }
                                     else -> {
                                         if (point.part == MaskEditor.PointPart.CORNER) editor.selectPoint(point.index)
-                                        kind = GestureKind.POINT
+                                        if (point.part == MaskEditor.PointPart.SEGMENT && editor.segmentDragMovesShape) {
+                                            // a brush stroke: the segment is only for the long press, a drag moves the shape
+                                            dragHit = editor.hitAt(mx, my, tol)
+                                            dragStart = mx to my
+                                            last = mx to my
+                                            kind = GestureKind.SHAPE
+                                        } else {
+                                            kind = GestureKind.POINT
+                                        }
                                     }
                                 }
                             } else {

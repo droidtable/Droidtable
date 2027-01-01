@@ -907,7 +907,8 @@ the first corner, 3-corner minimum, undo corner, cancel), desktop's combine defa
 UNION, brushes SUM), touch priority (selected corner's handles, corners, feather dot, segments; sharp corners have no
 handles), corner drag/handle drag (LINKED keeps angle and length ratio)/per-corner feather/segment drag, smooth↔sharp
 and reset curve, long-press delete (paths keep 3 corners, brushes 2 nodes; the caller asks about the whole form),
-long-press insert (border = neighbours' mean), brush strokes (simplification, size/hardness/opacity, pressure, dot,
+long-press insert (border = neighbours' mean; on a brush segment a node interpolated like brush.c, the stroke's drag
+still moving the form), brush strokes (simplification, size/hardness/opacity, pressure, dot,
 cancel) and the editor's undo/redo (one step per change, blend restored, redo cleared). `MaskGeometryTest` checks
 path.c's per-corner feather outline (outer side only, smoothstep between corners, none below 3 corners) and brush.c's
 stroke ribbon; `BrushSettingsTest` the pressure/smoothing preferences. Full JVM run: **1013 tests**, 0 failures besides

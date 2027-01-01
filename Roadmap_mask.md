@@ -480,7 +480,10 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    the owner 2026-11-25); when fewer than 3 corners would remain, a confirm
    offers to delete the whole form, as desktop removes the form then
    (`path.c` 2275-2310). Long-press on a segment inserts a corner there
-   (desktop ctrl+click), the inserted corner is selected. Hit priority: selected corner's handles > corners > feather dots >
+   (desktop ctrl+click), the inserted corner is selected. The same long-press on a
+   brush segment inserts a node (brush.c ctrl+click: border, hardness and density
+   interpolated at the segment position); a drag on a brush stroke still moves the
+   whole form. Hit priority: selected corner's handles > corners > feather dots >
    segment > inside > other forms, with 48 dp touch targets and nearest-wins on
    overlap. The existing whole-form feather/opacity sliders stay.
 4. **Precision aids** (both tools): a loupe (magnified inset in the corner

@@ -988,12 +988,33 @@ class MaskEditor(
         if (path.isNotEmpty() && sp != null && sp in path.indices) {
             cornerFeather(sp)?.let { (fx, fy) -> if (space.distance(fx, fy, x, y) <= tol) return PointHit(PointPart.FEATHER, sp) }
         }
-        if (path.isNotEmpty()) segmentAt(x, y, tol)?.let { return PointHit(PointPart.SEGMENT, it) }
+        segmentAt(x, y, tol)?.let { return PointHit(PointPart.SEGMENT, it) }
         return null
     }
 
-    /** The selected path's segment (corner k to k+1) within [tol] of ([x], [y]), the nearest one, or null. */
+    /**
+     * Whether a drag on a [PointPart.SEGMENT] of the selected form moves the whole form instead of the segment: a
+     * brush's segments are grabbed only for the long-press node insert, a drag keeps moving the stroke.
+     */
+    val segmentDragMovesShape: Boolean get() = selectedForm()?.points?.firstOrNull() is BrushPoint
+
+    /**
+     * The selected path's segment (corner k to k+1, closed) or brush's segment (node k to k+1, open) within [tol] of
+     * ([x], [y]), the nearest one, or null. On a brush only touches that [hitAt] reads as [Hit.MOVE] count, so the
+     * feather outline keeps its grab.
+     */
     fun segmentAt(x: Float, y: Float, tol: Float): Int? {
+        val brush = selectedBrushPoints()
+        if (brush.size >= 2) {
+            if (hitAt(x, y, tol) != Hit.MOVE) return null
+            var best: Int? = null
+            var bestD = Float.MAX_VALUE
+            for (k in 0 until brush.size - 1) {
+                val d = polylineDistance(MaskOutlines.bezier(listOf(brush[k], brush[k + 1]), closed = false), x, y)
+                if (d <= tol && d < bestD) { best = k; bestD = d }
+            }
+            return best
+        }
         val path = selectedPathPoints()
         if (path.size < 2) return null
         var best: Int? = null
@@ -1111,9 +1132,11 @@ class MaskEditor(
 
     /**
      * Inserts a smooth corner at ([x], [y]) after corner [segment] (desktop's ctrl+click on a segment), its border
-     * the mean of the two neighbours'; the new corner is selected and its index returned.
+     * the mean of the two neighbours' — on a brush a node via [insertBrushNode]; the new corner is selected and its
+     * index returned.
      */
     fun insertCorner(segment: Int, x: Float, y: Float): Int {
+        if (selectedBrushPoints().isNotEmpty()) return insertBrushNode(segment, x, y)
         val path = selectedPathPoints()
         if (segment !in path.indices) return -1
         val left = path[segment]
@@ -1127,6 +1150,55 @@ class MaskEditor(
         editPoints { pts -> reinit(pts.toMutableList().apply { add(segment + 1, p) }) }
         selectedPoint = segment + 1
         return segment + 1
+    }
+
+    /**
+     * Inserts a node at ([x], [y]) after brush node [segment] (desktop's ctrl+click on a brush segment, brush.c
+     * button_pressed): border, hardness and density interpolated at the segment position t, then the controls are
+     * re-initialised; the new node is selected and its index returned, -1 on the last node or an invalid index.
+     */
+    private fun insertBrushNode(segment: Int, x: Float, y: Float): Int {
+        val nodes = selectedBrushPoints()
+        if (segment !in 0 until nodes.size - 1) return -1
+        val t = brushPositionInSegment(nodes, segment, x, y)
+        val a = nodes[segment]
+        val b = nodes[segment + 1]
+        fun mix(u: Float, v: Float) = u * (1f - t) + v * t
+        val p = BrushPoint(
+            x, y, -1f, -1f, -1f, -1f,
+            mix(a.borderX, b.borderX), mix(a.borderY, b.borderY), mix(a.density, b.density), mix(a.hardness, b.hardness),
+            MaskPointState.NORMAL,
+        )
+        editPoints { pts -> reinit(pts.toMutableList().apply { add(segment + 1, p) }) }
+        selectedPoint = segment + 1
+        return segment + 1
+    }
+
+    /**
+     * brush.c `_brush_get_position_in_segment`, verbatim: the t (steps of 0.01) of the cubic Bézier through the
+     * corners of nodes k..k+3 (clamped at the last node) nearest to ([x], [y]), in unscaled mask coordinates.
+     */
+    private fun brushPositionInSegment(nodes: List<BrushPoint>, k: Int, x: Float, y: Float): Float {
+        val last = nodes.size - 1
+        val p0 = nodes[k]
+        val p1 = nodes[minOf(k + 1, last)]
+        val p2 = nodes[minOf(k + 2, last)]
+        val p3 = nodes[minOf(k + 3, last)]
+        var tmin = 0f
+        var dmin = Float.MAX_VALUE
+        for (i in 0..100) {
+            val t = i / 100.0f
+            val ti = 1.0f - t
+            val a = ti * ti * ti
+            val b = 3.0f * t * ti * ti
+            val c = 3.0f * (t * t) * ti
+            val d = t * t * t
+            val sx = p0.cornerX * a + p1.cornerX * b + p2.cornerX * c + p3.cornerX * d
+            val sy = p0.cornerY * a + p1.cornerY * b + p2.cornerY * c + p3.cornerY * d
+            val dist = (x - sx) * (x - sx) + (y - sy) * (y - sy)
+            if (dist < dmin) { dmin = dist; tmin = t }
+        }
+        return tmin
     }
 
     // ---- brush painting (brush.c) -------------------------------------------------------

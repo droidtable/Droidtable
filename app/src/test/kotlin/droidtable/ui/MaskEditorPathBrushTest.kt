@@ -230,6 +230,42 @@ class MaskEditorPathBrushTest {
         assertNotEquals(-1f, pts[1].ctrl1X)
     }
 
+    @Test
+    fun longPressOnABrushSegmentInsertsAnInterpolatedNode() {
+        val e = editor()
+        val nodes = MaskCurves.initBrushControls(listOf(
+            BrushPoint(0.2f, 0.5f, -1f, -1f, -1f, -1f, 0.02f, 0.02f, 1f, 0.2f, MaskPointState.NORMAL),
+            BrushPoint(0.6f, 0.5f, -1f, -1f, -1f, -1f, 0.06f, 0.06f, 1f, 1.0f, MaskPointState.NORMAL),
+        ))
+        val id = e.addShape(MaskType.BRUSH, nodes)
+        val tol = 0.01f
+        // on the stroke: a segment (the long-press target), whose drag still moves the whole stroke
+        assertEquals(MaskEditor.PointHit(MaskEditor.PointPart.SEGMENT, 0), e.pointHitAt(0.5f, 0.5f, tol))
+        assertTrue(e.segmentDragMovesShape)
+        // the feather outline keeps its grab
+        assertEquals(MaskEditor.Hit.FEATHER, e.hitAt(0.3f, 0.52f, tol))
+        assertNull(e.pointHitAt(0.3f, 0.52f, tol))
+        // no segment after the last node
+        assertEquals(-1, e.insertCorner(1, 0.7f, 0.5f))
+        // brush.c: t on the Bézier through the corners of nodes 0,1,1,1 — 0.2 + 0.4 * (1 - (1 - t)^3) = 0.5 -> t 0.37
+        assertEquals(1, e.insertCorner(0, 0.5f, 0.5f))
+        assertEquals(1, e.selectedPoint)
+        val pts = e.brush(id)
+        assertEquals(3, pts.size)
+        assertEquals(0.5f, pts[1].cornerX, 0f)
+        assertEquals(0.02f * 0.63f + 0.06f * 0.37f, pts[1].borderX, 1e-6f)
+        assertEquals(0.2f * 0.63f + 1.0f * 0.37f, pts[1].hardness, 1e-6f)
+        assertEquals(1f, pts[1].density, 1e-6f)
+        assertEquals(MaskCurves.initBrushControls(pts), pts)
+    }
+
+    @Test
+    fun pathSegmentDragsMoveTheSegment() {
+        val e = editor()
+        drawSquare(e)
+        assertFalse(e.segmentDragMovesShape)
+    }
+
     // ---- brush ----------------------------------------------------------------------
 
     @Test
