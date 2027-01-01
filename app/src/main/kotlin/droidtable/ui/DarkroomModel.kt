@@ -178,6 +178,21 @@ class DarkroomModel(val session: EditSession) {
     /** Whether the view model has asked for [imageOptions] for this photo (once per opened photo). */
     var imageOptionsRequested: Boolean = false
 
+    /**
+     * Whether rotate and perspective needs this photo's defaults from the engine: the history has no ashift instance,
+     * so desktop's `reload_defaults` would take the focal length and crop factor from EXIF (ashift.c) instead of the
+     * image-independent 28 mm / 1 of [ModuleLayouts.defaultParams].
+     */
+    fun wantsAshiftDefaults(): Boolean =
+        session.instancePriorities(ASHIFT_OPERATION).isEmpty() && ASHIFT_OPERATION !in session.absentDefaults
+
+    /** Adopts the engine's ashift defaults for this photo (dd_host_module_defaults); false when they do not fit. */
+    fun adoptAshiftDefaults(defaults: ByteArray): Boolean {
+        if (defaults.size != ModuleLayouts.ASHIFT_SIZE || !wantsAshiftDefaults()) return false
+        session.absentDefaults = session.absentDefaults + (ASHIFT_OPERATION to defaults.copyOf())
+        return true
+    }
+
     private val selectedPages = HashMap<String, String>()
     private var ccState: ColorCalibration.GuiState? = null
 

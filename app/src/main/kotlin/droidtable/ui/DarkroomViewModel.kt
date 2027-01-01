@@ -3408,6 +3408,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
             if (!m.imageOptionsRequested) {
                 m.imageOptionsRequested = true
                 viewModelScope.launch { fetchImageOptions(m) }
+                // rotate and perspective absent from the history: its EXIF focal length and crop factor, like desktop
+                if (m.wantsAshiftDefaults()) viewModelScope.launch {
+                    val defaults = fetchModuleDefaults(m, "ashift") ?: return@launch
+                    if (model === m && m.adoptAshiftDefaults(defaults)) showPanels(m)
+                }
             }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
             // the 1:1 width of what this preview shows (a crop changes it); mask previews return none

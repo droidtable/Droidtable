@@ -540,6 +540,29 @@ class DarkroomModelTest {
             .putFloat(form.source[0]).putFloat(form.source[1]).array()),
     )
 
+    @Test
+    fun anAbsentRotateAndPerspectiveTakesTheEnginesExifDefaults() {
+        val m = model()
+        assertTrue(m.wantsAshiftDefaults())
+        // the engine's reload_defaults for this photo: 50 mm on a 1.5 crop sensor instead of 28 mm / 1
+        val engine = ModuleLayouts.write(ModuleLayouts.ASHIFT_CROP_FACTOR,
+            ModuleLayouts.write(ModuleLayouts.ASHIFT_F_LENGTH, ModuleLayouts.defaultParams("ashift", true)!!, 50f), 1.5f)
+        assertFalse(m.adoptAshiftDefaults(ByteArray(12))) // wrong size
+        assertTrue(m.adoptAshiftDefaults(engine))
+        assertFalse(m.wantsAshiftDefaults())
+        assertEquals(50f, m.session.value(ModuleLayouts.ASHIFT_F_LENGTH, 0)!!, 0f)
+        assertEquals(1.5f, m.session.value(ModuleLayouts.ASHIFT_CROP_FACTOR, 0)!!, 0f)
+        // the first edit starts from them, so the saved params carry the EXIF lens
+        assertEquals(EditOutcome.APPLIED, m.session.set(ModuleLayouts.ASHIFT_ROTATION, 1f))
+        val params = m.session.edits.single { it.operation == "ashift" }.params
+        assertEquals(50f, ModuleLayouts.read(ModuleLayouts.ASHIFT_F_LENGTH, params), 0f)
+        // a photo whose history has rotate and perspective keeps its own params
+        val inHistory = model(listOf(TestXmp.exposureItem(0.5f),
+            TestXmp.Item("ashift", 0, XmpCanonical.hex(ModuleLayouts.defaultParams("ashift", true)!!), modversion = 5)))
+        assertFalse(inHistory.wantsAshiftDefaults())
+        assertFalse(inHistory.adoptAshiftDefaults(engine))
+    }
+
     private fun blendlessModel() = model(listOf(
         TestXmp.Item("exposure", 0, TestXmp.exposureParams, blend = ModuleLayouts.DEFAULT_BLEND_HEX, modversion = 7),
     ))
