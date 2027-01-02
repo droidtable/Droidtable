@@ -62,6 +62,7 @@ import droidtable.storage.SafPhotoFolder
 import droidtable.storage.InstanceState
 import droidtable.storage.Masks
 import droidtable.storage.ModuleLayouts
+import droidtable.diagnostics.Diagnostics
 import droidtable.storage.OpenResult
 import droidtable.storage.PhotoLabels
 import droidtable.storage.SaveResult
@@ -3524,8 +3525,11 @@ class DarkroomViewModel(application: Application) : AndroidViewModel(application
                 viewModelScope.launch { fetchImageOptions(m) }
                 // rotate and perspective absent from the history: its EXIF focal length and crop factor, like desktop
                 if (m.wantsAshiftDefaults()) viewModelScope.launch {
-                    val defaults = fetchModuleDefaults(m, "ashift") ?: return@launch
-                    if (model === m && m.adoptAshiftDefaults(defaults)) showPanels(m)
+                    val defaults = fetchModuleDefaults(m, "ashift")
+                    val adopted = defaults != null && model === m && m.adoptAshiftDefaults(defaults)
+                    Diagnostics.record("ashift-defaults", if (defaults == null) "no engine answer" else "adopted=$adopted " +
+                        "f=${ModuleLayouts.read(ModuleLayouts.ASHIFT_F_LENGTH, defaults)} crop=${ModuleLayouts.read(ModuleLayouts.ASHIFT_CROP_FACTOR, defaults)}")
+                    if (adopted) showPanels(m)
                 }
             }
             val bitmap = BitmapFactory.decodeFile(previewFile.path) ?: return DarkroomPreview.Failed("The engine wrote no readable preview")
