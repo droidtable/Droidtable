@@ -260,18 +260,16 @@ class MaskEditorPathBrushTest {
     }
 
     @Test
-    fun aFinishedStrokeIsSelectedAndOnlyTheMaskEditorKeepsPainting() {
+    fun aFinishedStrokeIsSelectedAndTheBrushTurnsOff() {
         val e = editor()
         e.beginStroke(0.1f, 0.1f, 1f)
         e.addStrokeSample(0.3f, 0.2f, 1f)
         val id = e.finishStroke(BrushPressure.OFF, BrushSmoothing.MEDIUM)
         assertTrue(id > 0)
         assertEquals(id, e.selectedId)
-        // retouch: edit the new stroke; mask editor: keep the brush
-        assertNull(MaskEditor.toolAfterStroke(id, continuousBrush = false))
-        assertEquals(MaskType.BRUSH, MaskEditor.toolAfterStroke(id, continuousBrush = true))
-        // no stroke added (a cancelled or too short one): the brush stays on
-        assertEquals(MaskType.BRUSH, MaskEditor.toolAfterStroke(-1, continuousBrush = false))
+        // both editors: the new stroke is selected for editing; no stroke added (cancelled or too short): the brush stays
+        assertNull(MaskEditor.toolAfterStroke(id))
+        assertEquals(MaskType.BRUSH, MaskEditor.toolAfterStroke(-1))
     }
 
     @Test

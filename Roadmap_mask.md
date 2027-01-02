@@ -501,11 +501,11 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    is drawn as a translucent ribbon of the current size; on lift the samples
    are mapped to module coordinates (`MaskMapping.toModule` per sample),
    pressure is applied per the setting, then RDP + `_brush_init_ctrl_points`
-   ports produce the form, added to the group like desktop's brush (`SUM`). The
-   tool stays active for the next stroke (desktop's continuous creation); each
-   stroke is its own form. In the retouch editor (owner's decision 2027-01-01) a
-   finished stroke instead switches to editing it, like every other shape, so the
-   next touch adjusts the new stroke rather than painting another. A brush bar: **Size**, **Hardness**, **Opacity**
+   ports produce the form, added to the group like desktop's brush (`SUM`). Each
+   stroke is its own form. A finished stroke switches to editing it, like every
+   other shape (owner's decisions 2027-01-01 for retouch, 2027-01-02 for the mask
+   editor): the brush turns off and the new stroke is selected, so the next touch
+   adjusts it rather than painting another. A double tap on a form never zooms. A brush bar: **Size**, **Hardness**, **Opacity**
    (density) sliders for the next stroke with a size ring drawn at the canvas
    center while a slider moves, **Undo stroke**, **Done**. A tap paints a dot.
    Stylus pressure (`PointerInputChange.pressure`, only for

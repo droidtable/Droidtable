@@ -881,8 +881,6 @@ internal fun MaskCanvas(
     fullWidth: Float = Float.POSITIVE_INFINITY,
     zoomed: EditorZoomed? = null,
     onZoomView: (ZoomDetail.Request?, Float?) -> Unit = { _, _ -> },
-    // true: the brush tool stays on after a stroke (the mask editor); false: the new stroke is selected for editing
-    continuousBrush: Boolean = true,
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val zoomedImage = remember(zoomed) { zoomed?.bitmap?.asImageBitmap() }
@@ -1192,7 +1190,7 @@ internal fun MaskCanvas(
                     when (kind) {
                         GestureKind.BRUSH -> {
                             val id = editor.finishStroke(currentTools.pressure, currentTools.smoothing)
-                            val next = MaskEditor.toolAfterStroke(id, continuousBrush)
+                            val next = MaskEditor.toolAfterStroke(id)
                             if (next != MaskType.BRUSH) onShapeTool(next)
                         }
                         GestureKind.CREATE -> {
@@ -1218,27 +1216,33 @@ internal fun MaskCanvas(
             }
         }
         .pointerInput(editor, bitmap) {
+            // whether a tap at [at] lands on a form (a corner/node/segment or any shown child)
+            fun onShape(at: Offset): Boolean? {
+                val v = viewport(currentTransform)
+                if (!v.usable) return null
+                val fx = v.fractionX(at.x)
+                val fy = v.fractionY(at.y)
+                val (mx, my) = mapping.toModule(fx, fy)
+                val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
+                return editor.pointHitAt(mx, my, tol) != null ||
+                    editor.shownChildren.any { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+            }
             detectTapGestures(
                 onTap = { at ->
                     // a tap outside every form deselects the selected mask (with no shape tool armed,
                     // where taps place corners/strokes instead); taps on a form are consumed by the
                     // drag handler above and never reach here
                     if (currentTool != null) return@detectTapGestures
-                    val v = viewport(currentTransform)
-                    if (!v.usable) return@detectTapGestures
-                    val fx = v.fractionX(at.x)
-                    val fy = v.fractionY(at.y)
-                    val (mx, my) = mapping.toModule(fx, fy)
-                    val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
-                    val hit = editor.pointHitAt(mx, my, tol) != null ||
-                        editor.shownChildren.any { (p, _) -> editor.hitAt(mx, my, tol, p.formId) != MaskEditor.Hit.NONE }
+                    val hit = onShape(at) ?: return@detectTapGestures
                     if (!hit && editor.selectedId != null) {
                         editor.select(null)
                         onChanged()
                     }
                 },
-                // double tap: zoom in at the tap, or back to the fit when already zoomed
+                // double tap: zoom in at the tap, or back to the fit when already zoomed — not on a form, where a
+                // double tap edits corners/nodes
                 onDoubleTap = { at ->
+                    if (onShape(at) != false) return@detectTapGestures
                     onTransform(currentTransform.doubleTapped(at.x, at.y, viewW(), viewH(), fit(), ViewTransform.doubleTapScale(currentFullWidth, fit())))
                 },
             )
