@@ -161,8 +161,8 @@ tests green on the release build, the owner's phone check passed, and the compli
   show their previews). Owner decision 2026-12-27: no RAW render for small embedded previews and no "use raw file
   instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
 - [x] **D3 Open owner/agent phone checks** (closed 2027-01-02): every check in `docs/manual-checks.md` has a result; the last ones (leaving with unsaved edits, share diagnostics) passed 2027-01-02. "Open with" stays not ready and is tracked as issue #19; the second-device check was dropped (see C2).
-- [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective". Lens defaults,
-  saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58 published; owner phone check passed 2027-01-02); the rest of the list stays open.
+- [x] **D4 Perspective/rotate open differences to desktop** (closed 2027-01-02): see "Step 5, rotate and perspective". Lens defaults,
+  saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58 published; owner phone check passed 2027-01-02); the remaining differences are accepted by the owner, the "original format" crop drag is issue #20.
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
   that list stays visible in the preview and which modules are still wanted ("every module can be added",
   owner decision 2026-10-29; the scene-referred scope applies, see Decisions).
@@ -547,12 +547,12 @@ verbatim (`AshiftFitTest`, `AshiftGeometryTest`). Fix these, then strike them:
   writes the preview pipe's ashift input (desktop's `g->buf`, `dd_host_ashift_input`) and the app runs its LSD port on
   it with the raw gamma; without the engine buffer it falls back to the display render.
   Host proof `tools/Test-HostAshiftStructure.ps1` ALL PASS (sample1, 8136 with lens).
-- [ ] LSD port details: desktop's `exit()` paths, uninitialised reads, multithreaded grid sums, `rand()` vs
+- [x] Accepted difference (owner 2027-01-02): LSD port details: desktop's `exit()` paths, uninitialised reads, multithreaded grid sums, `rand()` vs
   `java.util.Random`, fast-math differences.
 - [ ] Log slider curves (focal length, aspect adjust). The rotation slider shows its unit ("Rotation (°)", 2027-01-02); its sign (desktop shows -param) is an accepted difference (owner 2027-01-02).
-- [ ] "Original format" crop adjustment drag on the canvas.
-- [ ] Interaction model: desktop edits on the main canvas with module focus; the app uses separate full-screen editors.
-- [ ] Detected-line selection (desktop's rectangle select, right-click variants), small drawing differences (zero-length
+- [x] "Original format" crop adjustment drag on the canvas: moved to enhancement issue #20 (2027-01-02).
+- [x] Accepted, expected behavior (owner 2027-01-02): interaction model: desktop edits on the main canvas with module focus; the app uses separate full-screen editors.
+- [x] Accepted as is (owner 2027-01-02): detected-line selection (desktop's rectangle select, right-click variants), small drawing differences (zero-length
   lines, clamping, the 50-line warning), and fit while the module is off (desktop queues the job).
 
 ### Platform findings worth keeping
