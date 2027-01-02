@@ -861,7 +861,7 @@ object ModuleLayouts {
     const val ASHIFT_MODE_SPECIFIC = 1
     const val ASHIFT_MANUAL_SECTION = "Manual perspective"
     val ASHIFT_ROTATION = Field(
-        "ashift", 5, ASHIFT_SIZE, 0, id = "ashiftRotation", label = "Rotation", min = -180f, max = 180f, neutral = 0f,
+        "ashift", 5, ASHIFT_SIZE, 0, id = "ashiftRotation", label = "Rotation (°)", min = -180f, max = 180f, neutral = 0f,
         softMin = -10f, softMax = 10f, decimals = 2,
     )
     val ASHIFT_CROPMODE = Field(
