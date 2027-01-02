@@ -549,7 +549,7 @@ verbatim (`AshiftFitTest`, `AshiftGeometryTest`). Fix these, then strike them:
   Host proof `tools/Test-HostAshiftStructure.ps1` ALL PASS (sample1, 8136 with lens).
 - [x] Accepted difference (owner 2027-01-02): LSD port details: desktop's `exit()` paths, uninitialised reads, multithreaded grid sums, `rand()` vs
   `java.util.Random`, fast-math differences.
-- [ ] Log slider curves (focal length, aspect adjust). The rotation slider shows its unit ("Rotation (°)", 2027-01-02); its sign (desktop shows -param) is an accepted difference (owner 2027-01-02).
+- [x] Log slider curves (focal length, aspect adjust): moved to enhancement issue #21 (2027-01-02). The rotation slider shows its unit ("Rotation (°)", 2027-01-02); its sign (desktop shows -param) is an accepted difference (owner 2027-01-02).
 - [x] "Original format" crop adjustment drag on the canvas: moved to enhancement issue #20 (2027-01-02).
 - [x] Accepted, expected behavior (owner 2027-01-02): interaction model: desktop edits on the main canvas with module focus; the app uses separate full-screen editors.
 - [x] Accepted as is (owner 2027-01-02): detected-line selection (desktop's rectangle select, right-click variants), small drawing differences (zero-length
