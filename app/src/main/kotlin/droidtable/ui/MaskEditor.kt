@@ -1264,3 +1264,37 @@ class MaskEditor(
         const val INVALID_MASK_ID = -1
     }
 }
+
+/**
+ * Double taps on a path corner / brush node (remove it) or a segment (insert one there) in the mask and retouch
+ * editors: [tap] reports the point hit of each tap with its time and position, and answers whether it completes a
+ * double tap — the same part within [timeoutMs] of the previous tap and at most [slopPx] from it. Pure JVM logic.
+ */
+class PointDoubleTap(private val timeoutMs: Long, private val slopPx: Float) {
+    private var last: MaskEditor.PointHit? = null
+    private var lastTime = 0L
+    private var lastX = 0f
+    private var lastY = 0f
+
+    /** True when this tap completes a double tap (which then starts over); otherwise it is remembered as a first tap. */
+    fun tap(hit: MaskEditor.PointHit, timeMs: Long, x: Float, y: Float): Boolean {
+        val previous = last
+        val second = previous != null && previous.part == hit.part &&
+            (hit.part == MaskEditor.PointPart.SEGMENT || previous.index == hit.index) &&
+            timeMs - lastTime in 0..timeoutMs && kotlin.math.hypot(x - lastX, y - lastY) <= slopPx
+        if (second) {
+            last = null
+        } else {
+            last = hit
+            lastTime = timeMs
+            lastX = x
+            lastY = y
+        }
+        return second
+    }
+
+    /** Anything else than a tap on a point (a drag, another gesture) ends a pending first tap. */
+    fun reset() {
+        last = null
+    }
+}

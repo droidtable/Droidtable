@@ -907,8 +907,8 @@ tap-dot. `MaskEditorPathBrushTest` covers corner-by-corner drawing (follow-the-f
 the first corner, 3-corner minimum, undo corner, cancel), desktop's combine defaults (first child plain, later ones
 UNION, brushes SUM), touch priority (selected corner's handles, corners, feather dot, segments; sharp corners have no
 handles), corner drag/handle drag (LINKED keeps angle and length ratio)/per-corner feather/segment drag, smooth↔sharp
-and reset curve, long-press delete (paths keep 3 corners, brushes 2 nodes; the caller asks about the whole form),
-long-press insert (border = neighbours' mean; on a brush segment a node interpolated like brush.c, the stroke's drag
+and reset curve, double-tap delete (paths keep 3 corners, brushes 2 nodes; the caller asks about the whole form),
+double-tap insert (`PointDoubleTap`; border = neighbours' mean; on a brush segment a node interpolated like brush.c, the stroke's drag
 still moving the form), brush strokes (simplification, size/hardness/opacity, pressure, dot,
 cancel) and the editor's undo/redo (one step per change, blend restored, redo cleared). `MaskGeometryTest` checks
 path.c's per-corner feather outline (outer side only, smoothstep between corners, none below 3 corners) and brush.c's

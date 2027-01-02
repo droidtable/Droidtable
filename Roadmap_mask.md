@@ -475,15 +475,16 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    single / symmetric). Drags: corner → move it; handle → path.c's handle math
    for the chosen mode (`_set_ctrl_scale`/`_set_ctrl_angle`/
    `_set_ctrl_symmetric`, sets `USER`); feather dot → that corner's border;
-   segment → moves its two corners; inside → moves the form. Long-press on a
+   segment → moves its two corners; inside → moves the form. A double tap on a
    corner removes it from the path (desktop right-click on a corner, decided by
    the owner 2026-11-25); when fewer than 3 corners would remain, a confirm
    offers to delete the whole form, as desktop removes the form then
-   (`path.c` 2275-2310). Long-press on a segment inserts a corner there
-   (desktop ctrl+click), the inserted corner is selected. The same long-press on a
+   (`path.c` 2275-2310). A double tap on a segment inserts a corner there
+   (desktop ctrl+click), the inserted corner is selected. The same double tap on a
    brush segment inserts a node (brush.c ctrl+click: border, hardness and density
    interpolated at the segment position); a drag on a brush stroke still moves the
-   whole form. Hit priority: selected corner's handles > corners > feather dots >
+   whole form. Owner's decision 2027-01-02: removing and adding corners/nodes is a
+   double tap (was a long press). Hit priority: selected corner's handles > corners > feather dots >
    segment > inside > other forms, with 48 dp touch targets and nearest-wins on
    overlap. The existing whole-form feather/opacity sliders stay.
 4. **Precision aids** (both tools): a loupe (magnified inset in the corner
@@ -511,7 +512,7 @@ Design (touch adaptation; desktop modifiers become explicit toggles):
    `PointerType.Stylus`) maps through darktable's pressure modes; the mode and
    brush smoothing become settings with desktop's defaults (off, medium).
 6. **Brush editing** (stroke selected): the stroke's nodes are drawn as
-   handles; long-press on a node removes it from the stroke (same gesture as
+   handles; a double tap on a node removes it from the stroke (same gesture as
    for path corners, owner 2026-11-25; desktop right-click, `brush.c` 1694),
    controls re-initialised by the `_brush_init_ctrl_points` port; when fewer
    than 2 nodes would remain, a confirm offers to delete the whole stroke, as
@@ -561,11 +562,11 @@ Sub-steps (each shippable, committed separately):
   tests: tap sequence, sharp corner, undo corner, close on first corner, cancel,
   two-finger interruption).
 - [x] M3b.3 Path editing: corner/handle/feather-dot/segment hits, point bar,
-  insert corner, long-press delete corner incl. the < 3 corners confirm
+  insert corner, double-tap delete corner incl. the < 3 corners confirm
   (`MaskEditorTest`).
 - [x] M3b.4 Brush painting + brush bar + settings (sample recording, dot,
   simplification, continuous strokes, pressure modes) and node display with
-  long-press delete node incl. the < 2 nodes confirm.
+  double-tap delete node incl. the < 2 nodes confirm.
 - [x] M3b.5 Loupe and editor undo/redo. Tests for M3b.2-5:
   `MaskEditorPathBrushTest`, `BrushSettingsTest`.
 - [ ] M3b.6 Verification: host proof (new `tools\Test-HostMaskPath.ps1` or an

@@ -324,7 +324,7 @@ internal fun PathBrushToolBar(
 
 /**
  * The selected path's corner bar (smooth/sharp, reset curve, delete corner, Bézier handle mode) and the selected
- * brush stroke's hardness, plus the long-press hints. Shared by the mask and retouch editors.
+ * brush stroke's hardness, plus the double-tap hints. Shared by the mask and retouch editors.
  */
 @Composable
 internal fun SelectedCurveControls(editor: MaskEditor, tools: MaskTools, onTools: (MaskTools) -> Unit, revision: Int, onChanged: () -> Unit) {
@@ -365,7 +365,7 @@ internal fun SelectedCurveControls(editor: MaskEditor, tools: MaskTools, onTools
         } else {
             Text("Tap a corner to edit it.", color = Color.White, style = hint)
         }
-        Text("Long-press a corner to remove it, the line to add a corner.", color = Color.White, style = hint)
+        Text("Double-tap a corner to remove it, the line to add a corner.", color = Color.White, style = hint)
     } else if (brush.isNotEmpty()) {
         val id = editor.selectedId ?: return
         var hardness by remember(id) { mutableStateOf(brush.first().hardness) }
@@ -375,7 +375,7 @@ internal fun SelectedCurveControls(editor: MaskEditor, tools: MaskTools, onTools
             onValueChangeFinished = { editor.change { editor.setHardness(id, hardness) }; onChanged() },
             valueRange = 0f..1f,
         )
-        Text("Long-press a node to remove it.", color = Color.White, style = hint)
+        Text("Double-tap a node to remove it, the stroke to add a node.", color = Color.White, style = hint)
     }
 }
 
@@ -862,8 +862,8 @@ private fun pressureOf(change: PointerInputChange): Float =
  * at the tap or back to the fit (the same [ViewTransform] as the darkroom preview). With the path tool each tap
  * adds a corner that follows the finger until lifted, a tap on the first corner closes the path; with the brush
  * tool one finger paints a stroke. On a selected path or brush a touch grabs a corner/node, the selected corner's
- * Bézier handles or feather dot, or a path segment; a long press on a corner/node removes it (asking before the
- * whole form goes) and a long press on a segment inserts a corner. A loupe magnifies the finger's surroundings
+ * Bézier handles or feather dot, or a path segment; a double tap on a corner/node removes it (asking before the
+ * whole form goes) and a double tap on a segment inserts a corner/node. A loupe magnifies the finger's surroundings
  * while a corner, handle, feather dot or the retouch source crosshair moves. When [sourceOfSelected] returns a
  * point (the retouch editor: the selected clone/heal form's source), a drag starting on that crosshair moves it
  * live through [onPlaceSource];
@@ -907,7 +907,7 @@ internal fun MaskCanvas(
     var pointDrag by remember(editor) { mutableStateOf<MaskEditor.PointHit?>(null) }
     // the loupe: the finger's canvas position while a corner, handle, feather dot or the retouch source moves
     var loupe by remember(editor) { mutableStateOf<Offset?>(null) }
-    // a long press would remove a path's third-last corner / a stroke's second-last node: ask about the whole form
+    // a double tap would remove a path's third-last corner / a stroke's second-last node: ask about the whole form
     var confirmDelete by remember(editor) { mutableStateOf<Int?>(null) }
     // read live in the gesture handlers (the pointerInput keys do not include them)
     val currentTransform by rememberUpdatedState(transform)
@@ -970,8 +970,8 @@ internal fun MaskCanvas(
                 onTransform(currentTransform.resizedTo(r.width.toFloat(), r.height.toFloat(), size.width.toFloat(), size.height.toFloat(), fit()))
             }
         }.pointerInput(editor, bitmap) {
-            val longPressMs = viewConfiguration.longPressTimeoutMillis
             val slop = viewConfiguration.touchSlop
+            val doubleTap = PointDoubleTap(viewConfiguration.doubleTapTimeoutMillis, touchPx * 2f)
             awaitEachGesture {
                 var event = awaitPointerEvent()
                 val down = event.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
@@ -984,7 +984,7 @@ internal fun MaskCanvas(
                 val tol = mapping.unitTolerance(fx, fy, v.toleranceX(touchPx), v.toleranceY(touchPx))
                 val tool = currentTool
                 var kind = GestureKind.NONE
-                // true when the finger already went up while a long press was being detected
+                // true when the finger already went up while a tap was being told from a drag
                 var ended = false
                 editor.beginChange()
                 try {
@@ -993,6 +993,7 @@ internal fun MaskCanvas(
                     val draggingSource = srcPt != null && currentPlaceSource != null &&
                         editor.space.distance(srcPt.first, srcPt.second, mx, my) <= tol * 2f
                     val point = if (tool == null && !draggingSource) editor.pointHitAt(mx, my, tol) else null
+                    if (point == null) doubleTap.reset()
                     when {
                         draggingSource -> {
                             // move the clone/heal source: updated live on every move, drawn by extraDraw,
@@ -1026,36 +1027,35 @@ internal fun MaskCanvas(
                         }
                         point != null -> {
                             if (point.part == MaskEditor.PointPart.CORNER || point.part == MaskEditor.PointPart.SEGMENT) {
-                                // a corner or segment: wait for a tap, a drag or a long press
-                                val outcome = withTimeoutOrNull(longPressMs) {
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        if (ev.changes.count { it.pressed } >= 2) return@withTimeoutOrNull "drag"
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
-                                        if (!ch.pressed) return@withTimeoutOrNull "tap"
-                                        if ((ch.position - down.position).getDistance() > slop) return@withTimeoutOrNull "drag"
-                                    }
-                                    @Suppress("UNREACHABLE_CODE")
-                                    "drag"
+                                // a corner or segment: a tap or a drag; a second tap on the same corner/node removes it,
+                                // on the same segment inserts a corner/node there
+                                var outcome = "drag"
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    if (ev.changes.count { it.pressed } >= 2) break
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                                    if (!ch.pressed) { outcome = "tap"; break }
+                                    if ((ch.position - down.position).getDistance() > slop) break
                                 }
                                 when (outcome) {
-                                    null -> {
-                                        // long press: remove the corner/node, or insert a corner/node on the segment
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (point.part == MaskEditor.PointPart.CORNER) {
-                                            if (!editor.deletePoint(point.index)) confirmDelete = editor.selectedId
-                                        } else {
-                                            editor.insertCorner(point.index, mx, my)
-                                        }
-                                    }
                                     "tap" -> {
-                                        editor.selectPoint(if (point.part == MaskEditor.PointPart.CORNER) point.index else null)
+                                        if (doubleTap.tap(point, down.uptimeMillis, down.position.x, down.position.y)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (point.part == MaskEditor.PointPart.CORNER) {
+                                                if (!editor.deletePoint(point.index)) confirmDelete = editor.selectedId
+                                            } else {
+                                                editor.insertCorner(point.index, mx, my)
+                                            }
+                                        } else {
+                                            editor.selectPoint(if (point.part == MaskEditor.PointPart.CORNER) point.index else null)
+                                        }
                                         ended = true
                                     }
                                     else -> {
+                                        doubleTap.reset()
                                         if (point.part == MaskEditor.PointPart.CORNER) editor.selectPoint(point.index)
                                         if (point.part == MaskEditor.PointPart.SEGMENT && editor.segmentDragMovesShape) {
-                                            // a brush stroke: the segment is only for the long press, a drag moves the shape
+                                            // a brush stroke: the segment is only for the double tap, a drag moves the shape
                                             dragHit = editor.hitAt(mx, my, tol)
                                             dragStart = mx to my
                                             last = mx to my
@@ -1066,6 +1066,7 @@ internal fun MaskCanvas(
                                     }
                                 }
                             } else {
+                                doubleTap.reset()
                                 if (point.part != MaskEditor.PointPart.FEATHER) editor.beginHandleDrag(point.index)
                                 kind = GestureKind.POINT
                             }

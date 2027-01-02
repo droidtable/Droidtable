@@ -275,6 +275,29 @@ class MaskEditorPathBrushTest {
     }
 
     @Test
+    fun aSecondTapOnTheSamePointCompletesADoubleTap() {
+        val corner = MaskEditor.PointHit(MaskEditor.PointPart.CORNER, 2)
+        val d = PointDoubleTap(timeoutMs = 300, slopPx = 50f)
+        assertFalse(d.tap(corner, 1000, 100f, 100f))
+        assertTrue(d.tap(corner, 1200, 110f, 105f))
+        // it starts over after a double tap
+        assertFalse(d.tap(corner, 1300, 110f, 105f))
+        // too late, too far, another corner: each counts as a new first tap
+        assertFalse(d.tap(corner, 1700, 110f, 105f))
+        assertFalse(d.tap(corner, 1800, 200f, 105f))
+        assertFalse(d.tap(MaskEditor.PointHit(MaskEditor.PointPart.CORNER, 3), 1900, 200f, 105f))
+        // a segment's second tap may land on the neighbouring segment's index near a corner
+        assertFalse(d.tap(MaskEditor.PointHit(MaskEditor.PointPart.SEGMENT, 0), 3000, 10f, 10f))
+        assertTrue(d.tap(MaskEditor.PointHit(MaskEditor.PointPart.SEGMENT, 1), 3100, 12f, 10f))
+        // a corner tap followed by a segment tap is no double tap; a drag in between resets
+        assertFalse(d.tap(corner, 4000, 10f, 10f))
+        assertFalse(d.tap(MaskEditor.PointHit(MaskEditor.PointPart.SEGMENT, 2), 4100, 10f, 10f))
+        assertFalse(d.tap(corner, 5000, 10f, 10f))
+        d.reset()
+        assertFalse(d.tap(corner, 5100, 10f, 10f))
+    }
+
+    @Test
     fun pathSegmentDragsMoveTheSegment() {
         val e = editor()
         drawSquare(e)
