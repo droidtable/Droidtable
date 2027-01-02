@@ -162,7 +162,7 @@ tests green on the release build, the owner's phone check passed, and the compli
   instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
 - [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".
 - [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective". Lens defaults,
-  saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58); the rest of the list stays open.
+  saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58 published; owner phone check passed 2027-01-02); the rest of the list stays open.
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
   that list stays visible in the preview and which modules are still wanted ("every module can be added",
   owner decision 2026-10-29; the scene-referred scope applies, see Decisions).

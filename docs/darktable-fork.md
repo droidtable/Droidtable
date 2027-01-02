@@ -450,7 +450,7 @@ alternate color matrix entries are darktable's. Proof `tools\Test-HostDefaultMod
 ## Rotate and perspective's structure space (dd.58, 2027-01-01)
 
 Adapter-only revision: tag `droidtable-5.6.2-dd.58` points at the same fork commit as dd.53 to dd.57 (`1ffa33afc4`),
-created locally and not pushed (pin status "unpublished"). The host adds `dd_host_ashift_points` and
+pushed to the fork and pinned as published 2027-01-02 after the owner's phone check. The host adds `dd_host_ashift_points` and
 `dd_host_ashift_input` (protocol 25), which build desktop's preview pipe (F mipmap, PREVIEW type) to map rotate and
 perspective's saved lines and to deliver its line-detection buffer (`native/host/README.md`). Proof
-`tools\Test-HostAshiftStructure.ps1` on the Windows host. Push the tag and pin it as published after the owner's phone check.
+`tools\Test-HostAshiftStructure.ps1` on the Windows host.
