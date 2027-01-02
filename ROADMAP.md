@@ -436,8 +436,8 @@ Complete (2026-10-26).
   (a +/- stepper).
 - [x] **Owner module checks 1-9 passed on 2026-12-21** (auto exposure, lens correction, vignette, tone equalizer, sigmoid,
   orientation, perspective editor, local contrast/sharpen, WB/calibration/color balance rgb; results table in
-  `docs/manual-checks.md`). Mask M4 passed too. The checks beyond modules passed too (by 2027-01-02; results table there). Formerly open: (backlight/color-shift
-  warning, duplicates, export, background export).
+  `docs/manual-checks.md`). Mask M4 passed too. The checks beyond modules (backlight/color-shift
+  warning, duplicates, export, background export, leaving with unsaved edits, diagnostics) passed by 2027-01-02.
 - [ ] **Color-shift warning misses Bedtime mode grayscale** (owner check 2026-12-21, Fairphone 6): Digital Wellbeing's
   grayscale is applied through the system's global saturation (`dumpsys color_display`: "Global saturation: Activated:
   true"), which writes no `Settings` key; with it on, every `DisplayFilter` switch (Night Light, daltonizer,
