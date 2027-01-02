@@ -258,8 +258,9 @@ fun PerspectiveEditorScreen(model: DarkroomViewModel) {
         Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val image = editing.image
             if (image != null && editor != null) {
+                // the editor's own revision too: lines restored from the params arrive after the editor opened
                 PerspectiveCanvas(
-                    editor, image, tick, zoomMode, transform, { transform = it }, changed,
+                    editor, image, tick + editor.revision, zoomMode, transform, { transform = it }, changed,
                     model.editorFullWidth(image) ?: Float.POSITIVE_INFINITY, model.editorZoomed,
                 ) { r, p -> model.editorZoomView(image, r, p) }
                 EditorZoomDisposal(model)
