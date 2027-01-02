@@ -153,10 +153,11 @@ unlocked. Sliders are scrollers: drag to change, tap the value to type a number,
 | 8 | Local contrast, sharpen | 2026-12-21 | PASS | owner |
 | 9 | WB, calibration, color balance rgb | 2026-12-21 | PASS | owner, parts A-C |
 | 10 | Mask M4 (parametric) | 2026-12-21 | PASS | owner |
-| 11 | "Open with" | 2026-12-21 | NOT READY | owner; feature not ready, not a blocker for 0.1 |
+| 11 | "Open with" | 2026-12-21 | NOT READY | owner; not a blocker for 0.1; improvement tracked as issue #19 (enhancement, 2027-01-02) |
 | 12 | Backlight and color-shift warning | 2026-12-21 | PASS (limit) | owner: backlight and Night Light banner pass; Bedtime grayscale is not detectable by a normal app (system-only saturation), accepted for 0.1 |
 | 13 | Duplicates | 2026-12-21 | PASS | owner |
 | 14 | Export | 2026-12-21 | PASS | owner |
 | 15 | Background export | 2026-12-21 | PASS | owner; 1 min and 3 min screen-off cases |
-| 16 | Second device (tablet out of scope for 0.1.x, owner 2026-12-31) | 2026-12-31 | NOT TESTED | owner has no second device; stays open (C2) |
 | 17 | Always-on RAW module cards (rawprepare, demosaic, colorin, colorout) on CR2 + CR3, incl. Adobe RGB export | 2026-12-31 | PASS (automated) | ran automatically on the phone (Fairphone 6, debug app + dd.57): 29 PASS / 0 FAIL, no crash; evidence `compatibility/local/android-rawmodules/20261231T182229866Z`; section 17 above |
+| 18 | Leaving with unsaved edits (D1): Save / Discard / Cancel | 2027-01-02 | PASS | owner |
+| 19 | Share diagnostics (B4) | 2027-01-02 | PASS | owner |

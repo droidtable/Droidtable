@@ -138,7 +138,7 @@ tests green on the release build, the owner's phone check passed, and the compli
   (owner decision 2026-12-31). Earlier owner decision 2026-12-21 stands for whenever tablets return:
   no side-by-side Lighttable/Darkroom on tablets; the two stay separate screens at every size (removed from
   `DarkroomScreens.kt`). Wide windows only widen the Darkroom's own panels.
-- [ ] **C2 A second device** besides the Fairphone 6, or at least an arm64 emulator, including a non-AOSP vendor
+- [x] **C2 A second device**: dropped (owner decision 2027-01-02: not a blocker; the beta testers report device-specific bugs as issues). Originally: a second device besides the Fairphone 6, or at least an arm64 emulator, including a non-AOSP vendor
   skin (SAF, MediaStore "Open with" and display-filter behavior differ per OEM) (**new** as a plan).
 - [ ] **C3 Platform limits to document** (found 2026-11-21/25): DocumentsUI on the Fairphone 6 refuses to grant the
   Download folder and the storage root; a file-only "Open with" grant never covers the sibling XMP, so photos in
@@ -160,7 +160,7 @@ tests green on the release build, the owner's phone check passed, and the compli
   `dt_exif_get_thumbnail`); Windows proof on two CC0 Canon EOS R6 CR3s; phone check passed 2026-12-27 (all three CR3s, including the portrait EOS R10 sample with orientation 8,
   show their previews). Owner decision 2026-12-27: no RAW render for small embedded previews and no "use raw file
   instead of embedded JPEG" preference on a phone (issue #5, item 4 dropped).
-- [ ] **D3 Open owner/agent phone checks** (must close): see "Step 5, owner checks not yet recorded".
+- [x] **D3 Open owner/agent phone checks** (closed 2027-01-02): every check in `docs/manual-checks.md` has a result; the last ones (leaving with unsaved edits, share diagnostics) passed 2027-01-02. "Open with" stays not ready and is tracked as issue #19; the second-device check was dropped (see C2).
 - [ ] **D4 Perspective/rotate open differences to desktop** (should): see "Step 5, rotate and perspective". Lens defaults,
   saved lines and the linear auto-structure buffer are fixed (2027-01-01, dd.58 published; owner phone check passed 2027-01-02); the rest of the list stays open.
 - [ ] **D5 Modules the app cannot edit yet** are shown as red name-only headers (a development aid). Decide whether
@@ -436,7 +436,7 @@ Complete (2026-10-26).
   (a +/- stepper).
 - [x] **Owner module checks 1-9 passed on 2026-12-21** (auto exposure, lens correction, vignette, tone equalizer, sigmoid,
   orientation, perspective editor, local contrast/sharpen, WB/calibration/color balance rgb; results table in
-  `docs/manual-checks.md`). Mask M4 passed too. Still open there: the checks beyond modules (backlight/color-shift
+  `docs/manual-checks.md`). Mask M4 passed too. The checks beyond modules passed too (by 2027-01-02; results table there). Formerly open: (backlight/color-shift
   warning, duplicates, export, background export).
 - [ ] **Color-shift warning misses Bedtime mode grayscale** (owner check 2026-12-21, Fairphone 6): Digital Wellbeing's
   grayscale is applied through the system's global saturation (`dumpsys color_display`: "Global saturation: Activated:
@@ -446,7 +446,7 @@ Complete (2026-10-26).
   Options: a one-time note in the Lighttable/Settings that grayscale modes cannot be detected, a user-set "my display
   is accurate" check, or accept the limit. **Decision (owner, 2026-12-21): accept the limit for 0.1** and mention it in
   the release notes/known limits; not a blocker.
-- [ ] **"Open with" is not ready** (owner check 2026-12-21 failed; details not yet recorded). Not a blocker for preview
+- [ ] **"Open with" is not ready** (owner check 2026-12-21 failed; tracked as enhancement issue #19). Not a blocker for preview
     0.1; fix after the first release. Ask the owner for the failing step before starting work.
 - [x] **Tablet/large-screen layout and a real-folder run on a tablet** is out of scope for 0.1.x (owner, 2026-12-31; also C1).
 - [ ] **Adding a module to a custom module order** that has no `iop_order_list` entry for it, a module list with
